@@ -15,7 +15,7 @@ function App() {
   }
   return (
     <View class="flex-1 gap-4 p-6">
-      <Button label="Settings" onPress={edit} />
+      <Button label="Settings" onClick={edit} />
       <Text>{saved() ? "Notifications on" : "Notifications off"}</Text>
       <Dialog
         title="Preferences"
@@ -27,7 +27,8 @@ function App() {
           checked={draft()}
           onChange={({ checked }) => draft.set(checked)}
         />
-        <Button label="Save" variant="primary" onPress={save} />
+        <Button label="Cancel" onClick={() => open.set(false)} />
+        <Button label="Save" variant="primary" onClick={save} />
       </Dialog>
     </View>
   );

@@ -2,8 +2,8 @@
 mod components;
 pub mod theme;
 
-pub use components::button::{Button, ButtonElement, ButtonVariant, ControlSize};
-pub use components::checkbox::{Checkbox, CheckboxElement};
+pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
+pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
 use nsh_core::{element::IntoProp, prelude::*};
 

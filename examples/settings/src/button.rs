@@ -7,7 +7,7 @@ pub fn counter() -> impl IntoElement {
         .child(
             button("Add")
                 .variant(ButtonVariant::Primary)
-                .on_press(move || count.update(|n| *n += 1)),
+                .on_click(move || count.update(|n| *n += 1)),
         )
         .child(text(move || format!("Count: {}", count.get())))
 }

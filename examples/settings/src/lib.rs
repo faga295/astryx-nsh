@@ -21,7 +21,7 @@ fn settings_screen() -> impl IntoElement {
         .flex_1()
         .gap(px(16.))
         .p(px(24.))
-        .child(astryx_nsh::button("Settings").on_press(move || {
+        .child(astryx_nsh::button("Settings").on_click(move || {
             draft.set(saved.get());
             open.set(true);
         }))

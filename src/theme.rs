@@ -42,3 +42,47 @@ pub fn border() -> AdaptiveColor {
 pub fn on_danger() -> AdaptiveColor {
     named("astryx-on-error", 0xffffff, 0x111111)
 }
+
+pub(crate) fn danger_muted() -> AdaptiveColor {
+    nsh_core::element::tokens()
+        .color("astryx-error-muted")
+        .unwrap_or_else(|| AdaptiveColor::new(rgb(0xffc4be), nsh_core::color::rgba(0xff98903d)))
+}
+
+pub(crate) fn on_danger_muted() -> AdaptiveColor {
+    named("astryx-on-error-muted", 0x76000c, 0xffaea7)
+}
+
+pub(crate) fn button_hover(fill: AdaptiveColor) -> AdaptiveColor {
+    button_overlay(fill, "astryx-overlay-hover", 13.0 / 255.0)
+}
+
+pub(crate) fn button_pressed(fill: AdaptiveColor) -> AdaptiveColor {
+    button_overlay(fill, "astryx-overlay-pressed", 26.0 / 255.0)
+}
+
+fn button_overlay(fill: AdaptiveColor, key: &str, opacity: f32) -> AdaptiveColor {
+    use nsh_core::color::Rgba;
+
+    fn over(fill: Rgba, overlay: Rgba) -> Rgba {
+        let visible_fill = fill.a * (1.0 - overlay.a);
+        let alpha = overlay.a + visible_fill;
+        if alpha == 0.0 {
+            return fill;
+        }
+        Rgba {
+            r: (overlay.r * overlay.a + fill.r * visible_fill) / alpha,
+            g: (overlay.g * overlay.a + fill.g * visible_fill) / alpha,
+            b: (overlay.b * overlay.a + fill.b * visible_fill) / alpha,
+            a: alpha,
+        }
+    }
+
+    let overlay = nsh_core::element::tokens()
+        .color(key)
+        .unwrap_or_else(|| AdaptiveColor::rgb(0, 0xffffff).opacity(opacity));
+    AdaptiveColor::new(
+        over(fill.light.into(), overlay.light.into()),
+        over(fill.dark.into(), overlay.dark.into()),
+    )
+}

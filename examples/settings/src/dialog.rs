@@ -11,10 +11,11 @@ pub fn preferences(
         .open(move || open.get())
         .on_dismiss(move || open.set(false))
         .child(notification_option(draft))
+        .child(button("Cancel").on_click(move || open.set(false)))
         .child(
             button("Save")
                 .variant(ButtonVariant::Primary)
-                .on_press(move || {
+                .on_click(move || {
                     saved.set(draft.get());
                     open.set(false);
                 }),

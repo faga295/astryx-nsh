@@ -59,4 +59,18 @@ python3 -m venv .local/qa
 
 设计基准为 [Meta Astryx d63c249](https://github.com/meta/astryx/tree/d63c24970f9ab1dc5e3024a7123ec7edee2a0f11) 的 **Neutral 0.7.18**。首批控件覆盖本地组件文档列出的尺寸、基础颜色、变体和交互。禁用控件遵循 NSH 的键盘遍历规则，Tab 会跳过该控件。
 
-在宿主 nsh.json 的根部设置 `theme` 指向 [theme.json](playground/theme.json) 这类文件，或将其内容传给 `setTheme`。主题页列出了可覆盖的颜色。主按钮、复选框选中标记和键盘焦点轮廓默认使用同一主色。中英文组件页共用 TSX 源码、参与编译的 Rust 用例和从 Rust 注册表生成的 API 声明。添加控件时，在 [src/lib.rs](src/lib.rs) 注册组件，补充 Rust 和 TSX 示例，在 [copy.ts](web/site/src/lib/copy.ts) 补齐两种语言的说明，并在 [navigation.ts](web/site/src/lib/navigation.ts) 加入组件及其路由。
+### Button
+
+[Button 示例](playground/Button.tsx) 可以试用四种变体、前置图标和尾部内容、纯图标、阴影、窄宽度、提示、加载和链接。纯图标和自定义可见内容都使用 `label` 作为读屏名称。`width` 支持点数和百分比字符串。
+
+`onClick` 是 NSH 的激活事件，支持键盘、触屏和鼠标。异步操作与 `isLoading` 由应用管理。加载时按钮保持焦点和尺寸，向读屏报告忙碌，并拦住重复触发。`href` 的有效绝对地址遵循 NSH 的 `openUrl` 能力配置。应用可以在 `onClick` 中处理应用内路径。React 渲染器、HTML 表单属性和网页路由适配属于上游 Web 接口。
+
+如果应用能在操作进行中处理再次触发，可以在 TSX 里设置 `isInterruptible`，或在 Rust 里使用 `.is_interruptible(true)`。
+
+在宿主 nsh.json 的根部设置 `theme` 指向 [theme.json](playground/theme.json) 这类文件，或将其内容传给 `setTheme`。主题页列出了可覆盖的颜色。Destructive 按钮使用专用浅色底和文字，焦点环使用错误色。中英文组件页共用 TSX 源码、参与编译的 Rust 用例和从 Rust 注册表生成的 API 声明。添加控件时，在 [src/lib.rs](src/lib.rs) 注册组件，补充 Rust 和 TSX 示例，在 [copy.ts](web/site/src/lib/copy.ts) 补齐两种语言的说明，并在 [navigation.ts](web/site/src/lib/navigation.ts) 加入组件及其路由。
+
+### Checkbox 和 Dialog
+
+Checkbox 的 `checked` 和 `indeterminate` 由应用控制。激活混合状态的复选框会请求 `checked: true`，应用接收后清除 `indeterminate`。紧凑尺寸在 TSX 里用 `size="sm"`，在 Rust 里用 `.size(CheckboxSize::Sm)`。
+
+Dialog 的标题保持在滚动区域上方。TSX 中设置 `dismissOnBackdrop={false}`，或在 Rust 中使用 `.dismiss_on_backdrop(false)`，可以在点击弹窗外部时保留弹窗。按 Escape 仍会发出关闭请求。

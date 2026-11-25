@@ -59,4 +59,18 @@ From a separate TSX application's directory, run `/path/to/astryx-nsh/scripts/ns
 
 The visual reference is **Astryx Neutral 0.7.18**, pinned to [Meta Astryx d63c249](https://github.com/meta/astryx/tree/d63c24970f9ab1dc5e3024a7123ec7edee2a0f11). The first three controls implement the sizes, base colors, variants and interactions documented in the local site. Disabled controls follow NSH keyboard traversal, which skips disabled focus stops.
 
-Set the root `theme` field in the consuming app's nsh.json to a file such as [theme.json](playground/theme.json), or call `setTheme` with its contents. The theme guide lists the color keys. Primary buttons, selected indicators and keyboard outlines share the accent by default. Each component page loads its TSX source, compiled Rust example and declarations generated from the Rust registry. To add a control, register it in [src/lib.rs](src/lib.rs), add both examples, provide both descriptions in [copy.ts](web/site/src/lib/copy.ts), and add the component and its route in [navigation.ts](web/site/src/lib/navigation.ts).
+### Button
+
+The [Button showcase](playground/Button.tsx) covers all four variants, icon and end content, icon-only actions, elevation, constrained width, tooltips, loading and links. `label` names the control when custom children replace visible text and in icon-only mode. `width` accepts a number of points or a percentage string.
+
+`onClick` is an NSH activation event for keyboard, touch and pointer, with no React event payload. The app owns `isLoading` and its async operation. A loading button keeps its focus and dimensions, reports busy to assistive technology and suppresses repeat activation. When `href` is set, a valid absolute destination follows NSH's `openUrl` capability. The app can handle local routes in `onClick`. React renderers, HTML form attributes and hosted router adapters belong to the web implementation.
+
+Use `isInterruptible` in TSX or `.is_interruptible(true)` in Rust when the application can handle another activation while the action is loading.
+
+Set the root `theme` field in the consuming app's nsh.json to a file such as [theme.json](playground/theme.json), or call `setTheme` with its contents. The theme guide lists the color keys. The destructive Button reads separate muted fill and text tokens, and its focus ring uses the error color. Each component page loads its TSX source, compiled Rust example and declarations generated from the Rust registry. To add a control, register it in [src/lib.rs](src/lib.rs), add both examples, provide both descriptions in [copy.ts](web/site/src/lib/copy.ts), and add the component and its route in [navigation.ts](web/site/src/lib/navigation.ts).
+
+### Checkbox and Dialog
+
+Checkbox supports controlled `checked` and `indeterminate` states. A mixed checkbox requests `checked: true` on activation. Clear `indeterminate` when applying the change. Choose `size="sm"` in TSX or `.size(CheckboxSize::Sm)` in Rust for a compact checkbox.
+
+Dialog keeps its title above the scrolling body. Set `dismissOnBackdrop={false}` in TSX or `.dismiss_on_backdrop(false)` in Rust to keep the dialog open when someone clicks outside it. Escape still sends a dismissal request.
