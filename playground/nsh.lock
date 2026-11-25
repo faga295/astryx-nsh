@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "astryx-nsh",
+      "version": "0.1.0",
+      "path": "..",
+      "module": "astryx-nsh"
+    }
+  ]
+}

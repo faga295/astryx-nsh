@@ -1,0 +1,7 @@
+.local/
+target/
+dist/
+.nsh/
+.astro/
+node_modules/
+__pycache__/

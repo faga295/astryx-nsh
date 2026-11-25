@@ -1,0 +1,10 @@
+{
+  "name": "Astryx Playground",
+  "id": "dev.astryx.nsh.playground",
+  "dependencies": {
+    "astryx-nsh": {
+      "path": ".."
+    }
+  },
+  "entry": "Dialog.tsx"
+}

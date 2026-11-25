@@ -1,0 +1,258 @@
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source("../");
+
+:root {
+  color-scheme: light;
+  --paper: #fcfbf8;
+  --ink: #23231f;
+  --muted: #63645a;
+  --edge: #d9d9cf;
+  --active: #e8eadf;
+  --card: #fff;
+  --accent: #34533a;
+  --console: #f3f3ec;
+  font:
+    15px/1.55 "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+:root[data-mode="dark"] {
+  color-scheme: dark;
+  --paper: #1b1d1b;
+  --ink: #eeeee7;
+  --muted: #b4b6aa;
+  --edge: #43473d;
+  --active: #363e31;
+  --card: #262825;
+  --accent: #b9d2ac;
+  --console: #20231e;
+}
+:root:not([data-mode="dark"]) .light-label,
+:root[data-mode="dark"] .dark-label {
+  display: none;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+header {
+  height: 66px;
+  border-bottom: 1px solid var(--edge);
+  padding: 0 clamp(18px, 4vw, 64px);
+}
+a {
+  color: inherit;
+}
+button,
+select,
+textarea {
+  font: inherit;
+}
+button,
+select,
+#tools a,
+.action {
+  cursor: pointer;
+  border: 1px solid var(--edge);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 7px;
+  padding: 5px 12px;
+  text-decoration: none;
+}
+button:focus-visible,
+select:focus-visible,
+a:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.brand {
+  font-size: 21px;
+  letter-spacing: -0.045em;
+  font-weight: 650;
+  text-decoration: none;
+}
+.brand img {
+  width: 27px;
+  height: 27px;
+}
+.brand b {
+  font-size: 12px;
+  letter-spacing: 0.09em;
+  color: var(--muted);
+}
+.layout {
+  max-width: 1500px;
+  margin: auto;
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: clamp(24px, 4vw, 70px);
+  padding: 38px clamp(18px, 4vw, 64px);
+}
+aside nav {
+  display: grid;
+  gap: 3px;
+}
+aside h2,
+#section {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+}
+aside h2 {
+  margin: 18px 10px 5px;
+}
+aside a {
+  padding: 7px 10px;
+  border-radius: 7px;
+  text-decoration: none;
+}
+aside a[aria-current="page"] {
+  background: var(--active);
+  font-weight: 600;
+}
+main {
+  max-width: 1080px;
+  min-width: 0;
+}
+#section {
+  margin: 12px 0 6px;
+}
+h1 {
+  font-size: clamp(34px, 5vw, 58px);
+  line-height: 1.13;
+  letter-spacing: -0.055em;
+  margin: 0;
+}
+#description {
+  color: var(--muted);
+  font-size: 17px;
+  margin: 12px 0 26px;
+  max-width: 75ch;
+}
+#workbench {
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.bar {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--edge);
+}
+.bar label[for="source"],
+textarea,
+pre,
+output {
+  font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+.bar button + button {
+  margin-left: 6px;
+}
+.primary {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+.panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+}
+textarea {
+  resize: vertical;
+  background: var(--console);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.7;
+  padding: 16px;
+  border: 0;
+  border-right: 1px solid var(--edge);
+  width: 100%;
+  min-height: 345px;
+  tab-size: 2;
+}
+.preview {
+  min-height: 260px;
+  position: relative;
+}
+#stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+output {
+  display: block;
+  border-top: 1px solid var(--edge);
+  color: var(--muted);
+  font-size: 12px;
+  padding: 7px 14px;
+}
+pre {
+  background: var(--console);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  padding: 15px;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.6;
+}
+#error {
+  margin: 0;
+  color: #bc3e38;
+  white-space: pre-wrap;
+}
+#article {
+  margin: 26px 0 60px;
+}
+#article h2 {
+  font-size: 21px;
+  margin: 26px 0 8px;
+}
+#article p {
+  max-width: 78ch;
+}
+a.action {
+  display: inline-block;
+}
+button:hover,
+aside a:hover {
+  background: var(--active);
+  color: var(--ink);
+}
+@media (max-width: 800px) {
+  .layout {
+    display: block;
+    padding-top: 12px;
+  }
+  aside nav {
+    display: flex;
+    gap: 4px;
+    overflow: auto;
+  }
+  aside a {
+    white-space: nowrap;
+  }
+  aside h2 {
+    display: none;
+  }
+  main {
+    margin-top: 24px;
+  }
+  .panes {
+    grid-template-columns: 1fr;
+  }
+  textarea {
+    min-height: 250px;
+    border-right: 0;
+    border-bottom: 1px solid var(--edge);
+  }
+}

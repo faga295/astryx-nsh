@@ -1,0 +1,6 @@
+{
+  "cssVars": {
+    "light": { "astryx-accent": "#355538", "astryx-on-accent": "#ffffff" },
+    "dark": { "astryx-accent": "#bbd9a9", "astryx-on-accent": "#152114" }
+  }
+}

@@ -1,0 +1,42 @@
+---
+import { copy } from "../lib/copy";
+import { samples, type ComponentPage, type Locale } from "../lib/navigation";
+import { readSample } from "../lib/sources";
+
+interface Props {
+  locale: Locale;
+  page: ComponentPage | "playground";
+}
+
+const { locale, page } = Astro.props;
+const t = copy[locale];
+const standalone = page === "playground";
+const initialSample = standalone ? "Blank" : page;
+const source = readSample(initialSample + ".tsx");
+---
+
+<section id="workbench" data-page={page} data-running={t.running} data-ready={t.ready} data-failed={t.failed}>
+  <div class="bar flex flex-wrap items-center justify-between gap-x-[12px] gap-y-[8px]">
+    <label for="source">App.tsx</label>
+    {standalone && (
+      <label id="sample-picker" class="flex items-center gap-[8px]">
+        <span>{t.sample}</span>
+        <select id="sample" disabled>
+          {samples.map((sample) => (
+            <option value={sample}>{sample === "Blank" ? t.blank : sample === "Theme" ? t.theme : sample}</option>
+          ))}
+        </select>
+      </label>
+    )}
+    <div>
+      <button type="button" id="reset" disabled>{t.reset}</button>
+      <button type="button" id="run" class="primary" disabled>{t.run}</button>
+    </div>
+  </div>
+  <div class="panes">
+    <textarea id="source" spellcheck="false" autocapitalize="off" readonly>{source}</textarea>
+    <div class="preview"><div id="stage"></div></div>
+  </div>
+  <pre id="error" role="alert" hidden></pre>
+  <output id="status" aria-live="polite">{t.loading}</output>
+</section>
