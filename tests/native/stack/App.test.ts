@@ -3,5 +3,5 @@ import { openExample } from "../open-example";
 import { verifyStack } from "./stack.test-flow";
 
 test("Stack relayouts the same accessible buttons without moving focus", async () => {
-  await verifyStack(await openExample());
+  await verifyStack(await openExample({ platform: "macos" }));
 });
