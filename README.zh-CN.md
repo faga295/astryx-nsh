@@ -10,7 +10,7 @@
 
 ## 快速开始
 
-当前本地开发流程面向 macOS。安装 Git、rustup、Xcode 命令行工具、Homebrew LLVM（`brew install llvm`）、Bun 和 Python 3，然后执行：
+在 macOS 上构建文档需要 Git、rustup、Xcode 命令行工具、Homebrew LLVM（`brew install llvm`）、Bun 和 Python 3。安装后运行：
 
 ```sh
 git clone https://github.com/faga295/astryx-nsh.git
@@ -39,7 +39,14 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
 astryx-nsh = { path = "/path/to/astryx-nsh" }
 ```
 
-完整用法见 [TSX 示例](playground)和 [Rust 示例应用](examples/settings)。
+完整用法见[组件示例](examples)。每个组件都有可直接运行的 TSX 应用，Rust 示例放在同一个组件目录，并有自己的 NSH 启动入口。
+
+在仓库根目录运行一次 `./scripts/setup`，然后启动 Resize Handle 的 TSX 或 Rust 示例。NSH 默认选择当前系统的原生宿主。给 TSX 示例指定 `--target web` 可以在浏览器中运行。
+
+```sh
+./scripts/nsh run examples/resize-handle
+./scripts/nsh run examples/resize-handle/rust
+```
 
 ## Roadmap
 
@@ -53,12 +60,16 @@ astryx-nsh = { path = "/path/to/astryx-nsh" }
 
 ```sh
 cargo check --locked --workspace --all-targets
-./scripts/nsh check playground
-./scripts/nsh test playground/controls.test.ts --target macos
-./scripts/nsh test examples/settings/settings.test.ts --target macos
+cargo test --locked -p astryx-nsh
+./scripts/nsh check examples
+./scripts/test-native tests/native/resize-handle/App.test.ts --target macos
+./scripts/test-native tests/native/resize-handle/rust/example.test.ts --target macos
+./scripts/test-native --target macos
 ```
 
-浏览器验证脚本位于 [tests/playground.py](tests/playground.py)，使用 Python Playwright 和 Chromium，连接已启动的本地文档站。
+[examples/](examples) 存放可直接运行的示例。Cargo 运行 [src/](src) 内的单元测试和 [tests/](tests) 中的 Rust 测试，后者通过 NSH 的无窗口驱动验证组件交互。[tests/native/](tests/native) 下的原生测试会打开对应示例的真实窗口。浏览器测试用 Python Playwright 在 Chromium 中验证正在运行的文档站。
+
+新增组件时，把 TSX 入口放在 `App.tsx`，Rust 的 `scene()` 放在 `rust/example.rs`。以 `resize-handle` 目录为例，Rust 应用的 `nsh.json` 指定生成的入口 `ResizeHandleExample`。在[组件文档条目](web/site/src/catalog)里填入这两个文件的路径。
 
 ## 致谢
 

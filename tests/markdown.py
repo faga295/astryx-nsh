@@ -30,7 +30,7 @@ with sync_playwright() as pw:
     expect(copy).to_be_focused()
     page.keyboard.press("Enter")
     page.wait_for_function(
-        'async () => (await navigator.clipboard.readText()) === "nsh check playground"'
+        'async () => (await navigator.clipboard.readText()) === "nsh check examples"'
     )
     page.keyboard.press("Shift+Tab")
     expect(link).to_be_focused()
@@ -76,12 +76,12 @@ with sync_playwright() as pw:
         'import { Markdown } from "astryx-nsh";\n'
         'const selectedLink = signal("");\n'
         'mount(() => <Scroll class="flex-1">'
-        f'<Markdown source={{{json.dumps(content)}}} '
+        f'<Markdown source={{{json.dumps(content)}}} headingLevelStart={{3}} '
         'onLinkPress={({ href }) => selectedLink.set(href)} />'
         '<Text>{selectedLink()}</Text></Scroll>);'
     )
     page.locator("#run").click()
-    expect(stage.get_by_role("heading", name="Review", level=2)).to_be_visible()
+    expect(stage.get_by_role("heading", name="Review", level=4)).to_be_visible()
     expect(stage.get_by_role("checkbox", name="Review complete")).to_be_checked()
     table = stage.get_by_role("table")
     expect(table.get_by_role("columnheader", name="File")).to_be_visible()

@@ -1,0 +1,19 @@
+{
+  "id": "EmptyState",
+  "slug": "empty-state/",
+  "rustExample": "examples/empty-state/rust/example.rs",
+  "rustSample": "empty_state.rs",
+  "tsxExample": "examples/empty-state/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Explain why a list or search is empty and offer a next step. Add a description, a decorative icon or actions as needed. The compact layout reduces spacing and stacks the actions. Clear filters switches the example to a compact state with Chinese copy.",
+      "keyboard": "Tab moves through the actions in order. Press Space or Enter to activate a button. Screen readers skip the decorative icon. Use headingLevel (1–6, default 3) to fit the surrounding outline. The title and description are announced when they change. Enable announceOnMount when inserting the component after the initial screen appears.",
+      "notes": ["The description uses the astryx-text-secondary theme color."]
+    },
+    "zh": {
+      "description": "用于说明列表或搜索结果为什么为空，并给出下一步。可按需添加说明、装饰图标和操作。紧凑布局缩小间距，纵向排列操作。点击 Clear filters 可查看中文紧凑示例。",
+      "keyboard": "用 Tab 按顺序移动到操作按钮，按空格或回车触发。屏幕阅读器会跳过装饰图标。用 headingLevel（1–6，默认 3）匹配页面标题层级。标题或说明改变时会播报。首屏之后插入组件时，可开启 announceOnMount 以播报新出现的内容。",
+      "notes": ["说明文字使用 astryx-text-secondary 主题颜色。"]
+    }
+  }
+}

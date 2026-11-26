@@ -30,6 +30,9 @@ pub struct MarkdownProps {
     /// Spacing between document blocks.
     #[prop(default)]
     pub density: Prop<MarkdownDensity>,
+    /// Accessible level of a first-level Markdown heading (1 through 6).
+    #[prop(default = 1)]
+    pub heading_level_start: Prop<u32>,
     /// Accessible name of each fenced code block's copy button.
     pub copy_label: Prop<Option<SharedString>>,
 }
@@ -45,9 +48,10 @@ pub enum MarkdownEvent {
 #[component]
 pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElement {
     let document = computed(move || {
+        let offset = props.heading_level_start.get().clamp(1, 6) as u8 - 1;
         props
             .source
-            .with(|source| Some(read_document(source, props.is_streaming.get())))
+            .with(|source| Some(read_document(source, props.is_streaming.get(), offset)))
     });
     provide_context(
         TextViewParts::new()
@@ -295,7 +299,7 @@ fn render_link_label(inline: &Inline) -> AnyElement {
     .into_element()
 }
 
-fn read_document(source: &str, streaming: bool) -> Document {
+fn read_document(source: &str, streaming: bool, heading_offset: u8) -> Document {
     let mut document = Parser::new()
         .options(MarkdownOptions {
             math: false,
@@ -304,14 +308,14 @@ fn read_document(source: &str, streaming: bool) -> Document {
             ..MarkdownOptions::default()
         })
         .markdown(source);
-    prepare_blocks(&mut document.blocks);
+    prepare_blocks(&mut document.blocks, heading_offset);
     for footnote in &mut document.footnotes {
-        prepare_blocks(&mut footnote.children);
+        prepare_blocks(&mut footnote.children, heading_offset);
     }
     document
 }
 
-fn prepare_blocks(blocks: &mut [Block]) {
+fn prepare_blocks(blocks: &mut [Block], heading_offset: u8) {
     for block in blocks {
         match block {
             Block::Paragraph { content } => prepare_inlines(content),
@@ -319,15 +323,15 @@ fn prepare_blocks(blocks: &mut [Block]) {
                 prepare_inlines(content);
                 let label: String = content.iter().map(Inline::plain_text).collect();
                 let mut heading = CustomNode::new(HEADING_NODE)
-                    .with_attribute("level", level.to_string())
+                    .with_attribute("level", (*level + heading_offset).min(6).to_string())
                     .with_text(label);
                 heading.content = std::mem::take(content);
                 *block = Block::Custom(heading);
             }
-            Block::Blockquote { children, .. } => prepare_blocks(children),
+            Block::Blockquote { children, .. } => prepare_blocks(children, heading_offset),
             Block::List { items, .. } => {
                 for item in items {
-                    prepare_blocks(&mut item.children);
+                    prepare_blocks(&mut item.children, heading_offset);
                 }
             }
             Block::Table(table) => {
@@ -406,7 +410,7 @@ mod tests {
         let source = "<em>literal</em> $10 and $20\n\n\
             [**local file**][file] ![image description](data:image/png,empty)\n\n\
             [file]: file:///notes.md";
-        let document = read_document(source, false);
+        let document = read_document(source, false, 0);
         assert_eq!(
             document.plain_text(),
             "<em>literal</em> $10 and $20\n\nlocal file image description"
@@ -426,6 +430,7 @@ mod tests {
         let document = read_document(
             "> ```rust\n> let first = 1;\n> let second = 2;\n> ```",
             false,
+            0,
         );
         let [Block::Blockquote { children, .. }] = document.blocks.as_slice() else {
             panic!("expected a quoted code block");

@@ -1,0 +1,31 @@
+{
+  "id": "Markdown",
+  "slug": "markdown/",
+  "rustExample": "examples/markdown/rust/example.rs",
+  "rustSample": "markdown.rs",
+  "tsxExample": "examples/markdown/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Render workspace notes or an agent reply from CommonMark with GitHub-flavored tables, task lists and autolinks.",
+      "keyboard": "Use Tab and Shift+Tab to move between interactive elements. Press Enter to select a link or activate a copy button. The app receives the link destination through onLinkPress and decides where to navigate.",
+      "notes": [
+        "Pass the current text in source. Set isStreaming while chunks arrive, then clear it after the final chunk. Use compact density for smaller surfaces and copyLabel to localize the code copy button.",
+        "Fenced code wraps and copies with its original line breaks. HTML is displayed as text. Links support HTTP(S), mailto, tel and relative destinations. Unsupported URLs render as link text or image descriptions.",
+        "Set headingLevelStart from 1 to 6 to fit the surrounding heading hierarchy. Deeper headings stop at level 6.",
+        "The native API accepts source and emits onLinkPress. Astryx Core accepts string children and calls onLinkClick before browser navigation. Inline display, prose sizing and alignment, citations, custom renderers, plugins, and custom code languages are currently unavailable in NSH.",
+        "NSH enables bare autolinks by default and uses its native streaming parser. Core opts in to bare autolinks with autolink=\"gfm\" and fades in new streaming segments."
+      ]
+    },
+    "zh": {
+      "description": "用 CommonMark 渲染工作区笔记或智能体回复，支持 GitHub 风格的表格、任务列表和自动链接。",
+      "keyboard": "用 Tab 和 Shift+Tab 在可交互元素之间移动，按回车选择链接或激活复制按钮。应用通过 onLinkPress 接收链接目标并决定如何跳转。",
+      "notes": [
+        "通过 source 传入当前文本。接收内容时开启 isStreaming，最后一段到达后关闭。空间较紧时使用 compact 密度，通过 copyLabel 设置本地化的代码复制按钮名称。",
+        "围栏代码会自动换行，复制时保留源码换行。HTML 按文本显示。链接支持 HTTP(S)、mailto、tel 和相对地址。不支持的地址会显示为链接文字或图片描述。",
+        "用 headingLevelStart（1 到 6）配合页面的标题层级。更深的标题最多降至第 6 级。",
+        "原生 API 接收 source 并触发 onLinkPress。Astryx Core 接收字符串 children，并在浏览器导航前调用 onLinkClick。NSH 目前尚未支持内联显示、正文宽度和对齐、引用、自定义渲染器、插件和自定义代码语言。",
+        "NSH 默认识别裸链接，并使用原生流式解析器。Core 通过 autolink=\"gfm\" 开启裸链接识别，并对流式新增片段应用淡入效果。"
+      ]
+    }
+  }
+}

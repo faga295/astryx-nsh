@@ -1,0 +1,25 @@
+{
+  "id": "Banner",
+  "slug": "banner/",
+  "rustExample": "examples/banner/rust/example.rs",
+  "rustSample": "banner.rs",
+  "tsxExample": "examples/banner/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show a persistent notice with info, warning, error or success styling. Use a card in page content or a section for an edge-to-edge notice.",
+      "keyboard": "Tab to the action, disclosure or close button, then press Space or Return. The notice itself is skipped. When closing a notice, return focus to a control that remains on screen, as shown in onDismiss.",
+      "notes": [
+        "Add actions through endContent. Details start closed. Set defaultOpen to start open, handle onOpenChange to control open, or set collapsible to false to keep details visible.",
+        "Describe the status in the title. Enable urgent for an immediate alert covering only the title and description. Announce other async outcomes from the action that produced them."
+      ]
+    },
+    "zh": {
+      "description": "持续展示信息、警告、错误或成功提示。页面内容内用 card，横跨整个区域时用 section。",
+      "keyboard": "用 Tab 移到操作、详情或关闭按钮，按空格或回车触发。提示文字不会占用 Tab 焦点。关闭后可在 onDismiss 中把焦点移回仍在页面上的控件。",
+      "notes": [
+        "用 endContent 添加操作。详情默认收起，可用 defaultOpen 设定初始展开状态。受控用法是在 onOpenChange 中更新 open。设置 collapsible 为 false 可常显详情。",
+        "在标题中写明状态。需要用户立即处理时开启 urgent，播报范围只包含标题和描述。其他异步结果由触发结果的操作负责播报。"
+      ]
+    }
+  }
+}
