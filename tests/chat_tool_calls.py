@@ -89,48 +89,52 @@ with sync_playwright() as pw:
     assert stage.evaluate("(stage) => stage.scrollWidth === stage.clientWidth")
     expect(stage.get_by_role("button", name=re.compile("^读取文件.*已完成"))).to_be_visible()
 
+    page.set_viewport_size({"width": 1380, "height": 900})
     page.locator("#source").fill("""
-import { Text, View, mount, signal } from "nsh";
+import { Scroll, Text, View, mount, signal } from "nsh";
 import { Button, ChatToolCalls } from "astryx-nsh";
 
 function App() {
   const expanded = signal(false);
   const includeSecondCall = signal(false);
   return (
-    <View class="p-4 gap-3">
-      <ChatToolCalls calls={[]} />
-      <ChatToolCalls calls={[{ name: "Read only" }]} language="en" />
-      <Button label="Toggle second call" onClick={() => includeSecondCall.set(!includeSecondCall())} />
-      <ChatToolCalls
-        calls={[
-          { key: "streaming", name: "Stream", resultDetail: "Streaming output" },
-          ...(includeSecondCall() ? [{ key: "extra", name: "Append" }] : []),
-        ]}
-        label="Streaming group"
-        isExpanded
-      />
-      <ChatToolCalls
-        calls={[{ name: "Compare", additions: 0, deletions: 0 }, { name: "Summarize" }]}
-        label="Default-open group"
-        defaultIsExpanded
-      />
-      <ChatToolCalls
-        calls={[
-          { key: "read", name: "Read", resultDetail: "Fallback", data: "Report" },
-          {
-            key: "edit", name: "Edit", target: "src/a.rs", additions: 12, deletions: 3,
-            resultDetail: "Fallback", data: "Diff",
-          },
-        ]}
-        label="Edited files"
-        language="en"
-        isExpanded={expanded()}
-        defaultIsExpanded
-        onExpandedChange={(isExpanded) => expanded.set(isExpanded)}
-        renderStats={(call) => <Text>{call.name} stats</Text>}
-        renderResultDetail={(call) => <Button label={String(call.data)} />}
-      />
-    </View>
+    <Scroll class="flex-1">
+      <View class="p-4 gap-3">
+        <ChatToolCalls calls={[]} />
+        <ChatToolCalls calls={[{ name: "Read only" }]} language="en" />
+        <Button label="Toggle second call" onClick={() => includeSecondCall.set(!includeSecondCall())} />
+        <ChatToolCalls
+          calls={[
+            { key: "streaming", name: "Stream", resultDetail: "Streaming output" },
+            ...(includeSecondCall() ? [{ key: "extra", name: "Append" }] : []),
+          ]}
+          label="Streaming group"
+          isExpanded
+        />
+        <ChatToolCalls
+          calls={[{ name: "Compare", additions: 0, deletions: 0 }, { name: "Summarize" }]}
+          label="Default-open group"
+          language="en"
+          defaultIsExpanded
+        />
+        <ChatToolCalls
+          calls={[
+            { key: "read", name: "Read", resultDetail: "Fallback", data: "Report" },
+            {
+              key: "edit", name: "Edit", target: "src/a.rs", additions: 12, deletions: 3,
+              resultDetail: "Fallback", data: "Diff",
+            },
+          ]}
+          label="Edited files"
+          language="en"
+          isExpanded={expanded()}
+          defaultIsExpanded
+          onExpandedChange={(isExpanded) => expanded.set(isExpanded)}
+          renderStats={(call) => <Text>{call.name} stats</Text>}
+          renderResultDetail={(call) => <Button label={String(call.data)} />}
+        />
+      </View>
+    </Scroll>
   );
 }
 
