@@ -1,5 +1,5 @@
 use super::checkbox::notification_option;
-use astryx_nsh::{ButtonVariant, button, dialog};
+use astryx_nsh::{ButtonVariant, DialogPadding, button, dialog, dialog_header};
 use nsh_core::prelude::*;
 
 pub fn preferences(
@@ -7,9 +7,13 @@ pub fn preferences(
     draft: Signal<bool>,
     saved: Signal<bool>,
 ) -> impl IntoElement {
-    dialog("Preferences")
-        .open(move || open.get())
-        .on_dismiss(move || open.set(false))
+    dialog()
+        .is_open(open)
+        .padding(DialogPadding::Four)
+        .on_open_change(move |is_open: &bool| open.set(*is_open))
+        .header(
+            dialog_header("Preferences").on_open_change(move |is_open: &bool| open.set(*is_open)),
+        )
         .child(notification_option(draft))
         .child(button("Cancel").on_click(move || open.set(false)))
         .child(

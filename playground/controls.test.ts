@@ -98,6 +98,10 @@ test("saving commits the draft and restores keyboard focus to Settings", async (
   await app.keyboard.press("escape");
   expect(app.texts()).not.toContain("Preferences");
   expect(app.texts()).toContain("Notifications on");
+  await app.keyboard.press("return");
+  await app.waitFor("Preferences");
+  await app.press("id:astryx-dialog-backdrop", { position: { x: 4, y: 4 } });
+  expect(app.texts()).not.toContain("Preferences");
 });
 
 test("root colors follow appearance and a live brand override", async () => {

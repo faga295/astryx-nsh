@@ -106,7 +106,7 @@ with sync_playwright() as pw:
     opener = stage.get_by_role("button", name="Settings")
     opener.focus()
     page.keyboard.press("Enter")
-    modal = page.get_by_role("dialog", name="Preferences")
+    modal = stage.get_by_role("dialog", name="Preferences").and_(stage.locator(":not([inert])"))
     expect(modal).to_be_visible()
     option = modal.get_by_role("checkbox", name="Notifications")
     option.focus()
@@ -132,9 +132,9 @@ with sync_playwright() as pw:
     expect(modal).to_have_count(0)
 
     dialog_source = source.input_value()
-    assert "open={open()}" in dialog_source and '<Button label="Save"' in dialog_source
+    assert "isOpen={open()}" in dialog_source and '<Button label="Save"' in dialog_source
     tall_dialog = dialog_source.replace('label="Settings"', 'label="Review settings"').replace(
-        "open={open()}", "open={open()} dismissOnBackdrop={false}"
+        "isOpen={open()}", 'isOpen={open()} purpose="form"'
     ).replace(
         '<Button label="Save"',
         '<View class="h-80"><Text>Preference details</Text></View>\n        <Button label="Save"',

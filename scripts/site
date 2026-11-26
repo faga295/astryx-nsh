@@ -21,6 +21,7 @@ public="$ASTRYX_SITE_PUBLIC_DIR"
 mkdir -p "$public/runtime/browser" "$public/samples"
 cp target/wasm32-unknown-unknown/web/astryx_playground.wasm "$public/runtime/playground.wasm"
 cp "$runtime/nsh.js" "$public/runtime/"
+cp ts/index.tsx "$public/runtime/astryx-nsh.tsx"
 cp "$runtime"/browser/*.js "$runtime"/browser/LICENSES.txt "$public/runtime/browser/"
 # TextView loads its syntax grammar on demand, relative to nsh.js.
 cargo metadata --locked --format-version=1 |
@@ -33,4 +34,7 @@ cp assets/icon.svg "$public/"
 cp playground/*.tsx playground/theme.json "$public/samples/"
 cp examples/settings/src/{button,checkbox,dialog}.rs "$public/samples/"
 cargo run --quiet --locked --example declarations > "$public/samples/api.d.ts"
+bun web/site/node_modules/typescript/bin/tsc --noCheck --isolatedDeclarations \
+  --declaration --emitDeclarationOnly --jsx preserve --outDir "$public/samples" ts/index.tsx
+mv "$public/samples/index.d.ts" "$public/samples/dialog-api.d.ts"
 (cd web/site && bun run build)

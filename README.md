@@ -53,7 +53,7 @@ For a different local URL or installed Chromium, set `SITE_URL` or `CHROMIUM`.
 
 ## Use the local crate
 
-From a separate TSX application's directory, run `/path/to/astryx-nsh/scripts/nsh add --path /path/to/astryx-nsh`. Import `Button`, `Checkbox` and `Dialog` from `"astryx-nsh"`. The [TSX examples](playground) are complete single files. In a Rust app using the same NSH checkout, add `astryx-nsh = { path = "/path/to/astryx-nsh" }` under dependencies. The [Rust settings screen](examples/settings/src/lib.rs) uses all three public constructors.
+From a separate TSX application's directory, run `/path/to/astryx-nsh/scripts/nsh add --path /path/to/astryx-nsh`. Import `Button`, `Checkbox`, `Dialog` and `DialogHeader` from `"astryx-nsh"`. The [TSX examples](playground) are complete single files. Run the same add command to refresh an existing path dependency so its lock file includes the TSX exports. In a Rust app using the same NSH checkout, add `astryx-nsh = { path = "/path/to/astryx-nsh" }` under dependencies. The [Rust settings screen](examples/settings/src/lib.rs) uses all three public constructors.
 
 ## Theme and component reference
 
@@ -73,4 +73,10 @@ Set the root `theme` field in the consuming app's nsh.json to a file such as [th
 
 Checkbox supports controlled `checked` and `indeterminate` states. A mixed checkbox requests `checked: true` on activation. Clear `indeterminate` when applying the change. Choose `size="sm"` in TSX or `.size(CheckboxSize::Sm)` in Rust for a compact checkbox.
 
-Dialog keeps its title above the scrolling body. Set `dismissOnBackdrop={false}` in TSX or `.dismiss_on_backdrop(false)` in Rust to keep the dialog open when someone clicks outside it. Escape still sends a dismissal request.
+Set `isOpen` in TSX or `.is_open(…)` in Rust and handle `onOpenChange(false)` or `.on_open_change(…)`. The application decides when visibility changes. The default `info` purpose accepts Escape and a backdrop press. `form` accepts Escape. `required` accepts explicit actions.
+
+Place `DialogHeader` in the `header` slot to keep the heading above the scrolling body. An explicit `accessibilityLabel` takes precedence over the heading. If the header can disappear while the dialog stays open, update `accessibilityLabel` with that change. The standard modal prefers a width of 400 points and caps its height at 75% of the available area. `padding={4}` sets the default 16 points. Rust uses `.padding(DialogPadding::Four)`. `variant="fullscreen"` fills the host and `isInline` places the surface in the page flow.
+
+Configure header actions through `startContent` and `endContent`. Supplying the header's own `onOpenChange` shows a close button. Use `closeLabel` to localize its name. The theme keys are `astryx-dialog-overlay`, `astryx-dialog-header`, `astryx-dialog-header-start-content`, `astryx-dialog-header-title-block`, `astryx-dialog-header-end-content`, `astryx-dialog-header-subtitle` and `astryx-dialog-header-close-icon`.
+
+Import `useImperativeDialog` from `"astryx-nsh"` for imperative control. Render `dialog.element` in your app, call `dialog.show(content, options?)` to open or replace content, and use `dialog.hide()` to close. Read `dialog.isOpen` to observe visibility. Show options override the previous options. See the [TSX example](playground/Dialog.tsx) and [Rust example](examples/settings/src/dialog.rs) for the controlled form.
