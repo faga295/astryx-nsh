@@ -55,6 +55,10 @@ export const copy = {
       "Tab stays in the open dialog. Escape or Save returns focus to Settings.",
       "Long content scrolls below the title. Set dismissOnBackdrop to false to keep the dialog open when someone clicks outside. Escape still requests dismissal.",
     ],
+    ResizeHandle: [
+      "Drag the grip to resize the sidebar or console. The app applies the size from onResize to the pane and passes it back as size. Use axis=vertical for up and down, and isReversed for a pane after the grip.",
+      "Tab to a grip. The arrows along its axis move it by 10 points, or 50 with Shift. Home and End move to the minimum and maximum. A disabled grip is skipped by Tab. Assistive technologies receive the pane name and size range through NSH’s adjustable role.",
+    ],
   },
   zh: {
     navigation: "文档导航",
@@ -109,6 +113,10 @@ export const copy = {
       "打开设置、更改选项并保存。按 Escape 可放弃本次修改。",
       "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。",
       "内容过长时可在标题下滚动。设置 dismissOnBackdrop 为 false 后，点击弹窗外部不会发出关闭请求，Escape 仍可请求关闭。",
+    ],
+    ResizeHandle: [
+      "拖动手柄可调整侧栏宽度或控制台高度。应用把 onResize 提供的值应用到面板，再作为 size 传回。上下拖动时设为 axis=vertical。面板在手柄后方时使用 isReversed。",
+      "用 Tab 移到手柄。沿拖动轴的方向键每次移动 10 点，按住 Shift 时移动 50 点。Home 和 End 分别跳到最小值和最大值。Tab 跳过禁用的手柄。辅助技术通过 NSH 的 adjustable 角色获取面板名称和尺寸范围。",
     ],
   },
 };
