@@ -55,6 +55,10 @@ export const copy = {
       "Tab stays in the open dialog. Escape or Save returns focus to Settings.",
       "Long content scrolls below the title. Set dismissOnBackdrop to false to keep the dialog open when someone clicks outside. Escape still requests dismissal.",
     ],
+    ScrollableArea: [
+      "A named native viewport for content that exceeds its available space. Give it a bounded height for the default block axis or a bounded width for the inline axis. Padding moves with the content and is measured in points. Each viewport scrolls along one axis, with scrollbars and nested scroll behavior provided by NSH.",
+      "Tab reaches the viewport when its content overflows. Use Up and Down for the block axis or Left and Right for the inline axis. If the content shrinks while the viewport has keyboard focus, it stays focused until you move on. Choose role=\"region\" for important landmarks and give every viewport a descriptive label.",
+    ],
   },
   zh: {
     navigation: "文档导航",
@@ -109,6 +113,10 @@ export const copy = {
       "打开设置、更改选项并保存。按 Escape 可放弃本次修改。",
       "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。",
       "内容过长时可在标题下滚动。设置 dismissOnBackdrop 为 false 后，点击弹窗外部不会发出关闭请求，Escape 仍可请求关闭。",
+    ],
+    ScrollableArea: [
+      "为超出可用空间的内容提供带名称的原生滚动区域。默认沿纵向滚动，需要限定高度。设为 inline 时沿横向滚动，需要限定宽度。内边距以点为单位，随内容一起滚动。每个区域沿单轴滚动，滚动条和嵌套滚动行为由 NSH 提供。",
+      "内容溢出时，Tab 会移到滚动区域。用上下方向键纵向滚动，或用左右方向键横向滚动。用键盘聚焦后，即使内容缩短，焦点也会保留到你移走为止。为每个区域提供描述性 label，仅对重要地标设置 role=\"region\"。",
     ],
   },
 };

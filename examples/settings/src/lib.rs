@@ -1,6 +1,7 @@
 mod button;
 mod checkbox;
 mod dialog;
+mod scrollable_area;
 
 use nsh_core::{element::desktop::window, prelude::*};
 
@@ -34,6 +35,7 @@ fn settings_screen() -> impl IntoElement {
         }))
         .child(dialog::preferences(open, draft, saved))
         .child(button::counter())
+        .child(scrollable_area::example())
 }
 
 #[native_module("astryx-settings")]
