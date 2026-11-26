@@ -227,6 +227,7 @@ pub struct StackItemProps {
     pub size: Prop<StackItemSize>,
     /// Override the parent Stack's cross-axis alignment for this child.
     pub cross_align_self: Prop<Option<StackCrossAlignment>>,
+    /// Content rendered inside the item.
     pub children: Prop<Children>,
 }
 
