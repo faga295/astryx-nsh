@@ -1,0 +1,5 @@
+{
+  "exports": {
+    "astryx-nsh": "ts/index.tsx"
+  }
+}

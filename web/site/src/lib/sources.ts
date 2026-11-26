@@ -7,6 +7,9 @@ export function readSample(name: string) {
 }
 
 export function readComponentApi(component: ComponentPage) {
+  if (component === "Dialog") {
+    return readSample("dialog-api.d.ts").trim();
+  }
   const api = readSample("api.d.ts");
   const props = api.match(
     new RegExp("export interface " + component + "Props[^{}]*\\{[\\s\\S]*?\\n\\}"),

@@ -141,3 +141,46 @@ pub(crate) fn checkbox_success_muted() -> AdaptiveColor {
 pub(crate) fn checkbox_on_success_muted() -> AdaptiveColor {
     named("astryx-on-success-muted", 0x00490b, 0x90ca90)
 }
+
+pub(crate) fn dialog_overlay() -> AdaptiveColor {
+    nsh_core::element::tokens()
+        .color("astryx-dialog-overlay")
+        .unwrap_or_else(|| {
+            AdaptiveColor::new(
+                nsh_core::color::rgba(0x00000080),
+                nsh_core::color::rgba(0x000000cc),
+            )
+        })
+}
+
+pub(crate) fn dialog_header() -> AdaptiveColor {
+    dialog_part("astryx-dialog-header")
+}
+
+pub(crate) fn dialog_header_start_content() -> AdaptiveColor {
+    dialog_part("astryx-dialog-header-start-content")
+}
+
+pub(crate) fn dialog_header_title_block() -> AdaptiveColor {
+    dialog_part("astryx-dialog-header-title-block")
+}
+
+pub(crate) fn dialog_header_end_content() -> AdaptiveColor {
+    dialog_part("astryx-dialog-header-end-content")
+}
+
+pub(crate) fn dialog_header_subtitle() -> AdaptiveColor {
+    named("astryx-dialog-header-subtitle", 0x474747, 0x9e9e9e)
+}
+
+pub(crate) fn dialog_header_close_icon() -> AdaptiveColor {
+    nsh_core::element::tokens()
+        .color("astryx-dialog-header-close-icon")
+        .unwrap_or_else(foreground)
+}
+
+fn dialog_part(name: &str) -> AdaptiveColor {
+    nsh_core::element::tokens()
+        .color(name)
+        .unwrap_or_else(|| AdaptiveColor::rgb(0, 0).opacity(0.0))
+}

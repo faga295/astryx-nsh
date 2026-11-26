@@ -7,7 +7,10 @@ pub use components::checkbox::{
     CheckboxInput, CheckboxInputChange, CheckboxInputElement, CheckboxInputHandler,
     CheckboxInputSize, CheckboxInputStatus, CheckboxInputStatusKind, CheckboxInputValue,
 };
-pub use components::dialog::{Dialog, DialogElement};
+pub use components::dialog::{
+    Dialog, DialogElement, DialogEndContentEdgeCompensation, DialogHeader, DialogHeaderElement,
+    DialogPadding, DialogPosition, DialogPurpose, DialogVariant,
+};
 use nsh_core::{element::IntoProp, prelude::*};
 
 /// A labeled button, secondary and medium by default.
@@ -20,16 +23,22 @@ pub fn checkbox_input<M>(label: impl IntoProp<SharedString, M>) -> CheckboxInput
     components::checkbox::checkbox_input().label(label)
 }
 
-/// A modal dialog. Set open and handle dismiss in the owner.
-pub fn dialog<M>(title: impl IntoProp<SharedString, M>) -> DialogElement {
-    components::dialog::dialog().title(title)
+/// A controlled dialog. Set is_open and handle on_open_change in the owner.
+pub fn dialog() -> DialogElement {
+    components::dialog::dialog()
 }
 
-#[native_module("astryx-nsh")]
+/// A heading and optional actions for a dialog.
+pub fn dialog_header<M>(title: impl IntoProp<SharedString, M>) -> DialogHeaderElement {
+    components::dialog::dialog_header().title(title)
+}
+
+#[native_module("astryx-nsh/native")]
 fn native(registry: &mut Registry) {
     registry
         .register::<Button>()
         .class::<CheckboxInputChange>()
         .register::<CheckboxInput>()
-        .register::<Dialog>();
+        .register::<Dialog>()
+        .register::<DialogHeader>();
 }

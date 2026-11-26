@@ -36,7 +36,7 @@ export const copy = {
     import:
       "In a separate NSH app, run the pinned CLI from the app directory. Replace the paths with the absolute paths to this checkout.",
     themeHelp:
-      "The default is Astryx Neutral. Buttons use accent and on-accent as a pair. CheckboxInput uses them for its checked indicator. Dialog reads surface and text. Provide light and dark entries in the root theme, or use setTheme at runtime.",
+      "The default is Astryx Neutral. Buttons use accent and on-accent as a pair. CheckboxInput uses them for its checked indicator. Dialog reads surface, text and astryx-dialog-overlay. Provide light and dark entries in the root theme, or use setTheme at runtime.",
     tokenHelp:
       "Supported color keys include astryx-accent, astryx-on-accent, astryx-text, astryx-neutral, astryx-focus, astryx-border, astryx-surface, astryx-error and astryx-on-error. Buttons also read astryx-error-muted, astryx-on-error-muted, astryx-overlay-hover and astryx-overlay-pressed. CheckboxInput reads these status colors along with astryx-warning-muted, astryx-on-warning-muted, astryx-success-muted and astryx-on-success-muted. Its indicator and label also read astryx-background-muted, astryx-tint-hover, astryx-text-secondary and astryx-text-disabled.",
     Button: [
@@ -54,8 +54,10 @@ export const copy = {
     ],
     Dialog: [
       "Open settings, change the option and save. Escape discards the draft.",
-      "Tab stays in the open dialog. Escape or Save returns focus to Settings.",
-      "Long content scrolls below the title. Set dismissOnBackdrop to false to keep the dialog open when someone clicks outside. Escape still requests dismissal.",
+      "Set isOpen in the owner. The default info purpose requests onOpenChange(false) on Escape or a backdrop press. The form purpose accepts only Escape and required accepts explicit actions.",
+      "Put DialogHeader in the header slot to keep the title above scrolling content. Use fullscreen to fill the host window or isInline to place the dialog in the page flow.",
+      "DialogHeader accepts a subtitle and leading and trailing actions. Pass its onOpenChange to show a close button. Set padding to a spacing step, for example 4 for 16 points.",
+      "Use useImperativeDialog to open a dialog with show(content, options), close it with hide(), and render its element.",
     ],
   },
   zh: {
@@ -93,7 +95,7 @@ export const copy = {
     import:
       "从另一个 NSH 应用的目录运行以下命令，用本 checkout 的绝对路径替换示例路径。",
     themeHelp:
-      "默认外观取自 Astryx Neutral。主按钮的背景和文字分别读取 accent 和 on-accent，CheckboxInput 的选中标记也读取这两个颜色。Dialog 读取 surface 和 text。可在根主题指定浅色和深色值，也可以调用 setTheme 实时切换。",
+      "默认外观取自 Astryx Neutral。主按钮的背景和文字分别读取 accent 和 on-accent，CheckboxInput 的选中标记也读取这两个颜色。Dialog 读取 surface、text 和 astryx-dialog-overlay。可在根主题指定浅色和深色值，也可以调用 setTheme 实时切换。",
     tokenHelp:
       "支持 astryx-accent、astryx-on-accent、astryx-text、astryx-neutral、astryx-focus、astryx-border、astryx-surface、astryx-error 和 astryx-on-error。Button 还读取 astryx-error-muted、astryx-on-error-muted、astryx-overlay-hover 和 astryx-overlay-pressed。CheckboxInput 的状态栏也可覆盖 astryx-warning-muted、astryx-on-warning-muted、astryx-success-muted 和 astryx-on-success-muted，指示器和标签还读取 astryx-background-muted、astryx-tint-hover、astryx-text-secondary 和 astryx-text-disabled。",
     Button: [
@@ -111,8 +113,10 @@ export const copy = {
     ],
     Dialog: [
       "打开设置、更改选项并保存。按 Escape 可放弃本次修改。",
-      "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。",
-      "内容过长时可在标题下滚动。设置 dismissOnBackdrop 为 false 后，点击弹窗外部不会发出关闭请求，Escape 仍可请求关闭。",
+      "由调用方管理 isOpen。默认的 info 在按 Escape 或点击遮罩时请求 onOpenChange(false)。form 只接受 Escape，required 通过明确的按钮操作关闭。",
+      "将 DialogHeader 放入 header 插槽，滚动正文时标题仍可见。fullscreen 填满宿主窗口，isInline 让弹窗进入页面流。",
+      "DialogHeader 可配置副标题和首尾操作。传入标题栏自己的 onOpenChange 后显示关闭按钮。padding 使用间距档位，例如 4 表示 16 点。",
+      "命令式调用用 useImperativeDialog。在页面里渲染 element，再用 show(content, options) 打开，用 hide() 关闭。",
     ],
   },
 };

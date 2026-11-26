@@ -1,8 +1,11 @@
 import { containModalFocus } from "./modal-focus";
-import { samples, type Sample } from "./navigation";
+import { samples } from "./navigation";
+
+type CompiledModule = { code: string } | { error: string };
 
 interface Player {
-  compileAndRun(source: string, name: string): Promise<string | null>;
+  compile(source: string, name: string): CompiledModule;
+  runModule(entry: string, options: { imports: Record<string, string> }): Promise<void>;
   setDark(dark: boolean): void;
 }
 
@@ -19,10 +22,16 @@ function currentAppearanceIsDark() {
   return document.documentElement.dataset.mode === "dark";
 }
 
-async function loadSample(name: Sample) {
-  const response = await fetch(new URL(`samples/${name}.tsx`, document.baseURI));
-  if (!response.ok) throw new Error(`${name}.tsx · ${response.status}`);
+async function loadSource(path: string) {
+  const response = await fetch(new URL(path, document.baseURI));
+  if (!response.ok) throw new Error(`${path} · ${response.status}`);
   return response.text();
+}
+
+function compileModule(player: Player, source: string, name: string) {
+  const result = player.compile(source, name);
+  if ("error" in result) throw new Error(result.error);
+  return URL.createObjectURL(new Blob([result.code], { type: "text/javascript" }));
 }
 
 export async function initPlayground() {
@@ -59,7 +68,7 @@ export async function initPlayground() {
       language.href = url.href;
     }
 
-    const initial = picker && sample !== "Blank" ? await loadSample(sample) : source.defaultValue;
+    const initial = picker && sample !== "Blank" ? await loadSource(`samples/${sample}.tsx`) : source.defaultValue;
     source.value = sessionStorage.getItem(draftKey) ?? initial;
     sessionStorage.removeItem(draftKey);
     source.readOnly = false;
@@ -92,14 +101,24 @@ export async function initPlayground() {
     updateAppearance();
     containModalFocus(stage);
 
+    const facade = compileModule(player, await loadSource("runtime/astryx-nsh.tsx"), "astryx-nsh.tsx");
+    const imports = { "astryx-nsh": facade };
+    window.addEventListener("pagehide", (event) => {
+      if (!event.persisted) URL.revokeObjectURL(facade);
+    });
+
     const compile = async () => {
       run.disabled = reset.disabled = true;
       showError("");
       status.value = workbench.dataset.running ?? "";
       try {
-        const diagnostic = await player.compileAndRun(source.value, "App.tsx");
-        if (diagnostic) showError(diagnostic);
-        else if (error.hidden) status.value = workbench.dataset.ready ?? "";
+        const entry = compileModule(player, source.value, "App.tsx");
+        try {
+          await player.runModule(entry, { imports });
+        } finally {
+          URL.revokeObjectURL(entry);
+        }
+        if (error.hidden) status.value = workbench.dataset.ready ?? "";
       } catch (err) {
         showError(err instanceof Error ? err.message : String(err));
       } finally {
