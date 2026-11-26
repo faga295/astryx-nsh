@@ -1,9 +1,9 @@
 {
   "id": "EmptyState",
   "slug": "empty-state/",
-  "rustExample": "examples/settings/src/empty_state.rs",
+  "rustExample": "examples/empty-state/rust/example.rs",
   "rustSample": "empty_state.rs",
-  "tsxExample": "playground/EmptyState.tsx",
+  "tsxExample": "examples/empty-state/App.tsx",
   "copy": {
     "en": {
       "description": "Explain why a list or search is empty and offer a next step. Add a description, a decorative icon or actions as needed. The compact layout reduces spacing and stacks the actions. Clear filters switches the example to a compact state with Chinese copy.",

@@ -282,3 +282,33 @@ pub fn ResizeHandle(props: ResizeHandleProps, cx: Scope<ResizeHandleEvent>) -> i
         })
         .on_responder_terminate(move |_: &ResponderEvent| drag.set(None))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::SizeRange;
+
+    #[test]
+    fn clamps_current_size_to_bounds() {
+        assert_eq!(SizeRange::new(80., 200., 50.).current, 80.);
+        assert_eq!(SizeRange::new(80., 200., 120.).current, 120.);
+        assert_eq!(SizeRange::new(80., 200., 250.).current, 200.);
+    }
+
+    #[test]
+    fn normalizes_invalid_sizes() {
+        let bounds = SizeRange::new(-10., 100., 25.);
+        assert_eq!((bounds.min, bounds.max, bounds.current), (0., 100., 25.));
+
+        let reversed = SizeRange::new(80., 40., 100.);
+        assert_eq!(
+            (reversed.min, reversed.max, reversed.current),
+            (80., 80., 80.)
+        );
+
+        let non_finite = SizeRange::new(f32::NAN, f32::INFINITY, f32::NEG_INFINITY);
+        assert_eq!(
+            (non_finite.min, non_finite.max, non_finite.current),
+            (0., 0., 0.)
+        );
+    }
+}

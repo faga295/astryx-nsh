@@ -32,7 +32,7 @@ export const copy = {
     install:
       "Install Git, rustup, Xcode Command Line Tools, Homebrew LLVM, Bun and Python 3. From the repository root, build the pinned NSH CLI and the static site.",
     after:
-      "Open http://127.0.0.1:4173. To run the same Button example in a macOS window:",
+      "Open http://127.0.0.1:4173. To run the same Button example in a native window:",
     import:
       "In a separate NSH app, run the pinned CLI from the app directory. Replace the paths with the absolute paths to this checkout.",
     themeHelp:
@@ -71,7 +71,7 @@ export const copy = {
     install:
       "先安装 Git、rustup、Xcode 命令行工具、Homebrew LLVM、Bun 和 Python 3。在仓库根目录构建锁定版本的 NSH CLI 和静态站点。",
     after:
-      "打开 http://127.0.0.1:4173。在 macOS 原生窗口运行相同的 Button 示例：",
+      "打开 http://127.0.0.1:4173。在原生窗口运行相同的 Button 示例：",
     import:
       "从另一个 NSH 应用的目录运行以下命令，用本 checkout 的绝对路径替换示例路径。",
     themeHelp:

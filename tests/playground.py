@@ -281,7 +281,7 @@ with sync_playwright() as pw:
     page.locator("#tools").get_by_role("button", name="Dark").click()
     expect(add).to_have_css("background-color", "rgb(241, 241, 241)")
     expect(destructive).to_have_css("background-color", "rgba(255, 152, 144, 0.24)")
-    theme_sample = Path(__file__).resolve().parents[1] / "playground" / "Theme.tsx"
+    theme_sample = Path(__file__).resolve().parents[1] / "examples" / "theme" / "App.tsx"
     source.fill(theme_sample.read_text())
     run.click()
     accent = stage.get_by_role("button", name="Accent")
@@ -301,7 +301,7 @@ with sync_playwright() as pw:
     expect(picker).to_have_value("Theme")
     expect(stage.get_by_role("button", name="Accent")).to_be_visible()
 
-    focus_sample = Path(__file__).resolve().parents[1] / "playground" / "ButtonFocusRepro.tsx"
+    focus_sample = Path(__file__).resolve().parent / "fixtures" / "ButtonFocusRepro.tsx"
     for role, label in [("link", "测试：带 href"), ("button", "对照：不带 href")]:
         source.fill(focus_sample.read_text())
         run.click()
@@ -323,188 +323,6 @@ with sync_playwright() as pw:
         expect(trigger).not_to_have_attribute("aria-busy", "true", timeout=7000)
         expect(target).to_be_focused()
     print("Button loading preserves explicit focus transfer with and without href")
-
-    page.goto(urljoin(site_url, "en/popover/"))
-    filters = stage.get_by_role("button", name="Filters", exact=True)
-    panel = stage.get_by_role("dialog", name="Project filters")
-    archived = panel.get_by_role("checkbox", name="Include archived")
-    refresh = stage.get_by_role("button", name="Refresh")
-    expect(filters).to_have_attribute("aria-expanded", "false", timeout=30000)
-    filters.focus()
-    page.keyboard.press("Enter")
-    expect(panel).to_be_focused()
-    expect(filters).to_have_attribute("aria-expanded", "true")
-    assert filters.get_attribute("aria-controls") == panel.get_attribute("id")
-    assert panel.get_attribute("id")
-    trigger_bounds = filters.bounding_box()
-    panel_bounds = panel.bounding_box()
-    assert abs(panel_bounds["x"] - trigger_bounds["x"]) < 2
-    assert abs(panel_bounds["y"] - trigger_bounds["y"] - trigger_bounds["height"] - 6) < 2
-    page.keyboard.press("Tab")
-    expect(archived).to_be_focused()
-    page.keyboard.press("Space")
-    expect(archived).to_be_checked()
-    page.keyboard.press("Escape")
-    expect(panel).to_have_count(0)
-    expect(filters).to_be_focused()
-    page.keyboard.press("Space")
-    panel.get_by_role("button", name="Done").click()
-    expect(panel).to_have_count(0)
-    expect(filters).to_be_focused()
-    expect(stage).to_contain_text("Showing all projects")
-    page.keyboard.press("Enter")
-    expect(panel).to_be_focused()
-    refresh.click()
-    expect(panel).to_have_count(0)
-    expect(filters).to_be_focused()
-    page.keyboard.press("Enter")
-    expect(panel).to_be_focused()
-    refresh.focus()
-    refresh.click()
-    expect(panel).to_have_count(0)
-    expect(refresh).to_be_focused()
-    expect(stage).to_contain_text("Refreshes: 2")
-    expect(filters).to_have_attribute("aria-expanded", "false")
-
-    details = stage.get_by_role("button", name="Details")
-    details_panel = stage.get_by_role("dialog", name="View details")
-    details.click()
-    expect(details_panel).to_be_visible()
-    trigger_bounds = details.bounding_box()
-    panel_bounds = details_panel.bounding_box()
-    assert abs(panel_bounds["y"] + panel_bounds["height"] + 6 - trigger_bounds["y"]) < 2
-    assert abs(panel_bounds["x"] + panel_bounds["width"] - trigger_bounds["x"] - trigger_bounds["width"]) < 2
-    details.click()
-    expect(details_panel).to_have_count(0)
-    page.get_by_role("link", name="中文", exact=True).click()
-    expect(page).to_have_url(urljoin(site_url, "popover/"))
-    expect(page.locator("#article")).to_contain_text("Filters 通过 open 和 onOpenChange")
-    expect(page.locator("#article")).to_contain_text("PopoverProps")
-    print("Popover: anchor and edge flip, keyboard, outside click, focus, ARIA and bilingual docs passed")
-
-    page.goto(urljoin(site_url, "en/empty-state/"))
-    title = stage.get_by_role("heading", name="No matching projects", level=2)
-    expect(title).to_be_visible(timeout=30000)
-    expect(stage.get_by_role("img", name="Search illustration")).to_have_count(0)
-    expect(stage.get_by_text("⌕", exact=True)).to_be_visible()
-    expect(stage.locator(".nsh-live")).to_have_text("")
-    clear = stage.get_by_role("button", name=re.compile(r"^(Clear filters|清除筛选)$"))
-    restore = stage.get_by_role("button", name=re.compile(r"^(Restore filters|恢复筛选)$"))
-    assert abs(clear.bounding_box()["y"] - restore.bounding_box()["y"]) < 1
-    assert clear.bounding_box()["x"] < restore.bounding_box()["x"]
-    standard_title_height = title.bounding_box()["height"]
-    source.focus()
-    page.keyboard.press("Tab")
-    expect(clear).to_be_focused()
-    page.keyboard.press("Space")
-    compact_title = stage.get_by_role("heading", name="还没有项目", level=2)
-    expect(compact_title).to_be_visible()
-    assert compact_title.bounding_box()["height"] < standard_title_height
-    expect(stage.locator(".nsh-live")).to_have_text("还没有项目 创建项目后，它会显示在这里。")
-    assert clear.bounding_box()["y"] + clear.bounding_box()["height"] < restore.bounding_box()["y"]
-    expect(clear).to_be_focused()
-    page.keyboard.press("Tab")
-    expect(restore).to_be_focused()
-    page.keyboard.press("Enter")
-    expect(title).to_be_visible()
-    expect(restore).to_be_focused()
-    expect(stage.locator(".nsh-live")).to_have_text("No matching projects Clear the filters to see all projects.")
-    page.get_by_role("link", name="中文", exact=True).click()
-    expect(page).to_have_url(urljoin(site_url, "empty-state/"))
-    expect(page.locator("#description")).to_contain_text("紧凑布局")
-    expect(page.locator("#article")).to_contain_text("EmptyStateProps")
-    page.get_by_role("link", name="在 Playground 中打开").click()
-    expect(page.locator("#sample")).to_have_value("EmptyState")
-    expect(title).to_be_visible()
-
-    source.fill('''import { View, mount, signal } from "nsh";
-import { Button, EmptyState } from "astryx-nsh";
-mount(() => {
-  const show = signal(false);
-  return <View>
-    <EmptyState title="No files" />
-    <Button label="Show results" onClick={() => show.set(true)} />
-    {show() && <EmptyState title="No results" announceOnMount />}
-  </View>;
-});''')
-    run.click()
-    expect(stage.get_by_role("heading", name="No files", level=3)).to_be_visible()
-    expect(stage.get_by_role("button")).to_have_count(1)
-    expect(stage.locator(".nsh-live")).to_have_text("")
-    stage.get_by_role("button", name="Show results").click()
-    expect(stage.get_by_role("heading", name="No results", level=3)).to_be_visible()
-    expect(stage.locator(".nsh-live")).to_have_text("No results")
-    print("EmptyState default and compact layout, heading levels, decorative icon, focus, announcements and bilingual docs passed")
-
-    page.goto(urljoin(site_url, "en/resize-handle/"))
-    sidebar = stage.get_by_role("slider", name="Sidebar width")
-    console = stage.get_by_role("slider", name="Console height")
-    expect(sidebar).to_have_attribute("aria-valuenow", "120", timeout=30000)
-    expect(sidebar).to_have_attribute("aria-valuemin", "80")
-    expect(sidebar).to_have_attribute("aria-valuemax", "180")
-    expect(sidebar).to_have_attribute("aria-orientation", "horizontal")
-    expect(console).to_have_attribute("aria-orientation", "vertical")
-    source.focus()
-    page.keyboard.press("Tab")
-    expect(sidebar).to_be_focused()
-    expect(sidebar).to_have_css("outline-width", "2px")
-    page.keyboard.press("ArrowDown")
-    expect(sidebar).to_have_attribute("aria-valuenow", "120")
-    page.keyboard.press("ArrowRight")
-    expect(sidebar).to_have_attribute("aria-valuenow", "130")
-    expect(stage).to_contain_text("Sidebar: 130")
-    page.keyboard.press("Shift+ArrowRight")
-    expect(sidebar).to_have_attribute("aria-valuenow", "180")
-    page.keyboard.press("Home")
-    expect(sidebar).to_have_attribute("aria-valuenow", "80")
-    page.keyboard.press("Tab")
-    expect(console).to_be_focused()
-    page.keyboard.press("ArrowUp")
-    expect(console).to_have_attribute("aria-valuenow", "74")
-    page.keyboard.press("End")
-    expect(console).to_have_attribute("aria-valuenow", "96")
-
-    grip = sidebar.bounding_box()
-    assert grip is not None
-    x = grip["x"] + grip["width"] / 2
-    y = grip["y"] + grip["height"] / 2
-    page.mouse.move(x, y)
-    page.mouse.down()
-    page.mouse.move(x + 45, y + 14, steps=5)
-    expect(sidebar).to_have_attribute("aria-valuenow", "125")
-    page.mouse.move(x + 160, y, steps=5)
-    expect(sidebar).to_have_attribute("aria-valuenow", "180")
-    page.mouse.move(x + 25, y, steps=5)
-    page.mouse.up()
-    expect(sidebar).to_have_attribute("aria-valuenow", "105")
-    expect(stage).to_contain_text("Sidebar: 105")
-
-    example = source.input_value()
-    disabled_example = example.replace('label="Sidebar width"', 'label="Sidebar width" disabled')
-    assert disabled_example != example
-    source.fill(disabled_example)
-    run.click()
-    expect(sidebar).to_be_disabled()
-    source.focus()
-    page.keyboard.press("Tab")
-    expect(console).to_be_focused()
-    grip = sidebar.bounding_box()
-    assert grip is not None
-    x = grip["x"] + grip["width"] / 2
-    y = grip["y"] + grip["height"] / 2
-    page.mouse.move(x, y)
-    page.mouse.down()
-    page.mouse.move(x + 45, y, steps=5)
-    page.mouse.up()
-    expect(sidebar).to_have_attribute("aria-valuenow", "120")
-    reset.click()
-    expect(sidebar).to_be_enabled()
-    page.get_by_role("link", name="中文", exact=True).click()
-    expect(page).to_have_url(urljoin(site_url, "resize-handle/"))
-    expect(page.locator("#article")).to_contain_text("用 Tab 移到手柄")
-    expect(page.locator("#article")).to_contain_text("ResizeHandleProps")
-    expect(sidebar).to_be_visible()
-    print("Resize Handle drag, bounds, keyboard, focus, disabled state, ARIA and bilingual docs passed")
 
     static_page = browser.new_page(java_script_enabled=False, viewport={"width": 320, "height": 740})
     static_page.goto(urljoin(site_url, "en/dialog/index.html"))

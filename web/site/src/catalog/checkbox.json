@@ -1,9 +1,9 @@
 {
   "id": "Checkbox",
   "slug": "checkbox/",
-  "rustExample": "examples/settings/src/checkbox.rs",
+  "rustExample": "examples/checkbox/rust/example.rs",
   "rustSample": "checkbox.rs",
-  "tsxExample": "playground/Checkbox.tsx",
+  "tsxExample": "examples/checkbox/App.tsx",
   "copy": {
     "en": {
       "description": "A controlled choice. Write the checked value from onChange back to your signal.",
