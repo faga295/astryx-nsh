@@ -6,7 +6,7 @@ function App() {
   const boldTotal = signal(false);
   return (
     <View class="flex-1 gap-3 p-6">
-      <Text content="Workspace activity" type="display-3" />
+      <Text as="h2" type="display-3">Workspace activity</Text>
       <Text content="Session summary" type="supporting" />
       <Button
         label={expanded() ? "Show fewer lines" : "Show all lines"}
@@ -26,6 +26,20 @@ function App() {
         weight={boldTotal() ? "bold" : "normal"}
         hasTabularNumbers
       />
+      <View class="w-[240px]">
+        <Text testID="inline">Inline</Text>
+        <Text testID="block" display="block">Block</Text>
+        <Text testID="rich" type="supporting">
+          {"Nested "}
+          <Text type="inherit" testID="rich-emphasis" weight="bold">emphasis</Text>
+        </Text>
+        <Text testID="capsize" maxLines={2} hasCapsize hasTruncateTooltip={false}>
+          {"First line\nSecond line\nThird line"}
+        </Text>
+        <Text testID="two-lines" maxLines={2} hasTruncateTooltip={false}>
+          {"First line\nSecond line\nThird line"}
+        </Text>
+      </View>
     </View>
   );
 }

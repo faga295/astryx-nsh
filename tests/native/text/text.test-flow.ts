@@ -32,3 +32,13 @@ export async function verifyTypography(app: App) {
   await app.press("Toggle bold total");
   expect(app.spanStyle("text:12 / 24").fontWeight).toBe(700);
 }
+
+export async function verifyComposition(app: App) {
+  expect(app.layout("id:inline")?.width ?? 0).toBeLessThan(240);
+  expect(app.layout("id:block")?.width).toBe(240);
+  expect(app.texts()).toContain("Nested emphasis");
+  expect(app.spanStyle("id:rich-emphasis").fontWeight).toBe(700);
+  expect(app.layout("id:capsize")?.height ?? 0).toBeGreaterThan(
+    app.layout("id:two-lines")?.height ?? 0,
+  );
+}

@@ -1,4 +1,4 @@
-use astryx_nsh::{TextType, TextWeight, button, text};
+use astryx_nsh::{TextAs, TextDisplay, TextTruncateTooltip, TextType, TextWeight, button, text};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
@@ -6,7 +6,7 @@ pub fn scene() -> impl IntoElement {
     let bold_total = signal(false);
     view()
         .gap(px(12.0))
-        .child(text("Workspace activity").text_type(TextType::Display3))
+        .child(text("Workspace activity").text_as(TextAs::H2).text_type(TextType::Display3))
         .child(text("Session summary").text_type(TextType::Supporting))
         .child(
             button(move || {
@@ -40,5 +40,21 @@ pub fn scene() -> impl IntoElement {
                     })
                 })
                 .has_tabular_numbers(true),
+        )
+        .child(
+            view().w(px(240.0))
+                .child(text("Inline").test_id("inline"))
+                .child(text("Block").display(TextDisplay::Block).test_id("block"))
+                .child(
+                    text("Nested ").text_type(TextType::Supporting).test_id("rich")
+                        .child(text("emphasis").text_type(TextType::Inherit)
+                            .weight(Some(TextWeight::Bold)).test_id("rich-emphasis")),
+                )
+                .child(text("First line\nSecond line\nThird line")
+                    .max_lines(2_u32).has_capsize(true)
+                    .has_truncate_tooltip(TextTruncateTooltip::Disabled).test_id("capsize"))
+                .child(text("First line\nSecond line\nThird line")
+                    .max_lines(2_u32)
+                    .has_truncate_tooltip(TextTruncateTooltip::Disabled).test_id("two-lines")),
         )
 }

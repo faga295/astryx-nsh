@@ -19,7 +19,8 @@ pub use components::scrollable_area::{
     ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaRole,
 };
 pub use components::text::{
-    Text, TextColor, TextElement, TextJustify, TextProps, TextSize, TextType, TextWeight,
+    Text, TextAs, TextColor, TextDisplay, TextElement, TextJustify, TextProps, TextSize,
+    TextTruncateTooltip, TextType, TextWeight, TextWrap,
 };
 use nsh_core::{element::IntoProp, prelude::*};
 
