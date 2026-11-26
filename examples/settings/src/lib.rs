@@ -1,0 +1,42 @@
+mod button;
+mod checkbox;
+mod dialog;
+
+use nsh_core::{element::desktop::window, prelude::*};
+
+/// A local Rust screen that consumes the public Astryx constructors.
+#[component]
+pub fn Settings() -> impl IntoElement {
+    window()
+        .id("main")
+        .title("Astryx Settings")
+        .content(settings_screen)
+}
+
+fn settings_screen() -> impl IntoElement {
+    let open = signal(false);
+    let draft = signal(false);
+    let saved = signal(false);
+    view()
+        .flex_1()
+        .gap(px(16.))
+        .p(px(24.))
+        .child(astryx_nsh::button("Settings").on_click(move || {
+            draft.set(saved.get());
+            open.set(true);
+        }))
+        .child(text(move || {
+            if saved.get() {
+                "Notifications on"
+            } else {
+                "Notifications off"
+            }
+        }))
+        .child(dialog::preferences(open, draft, saved))
+        .child(button::counter())
+}
+
+#[native_module("astryx-settings")]
+fn native(registry: &mut Registry) {
+    registry.register::<Settings>();
+}

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if ! command -v bun >/dev/null; then
+  echo "Install Bun to build the documentation site." >&2
+  exit 1
+fi
+(cd web/site && bun install --frozen-lockfile)
+
+if [[ "$(uname -s)" == Darwin ]]; then
+  llvm="$(brew --prefix llvm)"
+  export CC_wasm32_unknown_unknown="${CC_wasm32_unknown_unknown:-$llvm/bin/clang}"
+  export AR_wasm32_unknown_unknown="${AR_wasm32_unknown_unknown:-$llvm/bin/llvm-ar}"
+fi
+cargo build --locked --target wasm32-unknown-unknown --profile web -p astryx-playground
+runtime=.local/nsh/crates/nsh-platform-web/web
+export ASTRYX_SITE_PUBLIC_DIR
+ASTRYX_SITE_PUBLIC_DIR="$(mktemp -d "$PWD/.local/site-public.XXXXXX")"
+trap 'rm -rf -- "$ASTRYX_SITE_PUBLIC_DIR"' EXIT
+public="$ASTRYX_SITE_PUBLIC_DIR"
+mkdir -p "$public/runtime/browser" "$public/samples"
+cp target/wasm32-unknown-unknown/web/astryx_playground.wasm "$public/runtime/playground.wasm"
+cp "$runtime/nsh.js" "$public/runtime/"
+cp "$runtime"/browser/*.js "$runtime"/browser/LICENSES.txt "$public/runtime/browser/"
+# TextView loads its syntax grammar on demand, relative to nsh.js.
+cargo metadata --locked --format-version=1 |
+  python3 -c 'import json, pathlib, shutil, sys
+package = next(p for p in json.load(sys.stdin)["packages"] if p["name"] == "two-face")
+grammar = pathlib.Path(package["manifest_path"]).parent / "generated/syntaxes-fancy-newlines.bin"
+shutil.copyfile(grammar, sys.argv[1])' "$public/runtime/nsh-syntaxes.bin"
+cp .local/nsh/LICENSE-APACHE "$public/runtime/"
+cp assets/icon.svg "$public/"
+cp playground/*.tsx playground/theme.json "$public/samples/"
+cp examples/settings/src/{button,checkbox,dialog}.rs "$public/samples/"
+cargo run --quiet --locked --example declarations > "$public/samples/api.d.ts"
+(cd web/site && bun run build)

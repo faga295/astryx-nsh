@@ -1,0 +1,96 @@
+---
+import type { GetStaticPaths } from "astro";
+import AppearanceToggle from "../components/AppearanceToggle";
+import Documentation from "../components/Documentation.astro";
+import Playground from "../components/Playground.astro";
+import { copy } from "../lib/copy";
+import { componentPage, components, guides, locales, pagePath, pages, type Locale, type Page } from "../lib/navigation";
+import "../styles/site.css";
+
+export const getStaticPaths = (() =>
+  locales.flatMap((locale) =>
+    pages.map((page) => ({
+      params: { page: pagePath(locale, page).slice(0, -1) || undefined },
+      props: { locale, page },
+    })),
+  )) satisfies GetStaticPaths;
+
+interface Props {
+  locale: Locale;
+  page: Page;
+}
+
+const { locale, page } = Astro.props;
+const t = copy[locale];
+const component = componentPage(page);
+const language = locale === "en" ? "zh" : "en";
+const path = pagePath(locale, page);
+const siteRoot = "../".repeat(path.split("/").length - 1) || "./";
+const title = component ?? t[page];
+const description = component ? t[component][0] :
+  page === "theme" ? t.themeIntro : page === "playground" ? t.playgroundIntro : t.installIntro;
+const navigation = [
+  { heading: t.guide, entries: guides },
+  { heading: t.components, entries: components },
+];
+---
+
+<!doctype html>
+<html lang={locale === "en" ? "en" : "zh-CN"} data-locale={locale} data-page={page}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <base href={siteRoot} />
+    <title>{title} · Astryx NSH</title>
+    <link rel="icon" href="icon.svg" />
+    <script is:inline>
+      try {
+        if (localStorage.getItem("appearance") === "dark") {
+          document.documentElement.dataset.mode = "dark";
+        }
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <header class="flex items-center justify-between">
+      <a class="brand flex items-center gap-[8px]" href={pagePath(locale, "Button") || "./"}>
+        <img src="icon.svg" alt="" />Astryx <b>NSH</b>
+      </a>
+      <nav id="tools" class="flex items-center gap-[8px]">
+        <a id="language" href={pagePath(language, page) || "./"} lang={language === "en" ? "en" : "zh-CN"}>
+          {locale === "en" ? "中文" : "English"}
+        </a>
+        <AppearanceToggle client:load darkLabel={t.dark} lightLabel={t.light} />
+      </nav>
+    </header>
+    <div class="layout">
+      <aside>
+        <nav id="nav" aria-label={t.navigation}>
+          {navigation.map(({ heading, entries }) => (
+            <>
+              <h2>{heading}</h2>
+              {entries.map((entry) => (
+                <a href={pagePath(locale, entry) || "./"} aria-current={entry === page ? "page" : undefined}>
+                  {componentPage(entry) ?? t[entry]}
+                </a>
+              ))}
+            </>
+          ))}
+        </nav>
+      </aside>
+      <main>
+        <p id="section">{component ? t.components : t.guide}</p>
+        <h1>{title}</h1>
+        <p id="description">{description}</p>
+        {(component || page === "playground") && <Playground locale={locale} page={component ?? "playground"} />}
+        <Documentation locale={locale} page={page} />
+      </main>
+    </div>
+  </body>
+</html>
+
+<script>
+  import { redirectLegacyLink } from "../lib/legacy-links";
+  import { initPlayground } from "../lib/playground";
+  if (!redirectLegacyLink()) void initPlayground();
+</script>

@@ -1,0 +1,31 @@
+[package]
+name = "astryx-nsh"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Astryx Neutral controls for Native Shell"
+
+[workspace]
+members = ["web/runtime", "examples/settings"]
+exclude = [".local/nsh"]
+resolver = "3"
+
+[dependencies]
+nsh-core = "=0.6.0"
+nsh-base = { version = "=0.6.0", default-features = false }
+
+[profile.dev]
+debug = 0
+
+[profile.web]
+inherits = "release"
+opt-level = "s"
+strip = true
+
+[patch.crates-io]
+nsh-core = { path = ".local/nsh/crates/nsh-core" }
+nsh-base = { path = ".local/nsh/crates/nsh-base" }
+nsh-platform-web = { path = ".local/nsh/crates/nsh-platform-web" }
+
+[dev-dependencies]
+nsh-core = { version = "=0.6.0", features = ["declarations"] }

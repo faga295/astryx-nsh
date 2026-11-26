@@ -1,0 +1,50 @@
+---
+import { copy } from "../lib/copy";
+import { componentPage, pagePath, type Locale, type Page } from "../lib/navigation";
+import { readComponentApi, readSample } from "../lib/sources";
+
+interface Props {
+  locale: Locale;
+  page: Page;
+}
+
+const { locale, page } = Astro.props;
+const t = copy[locale];
+const component = componentPage(page);
+const playground = pagePath(locale, "playground");
+---
+
+<div id="article">
+  {component && (
+    <>
+      <a class="action" href={playground + "?sample=" + component}>{t.edit}</a>
+      <h2>{t.keys}</h2>
+      <p>{t[component][1]}</p>
+      <h2>{t.example}</h2>
+      <pre>{readSample(component.toLowerCase() + ".rs").trim()}</pre>
+      <h2>{t.api}</h2>
+      <pre>{readComponentApi(component)}</pre>
+      <a href="samples/api.d.ts">astryx-nsh.d.ts</a>
+    </>
+  )}
+  {page === "theme" && (
+    <>
+      <p>{t.themeHelp}</p>
+      <pre>{readSample("theme.json").trim()}</pre>
+      <p>{t.tokenHelp}</p>
+      <a class="action" href={playground + "?sample=Theme"}>{t.edit}</a>
+    </>
+  )}
+  {page === "home" && (
+    <>
+      <p>{t.install}</p>
+      <pre>{"./scripts/setup\n./scripts/site\npython3 -m http.server 4173 --bind 127.0.0.1 --directory dist"}</pre>
+      <p>{t.after}</p>
+      <pre>{"./scripts/nsh run playground/Button.tsx --target macos"}</pre>
+      <p>{t.import}</p>
+      <pre>{"/path/to/astryx-nsh/scripts/nsh add --path /path/to/astryx-nsh"}</pre>
+      <h2>{t.deploy}</h2>
+      <p>{t.deployHelp}</p>
+    </>
+  )}
+</div>
