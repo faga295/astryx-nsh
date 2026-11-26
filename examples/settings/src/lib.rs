@@ -3,6 +3,7 @@ mod checkbox;
 mod dialog;
 mod empty_state;
 mod popover;
+mod resize_handle;
 mod scrollable_area;
 
 pub use empty_state::EmptyStateExample;
@@ -14,7 +15,7 @@ pub fn Settings() -> impl IntoElement {
     window()
         .id("main")
         .title("Astryx Settings")
-        .default_size(size(px(480.), px(640.)))
+        .default_size(size(px(480.), px(888.)))
         .content(settings_screen)
 }
 
@@ -40,6 +41,7 @@ fn settings_screen() -> impl IntoElement {
         .child(dialog::preferences(open, draft, saved))
         .child(button::counter())
         .child(scrollable_area::example())
+        .child(resize_handle::split_panes())
         .child(popover::project_filters())
 }
 

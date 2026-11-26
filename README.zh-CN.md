@@ -41,6 +41,8 @@ astryx-nsh = { path = "/path/to/astryx-nsh" }
 
 完整用法见 [TSX 示例](playground)和 [Rust 示例应用](examples/settings)。
 
+运行 `./scripts/nsh run playground/ResizeHandle.tsx --target macos`，用鼠标或键盘调整侧栏宽度和控制台高度。本地 [Resize Handle 文档](http://127.0.0.1:4173/resize-handle/)包含 Rust 和 TSX 用法。
+
 ## Roadmap
 
 计划、优先级和实现进展统一在 [Roadmap issue](https://github.com/faga295/astryx-nsh/issues/1) 中跟踪。

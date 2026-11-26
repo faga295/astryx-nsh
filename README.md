@@ -41,6 +41,8 @@ astryx-nsh = { path = "/path/to/astryx-nsh" }
 
 See the [TSX examples](playground) and [Rust example application](examples/settings) for complete working projects.
 
+Run `./scripts/nsh run playground/ResizeHandle.tsx --target macos` to resize a sidebar and console with the pointer or keyboard. The local [Resize Handle guide](http://127.0.0.1:4173/en/resize-handle/) shows the Rust and TSX APIs.
+
 ## Roadmap
 
 Follow the [Roadmap issue](https://github.com/faga295/astryx-nsh/issues/1) for planned work, priorities and implementation progress.

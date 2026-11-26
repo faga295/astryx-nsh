@@ -1,0 +1,17 @@
+{
+  "id": "ResizeHandle",
+  "slug": "resize-handle/",
+  "rustExample": "examples/settings/src/resize_handle.rs",
+  "rustSample": "resize_handle.rs",
+  "tsxExample": "playground/ResizeHandle.tsx",
+  "copy": {
+    "en": {
+      "description": "Drag the grip to resize the sidebar or console. The app applies the size from onResize to the pane and passes it back as size. Use axis=vertical for up and down, and isReversed for a pane after the grip.",
+      "keyboard": "Tab to a grip. The arrows along its axis move it by 10 points, or 50 with Shift. Home and End move to the minimum and maximum. A disabled grip is skipped by Tab. Assistive technologies receive the pane name and size range through NSH’s adjustable role."
+    },
+    "zh": {
+      "description": "拖动手柄可调整侧栏宽度或控制台高度。应用把 onResize 提供的值应用到面板，再作为 size 传回。上下拖动时设为 axis=vertical。面板在手柄后方时使用 isReversed。",
+      "keyboard": "用 Tab 移到手柄。沿拖动轴的方向键每次移动 10 点，按住 Shift 时移动 50 点。Home 和 End 分别跳到最小值和最大值。Tab 跳过禁用的手柄。辅助技术通过 NSH 的 adjustable 角色获取面板名称和尺寸范围。"
+    }
+  }
+}

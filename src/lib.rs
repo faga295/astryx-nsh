@@ -9,6 +9,9 @@ pub use components::empty_state::{EmptyState, EmptyStateElement, EmptyStateProps
 pub use components::popover::{
     Popover, PopoverElement, PopoverEvent, PopoverProps, PopoverReason, popover,
 };
+pub use components::resize_handle::{
+    ResizeHandle, ResizeHandleElement, ResizeHandleEvent, ResizeHandleProps,
+};
 pub use components::scrollable_area::{
     ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaRole,
 };
@@ -34,6 +37,11 @@ pub fn empty_state<M>(title: impl IntoProp<SharedString, M>) -> EmptyStateElemen
     components::empty_state::empty_state().title(title)
 }
 
+/// A labeled resize grip. Set its size and bounds and apply each resize request.
+pub fn resize_handle<M>(label: impl IntoProp<SharedString, M>) -> ResizeHandleElement {
+    components::resize_handle::resize_handle().label(label)
+}
+
 /// A named viewport for native scrolling. Constrain it along its scroll axis.
 pub fn scrollable_area<M>(label: impl IntoProp<SharedString, M>) -> ScrollableAreaElement {
     components::scrollable_area::scrollable_area().label(label)
@@ -47,5 +55,6 @@ fn native(registry: &mut Registry) {
         .register::<Dialog>()
         .register::<EmptyState>()
         .register::<Popover>()
+        .register::<ResizeHandle>()
         .register::<ScrollableArea>();
 }
