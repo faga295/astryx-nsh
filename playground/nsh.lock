@@ -5,7 +5,10 @@
       "name": "astryx-nsh",
       "version": "0.1.0",
       "path": "..",
-      "module": "astryx-nsh"
+      "module": "astryx-nsh/native",
+      "exports": {
+        "astryx-nsh": "ts/index.tsx"
+      }
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import { Button, Checkbox, Dialog } from "astryx-nsh";
+import { Button, Checkbox, Dialog, DialogHeader } from "astryx-nsh";
 
 function App() {
   const open = signal(false);
@@ -18,9 +18,10 @@ function App() {
       <Button label="Settings" onClick={edit} />
       <Text>{saved() ? "Notifications on" : "Notifications off"}</Text>
       <Dialog
-        title="Preferences"
-        open={open()}
-        onDismiss={() => open.set(false)}
+        isOpen={open()}
+        padding={4}
+        onOpenChange={(isOpen) => open.set(isOpen)}
+        header={<DialogHeader title="Preferences" />}
       >
         <Checkbox
           label="Notifications"

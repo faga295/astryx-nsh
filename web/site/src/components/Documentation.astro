@@ -19,12 +19,12 @@ const playground = pagePath(locale, "playground");
     <>
       <a class="action" href={playground + "?sample=" + component}>{t.edit}</a>
       <h2>{t.keys}</h2>
-      <p>{t[component][1]}</p>
+      {(component === "Dialog" ? t.Dialog.slice(1) : [t[component][1]]).map((note) => <p>{note}</p>)}
       <h2>{t.example}</h2>
       <pre>{readSample(component.toLowerCase() + ".rs").trim()}</pre>
       <h2>{t.api}</h2>
       <pre>{readComponentApi(component)}</pre>
-      <a href="samples/api.d.ts">astryx-nsh.d.ts</a>
+      <a href={component === "Dialog" ? "samples/dialog-api.d.ts" : "samples/api.d.ts"}>astryx-nsh.d.ts</a>
     </>
   )}
   {page === "theme" && (

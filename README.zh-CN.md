@@ -53,7 +53,7 @@ python3 -m venv .local/qa
 
 ## 接入本地组件库
 
-从独立 TSX 应用的目录执行 `/path/to/astryx-nsh/scripts/nsh add --path /path/to/astryx-nsh`，再从 `"astryx-nsh"` 导入 Button、Checkbox 和 Dialog。每个 [TSX 示例](playground) 都可独立运行。使用同一 NSH checkout 的 Rust 应用，在 dependencies 中添加 `astryx-nsh = { path = "/path/to/astryx-nsh" }`。[Rust 设置页](examples/settings/src/lib.rs) 使用了三个公开构造器。
+从独立 TSX 应用的目录执行 `/path/to/astryx-nsh/scripts/nsh add --path /path/to/astryx-nsh`，再从 `"astryx-nsh"` 导入 Button、Checkbox、Dialog 和 DialogHeader。每个 [TSX 示例](playground) 都可独立运行。已有路径依赖可执行同一条 add 命令，刷新锁文件中的 TSX 导出。使用同一 NSH checkout 的 Rust 应用，在 dependencies 中添加 `astryx-nsh = { path = "/path/to/astryx-nsh" }`。[Rust 设置页](examples/settings/src/lib.rs) 使用了三个公开构造器。
 
 ## 主题与组件参考
 
@@ -73,4 +73,10 @@ python3 -m venv .local/qa
 
 Checkbox 的 `checked` 和 `indeterminate` 由应用控制。激活混合状态的复选框会请求 `checked: true`，应用接收后清除 `indeterminate`。紧凑尺寸在 TSX 里用 `size="sm"`，在 Rust 里用 `.size(CheckboxSize::Sm)`。
 
-Dialog 的标题保持在滚动区域上方。TSX 中设置 `dismissOnBackdrop={false}`，或在 Rust 中使用 `.dismiss_on_backdrop(false)`，可以在点击弹窗外部时保留弹窗。按 Escape 仍会发出关闭请求。
+用 TSX 的 `isOpen` 或 Rust 的 `.is_open(…)` 控制可见状态，并处理 `onOpenChange(false)` 或 `.on_open_change(…)`。默认 `info` 接受 Escape 和遮罩点击，`form` 接受 Escape，`required` 通过明确的按钮操作关闭。
+
+将 `DialogHeader` 放入 `header` 插槽后，标题保留在滚动正文上方。显式 `accessibilityLabel` 优先于标题。如果弹窗打开时标题栏可以被移除，请同步更新 `accessibilityLabel`。标准弹窗的首选宽度为 400 点，最大高度为可用区域的 75%。`padding={4}` 表示默认的 16 点，Rust 用 `.padding(DialogPadding::Four)`。`variant="fullscreen"` 填满宿主区域，`isInline` 将内容放在页面流中。
+
+通过 `startContent` 和 `endContent` 配置首尾操作。传入标题栏自己的 `onOpenChange` 就会显示关闭按钮。可用 `closeLabel` 传入本地化文案。主题键包括 `astryx-dialog-overlay`、`astryx-dialog-header`、`astryx-dialog-header-start-content`、`astryx-dialog-header-title-block`、`astryx-dialog-header-end-content`、`astryx-dialog-header-subtitle` 和 `astryx-dialog-header-close-icon`。
+
+需要命令式入口时，从 `"astryx-nsh"` 导入 `useImperativeDialog`，在页面里渲染 `dialog.element`。调用 `dialog.show(content, options?)` 打开或替换内容，调用 `dialog.hide()` 关闭，用 `dialog.isOpen` 读取状态。每次传入的选项会覆盖上一次对应的选项。受控写法见 [TSX 示例](playground/Dialog.tsx) 和 [Rust 示例](examples/settings/src/dialog.rs)。
