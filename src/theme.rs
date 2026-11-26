@@ -2,9 +2,11 @@
 use nsh_core::prelude::*;
 
 fn named(name: &str, light: u32, dark: u32) -> AdaptiveColor {
-    nsh_core::element::tokens()
-        .color(name)
-        .unwrap_or(AdaptiveColor::rgb(light, dark))
+    adaptive(name, AdaptiveColor::rgb(light, dark))
+}
+
+pub(crate) fn adaptive(name: &str, fallback: AdaptiveColor) -> AdaptiveColor {
+    nsh_core::element::tokens().color(name).unwrap_or(fallback)
 }
 
 pub fn accent() -> AdaptiveColor {

@@ -38,7 +38,7 @@ export const copy = {
     themeHelp:
       "The default is Astryx Neutral. Buttons use accent and on-accent as a pair. Checkbox uses them for its checked indicator. Dialog reads surface and text. Provide light and dark entries in the root theme, or use setTheme at runtime.",
     tokenHelp:
-      "Supported color keys include astryx-accent, astryx-on-accent, astryx-text, astryx-neutral, astryx-focus, astryx-border, astryx-surface, astryx-error and astryx-on-error. Buttons also read astryx-error-muted, astryx-on-error-muted, astryx-overlay-hover and astryx-overlay-pressed.",
+      "Supported color keys include astryx-accent, astryx-on-accent, astryx-text, astryx-neutral, astryx-focus, astryx-border, astryx-surface, astryx-error and astryx-on-error. Buttons also read astryx-error-muted, astryx-on-error-muted, astryx-overlay-hover and astryx-overlay-pressed. Banner reads astryx-{status}-muted and astryx-on-{status}-muted for info, warning, error and success.",
     Button: [
       "Choose from four variants and three sizes. Pass icon or endContent to add decorative content, or set isIconOnly for a square icon button. The label still names the control for screen readers.",
       "Press Space or Return to run onClick. Save demonstrates caller-controlled isLoading, which keeps focus and prevents repeat activations. isDisabled skips the button during Tab navigation.",
@@ -54,6 +54,12 @@ export const copy = {
       "Open settings, change the option and save. Escape discards the draft.",
       "Tab stays in the open dialog. Escape or Save returns focus to Settings.",
       "Long content scrolls below the title. Set dismissOnBackdrop to false to keep the dialog open when someone clicks outside. Escape still requests dismissal.",
+    ],
+    Banner: [
+      "Show a persistent notice with info, warning, error or success styling. Use a card in page content or a section for an edge-to-edge notice.",
+      "Tab to the action, disclosure or close button, then press Space or Return. The notice itself is skipped. When closing a notice, return focus to a control that remains on screen, as shown in onDismiss.",
+      "Add actions through endContent. Details start closed. Set defaultOpen to start open, handle onOpenChange to control open, or set collapsible to false to keep details visible.",
+      "Describe the status in the title. Enable urgent for an immediate alert covering only the title and description. Announce other async outcomes from the action that produced them.",
     ],
   },
   zh: {
@@ -93,7 +99,7 @@ export const copy = {
     themeHelp:
       "默认外观取自 Astryx Neutral。主按钮的背景和文字分别读取 accent 和 on-accent，Checkbox 的选中标记也读取这两个颜色。Dialog 读取 surface 和 text。可在根主题指定浅色和深色值，也可以调用 setTheme 实时切换。",
     tokenHelp:
-      "支持 astryx-accent、astryx-on-accent、astryx-text、astryx-neutral、astryx-focus、astryx-border、astryx-surface、astryx-error 和 astryx-on-error。Button 还读取 astryx-error-muted、astryx-on-error-muted、astryx-overlay-hover 和 astryx-overlay-pressed。",
+      "支持 astryx-accent、astryx-on-accent、astryx-text、astryx-neutral、astryx-focus、astryx-border、astryx-surface、astryx-error 和 astryx-on-error。Button 还读取 astryx-error-muted、astryx-on-error-muted、astryx-overlay-hover 和 astryx-overlay-pressed。Banner 按 info、warning、error 或 success 读取 astryx-{status}-muted 和 astryx-on-{status}-muted。",
     Button: [
       "提供四种变体和三档尺寸。用 icon 或 endContent 添加装饰内容，用 isIconOnly 显示方形纯图标按钮。读屏仍使用 label 中的名称。",
       "按空格或回车触发 onClick。Save 演示调用方控制的 isLoading，加载时保留焦点并阻止重复触发。Tab 会跳过 isDisabled 的按钮。",
@@ -109,6 +115,12 @@ export const copy = {
       "打开设置、更改选项并保存。按 Escape 可放弃本次修改。",
       "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。",
       "内容过长时可在标题下滚动。设置 dismissOnBackdrop 为 false 后，点击弹窗外部不会发出关闭请求，Escape 仍可请求关闭。",
+    ],
+    Banner: [
+      "持续展示信息、警告、错误或成功提示。页面内容内用 card，横跨整个区域时用 section。",
+      "用 Tab 移到操作、详情或关闭按钮，按空格或回车触发。提示文字不会占用 Tab 焦点。关闭后可在 onDismiss 中把焦点移回仍在页面上的控件。",
+      "用 endContent 添加操作。详情默认收起，可用 defaultOpen 设定初始展开状态。受控用法是在 onOpenChange 中更新 open。设置 collapsible 为 false 可常显详情。",
+      "在标题中写明状态。需要用户立即处理时开启 urgent，播报范围只包含标题和描述。其他异步结果由触发结果的操作负责播报。",
     ],
   },
 };

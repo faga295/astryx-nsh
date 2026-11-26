@@ -1,3 +1,4 @@
+mod banner;
 mod button;
 mod checkbox;
 mod dialog;
@@ -34,6 +35,7 @@ fn settings_screen() -> impl IntoElement {
         }))
         .child(dialog::preferences(open, draft, saved))
         .child(button::counter())
+        .child(banner::notice())
 }
 
 #[native_module("astryx-settings")]
