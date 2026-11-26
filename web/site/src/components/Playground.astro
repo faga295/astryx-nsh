@@ -1,11 +1,11 @@
 ---
 import { copy } from "../lib/copy";
-import { samples, type ComponentPage, type Locale } from "../lib/navigation";
+import { samples, type Locale } from "../lib/navigation";
 import { readSample } from "../lib/sources";
 
 interface Props {
   locale: Locale;
-  page: ComponentPage | "playground";
+  page: string;
 }
 
 const { locale, page } = Astro.props;
