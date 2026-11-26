@@ -1,0 +1,17 @@
+{
+  "id": "Dialog",
+  "slug": "dialog/",
+  "rustExample": "examples/settings/src/dialog.rs",
+  "rustSample": "dialog.rs",
+  "tsxExample": "playground/Dialog.tsx",
+  "copy": {
+    "en": {
+      "description": "Open settings, change the option and save. Escape discards the draft.",
+      "keyboard": "Tab stays in the open dialog. Escape or Save returns focus to Settings."
+    },
+    "zh": {
+      "description": "打开设置、更改选项并保存。按 Escape 可放弃本次修改。",
+      "keyboard": "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。"
+    }
+  }
+}

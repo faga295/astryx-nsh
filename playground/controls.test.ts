@@ -1,5 +1,28 @@
 import { expect, open, test } from "nsh/test";
 
+test("Scrollable Area takes keyboard focus only when content overflows", async () => {
+  const app = await open("./ScrollableArea.tsx");
+  const activity = "role:region[Workspace activity]";
+  const files = "role:group[Open files]";
+  expect(app.accessibility(activity)?.label).toBe("Workspace activity");
+  expect(app.accessibility(files)?.label).toBe("Open files");
+  expect(app.layout("text:Changes reviewed")?.clipped).toBe(true);
+  expect(app.layout("text:README.md")?.clipped).toBe(true);
+
+  await app.keyboard.press("tab");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("space");
+  expect(app.shows("Changes reviewed")).toBe(true);
+  await app.keyboard.press("shift+tab");
+  await app.keyboard.press("space");
+  expect(app.shows("Changes reviewed")).toBe(false);
+
+  await app.keyboard.press("tab");
+  await app.keyboard.press("shift+tab");
+  await app.keyboard.press("space");
+  expect(app.shows("Changes reviewed")).toBe(true);
+});
+
 test("Button receives pointer and keyboard input", async () => {
   const app = await open("./Button.tsx");
   await app.keyboard.press("tab");

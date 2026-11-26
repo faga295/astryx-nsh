@@ -39,26 +39,6 @@ export const copy = {
       "The default is Astryx Neutral. Buttons use accent and on-accent as a pair. Checkbox uses them for its checked indicator. Dialog reads surface and text. Provide light and dark entries in the root theme, or use setTheme at runtime.",
     tokenHelp:
       "Supported color keys include astryx-accent, astryx-on-accent, astryx-text, astryx-neutral, astryx-focus, astryx-border, astryx-surface, astryx-error and astryx-on-error. Buttons also read astryx-error-muted, astryx-on-error-muted, astryx-overlay-hover and astryx-overlay-pressed.",
-    Button: [
-      "Choose from four variants and three sizes. Pass icon or endContent to add decorative content, or set isIconOnly for a square icon button. The label still names the control for screen readers.",
-      "Press Space or Return to run onClick. Save demonstrates caller-controlled isLoading, which keeps focus and prevents repeat activations. isDisabled skips the button during Tab navigation.",
-      "Set isInterruptible when a running action can be restarted. The application still owns the request and loading state.",
-      "Set width to a number of points or a percentage. Focus a button with a truncated label to read it in a tooltip. Set href for link semantics and use onClick for in-app routing.",
-    ],
-    Checkbox: [
-      "A controlled choice. Write the checked value from onChange back to your signal.",
-      "Use indeterminate for a partial selection. Activating a mixed checkbox requests checked: true. Clear indeterminate when applying the change. Choose sm for a compact row or keep the default md.",
-      "Tab to the checkbox and press Space to toggle it.",
-    ],
-    Dialog: [
-      "Open settings, change the option and save. Escape discards the draft.",
-      "Tab stays in the open dialog. Escape or Save returns focus to Settings.",
-      "Long content scrolls below the title. Set dismissOnBackdrop to false to keep the dialog open when someone clicks outside. Escape still requests dismissal.",
-    ],
-    ResizeHandle: [
-      "Drag the grip to resize the sidebar or console. The app applies the size from onResize to the pane and passes it back as size. Use axis=vertical for up and down, and isReversed for a pane after the grip.",
-      "Tab to a grip. The arrows along its axis move it by 10 points, or 50 with Shift. Home and End move to the minimum and maximum. A disabled grip is skipped by Tab. Assistive technologies receive the pane name and size range through NSH’s adjustable role.",
-    ],
   },
   zh: {
     navigation: "文档导航",
@@ -98,25 +78,5 @@ export const copy = {
       "默认外观取自 Astryx Neutral。主按钮的背景和文字分别读取 accent 和 on-accent，Checkbox 的选中标记也读取这两个颜色。Dialog 读取 surface 和 text。可在根主题指定浅色和深色值，也可以调用 setTheme 实时切换。",
     tokenHelp:
       "支持 astryx-accent、astryx-on-accent、astryx-text、astryx-neutral、astryx-focus、astryx-border、astryx-surface、astryx-error 和 astryx-on-error。Button 还读取 astryx-error-muted、astryx-on-error-muted、astryx-overlay-hover 和 astryx-overlay-pressed。",
-    Button: [
-      "提供四种变体和三档尺寸。用 icon 或 endContent 添加装饰内容，用 isIconOnly 显示方形纯图标按钮。读屏仍使用 label 中的名称。",
-      "按空格或回车触发 onClick。Save 演示调用方控制的 isLoading，加载时保留焦点并阻止重复触发。Tab 会跳过 isDisabled 的按钮。",
-      "如果运行中的操作可以重新发起，设置 isInterruptible。请求和加载状态仍由应用管理。",
-      "width 可用点数或百分比。用键盘移到标签被截断的按钮上，可在提示里读到完整标签。设置 href 可获得链接语义，应用内路由可在 onClick 中处理。",
-    ],
-    Checkbox: [
-      "由应用控制选中状态。将 onChange 提供的 checked 值写回 signal 即可更新。",
-      "部分选中时设置 indeterminate。激活混合状态的复选框会请求 checked: true，应用接收后清除 indeterminate。紧凑行可用 sm，默认尺寸为 md。",
-      "用 Tab 移到复选框，按空格切换。",
-    ],
-    Dialog: [
-      "打开设置、更改选项并保存。按 Escape 可放弃本次修改。",
-      "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。",
-      "内容过长时可在标题下滚动。设置 dismissOnBackdrop 为 false 后，点击弹窗外部不会发出关闭请求，Escape 仍可请求关闭。",
-    ],
-    ResizeHandle: [
-      "拖动手柄可调整侧栏宽度或控制台高度。应用把 onResize 提供的值应用到面板，再作为 size 传回。上下拖动时设为 axis=vertical。面板在手柄后方时使用 isReversed。",
-      "用 Tab 移到手柄。沿拖动轴的方向键每次移动 10 点，按住 Shift 时移动 50 点。Home 和 End 分别跳到最小值和最大值。Tab 跳过禁用的手柄。辅助技术通过 NSH 的 adjustable 角色获取面板名称和尺寸范围。",
-    ],
   },
 };

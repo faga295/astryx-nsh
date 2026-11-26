@@ -1,0 +1,23 @@
+{
+  "id": "Popover",
+  "slug": "popover/",
+  "rustExample": "examples/settings/src/popover.rs",
+  "rustSample": "popover.rs",
+  "tsxExample": "playground/Popover.tsx",
+  "copy": {
+    "en": {
+      "description": "Show interactive content next to a button. The panel opens below the trigger, aligned to its start, and flips to fit when needed.",
+      "keyboard": "Press Space or Return on Filters. A named panel receives focus and Tab reaches its controls. Escape or Done restores keyboard focus when it was inside the panel. Clicking Refresh also closes the panel and activates Refresh on desktop.",
+      "notes": [
+        "Set open and handle onOpenChange to control visibility, as in Filters. Details keeps its own open state. Omit label when the content supplies its own popup role and focus behavior."
+      ]
+    },
+    "zh": {
+      "description": "在按钮旁展示可交互内容。面板默认在按钮下方，沿起始边对齐，空间不足时会翻转。",
+      "keyboard": "在 Filters 按空格或回车，有名称的面板会获得焦点，随后可用 Tab 进入面板内的控件。焦点在面板内时，按 Escape 或选择 Done 会恢复键盘焦点。在桌面端点击 Refresh 会关闭面板并执行刷新。",
+      "notes": [
+        "Filters 通过 open 和 onOpenChange 由应用控制，Details 由组件自行管理开关。如果内容自行提供弹层角色和焦点行为，可省略 label。"
+      ]
+    }
+  }
+}

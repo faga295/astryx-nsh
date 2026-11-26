@@ -5,8 +5,14 @@ pub mod theme;
 pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
+pub use components::popover::{
+    Popover, PopoverElement, PopoverEvent, PopoverProps, PopoverReason, popover,
+};
 pub use components::resize_handle::{
     ResizeHandle, ResizeHandleElement, ResizeHandleEvent, ResizeHandleProps,
+};
+pub use components::scrollable_area::{
+    ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaRole,
 };
 use nsh_core::{element::IntoProp, prelude::*};
 
@@ -30,11 +36,18 @@ pub fn resize_handle<M>(label: impl IntoProp<SharedString, M>) -> ResizeHandleEl
     components::resize_handle::resize_handle().label(label)
 }
 
+/// A named viewport for native scrolling. Constrain it along its scroll axis.
+pub fn scrollable_area<M>(label: impl IntoProp<SharedString, M>) -> ScrollableAreaElement {
+    components::scrollable_area::scrollable_area().label(label)
+}
+
 #[native_module("astryx-nsh")]
 fn native(registry: &mut Registry) {
     registry
         .register::<Button>()
         .register::<Checkbox>()
         .register::<Dialog>()
-        .register::<ResizeHandle>();
+        .register::<Popover>()
+        .register::<ResizeHandle>()
+        .register::<ScrollableArea>();
 }
