@@ -5,6 +5,9 @@ pub mod theme;
 pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
+pub use components::popover::{
+    Popover, PopoverElement, PopoverEvent, PopoverProps, PopoverReason, popover,
+};
 pub use components::scrollable_area::{
     ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaRole,
 };
@@ -36,5 +39,6 @@ fn native(registry: &mut Registry) {
         .register::<Button>()
         .register::<Checkbox>()
         .register::<Dialog>()
+        .register::<Popover>()
         .register::<ScrollableArea>();
 }

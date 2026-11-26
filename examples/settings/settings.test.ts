@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { verifyEdgeFlip, verifyPopover } from "../../tests/popover";
 
 test("the Rust screen saves settings and counts clicks", async () => {
   const app = await open(".");
@@ -30,4 +31,12 @@ test("the Rust Scrollable Area has the same labels and keyboard traversal", asyn
   await app.keyboard.press("shift+tab");
   await app.keyboard.press("space");
   expect(app.shows("Changes reviewed")).toBe(true);
+});
+
+test("Rust Popover anchors, dismisses and returns keyboard focus", async () => {
+  await verifyPopover(await open("."), 6);
+});
+
+test("Rust Popover flips above its bottom-edge trigger", async () => {
+  await verifyEdgeFlip(await open("."));
 });

@@ -55,6 +55,11 @@ export const copy = {
       "Tab stays in the open dialog. Escape or Save returns focus to Settings.",
       "Long content scrolls below the title. Set dismissOnBackdrop to false to keep the dialog open when someone clicks outside. Escape still requests dismissal.",
     ],
+    Popover: [
+      "Show interactive content next to a button. The panel opens below the trigger, aligned to its start, and flips to fit when needed.",
+      "Press Space or Return on Filters. A named panel receives focus and Tab reaches its controls. Escape or Done restores keyboard focus when it was inside the panel. Clicking Refresh also closes the panel and activates Refresh on desktop.",
+      "Set open and handle onOpenChange to control visibility, as in Filters. Details keeps its own open state. Omit label when the content supplies its own popup role and focus behavior.",
+    ],
     ScrollableArea: [
       "A named native viewport for content that exceeds its available space. Give it a bounded height for the default block axis or a bounded width for the inline axis. Padding moves with the content and is measured in points. Each viewport scrolls along one axis, with scrollbars and nested scroll behavior provided by NSH.",
       "Tab reaches the viewport when its content overflows. Use Up and Down for the block axis or Left and Right for the inline axis. If the content shrinks while the viewport has keyboard focus, it stays focused until you move on. Choose role=\"region\" for important landmarks and give every viewport a descriptive label.",
@@ -113,6 +118,11 @@ export const copy = {
       "打开设置、更改选项并保存。按 Escape 可放弃本次修改。",
       "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。",
       "内容过长时可在标题下滚动。设置 dismissOnBackdrop 为 false 后，点击弹窗外部不会发出关闭请求，Escape 仍可请求关闭。",
+    ],
+    Popover: [
+      "在按钮旁展示可交互内容。面板默认在按钮下方，沿起始边对齐，空间不足时会翻转。",
+      "在 Filters 按空格或回车，有名称的面板会获得焦点，随后可用 Tab 进入面板内的控件。焦点在面板内时，按 Escape 或选择 Done 会恢复键盘焦点。在桌面端点击 Refresh 会关闭面板并执行刷新。",
+      "Filters 通过 open 和 onOpenChange 由应用控制，Details 由组件自行管理开关。如果内容自行提供弹层角色和焦点行为，可省略 label。",
     ],
     ScrollableArea: [
       "为超出可用空间的内容提供带名称的原生滚动区域。默认沿纵向滚动，需要限定高度。设为 inline 时沿横向滚动，需要限定宽度。内边距以点为单位，随内容一起滚动。每个区域沿单轴滚动，滚动条和嵌套滚动行为由 NSH 提供。",

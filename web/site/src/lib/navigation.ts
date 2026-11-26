@@ -1,7 +1,7 @@
 export const locales = ["zh", "en"] as const;
 export type Locale = (typeof locales)[number];
 
-export const components = ["Button", "Checkbox", "Dialog", "ScrollableArea"] as const;
+export const components = ["Button", "Checkbox", "Dialog", "Popover", "ScrollableArea"] as const;
 export type ComponentPage = (typeof components)[number];
 
 export const guides = ["home", "theme", "playground"] as const;
@@ -15,6 +15,7 @@ export const slugs = {
   Button: "",
   Checkbox: "checkbox/",
   Dialog: "dialog/",
+  Popover: "popover/",
   ScrollableArea: "scrollable-area/",
   home: "installation/",
   theme: "theme/",
