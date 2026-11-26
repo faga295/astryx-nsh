@@ -22,7 +22,7 @@ const playground = pagePath(locale, "playground");
       <h2>{t.keys}</h2>
       <p>{t[component][1]}</p>
       <h2>{t.example}</h2>
-      <pre>{readSample(component.toLowerCase() + ".rs").trim()}</pre>
+      <pre>{readSample(component === "ScrollableArea" ? "scrollable_area.rs" : component.toLowerCase() + ".rs").trim()}</pre>
       <h2>{t.api}</h2>
       <pre>{readComponentApi(component)}</pre>
       <a href="samples/api.d.ts">astryx-nsh.d.ts</a>
