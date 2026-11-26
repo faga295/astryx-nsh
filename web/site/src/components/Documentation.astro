@@ -18,6 +18,7 @@ const playground = pagePath(locale, "playground");
   {component && (
     <>
       <a class="action" href={playground + "?sample=" + component}>{t.edit}</a>
+      {component === "Popover" && <p>{t.Popover[2]}</p>}
       <h2>{t.keys}</h2>
       <p>{t[component][1]}</p>
       <h2>{t.example}</h2>
