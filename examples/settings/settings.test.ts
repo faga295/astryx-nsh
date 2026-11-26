@@ -48,9 +48,28 @@ test("the Rust resize example applies keyboard and pointer requests", async () =
 });
 
 test("Rust Popover anchors, dismisses and returns keyboard focus", async () => {
-  await verifyPopover(await open("."), 8);
+  await verifyPopover(await open("."), 12);
 });
 
 test("Rust Popover flips above its bottom-edge trigger", async () => {
   await verifyEdgeFlip(await open("."));
+});
+
+test("the Rust Banner discloses details and returns focus after dismissal", async () => {
+  const app = await open(".", { locale: "en-US", localeSettings: { languages: ["en-US"] } });
+  const details = "Running tasks will pause and resume after maintenance.";
+  const showDetails = "role:button[Show details for Scheduled maintenance]";
+  const hideDetails = "role:button[Hide details for Scheduled maintenance]";
+  expect(app.texts()).not.toContain(details);
+  expect(app.accessibility(showDetails)?.expanded).toBe(false);
+  await app.press("Review schedule");
+  await app.waitFor("Schedule reviewed");
+  await app.press(showDetails);
+  await app.waitFor(details);
+  expect(app.accessibility(hideDetails)?.expanded).toBe(true);
+  await app.press("role:button[Dismiss Scheduled maintenance]");
+  expect(app.texts()).not.toContain("Scheduled maintenance");
+  await app.keyboard.press("return");
+  await app.waitFor("Scheduled maintenance");
+  expect(app.texts()).not.toContain(details);
 });

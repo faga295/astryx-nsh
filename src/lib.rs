@@ -2,6 +2,9 @@
 mod components;
 pub mod theme;
 
+pub use components::banner::{
+    Banner, BannerContainer, BannerElement, BannerEvent, BannerProps, BannerStatus,
+};
 pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
@@ -16,6 +19,11 @@ pub use components::scrollable_area::{
     ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaRole,
 };
 use nsh_core::{element::IntoProp, prelude::*};
+
+/// A persistent notice with a required title and status.
+pub fn banner<M>(title: impl IntoProp<SharedString, M>, status: BannerStatus) -> BannerElement {
+    components::banner::banner().title(title).status(status)
+}
 
 /// A labeled button, secondary and medium by default.
 pub fn button<M>(label: impl IntoProp<SharedString, M>) -> ButtonElement {
@@ -50,6 +58,7 @@ pub fn scrollable_area<M>(label: impl IntoProp<SharedString, M>) -> ScrollableAr
 #[native_module("astryx-nsh")]
 fn native(registry: &mut Registry) {
     registry
+        .register::<Banner>()
         .register::<Button>()
         .register::<Checkbox>()
         .register::<Dialog>()
