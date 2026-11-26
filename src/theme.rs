@@ -2,9 +2,11 @@
 use nsh_core::prelude::*;
 
 fn named(name: &str, light: u32, dark: u32) -> AdaptiveColor {
-    nsh_core::element::tokens()
-        .color(name)
-        .unwrap_or(AdaptiveColor::rgb(light, dark))
+    adaptive(name, AdaptiveColor::rgb(light, dark))
+}
+
+pub(crate) fn adaptive(name: &str, fallback: AdaptiveColor) -> AdaptiveColor {
+    nsh_core::element::tokens().color(name).unwrap_or(fallback)
 }
 
 pub fn accent() -> AdaptiveColor {
@@ -16,8 +18,11 @@ pub fn on_accent() -> AdaptiveColor {
 pub fn foreground() -> AdaptiveColor {
     named("astryx-text", 0x000000, 0xffffff)
 }
-pub(crate) fn text_secondary() -> AdaptiveColor {
+pub(crate) fn secondary_foreground() -> AdaptiveColor {
     named("astryx-text-secondary", 0x474747, 0x9e9e9e)
+}
+pub(crate) fn text_accent() -> AdaptiveColor {
+    adaptive("astryx-text-accent", accent())
 }
 pub(crate) fn text_disabled() -> AdaptiveColor {
     named("astryx-text-disabled", 0x919191, 0x525252)

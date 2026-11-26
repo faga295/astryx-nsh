@@ -1,0 +1,364 @@
+use super::button::ButtonElevation;
+use crate::theme;
+use nsh_core::{AccessibilityState, LineHeight, prelude::*};
+
+/// The visual severity of a Banner.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
+pub enum BannerStatus {
+    /// An update or general information.
+    #[default]
+    Info,
+    /// A condition that warrants attention.
+    Warning,
+    /// A problem the user can address.
+    Error,
+    /// Confirmation of a successful outcome.
+    Success,
+}
+
+impl BannerStatus {
+    fn background(self) -> AdaptiveColor {
+        let (token, light, dark) = match self {
+            Self::Info => ("astryx-info-muted", 0xb9d7ff, 0x88bcff),
+            Self::Warning => ("astryx-warning-muted", 0xfae19e, 0xe2b623),
+            Self::Error => return theme::danger_muted(),
+            Self::Success => ("astryx-success-muted", 0xbce0bb, 0x90ca90),
+        };
+        theme::adaptive(
+            token,
+            AdaptiveColor::new(rgb(light), rgb(dark).opacity(61.0 / 255.0)),
+        )
+    }
+
+    fn foreground(self) -> AdaptiveColor {
+        let (token, light, dark) = match self {
+            Self::Info => ("astryx-on-info-muted", 0x003978, 0xa1caff),
+            Self::Warning => ("astryx-on-warning-muted", 0x4b3900, 0xeec448),
+            Self::Error => return theme::on_danger_muted(),
+            Self::Success => ("astryx-on-success-muted", 0x00490b, 0x90ca90),
+        };
+        theme::adaptive(token, AdaptiveColor::rgb(light, dark))
+    }
+
+    fn glyph(self) -> &'static str {
+        match self {
+            Self::Info => "i",
+            Self::Warning => "!",
+            Self::Error => "×",
+            Self::Success => "✓",
+        }
+    }
+}
+
+/// The shape of the Banner frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
+pub enum BannerContainer {
+    /// A standalone notice with rounded corners.
+    #[default]
+    Card,
+    /// An edge-to-edge notice with square corners.
+    Section,
+}
+
+/// Properties shared by Rust and TSX Banner instances.
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct BannerProps {
+    /// Main message. Include the meaning of the status in the text.
+    pub title: Prop<SharedString>,
+    /// Selects a color pair and a decorative icon.
+    pub status: Prop<BannerStatus>,
+    /// An optional second line under the title.
+    pub description: Prop<Option<SharedString>>,
+    /// Replaces the decorative status glyph.
+    pub icon: Prop<Option<Slot>>,
+    /// Actions at the end of the header, before the built-in controls.
+    pub end_content: Prop<Option<Slot>>,
+    /// Card by default. Use section for a square, full-width strip.
+    #[prop(default)]
+    pub container: Prop<BannerContainer>,
+    /// Shadow cast by the entire Banner. Defaults to none.
+    #[prop(default)]
+    pub elevation: Prop<ButtonElevation>,
+    /// Adds a close button that hides this instance when activated.
+    #[prop(default)]
+    pub is_dismissable: Prop<bool>,
+    /// Translated accessible name for the close button. Defaults to Dismiss plus the title.
+    pub dismiss_label: Prop<Option<SharedString>>,
+    /// Set false to keep children visible without a disclosure button. Defaults to true.
+    #[prop(default = true)]
+    pub collapsible: Prop<bool>,
+    /// Starting disclosure state for an uncontrolled Banner. Defaults to closed.
+    #[prop(default)]
+    pub default_open: Prop<bool>,
+    /// Controlled disclosure state. Handle onOpenChange to update it.
+    pub open: Prop<Option<bool>>,
+    /// Translated accessible name for opening the details.
+    pub expand_label: Prop<Option<SharedString>>,
+    /// Translated accessible name for closing the details.
+    pub collapse_label: Prop<Option<SharedString>>,
+    /// Marks the title and description as an alert for urgent messages.
+    #[prop(default)]
+    pub urgent: Prop<bool>,
+    /// Supplemental content below the header.
+    pub children: Prop<Children>,
+}
+
+/// Events emitted by a Banner.
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum BannerEvent {
+    /// The close button was activated. Use this to move focus to a surviving control.
+    Dismiss,
+    /// The disclosure button requested the next open state.
+    #[args(open)]
+    OpenChange(bool),
+}
+
+/// A persistent status message with optional actions, disclosure and dismissal.
+#[component]
+pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
+    let dismissed = signal(false);
+    let local_open = signal(props.default_open.get_untracked());
+    let has_details = move || !props.children.get().is_empty();
+    let has_toggle = move || has_details() && props.collapsible.get();
+    let expanded = move || props.open.get().unwrap_or_else(|| local_open.get());
+    let show_details = move || has_details() && (!props.collapsible.get() || expanded());
+    let foreground = move || props.status.get().foreground();
+    let card = move || props.container.get() == BannerContainer::Card;
+    let details = element_ref();
+    let toggle = element_ref();
+    let details_focused = stored(false);
+    details.on_focus_in(move || {
+        details_focused.replace(true);
+    });
+    details.on_focus_out(move || {
+        details_focused.replace(false);
+    });
+    effect(move || {
+        if !show_details() && details_focused.get() {
+            toggle.focus_back(details);
+        }
+    });
+
+    when(
+        move || !dismissed.get(),
+        move || {
+            let message = view()
+                .flex_1()
+                .min_w(px(0.0))
+                .role(move || {
+                    if props.urgent.get() {
+                        AccessibilityRole::Alert
+                    } else {
+                        AccessibilityRole::None
+                    }
+                })
+                .child(
+                    text(props.title)
+                        .text_size(px(14.0))
+                        .line_height(LineHeight::Points(px(20.0)))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(when(
+                    move || props.description.get().is_some(),
+                    move || {
+                        text(move || props.description.get().unwrap_or_default())
+                            .text_size(px(12.0))
+                            .line_height(LineHeight::Points(px(16.0)))
+                    },
+                ));
+
+            let icon = view()
+                .size(px(20.0))
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .accessibility_elements_hidden(true)
+                .child(
+                    when(
+                        move || props.icon.get().is_some(),
+                        move || props.icon.place(|icon| icon),
+                    )
+                    .otherwise(move || {
+                        view()
+                            .size(px(16.0))
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(foreground)
+                            .child(
+                                text(move || props.status.get().glyph())
+                                    .text_size(px(12.0))
+                                    .line_height(LineHeight::Points(px(14.0)))
+                                    .font_weight(FontWeight::SEMIBOLD),
+                            )
+                    }),
+                );
+
+            let actions = when(
+                move || {
+                    props.end_content.get().is_some() || has_toggle() || props.is_dismissable.get()
+                },
+                move || {
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_end()
+                        .ms(Length::Auto)
+                        .max_w(relative(1.0))
+                        .gap(px(4.0))
+                        .child(props.end_content.place(|actions| {
+                            actions
+                                .flex_row()
+                                .flex_wrap()
+                                .gap(px(8.0))
+                                .text_color(theme::foreground)
+                        }))
+                        .child(when(has_toggle, move || {
+                            control()
+                                .element_ref(&toggle)
+                                .label(move || {
+                                    let expanded = expanded();
+                                    let label = if expanded {
+                                        props.collapse_label
+                                    } else {
+                                        props.expand_label
+                                    };
+                                    label.get().unwrap_or_else(|| {
+                                        default_details_label(&props.title.get(), expanded)
+                                    })
+                                })
+                                .accessibility_state(move || AccessibilityState {
+                                    expanded: Some(expanded()),
+                                    ..AccessibilityState::default()
+                                })
+                                .accessibility_controls(move || show_details().then_some(details))
+                                .text_color(foreground)
+                                .child(glyph(move || if expanded() { "⌃" } else { "⌄" }))
+                                .on_press(move || {
+                                    let next = !expanded();
+                                    if props.open.get_untracked().is_none() {
+                                        local_open.set(next);
+                                    }
+                                    cx.emit(BannerEvent::OpenChange(next));
+                                })
+                        }))
+                        .child(when(props.is_dismissable, move || {
+                            control()
+                                .label(move || {
+                                    props.dismiss_label.get().unwrap_or_else(|| {
+                                        let title = props.title.get();
+                                        if locale().language() == "zh" {
+                                            format!("关闭{title}").into()
+                                        } else {
+                                            format!("Dismiss {title}").into()
+                                        }
+                                    })
+                                })
+                                .text_color(foreground)
+                                .child(glyph(|| "×"))
+                                .on_press(move || {
+                                    dismissed.set(true);
+                                    cx.emit(BannerEvent::Dismiss);
+                                })
+                        }))
+                },
+            );
+
+            view()
+                .style_with(move |s| {
+                    let elevation = props.elevation.get();
+                    let radius = if card() && elevation != ButtonElevation::None {
+                        px(12.0)
+                    } else {
+                        px(0.0)
+                    };
+                    elevation.style(s.rounded(radius))
+                })
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_start()
+                        .gap(px(8.0))
+                        .px(px(16.0))
+                        .py(px(12.0))
+                        .style_with(move |s| {
+                            if card() {
+                                s.rounded_t(px(12.0)).rounded_b(px(if show_details() {
+                                    0.0
+                                } else {
+                                    12.0
+                                }))
+                            } else {
+                                s
+                            }
+                        })
+                        .bg(move || props.status.get().background())
+                        .text_color(foreground)
+                        .child(
+                            view()
+                                .flex_row()
+                                .flex_grow(1.0)
+                                .min_w(px(0.0))
+                                .gap(px(8.0))
+                                .basis(move || {
+                                    px(if props.end_content.get().is_some() {
+                                        156.0
+                                    } else {
+                                        0.0
+                                    })
+                                })
+                                .child(icon)
+                                .child(message),
+                        )
+                        .child(actions),
+                )
+                .child(when(show_details, move || {
+                    view()
+                        .element_ref(&details)
+                        .rounded_b(move || px(if card() { 12.0 } else { 0.0 }))
+                        .border_x(px(1.0))
+                        .border_b(px(1.0))
+                        .border_color(theme::border)
+                        .bg(theme::surface)
+                        .text_color(theme::foreground)
+                        .px(px(16.0))
+                        .py(px(12.0))
+                        .child(props.children)
+                }))
+        },
+    )
+}
+
+fn control() -> View {
+    view()
+        .role(AccessibilityRole::Button)
+        .focusable(true)
+        .size(px(28.0))
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.0))
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::neutral))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(theme::focus))
+}
+
+fn glyph(text_value: impl Fn() -> &'static str + 'static) -> impl IntoElement {
+    text(text_value)
+        .text_size(px(18.0))
+        .line_height(LineHeight::Points(px(20.0)))
+        .accessibility_elements_hidden(true)
+}
+
+fn default_details_label(title: &str, expanded: bool) -> SharedString {
+    match (locale().language(), expanded) {
+        ("zh", false) => format!("展开{title}的详情"),
+        ("zh", true) => format!("收起{title}的详情"),
+        (_, false) => format!("Show details for {title}"),
+        (_, true) => format!("Hide details for {title}"),
+    }
+    .into()
+}

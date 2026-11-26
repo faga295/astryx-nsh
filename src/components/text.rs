@@ -107,9 +107,9 @@ impl TextColor {
     fn resolve(self) -> Option<AdaptiveColor> {
         Some(match self {
             Self::Primary => theme::foreground(),
-            Self::Secondary | Self::Placeholder => theme::text_secondary(),
+            Self::Secondary | Self::Placeholder => theme::secondary_foreground(),
             Self::Disabled => theme::text_disabled(),
-            Self::Accent => theme::accent(),
+            Self::Accent => theme::text_accent(),
             Self::Inherit => return None,
         })
     }
@@ -135,12 +135,13 @@ impl TextWeight {
     }
 }
 
-/// Logical alignment of the text within its layout box.
+/// Alignment of the text within its layout box.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum TextJustify {
     #[default]
     Start,
     Center,
+    /// Align to the right edge.
     End,
 }
 
@@ -161,7 +162,7 @@ pub struct TextProps {
     /// Maximum visible lines. Zero allows all lines.
     #[prop(default)]
     pub max_lines: Prop<u32>,
-    /// Logical alignment. Defaults to start.
+    /// Alignment. Defaults to the natural start for the writing direction.
     #[prop(default)]
     pub justify: Prop<TextJustify>,
     /// Draw a line through the text.
@@ -205,7 +206,7 @@ fn style_text<E: Element>(root: E, props: TextProps) -> E {
     root.min_w(px(0.0))
         .inline_style(move || {
             let align = match props.justify.get() {
-                TextJustify::Start => TextAlign::Left,
+                TextJustify::Start => TextAlign::Auto,
                 TextJustify::Center => TextAlign::Center,
                 TextJustify::End => TextAlign::Right,
             };

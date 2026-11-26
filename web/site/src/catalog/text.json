@@ -1,0 +1,18 @@
+{
+  "id": "Text",
+  "slug": "text/",
+  "rustExample": "examples/text/rust/example.rs",
+  "tsxExample": "examples/text/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Text renders a plain string with Astryx Neutral typography. Use type for semantic typography and maxLines to limit visible lines. Assistive technology can still read the full string.",
+      "keyboard": "Text stays out of the tab order. The adjacent buttons in the example change its line limit and weight.",
+      "notes": ["Rust and TSX use the NSH text element. The React API also supports rich children, HTML tags, inline layout, optical alignment, wrapping and truncation tooltips. On NSH, justify=end aligns to the right edge."]
+    },
+    "zh": {
+      "description": "Text 使用 Astryx Neutral 字体样式显示纯文本。用 type 选择语义样式，用 maxLines 限制可见行数。辅助技术仍可读取完整文字。",
+      "keyboard": "文字不会进入 Tab 顺序。示例中的按钮可调整行数上限和字重。",
+      "notes": ["Rust 与 TSX 共用 NSH 文本元素。React API 还支持富文本子节点、HTML 标签、行内布局、光学对齐、换行控制和截断提示。NSH 的 justify=end 会对齐右边缘。"]
+    }
+  }
+}

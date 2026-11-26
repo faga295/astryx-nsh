@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Button",
+  "id": "dev.astryx.nsh.button",
+  "rust": "../../settings",
+  "root": "ButtonExample"
+}

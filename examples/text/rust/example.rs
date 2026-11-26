@@ -1,7 +1,7 @@
 use astryx_nsh::{TextType, TextWeight, button, text};
 use nsh_core::prelude::*;
 
-pub fn preview() -> impl IntoElement {
+pub fn scene() -> impl IntoElement {
     let expanded = signal(false);
     let bold_total = signal(false);
     view()

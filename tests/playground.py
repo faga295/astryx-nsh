@@ -281,7 +281,7 @@ with sync_playwright() as pw:
     page.locator("#tools").get_by_role("button", name="Dark").click()
     expect(add).to_have_css("background-color", "rgb(241, 241, 241)")
     expect(destructive).to_have_css("background-color", "rgba(255, 152, 144, 0.24)")
-    theme_sample = Path(__file__).resolve().parents[1] / "playground" / "Theme.tsx"
+    theme_sample = Path(__file__).resolve().parents[1] / "examples" / "theme" / "App.tsx"
     source.fill(theme_sample.read_text())
     run.click()
     accent = stage.get_by_role("button", name="Accent")
@@ -301,7 +301,7 @@ with sync_playwright() as pw:
     expect(picker).to_have_value("Theme")
     expect(stage.get_by_role("button", name="Accent")).to_be_visible()
 
-    focus_sample = Path(__file__).resolve().parents[1] / "playground" / "ButtonFocusRepro.tsx"
+    focus_sample = Path(__file__).resolve().parent / "fixtures" / "ButtonFocusRepro.tsx"
     for role, label in [("link", "测试：带 href"), ("button", "对照：不带 href")]:
         source.fill(focus_sample.read_text())
         run.click()
@@ -364,7 +364,7 @@ with sync_playwright() as pw:
     assert text.bounding_box()["height"] == clamped_height
     page.get_by_role("link", name="中文", exact=True).click()
     expect(page).to_have_url(urljoin(site_url, "text/"))
-    expect(page.locator("#article")).to_contain_text("辅助技术仍可读取完整文字")
+    expect(page.locator("#description")).to_contain_text("辅助技术仍可读取完整文字")
     page.get_by_role("link", name="在 Playground 中打开").click()
     expect(page.get_by_role("combobox", name="示例")).to_have_value("Text")
     expect(expand).to_be_visible(timeout=30000)

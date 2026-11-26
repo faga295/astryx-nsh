@@ -1,0 +1,11 @@
+import { test } from "nsh/test";
+import { openExample } from "../../open-example";
+import { verifyEdgeFlip, verifyPopover } from "../popover.test-flow";
+
+test("Rust Popover anchors, dismisses and returns keyboard focus", async () => {
+  await verifyPopover(await openExample(), 1);
+});
+
+test("Rust Popover flips above its bottom-edge trigger", async () => {
+  await verifyEdgeFlip(await openExample());
+});
