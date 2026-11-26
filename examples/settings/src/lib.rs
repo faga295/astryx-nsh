@@ -1,9 +1,11 @@
 mod button;
 mod checkbox;
 mod dialog;
+mod empty_state;
 mod popover;
 mod scrollable_area;
 
+pub use empty_state::EmptyStateExample;
 use nsh_core::{element::desktop::window, prelude::*};
 
 /// A local Rust screen that consumes the public Astryx constructors.
@@ -43,5 +45,7 @@ fn settings_screen() -> impl IntoElement {
 
 #[native_module("astryx-settings")]
 fn native(registry: &mut Registry) {
-    registry.register::<Settings>();
+    registry
+        .register::<Settings>()
+        .register::<EmptyStateExample>();
 }

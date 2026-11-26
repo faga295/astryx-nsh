@@ -91,6 +91,17 @@ test("a controlled checkbox accepts Space", async () => {
   expect(app.texts()).toContain("On");
 });
 
+test("EmptyState keeps its actions in tab order across layout changes", async () => {
+  const app = await open("./EmptyState.tsx");
+  await app.waitFor("No matching projects");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("space");
+  await app.waitFor("还没有项目");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("return");
+  await app.waitFor("No matching projects");
+});
+
 test("a compact mixed checkbox requests checked on Space", async () => {
   const app = await open("./Checkbox.tsx");
   const selectAll = "role:checkbox[Select all files]";

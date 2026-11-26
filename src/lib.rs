@@ -5,6 +5,7 @@ pub mod theme;
 pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
+pub use components::empty_state::{EmptyState, EmptyStateElement, EmptyStateProps};
 pub use components::popover::{
     Popover, PopoverElement, PopoverEvent, PopoverProps, PopoverReason, popover,
 };
@@ -28,6 +29,11 @@ pub fn dialog<M>(title: impl IntoProp<SharedString, M>) -> DialogElement {
     components::dialog::dialog().title(title)
 }
 
+/// An empty content area with a heading and optional description, icon and actions.
+pub fn empty_state<M>(title: impl IntoProp<SharedString, M>) -> EmptyStateElement {
+    components::empty_state::empty_state().title(title)
+}
+
 /// A named viewport for native scrolling. Constrain it along its scroll axis.
 pub fn scrollable_area<M>(label: impl IntoProp<SharedString, M>) -> ScrollableAreaElement {
     components::scrollable_area::scrollable_area().label(label)
@@ -39,6 +45,7 @@ fn native(registry: &mut Registry) {
         .register::<Button>()
         .register::<Checkbox>()
         .register::<Dialog>()
+        .register::<EmptyState>()
         .register::<Popover>()
         .register::<ScrollableArea>();
 }
