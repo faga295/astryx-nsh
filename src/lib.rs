@@ -5,6 +5,7 @@ pub mod theme;
 pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
+pub use components::markdown::{Markdown, MarkdownDensity, MarkdownElement};
 use nsh_core::{element::IntoProp, prelude::*};
 
 /// A labeled button, secondary and medium by default.
@@ -22,10 +23,16 @@ pub fn dialog<M>(title: impl IntoProp<SharedString, M>) -> DialogElement {
     components::dialog::dialog().title(title)
 }
 
+/// Render a Markdown document from a string or a reactive source.
+pub fn markdown<M>(source: impl IntoProp<SharedString, M>) -> MarkdownElement {
+    components::markdown::markdown().source(source)
+}
+
 #[native_module("astryx-nsh")]
 fn native(registry: &mut Registry) {
     registry
         .register::<Button>()
         .register::<Checkbox>()
-        .register::<Dialog>();
+        .register::<Dialog>()
+        .register::<Markdown>();
 }

@@ -55,6 +55,14 @@ export const copy = {
       "Tab stays in the open dialog. Escape or Save returns focus to Settings.",
       "Long content scrolls below the title. Set dismissOnBackdrop to false to keep the dialog open when someone clicks outside. Escape still requests dismissal.",
     ],
+    Markdown: [
+      "Render workspace notes or an agent reply from CommonMark with GitHub-flavored tables, task lists and autolinks.",
+      "Use Tab and Shift+Tab to move between interactive elements. Press Enter to select a link or activate a copy button. The app receives the link destination through onLinkPress and decides where to navigate.",
+    ],
+    markdownDetails: [
+      "Pass the current text in source. Set isStreaming while chunks arrive, then clear it after the final chunk. Use compact density for smaller surfaces and copyLabel to localize the code copy button.",
+      "Fenced code wraps and copies with its original line breaks. HTML is displayed as text. Links support HTTP(S), mailto, tel and relative destinations. Unsupported URLs render as link text or image descriptions.",
+    ],
   },
   zh: {
     navigation: "文档导航",
@@ -109,6 +117,14 @@ export const copy = {
       "打开设置、更改选项并保存。按 Escape 可放弃本次修改。",
       "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。",
       "内容过长时可在标题下滚动。设置 dismissOnBackdrop 为 false 后，点击弹窗外部不会发出关闭请求，Escape 仍可请求关闭。",
+    ],
+    Markdown: [
+      "用 CommonMark 渲染工作区笔记或智能体回复，支持 GitHub 风格的表格、任务列表和自动链接。",
+      "用 Tab 和 Shift+Tab 在可交互元素之间移动，按回车选择链接或激活复制按钮。应用通过 onLinkPress 接收链接目标并决定如何跳转。",
+    ],
+    markdownDetails: [
+      "通过 source 传入当前文本。接收内容时开启 isStreaming，最后一段到达后关闭。空间较紧时使用 compact 密度，通过 copyLabel 设置本地化的代码复制按钮名称。",
+      "围栏代码会自动换行，复制时保留源码换行。HTML 按文本显示。链接支持 HTTP(S)、mailto、tel 和相对地址。不支持的地址会显示为链接文字或图片描述。",
     ],
   },
 };
