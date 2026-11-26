@@ -7,6 +7,13 @@ if ! command -v bun >/dev/null; then
 fi
 (cd web/site && bun install --frozen-lockfile)
 
+export ASTRYX_SITE_PUBLIC_DIR
+ASTRYX_SITE_PUBLIC_DIR="$(mktemp -d "$PWD/.local/site-public.XXXXXX")"
+trap 'rm -rf -- "$ASTRYX_SITE_PUBLIC_DIR"' EXIT
+public="$ASTRYX_SITE_PUBLIC_DIR"
+mkdir -p "$public/runtime/browser" "$public/samples"
+bun web/site/src/publish-samples.ts "$public/samples/"
+
 if [[ "$(uname -s)" == Darwin ]]; then
   llvm="$(brew --prefix llvm)"
   export CC_wasm32_unknown_unknown="${CC_wasm32_unknown_unknown:-$llvm/bin/clang}"
@@ -14,11 +21,6 @@ if [[ "$(uname -s)" == Darwin ]]; then
 fi
 cargo build --locked --target wasm32-unknown-unknown --profile web -p astryx-playground
 runtime=.local/nsh/crates/nsh-platform-web/web
-export ASTRYX_SITE_PUBLIC_DIR
-ASTRYX_SITE_PUBLIC_DIR="$(mktemp -d "$PWD/.local/site-public.XXXXXX")"
-trap 'rm -rf -- "$ASTRYX_SITE_PUBLIC_DIR"' EXIT
-public="$ASTRYX_SITE_PUBLIC_DIR"
-mkdir -p "$public/runtime/browser" "$public/samples"
 cp target/wasm32-unknown-unknown/web/astryx_playground.wasm "$public/runtime/playground.wasm"
 cp "$runtime/nsh.js" "$public/runtime/"
 cp "$runtime"/browser/*.js "$runtime"/browser/LICENSES.txt "$public/runtime/browser/"
@@ -30,7 +32,5 @@ grammar = pathlib.Path(package["manifest_path"]).parent / "generated/syntaxes-fa
 shutil.copyfile(grammar, sys.argv[1])' "$public/runtime/nsh-syntaxes.bin"
 cp .local/nsh/LICENSE-APACHE "$public/runtime/"
 cp assets/icon.svg "$public/"
-cp playground/*.tsx playground/theme.json "$public/samples/"
-cp examples/settings/src/{button,checkbox,dialog,popover,scrollable_area}.rs "$public/samples/"
 cargo run --quiet --locked --example declarations > "$public/samples/api.d.ts"
 (cd web/site && bun run build)
