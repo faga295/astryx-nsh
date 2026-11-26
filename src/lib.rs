@@ -5,6 +5,7 @@ pub mod theme;
 pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
+pub use components::empty_state::{EmptyState, EmptyStateElement, EmptyStateProps};
 pub use components::popover::{
     Popover, PopoverElement, PopoverEvent, PopoverProps, PopoverReason, popover,
 };
@@ -31,6 +32,11 @@ pub fn dialog<M>(title: impl IntoProp<SharedString, M>) -> DialogElement {
     components::dialog::dialog().title(title)
 }
 
+/// An empty content area with a heading and optional description, icon and actions.
+pub fn empty_state<M>(title: impl IntoProp<SharedString, M>) -> EmptyStateElement {
+    components::empty_state::empty_state().title(title)
+}
+
 /// A labeled resize grip. Set its size and bounds and apply each resize request.
 pub fn resize_handle<M>(label: impl IntoProp<SharedString, M>) -> ResizeHandleElement {
     components::resize_handle::resize_handle().label(label)
@@ -47,6 +53,7 @@ fn native(registry: &mut Registry) {
         .register::<Button>()
         .register::<Checkbox>()
         .register::<Dialog>()
+        .register::<EmptyState>()
         .register::<Popover>()
         .register::<ResizeHandle>()
         .register::<ScrollableArea>();

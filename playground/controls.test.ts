@@ -91,6 +91,17 @@ test("a controlled checkbox accepts Space", async () => {
   expect(app.texts()).toContain("On");
 });
 
+test("EmptyState keeps its actions in tab order across layout changes", async () => {
+  const app = await open("./EmptyState.tsx");
+  await app.waitFor("No matching projects");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("space");
+  await app.waitFor("还没有项目");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("return");
+  await app.waitFor("No matching projects");
+});
+
 test("Resize Handle keeps keyboard focus and clamps drag requests", async () => {
   const app = await open("./ResizeHandle.tsx");
   const sidebar = "role:adjustable[Sidebar width]";
