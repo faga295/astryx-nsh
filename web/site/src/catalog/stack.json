@@ -10,7 +10,8 @@
       "keyboard": "Tab to Change layout and press Return. Focus stays on the button while the layout changes. Tab again to reach Save layout.",
       "notes": [
         "Use spacing steps 0, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8 or 10. Edge padding overrides axis padding, which overrides all-side padding.",
-        "The NSH components render native views and accept point and percentage sizes. Use a ScrollableArea for a scroll viewport."
+        "Sizes accept points and percentages. On the web, as selects div or an NSH-supported HTML tag.",
+        "With isScrollable, Stack scrolls along its layout direction and StackItem scrolls vertically. Give the viewport a constrained size. Changing the scroll mode recreates the viewport."
       ]
     },
     "zh": {
@@ -18,7 +19,8 @@
       "keyboard": "用 Tab 移到 Change layout，按回车切换方向。切换时焦点留在原按钮上。再按一次 Tab 可移到 Save layout。",
       "notes": [
         "间距可用 0、0.5、1、1.5、2、3、4、5、6、8 或 10。单边内边距优先于轴向内边距，轴向内边距优先于四边内边距。",
-        "NSH 组件渲染原生视图，尺寸支持点数和百分比。需要滚动视口时可使用 ScrollableArea。"
+        "尺寸支持点数和百分比。在网页上，as 可选择 div 或 NSH 支持的 HTML 标签。",
+        "启用 isScrollable 后，Stack 沿布局方向滚动，StackItem 纵向滚动。请给视口设置尺寸约束。切换滚动模式会重新创建视口。"
       ]
     }
   }

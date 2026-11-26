@@ -19,9 +19,9 @@ pub use components::scrollable_area::{
     ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaRole,
 };
 pub use components::stack::{
-    Stack, StackAlignment, StackCrossAlignment, StackDirection, StackElement, StackItem,
-    StackItemElement, StackItemProps, StackItemSize, StackMainAlignment, StackProps, StackWrap,
-    stack, stack_item,
+    SpacingStep, Stack, StackAlignment, StackCrossAlignment, StackDirection, StackElement,
+    StackItem, StackItemElement, StackItemProps, StackItemSize, StackMainAlignment, StackProps,
+    StackTag, StackWrap, stack, stack_item,
 };
 use nsh_core::{element::IntoProp, prelude::*};
 

@@ -6,7 +6,7 @@ function App() {
   const saved = signal(false);
   return (
     <View class="flex-1 p-6">
-      <Stack gap={3}>
+      <Stack as="section" gap={3}>
         <Stack
           direction={vertical() ? "vertical" : "horizontal"}
           align="center"
@@ -17,7 +17,7 @@ function App() {
           maxWidth="100%"
           wrap="wrap"
         >
-          <StackItem crossAlignSelf="center">
+          <StackItem>
             <Button
               label="Change layout"
               size="sm"
@@ -25,7 +25,7 @@ function App() {
               onClick={() => vertical.set(!vertical())}
             />
           </StackItem>
-          <StackItem crossAlignSelf="center">
+          <StackItem>
             <Button
               label="Save layout"
               size="lg"
@@ -37,6 +37,20 @@ function App() {
         </Stack>
         <Text>{vertical() ? "Vertical layout" : "Horizontal layout"}</Text>
         <Text>{saved() ? "Layout saved" : "Layout draft"}</Text>
+        <Stack height={42} isScrollable>
+          <View style={{ height: 64, flexShrink: 0 }}>
+            <Text>Stack viewport start</Text>
+          </View>
+          <Text>Stack viewport end</Text>
+        </Stack>
+        <Stack height={42}>
+          <StackItem size="fill" isScrollable>
+            <View style={{ height: 64, flexShrink: 0 }}>
+              <Text>Item viewport start</Text>
+            </View>
+            <Text>Item viewport end</Text>
+          </StackItem>
+        </Stack>
       </Stack>
     </View>
   );

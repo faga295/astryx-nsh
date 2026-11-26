@@ -2,6 +2,11 @@ import { expect } from "nsh/test";
 import type { openExample } from "../open-example";
 
 export async function verifyStack(app: Awaited<ReturnType<typeof openExample>>) {
+  for (const viewport of ["Stack", "Item"]) {
+    expect(app.layout(`text:${viewport} viewport start`)?.clipped).toBe(false);
+    expect(app.layout(`text:${viewport} viewport end`)?.clipped).toBe(true);
+  }
+
   const change = "role:button[Change layout]";
   const save = "role:button[Save layout]";
   const rowFirst = app.layout(change);

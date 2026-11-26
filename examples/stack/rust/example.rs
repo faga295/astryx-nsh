@@ -1,5 +1,5 @@
 use astryx_nsh::{
-    ButtonSize, ButtonVariant, StackCrossAlignment, StackDirection, StackWrap, button, stack,
+    ButtonSize, ButtonVariant, StackCrossAlignment, StackDirection, StackItemSize, StackWrap, button, stack,
     stack_item,
 };
 use nsh_core::prelude::*;
@@ -9,6 +9,7 @@ pub fn scene() -> impl IntoElement {
     let saved = signal(false);
 
     stack()
+        .tag(nsh_core::WebElement::Section)
         .gap(3.0)
         .child(
             stack()
@@ -28,7 +29,6 @@ pub fn scene() -> impl IntoElement {
                 .wrap(StackWrap::Wrap)
                 .child(
                     stack_item()
-                        .cross_align_self(StackCrossAlignment::Center)
                         .child(
                             button("Change layout")
                                 .size(ButtonSize::Sm)
@@ -38,7 +38,6 @@ pub fn scene() -> impl IntoElement {
                 )
                 .child(
                     stack_item()
-                        .cross_align_self(StackCrossAlignment::Center)
                         .child(
                             button("Save layout")
                                 .size(ButtonSize::Lg)
@@ -62,4 +61,22 @@ pub fn scene() -> impl IntoElement {
                 "Layout draft"
             }
         }))
+        .child(
+            stack()
+                .height(DefiniteLength::from(px(42.)))
+                .is_scrollable(true)
+                .child(view().h(px(64.)).flex_shrink_0().child(text("Stack viewport start")))
+                .child(text("Stack viewport end")),
+        )
+        .child(
+            stack()
+                .height(DefiniteLength::from(px(42.)))
+                .child(
+                    stack_item()
+                        .size(StackItemSize::Fill)
+                        .is_scrollable(true)
+                        .child(view().h(px(64.)).flex_shrink_0().child(text("Item viewport start")))
+                        .child(text("Item viewport end")),
+                ),
+        )
 }
