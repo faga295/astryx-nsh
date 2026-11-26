@@ -33,8 +33,22 @@ test("the Rust Scrollable Area has the same labels and keyboard traversal", asyn
   expect(app.shows("Changes reviewed")).toBe(true);
 });
 
+test("the Rust resize example applies keyboard and pointer requests", async () => {
+  const app = await open(".");
+  const console = "role:adjustable[Console height]";
+  await app.waitFor(console);
+  for (let i = 0; i < 6; i++) await app.keyboard.press("tab");
+  await app.keyboard.press("right");
+  await app.waitFor("Sidebar: 130");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("up");
+  await app.waitFor("Console: 74");
+  await app.drag(console, { x: 12, y: -80 });
+  await app.waitFor("Console: 96");
+});
+
 test("Rust Popover anchors, dismisses and returns keyboard focus", async () => {
-  await verifyPopover(await open("."), 10);
+  await verifyPopover(await open("."), 12);
 });
 
 test("Rust Popover flips above its bottom-edge trigger", async () => {
