@@ -5,6 +5,9 @@ pub mod theme;
 pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
+pub use components::scrollable_area::{
+    ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaRole,
+};
 use nsh_core::{element::IntoProp, prelude::*};
 
 /// A labeled button, secondary and medium by default.
@@ -22,10 +25,16 @@ pub fn dialog<M>(title: impl IntoProp<SharedString, M>) -> DialogElement {
     components::dialog::dialog().title(title)
 }
 
+/// A named viewport for native scrolling. Constrain it along its scroll axis.
+pub fn scrollable_area<M>(label: impl IntoProp<SharedString, M>) -> ScrollableAreaElement {
+    components::scrollable_area::scrollable_area().label(label)
+}
+
 #[native_module("astryx-nsh")]
 fn native(registry: &mut Registry) {
     registry
         .register::<Button>()
         .register::<Checkbox>()
-        .register::<Dialog>();
+        .register::<Dialog>()
+        .register::<ScrollableArea>();
 }
