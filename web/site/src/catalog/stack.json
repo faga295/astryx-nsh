@@ -11,7 +11,7 @@
       "notes": [
         "Use spacing steps 0, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8 or 10. Edge padding overrides axis padding, which overrides all-side padding.",
         "Sizes accept points and percentages. On the web, as selects div or an NSH-supported HTML tag.",
-        "With isScrollable, Stack scrolls along its layout direction and StackItem scrolls vertically. Give the viewport a constrained size. Changing the scroll mode recreates the viewport."
+        "With isScrollable, Stack scrolls on its initial layout axis and StackItem scrolls vertically. Constrain the viewport and name it with accessibilityLabel. It enters the Tab order when content overflows. Set a new key to change scroll mode or scroll axis."
       ]
     },
     "zh": {
@@ -20,7 +20,7 @@
       "notes": [
         "间距可用 0、0.5、1、1.5、2、3、4、5、6、8 或 10。单边内边距优先于轴向内边距，轴向内边距优先于四边内边距。",
         "尺寸支持点数和百分比。在网页上，as 可选择 div 或 NSH 支持的 HTML 标签。",
-        "启用 isScrollable 后，Stack 沿布局方向滚动，StackItem 纵向滚动。请给视口设置尺寸约束。切换滚动模式会重新创建视口。"
+        "启用 isScrollable 后，Stack 沿初始布局轴滚动，StackItem 纵向滚动。请限制视口尺寸，并用 accessibilityLabel 命名。内容溢出时，视口进入 Tab 顺序。切换滚动模式或滚动轴时，请更换 key。"
       ]
     }
   }

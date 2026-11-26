@@ -64,6 +64,33 @@ fn viewport(props: &ScrollableAreaProps, axis: ScrollableAreaAxis) -> Scroll {
         children,
         ..
     } = *props;
+    overflow_viewport(
+        axis,
+        view()
+            .p(move || Length::from(padding.get()))
+            .child(children),
+    )
+    .min_w(px(0.))
+    .style_with(move |mut style| {
+        if let Some(width) = width.get() {
+            style = style.w(width);
+        }
+        if let Some(height) = height.get() {
+            style = style.h(height);
+        }
+        if let Some(max_width) = max_width.get() {
+            style = style.max_w(max_width);
+        }
+        style.min_h(min_height.get().unwrap_or(px(0.)))
+    })
+    .role(move || match role.get() {
+        ScrollableAreaRole::Group => AccessibilityRole::Group,
+        ScrollableAreaRole::Region => AccessibilityRole::Region,
+    })
+    .label(label)
+}
+
+pub(crate) fn overflow_viewport(axis: ScrollableAreaAxis, content: View) -> Scroll {
     let viewport_size = signal(px(0.));
     let content_size = signal(px(0.));
     let focused = signal(false);
@@ -83,24 +110,6 @@ fn viewport(props: &ScrollableAreaProps, axis: ScrollableAreaAxis) -> Scroll {
         viewport
     };
     viewport
-        .min_w(px(0.))
-        .style_with(move |mut style| {
-            if let Some(width) = width.get() {
-                style = style.w(width);
-            }
-            if let Some(height) = height.get() {
-                style = style.h(height);
-            }
-            if let Some(max_width) = max_width.get() {
-                style = style.max_w(max_width);
-            }
-            style.min_h(min_height.get().unwrap_or(px(0.)))
-        })
-        .role(move || match role.get() {
-            ScrollableAreaRole::Group => AccessibilityRole::Group,
-            ScrollableAreaRole::Region => AccessibilityRole::Region,
-        })
-        .label(label)
         // NSH blurs an active view when focusable becomes false. Keep the
         // active viewport until the user moves focus, then drop its tab stop.
         .focusable(move || {
@@ -117,10 +126,8 @@ fn viewport(props: &ScrollableAreaProps, axis: ScrollableAreaAxis) -> Scroll {
         })
         .on_layout(move |bounds: &Bounds<Points>| viewport_size.set(axis_size(bounds)))
         .child(
-            view()
+            content
                 .flex_shrink_0()
-                .p(move || Length::from(padding.get()))
-                .on_layout(move |bounds: &Bounds<Points>| content_size.set(axis_size(bounds)))
-                .child(children),
+                .on_layout(move |bounds: &Bounds<Points>| content_size.set(axis_size(bounds))),
         )
 }

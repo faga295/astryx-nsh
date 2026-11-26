@@ -7,6 +7,7 @@ use nsh_core::prelude::*;
 pub fn scene() -> impl IntoElement {
     let vertical = signal(false);
     let saved = signal(false);
+    let scrolling = signal(true);
 
     stack()
         .tag(nsh_core::WebElement::Section)
@@ -61,22 +62,44 @@ pub fn scene() -> impl IntoElement {
                 "Layout draft"
             }
         }))
+        .child(button("Toggle scrolling").on_click(move || scrolling.update(|value| *value = !*value)))
         .child(
             stack()
                 .height(DefiniteLength::from(px(42.)))
                 .is_scrollable(true)
-                .child(view().h(px(64.)).flex_shrink_0().child(text("Stack viewport start")))
-                .child(text("Stack viewport end")),
+                .accessibility_label("Fitting viewport")
+                .child(text("Fits")),
         )
-        .child(
-            stack()
+        .child(dynamic(move || {
+            let enabled = scrolling.get();
+            stack().key(if enabled { "scrolling" } else { "plain" })
+                .height(DefiniteLength::from(px(42.)))
+                .is_scrollable(enabled)
+                .accessibility_label("Vertical viewport")
+                .child(view().h(px(64.)).flex_shrink_0().child(text("Stack viewport start")))
+                .child(button("Stack viewport end"))
+        }))
+        .child(dynamic(move || {
+            let enabled = scrolling.get();
+            stack().key(if enabled { "scrolling" } else { "plain" })
                 .height(DefiniteLength::from(px(42.)))
                 .child(
                     stack_item()
                         .size(StackItemSize::Fill)
-                        .is_scrollable(true)
+                        .is_scrollable(enabled)
+                        .accessibility_label("Item viewport")
                         .child(view().h(px(64.)).flex_shrink_0().child(text("Item viewport start")))
-                        .child(text("Item viewport end")),
-                ),
-        )
+                        .child(button("Item viewport end")),
+                )
+        }))
+        .child(dynamic(move || {
+            let enabled = scrolling.get();
+            stack().key(if enabled { "scrolling" } else { "plain" })
+                .direction(StackDirection::Horizontal)
+                .width(DefiniteLength::from(px(120.)))
+                .is_scrollable(enabled)
+                .accessibility_label("Horizontal viewport")
+                .child(view().w(px(160.)).flex_shrink_0().child(text("Horizontal start")))
+                .child(button("Horizontal end"))
+        }))
 }

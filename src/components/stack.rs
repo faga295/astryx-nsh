@@ -1,5 +1,6 @@
 //! Astryx flex layout for Rust and TSX.
 
+use super::scrollable_area::{ScrollableAreaAxis, overflow_viewport};
 use nsh_core::{
     StyleKey, StyleValue, WebElement,
     element::{
@@ -198,10 +199,12 @@ pub struct StackProps {
     pub max_width: Prop<Option<DefiniteLength>>,
     /// Lower bound on the container height.
     pub min_height: Prop<Option<DefiniteLength>>,
-    /// Scroll overflowing content along the stack direction. Off by default.
+    /// Scroll overflowing content along the stack direction. Off by default. Set when mounting.
     #[prop(default)]
     pub is_scrollable: Prop<bool>,
-    /// HTML root tag on the web. Defaults to div.
+    /// Native accessible name. Scrollable views default to Content.
+    pub accessibility_label: Prop<Option<SharedString>>,
+    /// Initial HTML root tag on the web. Defaults to div.
     #[prop(default, rename = "as")]
     pub tag: Prop<StackTag>,
     /// Content arranged in source order.
@@ -212,18 +215,21 @@ pub struct StackProps {
 #[component]
 pub fn Stack(props: StackProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     dynamic(move || {
-        if !props.is_scrollable.get() {
-            return stack_tag(stack_content(props, true), props.tag.get()).into_element();
+        let tag = props.tag.get_untracked();
+        if !props.is_scrollable.get_untracked() {
+            return stack_tag(stack_content(props, true), tag)
+                .optional_label(props.accessibility_label)
+                .into_element();
         }
 
-        let viewport = scroll();
-        let viewport = match props.direction.get() {
-            StackDirection::Horizontal => viewport.horizontal(),
-            StackDirection::Vertical => viewport,
+        let axis = match props.direction.get_untracked() {
+            StackDirection::Horizontal => ScrollableAreaAxis::Inline,
+            StackDirection::Vertical => ScrollableAreaAxis::Block,
         };
-        stack_tag(viewport, props.tag.get())
+        stack_tag(overflow_viewport(axis, stack_content(props, false)), tag)
             .style_with(move |style| stack_size(style, &props))
-            .child(stack_content(props, false).flex_shrink_0())
+            .role(AccessibilityRole::Group)
+            .label(move || scroll_label(props.accessibility_label))
             .into_element()
     })
 }
@@ -346,10 +352,12 @@ pub struct StackItemProps {
     pub size: Prop<StackItemSize>,
     /// Override the parent Stack's cross-axis alignment for this child.
     pub cross_align_self: Prop<Option<StackCrossAlignment>>,
-    /// Scroll overflowing item content vertically. Off by default.
+    /// Scroll overflowing item content vertically. Off by default. Set when mounting.
     #[prop(default)]
     pub is_scrollable: Prop<bool>,
-    /// HTML root tag on the web. Defaults to div.
+    /// Native accessible name. Scrollable views default to Content.
+    pub accessibility_label: Prop<Option<SharedString>>,
+    /// Initial HTML root tag on the web. Defaults to div.
     #[prop(default, rename = "as")]
     pub tag: Prop<StackTag>,
     /// Content rendered inside the item.
@@ -360,14 +368,20 @@ pub struct StackItemProps {
 #[component]
 pub fn StackItem(props: StackItemProps) -> impl IntoElement {
     dynamic(move || {
-        if props.is_scrollable.get() {
-            stack_tag(scroll(), props.tag.get())
-                .style_with(move |style| item_layout(style, &props))
-                .child(view().flex_shrink_0().child(props.children))
-                .into_element()
+        let tag = props.tag.get_untracked();
+        if props.is_scrollable.get_untracked() {
+            stack_tag(
+                overflow_viewport(ScrollableAreaAxis::Block, view().child(props.children)),
+                tag,
+            )
+            .style_with(move |style| item_layout(style, &props))
+            .role(AccessibilityRole::Group)
+            .label(move || scroll_label(props.accessibility_label))
+            .into_element()
         } else {
-            stack_tag(view(), props.tag.get())
+            stack_tag(view(), tag)
                 .flex_col()
+                .optional_label(props.accessibility_label)
                 .style_with(move |style| item_layout(style, &props))
                 .child(props.children)
                 .into_element()
@@ -388,4 +402,10 @@ fn item_layout(style: StyleRefinement, props: &StackItemProps) -> StyleRefinemen
         Some(StackCrossAlignment::Stretch) => style.self_stretch(),
         None => style,
     }
+}
+
+fn scroll_label(label: Prop<Option<SharedString>>) -> SharedString {
+    label
+        .get()
+        .unwrap_or_else(|| SharedString::new_static("Content"))
 }
