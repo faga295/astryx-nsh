@@ -2,6 +2,8 @@ mod banner;
 mod button;
 mod checkbox;
 mod dialog;
+mod popover;
+mod scrollable_area;
 
 use nsh_core::{element::desktop::window, prelude::*};
 
@@ -11,6 +13,7 @@ pub fn Settings() -> impl IntoElement {
     window()
         .id("main")
         .title("Astryx Settings")
+        .default_size(size(px(480.), px(800.)))
         .content(settings_screen)
 }
 
@@ -35,7 +38,9 @@ fn settings_screen() -> impl IntoElement {
         }))
         .child(dialog::preferences(open, draft, saved))
         .child(button::counter())
+        .child(scrollable_area::example())
         .child(banner::notice())
+        .child(popover::project_filters())
 }
 
 #[native_module("astryx-settings")]

@@ -13,7 +13,7 @@ function App() {
         <View
           ref={(node) => { noticeToggle = node; }}
           role="button"
-          label={toggleLabel()}
+          accessibilityLabel={toggleLabel()}
           focusable
           class="self-start rounded-lg border border-current px-3 py-2 focus-visible:outline-2"
           onPress={() => visible.set(!visible())}
