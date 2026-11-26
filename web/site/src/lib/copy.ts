@@ -32,34 +32,13 @@ export const copy = {
     install:
       "Install Git, rustup, Xcode Command Line Tools, Homebrew LLVM, Bun and Python 3. From the repository root, build the pinned NSH CLI and the static site.",
     after:
-      "Open http://127.0.0.1:4173. To run the same Button example in a macOS window:",
+      "Open http://127.0.0.1:4173. To run the same Button example in a native window:",
     import:
       "In a separate NSH app, run the pinned CLI from the app directory. Replace the paths with the absolute paths to this checkout.",
     themeHelp:
       "The default is Astryx Neutral. Buttons use accent and on-accent as a pair. Checkbox uses them for its checked indicator. Dialog reads surface and text. Provide light and dark entries in the root theme, or use setTheme at runtime.",
     tokenHelp:
-      "Supported color keys include astryx-accent, astryx-on-accent, astryx-text, astryx-neutral, astryx-focus, astryx-border, astryx-surface, astryx-error and astryx-on-error. Buttons also read astryx-error-muted, astryx-on-error-muted, astryx-overlay-hover and astryx-overlay-pressed.",
-    Button: [
-      "Choose from four variants and three sizes. Pass icon or endContent to add decorative content, or set isIconOnly for a square icon button. The label still names the control for screen readers.",
-      "Press Space or Return to run onClick. Save demonstrates caller-controlled isLoading, which keeps focus and prevents repeat activations. isDisabled skips the button during Tab navigation.",
-      "Set isInterruptible when a running action can be restarted. The application still owns the request and loading state.",
-      "Set width to a number of points or a percentage. Focus a button with a truncated label to read it in a tooltip. Set href for link semantics and use onClick for in-app routing.",
-    ],
-    Checkbox: [
-      "A controlled choice. Write the checked value from onChange back to your signal.",
-      "Use indeterminate for a partial selection. Activating a mixed checkbox requests checked: true. Clear indeterminate when applying the change. Choose sm for a compact row or keep the default md.",
-      "Tab to the checkbox and press Space to toggle it.",
-    ],
-    Dialog: [
-      "Open settings, change the option and save. Escape discards the draft.",
-      "Tab stays in the open dialog. Escape or Save returns focus to Settings.",
-      "Long content scrolls below the title. Set dismissOnBackdrop to false to keep the dialog open when someone clicks outside. Escape still requests dismissal.",
-    ],
-    Stack: [
-      "Stack arranges children in a column by default. Use horizontal direction for a row and wrap to start a new line when space runs out.",
-      "Stack leaves roles and keyboard focus to its children. Tab to Change layout, press Return, then Tab to Save layout. Changing direction keeps focus on the current button.",
-      "Each gap or padding step is four points. Edge padding overrides axis and all-side padding. Use align for the cross axis and justify for the main axis, or override them with hAlign and vAlign. For scrolling, place Stack inside an NSH Scroll.",
-    ],
+      "Supported color keys include astryx-accent, astryx-on-accent, astryx-text, astryx-neutral, astryx-focus, astryx-border, astryx-surface, astryx-error and astryx-on-error. Buttons also read astryx-error-muted, astryx-on-error-muted, astryx-overlay-hover and astryx-overlay-pressed. Banner reads astryx-{status}-muted and astryx-on-{status}-muted for info, warning, error and success.",
   },
   zh: {
     navigation: "文档导航",
@@ -92,33 +71,12 @@ export const copy = {
     install:
       "先安装 Git、rustup、Xcode 命令行工具、Homebrew LLVM、Bun 和 Python 3。在仓库根目录构建锁定版本的 NSH CLI 和静态站点。",
     after:
-      "打开 http://127.0.0.1:4173。在 macOS 原生窗口运行相同的 Button 示例：",
+      "打开 http://127.0.0.1:4173。在原生窗口运行相同的 Button 示例：",
     import:
       "从另一个 NSH 应用的目录运行以下命令，用本 checkout 的绝对路径替换示例路径。",
     themeHelp:
       "默认外观取自 Astryx Neutral。主按钮的背景和文字分别读取 accent 和 on-accent，Checkbox 的选中标记也读取这两个颜色。Dialog 读取 surface 和 text。可在根主题指定浅色和深色值，也可以调用 setTheme 实时切换。",
     tokenHelp:
-      "支持 astryx-accent、astryx-on-accent、astryx-text、astryx-neutral、astryx-focus、astryx-border、astryx-surface、astryx-error 和 astryx-on-error。Button 还读取 astryx-error-muted、astryx-on-error-muted、astryx-overlay-hover 和 astryx-overlay-pressed。",
-    Button: [
-      "提供四种变体和三档尺寸。用 icon 或 endContent 添加装饰内容，用 isIconOnly 显示方形纯图标按钮。读屏仍使用 label 中的名称。",
-      "按空格或回车触发 onClick。Save 演示调用方控制的 isLoading，加载时保留焦点并阻止重复触发。Tab 会跳过 isDisabled 的按钮。",
-      "如果运行中的操作可以重新发起，设置 isInterruptible。请求和加载状态仍由应用管理。",
-      "width 可用点数或百分比。用键盘移到标签被截断的按钮上，可在提示里读到完整标签。设置 href 可获得链接语义，应用内路由可在 onClick 中处理。",
-    ],
-    Checkbox: [
-      "由应用控制选中状态。将 onChange 提供的 checked 值写回 signal 即可更新。",
-      "部分选中时设置 indeterminate。激活混合状态的复选框会请求 checked: true，应用接收后清除 indeterminate。紧凑行可用 sm，默认尺寸为 md。",
-      "用 Tab 移到复选框，按空格切换。",
-    ],
-    Dialog: [
-      "打开设置、更改选项并保存。按 Escape 可放弃本次修改。",
-      "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。",
-      "内容过长时可在标题下滚动。设置 dismissOnBackdrop 为 false 后，点击弹窗外部不会发出关闭请求，Escape 仍可请求关闭。",
-    ],
-    Stack: [
-      "Stack 默认纵向排列子项。将 direction 设为 horizontal 可横向排列，空间不足时可用 wrap 换行。",
-      "子项保留各自的无障碍角色和键盘焦点。用 Tab 移到「Change layout」，按回车切换方向，再用 Tab 移到「Save layout」。切换方向时，焦点留在当前按钮。",
-      "间距和内边距每一级为 4 点，单边设置优先于轴向和四边设置。align 控制交叉轴，justify 控制主轴，hAlign 和 vAlign 可以覆盖对应轴的对齐方式。需要滚动时，将 Stack 放在 NSH Scroll 中。",
-    ],
+      "支持 astryx-accent、astryx-on-accent、astryx-text、astryx-neutral、astryx-focus、astryx-border、astryx-surface、astryx-error 和 astryx-on-error。Button 还读取 astryx-error-muted、astryx-on-error-muted、astryx-overlay-hover 和 astryx-overlay-pressed。Banner 按 info、warning、error 或 success 读取 astryx-{status}-muted 和 astryx-on-{status}-muted。",
   },
 };

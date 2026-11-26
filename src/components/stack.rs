@@ -1,9 +1,9 @@
 //! Astryx flex layout for Rust and TSX.
 
 use nsh_core::{
-    StyleKey, StyleValue,
     element::{PropEnum, Style, StyleRefinement},
     prelude::*,
+    StyleKey, StyleValue,
 };
 
 /// The axis along which Stack places its children.
@@ -35,6 +35,26 @@ pub enum StackAlignment {
     Evenly,
 }
 
+/// Alignment along the main axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum StackMainAlignment {
+    Start,
+    Center,
+    End,
+    Between,
+    Around,
+    Evenly,
+}
+
+/// Alignment along the cross axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum StackCrossAlignment {
+    Start,
+    Center,
+    End,
+    Stretch,
+}
+
 /// How Stack starts new lines when items run out of room.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
 pub enum StackWrap {
@@ -59,9 +79,9 @@ pub struct StackProps {
     #[prop(default)]
     pub gap: Prop<f32>,
     /// Cross-axis alignment: start, center, end or stretch (default).
-    pub align: Prop<Option<StackAlignment>>,
+    pub align: Prop<Option<StackCrossAlignment>>,
     /// Main-axis alignment: start (default), center, end, between, around or evenly.
-    pub justify: Prop<Option<StackAlignment>>,
+    pub justify: Prop<Option<StackMainAlignment>>,
     /// Inline-axis alignment. Overrides align or justify on that axis.
     pub h_align: Prop<Option<StackAlignment>>,
     /// Block-axis alignment. Overrides align or justify on that axis.
@@ -133,7 +153,16 @@ fn layout(mut style: StyleRefinement, props: &StackProps) -> StyleRefinement {
             (props.v_align.get(), props.h_align.get())
         }
     };
-    style = match main.or_else(|| props.justify.get()) {
+    style = match main.or_else(|| {
+        props.justify.get().map(|value| match value {
+            StackMainAlignment::Start => StackAlignment::Start,
+            StackMainAlignment::Center => StackAlignment::Center,
+            StackMainAlignment::End => StackAlignment::End,
+            StackMainAlignment::Between => StackAlignment::Between,
+            StackMainAlignment::Around => StackAlignment::Around,
+            StackMainAlignment::Evenly => StackAlignment::Evenly,
+        })
+    }) {
         Some(StackAlignment::Center) => style.justify_center(),
         Some(StackAlignment::End) => style.justify_end(),
         Some(StackAlignment::Between) => style.justify_between(),
@@ -141,7 +170,14 @@ fn layout(mut style: StyleRefinement, props: &StackProps) -> StyleRefinement {
         Some(StackAlignment::Evenly) => style.justify_evenly(),
         Some(StackAlignment::Start | StackAlignment::Stretch) | None => style.justify_start(),
     };
-    style = match cross.or_else(|| props.align.get()) {
+    style = match cross.or_else(|| {
+        props.align.get().map(|value| match value {
+            StackCrossAlignment::Start => StackAlignment::Start,
+            StackCrossAlignment::Center => StackAlignment::Center,
+            StackCrossAlignment::End => StackAlignment::End,
+            StackCrossAlignment::Stretch => StackAlignment::Stretch,
+        })
+    }) {
         Some(StackAlignment::Start) => style.items_start(),
         Some(StackAlignment::Center) => style.items_center(),
         Some(StackAlignment::End) => style.items_end(),
@@ -170,10 +206,47 @@ fn layout(mut style: StyleRefinement, props: &StackProps) -> StyleRefinement {
 }
 
 fn spacing(step: f32) -> Points {
-    let points = step * 4.0;
-    px(if points.is_finite() {
-        points.max(0.0)
-    } else {
-        0.0
+    px(match step {
+        0.0 | 0.5 | 1.0 | 1.5 | 2.0 | 3.0 | 4.0 | 5.0 | 6.0 | 8.0 | 10.0 => step * 4.0,
+        _ => 0.0,
     })
+}
+
+/// Flex sizing behavior for a StackItem.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
+pub enum StackItemSize {
+    #[default]
+    Static,
+    Fill,
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct StackItemProps {
+    /// Use intrinsic size by default, or grow into available space.
+    #[prop(default)]
+    pub size: Prop<StackItemSize>,
+    /// Override the parent Stack's cross-axis alignment for this child.
+    pub cross_align_self: Prop<Option<StackCrossAlignment>>,
+    pub children: Prop<Children>,
+}
+
+/// Size or align an individual child of a Stack.
+#[component]
+pub fn StackItem(props: StackItemProps) -> impl IntoElement {
+    view()
+        .style_with(move |style| {
+            let style = style.min_w(px(0.)).min_h(px(0.));
+            let style = match props.size.get() {
+                StackItemSize::Static => style.flex_none(),
+                StackItemSize::Fill => style.flex_grow(1.).flex_shrink(1.),
+            };
+            match props.cross_align_self.get() {
+                Some(StackCrossAlignment::Start) => style.self_start(),
+                Some(StackCrossAlignment::Center) => style.self_center(),
+                Some(StackCrossAlignment::End) => style.self_end(),
+                Some(StackCrossAlignment::Stretch) => style.self_stretch(),
+                None => style,
+            }
+        })
+        .child(props.children)
 }

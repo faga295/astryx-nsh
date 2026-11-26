@@ -1,7 +1,7 @@
 use astryx_nsh::{ButtonVariant, button};
 use nsh_core::prelude::*;
 
-pub fn counter() -> impl IntoElement {
+pub fn scene() -> impl IntoElement {
     let count = signal(0_u32);
     view()
         .child(

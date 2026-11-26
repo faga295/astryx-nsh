@@ -1,18 +1,7 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
+import type { openExample } from "../open-example";
 
-test("the Rust screen saves settings and counts clicks", async () => {
-  const app = await open(".");
-  await app.press("Settings");
-  await app.waitFor("Preferences");
-  await app.press("Notifications");
-  await app.press("Save");
-  await app.waitFor("Notifications on");
-  await app.press("Add");
-  await app.waitFor("Count: 1");
-});
-
-test("the Rust Stack builder preserves spacing and focus during layout changes", async () => {
-  const app = await open(".");
+export async function verifyStack(app: Awaited<ReturnType<typeof openExample>>) {
   const change = "role:button[Change layout]";
   const save = "role:button[Save layout]";
   const rowFirst = app.layout(change);
@@ -21,8 +10,6 @@ test("the Rust Stack builder preserves spacing and focus during layout changes",
   expect(rowSecond.x - (rowFirst.x + rowFirst.width)).toBe(6);
   expect(rowFirst.y - rowSecond.y).toBe(4);
 
-  await app.keyboard.press("tab");
-  await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("return");
   await app.waitFor("Vertical layout");
@@ -37,4 +24,7 @@ test("the Rust Stack builder preserves spacing and focus during layout changes",
   await app.keyboard.press("tab");
   await app.keyboard.press("return");
   await app.waitFor("Layout saved");
-});
+  await app.keyboard.press("shift+tab");
+  await app.keyboard.press("return");
+  await app.waitFor("Vertical layout");
+}

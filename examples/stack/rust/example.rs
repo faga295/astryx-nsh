@@ -1,9 +1,10 @@
 use astryx_nsh::{
-    ButtonSize, ButtonVariant, StackAlignment, StackDirection, StackWrap, button, stack,
+    button, stack, stack_item, ButtonSize, ButtonVariant, StackCrossAlignment, StackDirection,
+    StackWrap,
 };
 use nsh_core::prelude::*;
 
-pub fn layout_demo() -> impl IntoElement {
+pub fn scene() -> impl IntoElement {
     let vertical = signal(false);
     let saved = signal(false);
 
@@ -18,7 +19,7 @@ pub fn layout_demo() -> impl IntoElement {
                         StackDirection::Horizontal
                     }
                 })
-                .align(StackAlignment::Center)
+                .align(StackCrossAlignment::Center)
                 .gap(1.5)
                 .padding(2.0)
                 .padding_inline_start(3.0)
@@ -26,7 +27,7 @@ pub fn layout_demo() -> impl IntoElement {
                 .max_width(relative(1.0))
                 .wrap(StackWrap::Wrap)
                 .child(
-                    view().child(
+                    stack_item().child(
                         button("Change layout")
                             .size(ButtonSize::Sm)
                             .width(DefiniteLength::from(px(144.0)))
@@ -34,7 +35,7 @@ pub fn layout_demo() -> impl IntoElement {
                     ),
                 )
                 .child(
-                    view().child(
+                    stack_item().child(
                         button("Save layout")
                             .size(ButtonSize::Lg)
                             .variant(ButtonVariant::Primary)

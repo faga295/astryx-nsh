@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import { Button, Stack } from "astryx-nsh";
+import { Button, Stack, StackItem } from "astryx-nsh";
 
 function App() {
   const vertical = signal(false);
@@ -17,15 +17,15 @@ function App() {
           maxWidth="100%"
           wrap="wrap"
         >
-          <View>
+          <StackItem>
             <Button
               label="Change layout"
               size="sm"
               width={144}
               onClick={() => vertical.set(!vertical())}
             />
-          </View>
-          <View>
+          </StackItem>
+          <StackItem>
             <Button
               label="Save layout"
               size="lg"
@@ -33,7 +33,7 @@ function App() {
               width={98}
               onClick={() => saved.set(true)}
             />
-          </View>
+          </StackItem>
         </Stack>
         <Text>{vertical() ? "Vertical layout" : "Horizontal layout"}</Text>
         <Text>{saved() ? "Layout saved" : "Layout draft"}</Text>

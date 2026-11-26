@@ -1,0 +1,25 @@
+{
+  "id": "Stack",
+  "slug": "stack/",
+  "rustExample": "examples/stack/rust/example.rs",
+  "rustSample": "stack.rs",
+  "tsxExample": "examples/stack/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Stack arranges children in a column by default. Set direction to horizontal for a row. Use StackItem to control an individual child's alignment or let it grow with size set to fill.",
+      "keyboard": "Tab to Change layout and press Return. Focus stays on the button while the layout changes. Tab again to reach Save layout.",
+      "notes": [
+        "Use spacing steps 0, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8 or 10. Edge padding overrides axis padding, which overrides all-side padding.",
+        "The NSH components render native views and accept point and percentage sizes. Use a ScrollableArea for a scroll viewport."
+      ]
+    },
+    "zh": {
+      "description": "Stack 默认纵向排列子项。将 direction 设为 horizontal 可横向排列。使用 StackItem 可单独调整子项的对齐方式，或将 size 设为 fill 以占用剩余空间。",
+      "keyboard": "用 Tab 移到 Change layout，按回车切换方向。切换时焦点留在原按钮上。再按一次 Tab 可移到 Save layout。",
+      "notes": [
+        "间距可用 0、0.5、1、1.5、2、3、4、5、6、8 或 10。单边内边距优先于轴向内边距，轴向内边距优先于四边内边距。",
+        "NSH 组件渲染原生视图，尺寸支持点数和百分比。需要滚动视口时可使用 ScrollableArea。"
+      ]
+    }
+  }
+}

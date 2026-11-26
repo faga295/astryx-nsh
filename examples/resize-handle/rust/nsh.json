@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ResizeHandle",
+  "id": "dev.astryx.nsh.resize-handle",
+  "rust": "../../settings",
+  "root": "ResizeHandleExample"
+}

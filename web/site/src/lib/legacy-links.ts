@@ -1,5 +1,3 @@
-import { pagePath, pages, type Locale } from "./navigation";
-
 export function redirectLegacyLink() {
   const root = new URL(document.baseURI);
   const current = new URL(location.href);
@@ -11,10 +9,12 @@ export function redirectLegacyLink() {
   const { searchParams } = current;
   if (!searchParams.has("lang") && !(isHome && searchParams.has("page"))) return false;
 
-  const locale: Locale = searchParams.get("lang") === "en" ? "en" : "zh";
+  const prefix = searchParams.get("lang") === "en" ? "en/" : "";
   const requested = searchParams.get("page");
-  const page = isPlayground ? "playground" : pages.find((page) => page === requested) ?? "Button";
-  const target = new URL(pagePath(locale, page), root);
+  const links = document.querySelectorAll<HTMLAnchorElement>("#nav [data-page]");
+  const page = Array.from(links).find((link) => link.dataset.page === requested);
+  const slug = isPlayground ? "playground/" : page?.dataset.slug ?? "";
+  const target = new URL(prefix + slug, root);
   searchParams.delete("lang");
   if (isHome) searchParams.delete("page");
   target.search = current.search;
