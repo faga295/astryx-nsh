@@ -1,0 +1,17 @@
+{
+  "id": "Button",
+  "slug": "",
+  "rustExample": "examples/settings/src/button.rs",
+  "rustSample": "button.rs",
+  "tsxExample": "playground/Button.tsx",
+  "copy": {
+    "en": {
+      "description": "Choose from four variants and three sizes. Pass icon or endContent to add decorative content, or set isIconOnly for a square icon button. The label still names the control for screen readers.",
+      "keyboard": "Press Space or Return to run onClick. Save demonstrates caller-controlled isLoading, which keeps focus and prevents repeat activations. isDisabled skips the button during Tab navigation."
+    },
+    "zh": {
+      "description": "提供四种变体和三档尺寸。用 icon 或 endContent 添加装饰内容，用 isIconOnly 显示方形纯图标按钮。读屏仍使用 label 中的名称。",
+      "keyboard": "按空格或回车触发 onClick。Save 演示调用方控制的 isLoading，加载时保留焦点并阻止重复触发。Tab 会跳过 isDisabled 的按钮。"
+    }
+  }
+}

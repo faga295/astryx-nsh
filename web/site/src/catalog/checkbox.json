@@ -1,0 +1,17 @@
+{
+  "id": "Checkbox",
+  "slug": "checkbox/",
+  "rustExample": "examples/settings/src/checkbox.rs",
+  "rustSample": "checkbox.rs",
+  "tsxExample": "playground/Checkbox.tsx",
+  "copy": {
+    "en": {
+      "description": "A controlled choice. Write the checked value from onChange back to your signal.",
+      "keyboard": "Use indeterminate for a partial selection. Activating a mixed checkbox requests checked: true. Clear indeterminate when applying the change. Choose sm for a compact row or keep the default md."
+    },
+    "zh": {
+      "description": "由应用控制选中状态。将 onChange 提供的 checked 值写回 signal 即可更新。",
+      "keyboard": "部分选中时设置 indeterminate。激活混合状态的复选框会请求 checked: true，应用接收后清除 indeterminate。紧凑行可用 sm，默认尺寸为 md。"
+    }
+  }
+}

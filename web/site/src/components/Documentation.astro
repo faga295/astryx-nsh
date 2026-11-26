@@ -1,6 +1,6 @@
 ---
 import { copy } from "../lib/copy";
-import { componentPage, pagePath, type Locale, type Page } from "../lib/navigation";
+import { guides, pagePath, type Locale, type Page } from "../lib/navigation";
 import { readComponentApi, readSample } from "../lib/sources";
 
 interface Props {
@@ -10,25 +10,25 @@ interface Props {
 
 const { locale, page } = Astro.props;
 const t = copy[locale];
-const component = componentPage(page);
-const playground = pagePath(locale, "playground");
+const component = page.kind === "component" ? page : undefined;
+const playground = pagePath(locale, guides.playground.slug);
 ---
 
 <div id="article">
   {component && (
     <>
-      <a class="action" href={playground + "?sample=" + component}>{t.edit}</a>
+      <a class="action" href={playground + "?sample=" + component.id}>{t.edit}</a>
+      {component.copy[locale].notes?.map((note) => <p>{note}</p>)}
       <h2>{t.keys}</h2>
-      <p>{t[component][1]}</p>
-      {component === "ChatToolCalls" && <p>{t.ChatToolCalls[2]}</p>}
+      {component.copy[locale].keyboard.map((paragraph) => <p>{paragraph}</p>)}
       <h2>{t.example}</h2>
-      <pre>{readSample(component.toLowerCase() + ".rs").trim()}</pre>
+      <pre>{readSample(component.rustSample).trim()}</pre>
       <h2>{t.api}</h2>
-      <pre>{readComponentApi(component)}</pre>
+      <pre>{readComponentApi(component.id)}</pre>
       <a href="samples/api.d.ts">astryx-nsh.d.ts</a>
     </>
   )}
-  {page === "theme" && (
+  {page.id === "theme" && (
     <>
       <p>{t.themeHelp}</p>
       <pre>{readSample("theme.json").trim()}</pre>
@@ -36,7 +36,7 @@ const playground = pagePath(locale, "playground");
       <a class="action" href={playground + "?sample=Theme"}>{t.edit}</a>
     </>
   )}
-  {page === "home" && (
+  {page.id === "home" && (
     <>
       <p>{t.install}</p>
       <pre>{"./scripts/setup\n./scripts/site\npython3 -m http.server 4173 --bind 127.0.0.1 --directory dist"}</pre>

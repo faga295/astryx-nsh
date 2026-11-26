@@ -4,13 +4,13 @@ import AppearanceToggle from "../components/AppearanceToggle";
 import Documentation from "../components/Documentation.astro";
 import Playground from "../components/Playground.astro";
 import { copy } from "../lib/copy";
-import { componentPage, components, guides, locales, pagePath, pages, type Locale, type Page } from "../lib/navigation";
+import { components, guides, locales, pagePath, pages, type Locale, type Page } from "../lib/navigation";
 import "../styles/site.css";
 
 export const getStaticPaths = (() =>
   locales.flatMap((locale) =>
     pages.map((page) => ({
-      params: { page: pagePath(locale, page).slice(0, -1) || undefined },
+      params: { page: pagePath(locale, page.slug).slice(0, -1) || undefined },
       props: { locale, page },
     })),
   )) satisfies GetStaticPaths;
@@ -22,21 +22,21 @@ interface Props {
 
 const { locale, page } = Astro.props;
 const t = copy[locale];
-const component = componentPage(page);
+const component = page.kind === "component" ? page : undefined;
 const language = locale === "en" ? "zh" : "en";
-const path = pagePath(locale, page);
+const path = pagePath(locale, page.slug);
 const siteRoot = "../".repeat(path.split("/").length - 1) || "./";
-const title = component ?? t[page];
-const description = component ? t[component][0] :
-  page === "theme" ? t.themeIntro : page === "playground" ? t.playgroundIntro : t.installIntro;
+const title = page.kind === "component" ? page.id : t[page.id];
+const description = page.kind === "component" ? page.copy[locale].description :
+  page.id === "theme" ? t.themeIntro : page.id === "playground" ? t.playgroundIntro : t.installIntro;
 const navigation = [
-  { heading: t.guide, entries: guides },
+  { heading: t.guide, entries: Object.values(guides) },
   { heading: t.components, entries: components },
 ];
 ---
 
 <!doctype html>
-<html lang={locale === "en" ? "en" : "zh-CN"} data-locale={locale} data-page={page}>
+<html lang={locale === "en" ? "en" : "zh-CN"} data-locale={locale} data-page={page.id}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -53,11 +53,11 @@ const navigation = [
   </head>
   <body>
     <header class="flex items-center justify-between">
-      <a class="brand flex items-center gap-[8px]" href={pagePath(locale, "Button") || "./"}>
+      <a class="brand flex items-center gap-[8px]" href={pagePath(locale, "") || "./"}>
         <img src="icon.svg" alt="" />Astryx <b>NSH</b>
       </a>
       <nav id="tools" class="flex items-center gap-[8px]">
-        <a id="language" href={pagePath(language, page) || "./"} lang={language === "en" ? "en" : "zh-CN"}>
+        <a id="language" href={pagePath(language, page.slug) || "./"} lang={language === "en" ? "en" : "zh-CN"}>
           {locale === "en" ? "中文" : "English"}
         </a>
         <AppearanceToggle client:load darkLabel={t.dark} lightLabel={t.light} />
@@ -70,8 +70,9 @@ const navigation = [
             <>
               <h2>{heading}</h2>
               {entries.map((entry) => (
-                <a href={pagePath(locale, entry) || "./"} aria-current={entry === page ? "page" : undefined}>
-                  {componentPage(entry) ?? t[entry]}
+                <a href={pagePath(locale, entry.slug) || "./"} data-page={entry.id} data-slug={entry.slug}
+                  aria-current={entry.id === page.id ? "page" : undefined}>
+                  {entry.kind === "component" ? entry.id : t[entry.id]}
                 </a>
               ))}
             </>
@@ -82,7 +83,7 @@ const navigation = [
         <p id="section">{component ? t.components : t.guide}</p>
         <h1>{title}</h1>
         <p id="description">{description}</p>
-        {(component || page === "playground") && <Playground locale={locale} page={component ?? "playground"} />}
+        {(component || page.id === "playground") && <Playground locale={locale} page={page.id} />}
         <Documentation locale={locale} page={page} />
       </main>
     </div>

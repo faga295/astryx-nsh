@@ -1,5 +1,4 @@
 import { containModalFocus } from "./modal-focus";
-import { samples, type Sample } from "./navigation";
 
 interface Player {
   compileAndRun(source: string, name: string): Promise<string | null>;
@@ -19,7 +18,7 @@ function currentAppearanceIsDark() {
   return document.documentElement.dataset.mode === "dark";
 }
 
-async function loadSample(name: Sample) {
+async function loadSample(name: string) {
   const response = await fetch(new URL(`samples/${name}.tsx`, document.baseURI));
   if (!response.ok) throw new Error(`${name}.tsx · ${response.status}`);
   return response.text();
@@ -41,7 +40,7 @@ export async function initPlayground() {
 
   const params = new URLSearchParams(location.search);
   const requested = params.get("sample");
-  const sample = samples.find((name) => name === requested) ?? "Blank";
+  const sample = Array.from(picker?.options ?? []).find((option) => option.value === requested)?.value ?? "Blank";
   const page = workbench.dataset.page;
   const draftPath = new URL(picker ? "playground/" : "./", document.baseURI).pathname;
   const draftKey = `editor-draft:${draftPath}:${page}:${picker ? sample : page}`;
