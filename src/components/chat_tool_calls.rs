@@ -179,7 +179,7 @@ pub fn ChatToolCalls(props: ChatToolCallsProps, cx: Scope<ChatToolCallsEvent>) -
                                     .collect::<Vec<_>>()
                             },
                             |(single, call)| {
-                                if *single {
+                                if *single && call.key.is_none() {
                                     SharedString::from("single")
                                 } else {
                                     row_key(call)

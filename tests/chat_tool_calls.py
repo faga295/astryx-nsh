@@ -95,10 +95,20 @@ import { Button, ChatToolCalls } from "astryx-nsh";
 
 function App() {
   const expanded = signal(false);
+  const includeSecondCall = signal(false);
   return (
     <View class="p-4 gap-3">
       <ChatToolCalls calls={[]} />
       <ChatToolCalls calls={[{ name: "Read only" }]} language="en" />
+      <Button label="Toggle second call" onClick={() => includeSecondCall.set(!includeSecondCall())} />
+      <ChatToolCalls
+        calls={[
+          { key: "streaming", name: "Stream", resultDetail: "Streaming output" },
+          ...(includeSecondCall() ? [{ key: "extra", name: "Append" }] : []),
+        ]}
+        label="Streaming group"
+        isExpanded
+      />
       <ChatToolCalls
         calls={[{ name: "Compare", additions: 0, deletions: 0 }, { name: "Summarize" }]}
         label="Default-open group"
@@ -129,6 +139,17 @@ mount(App);
     page.locator("#run").click()
     expect(stage.get_by_text("Read only", exact=True)).to_be_visible()
     expect(stage.get_by_role("button", name=re.compile("Read only"))).to_have_count(0)
+    stream = stage.get_by_role("button", name=re.compile("^Stream ·"))
+    stream.click()
+    expect(stream).to_have_attribute("aria-expanded", "true")
+    toggle = stage.get_by_role("button", name="Toggle second call")
+    toggle.click()
+    expect(stage.get_by_role("button", name="Streaming group")).to_have_attribute("aria-expanded", "true")
+    expect(stream).to_have_attribute("aria-expanded", "true")
+    expect(stage.get_by_text("Streaming output", exact=True)).to_be_visible()
+    toggle.click()
+    expect(stage.get_by_role("button", name="Streaming group")).to_have_count(0)
+    expect(stream).to_have_attribute("aria-expanded", "true")
     default_group = stage.get_by_role("button", name="Default-open group")
     expect(default_group).to_have_attribute("aria-expanded", "true")
     expect(stage.get_by_text("+0", exact=True)).to_be_visible()
