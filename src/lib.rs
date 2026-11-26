@@ -5,6 +5,9 @@ pub mod theme;
 pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
+pub use components::text::{
+    Text, TextColor, TextElement, TextJustify, TextSize, TextType, TextWeight,
+};
 use nsh_core::{element::IntoProp, prelude::*};
 
 /// A labeled button, secondary and medium by default.
@@ -22,10 +25,16 @@ pub fn dialog<M>(title: impl IntoProp<SharedString, M>) -> DialogElement {
     components::dialog::dialog().title(title)
 }
 
+/// A plain-text block with Astryx Neutral body typography by default.
+pub fn text<M>(content: impl IntoProp<SharedString, M>) -> TextElement {
+    components::text::text().content(content)
+}
+
 #[native_module("astryx-nsh")]
 fn native(registry: &mut Registry) {
     registry
         .register::<Button>()
         .register::<Checkbox>()
-        .register::<Dialog>();
+        .register::<Dialog>()
+        .register::<Text>();
 }

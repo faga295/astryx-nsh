@@ -20,6 +20,12 @@ const playground = pagePath(locale, "playground");
       <a class="action" href={playground + "?sample=" + component}>{t.edit}</a>
       <h2>{t.keys}</h2>
       <p>{t[component][1]}</p>
+      {component === "Text" && (
+        <>
+          <h2>{t.behavior}</h2>
+          {t.Text.slice(2).map((paragraph) => <p>{paragraph}</p>)}
+        </>
+      )}
       <h2>{t.example}</h2>
       <pre>{readSample(component.toLowerCase() + ".rs").trim()}</pre>
       <h2>{t.api}</h2>

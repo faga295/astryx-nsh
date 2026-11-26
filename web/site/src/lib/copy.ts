@@ -18,6 +18,7 @@ export const copy = {
     failed: "Error",
     edit: "Open in Playground",
     keys: "Keyboard",
+    behavior: "Behavior",
     example: "Rust example",
     api: "TSX API",
     installIntro:
@@ -55,6 +56,12 @@ export const copy = {
       "Tab stays in the open dialog. Escape or Save returns focus to Settings.",
       "Long content scrolls below the title. Set dismissOnBackdrop to false to keep the dialog open when someone clicks outside. Escape still requests dismissal.",
     ],
+    Text: [
+      "Use Text for plain body copy, labels, supporting copy, code, and display text. Pass the string as content. The type defaults to body, and size, weight, and color can override the type defaults.",
+      "Static text stays out of the Tab order. Assistive technology can read the whole string even when maxLines limits what is visible.",
+      "The container sets the available width. Text wraps using NSH layout and adds a trailing ellipsis at maxLines. Provide a separate, labeled control when readers need to expand clamped text, as in this example.",
+      "Supporting text uses astryx-text-secondary, placeholder shares that color, and disabled uses astryx-text-disabled. Use type or color inherit to keep the parent’s typography or foreground.",
+    ],
   },
   zh: {
     navigation: "文档导航",
@@ -75,6 +82,7 @@ export const copy = {
     failed: "运行错误",
     edit: "在 Playground 中打开",
     keys: "键盘操作",
+    behavior: "组件行为",
     example: "Rust 用法",
     api: "TSX API",
     installIntro: "在本地构建组件库，运行第一个按钮。",
@@ -109,6 +117,12 @@ export const copy = {
       "打开设置、更改选项并保存。按 Escape 可放弃本次修改。",
       "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。",
       "内容过长时可在标题下滚动。设置 dismissOnBackdrop 为 false 后，点击弹窗外部不会发出关闭请求，Escape 仍可请求关闭。",
+    ],
+    Text: [
+      "用 Text 显示纯文本正文、标签、辅助说明、代码和大字。用 content 传入字符串。type 默认为 body，可用 size、weight 和 color 覆盖对应样式。",
+      "Tab 会跳过静态文本。即使 maxLines 限制了可见行数，辅助技术仍可读取完整文字。",
+      "可用宽度由容器决定，Text 由 NSH 排版和换行，到达 maxLines 时在末尾显示省略号。如需让读者展开全文，请像示例一样提供有明确标签的独立控件。",
+      "辅助文字读取 astryx-text-secondary，占位文字使用同一颜色，禁用色读取 astryx-text-disabled。将 type 或 color 设为 inherit，可保留父级的排版或前景色。",
     ],
   },
 };
