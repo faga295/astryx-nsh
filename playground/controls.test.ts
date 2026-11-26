@@ -62,18 +62,18 @@ test("an interruptible Button activates while busy", async () => {
 });
 
 test("a controlled checkbox accepts Space", async () => {
-  const app = await open("./Checkbox.tsx");
+  const app = await open("./CheckboxInput.tsx");
   await app.keyboard.press("tab");
   await app.keyboard.press("space");
   expect(app.texts()).toContain("On");
 });
 
 test("a compact mixed checkbox requests checked on Space", async () => {
-  const app = await open("./Checkbox.tsx");
+  const app = await open("./CheckboxInput.tsx");
   const selectAll = "role:checkbox[Select all files]";
   expect(app.accessibility(selectAll)?.checked).toBe("mixed");
-  expect(app.layout(selectAll)?.height).toBe(28);
-  expect(app.layout("role:checkbox[Notifications]")?.height).toBe(32);
+  expect(app.layout(selectAll)?.height).toBe(20);
+  expect(app.layout("role:checkbox[Notifications]")?.height).toBe(24);
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("space");
@@ -81,6 +81,109 @@ test("a compact mixed checkbox requests checked on Space", async () => {
   await app.press(selectAll);
   expect(app.accessibility(selectAll)?.checked).toBe("false");
   expect(app.accessibility("role:checkbox[Required by your organization]")?.disabled).toBe(true);
+});
+
+test("a checkbox runs uncancelled actions in order and restores the controlled value", async () => {
+  const app = await open("./fixtures/CheckboxInputEvents.tsx");
+  const choice = "role:checkbox[Update selection]";
+  const checked = () => app.accessibility(choice)?.checked;
+  const busy = () => app.accessibility(choice)?.busy;
+  await app.keyboard.press("tab");
+  await app.keyboard.press("return");
+  expect(checked()).toBe("mixed");
+  await app.keyboard.press("space");
+  await app.waitFor("Events: change true, action true");
+  expect(checked()).toBe("true");
+  expect(busy()).toBe(true);
+  await app.keyboard.press("space");
+  expect(app.texts()).toContain("Events: change true, action true");
+  await app.press("Finish action");
+  await app.waitUntil(() => busy() === false);
+  expect(checked()).toBe("true");
+
+  await app.press("Keep mixed");
+  await app.press(choice);
+  await app.waitUntil(() => busy() === true);
+  await app.press("Finish action");
+  await app.waitUntil(() => busy() === false);
+  expect(checked()).toBe("mixed");
+
+  await app.press("Cancel action");
+  await app.press(choice);
+  await app.waitFor("Events: change true, action true, change true, action true, change true");
+  expect(busy()).toBe(false);
+  expect(checked()).toBe("mixed");
+
+  await app.press("Reject action");
+  await app.press(choice);
+  await app.waitUntil(() => busy() === true);
+  await app.press("Finish action");
+  await app.waitUntil(() => busy() === false);
+  expect(checked()).toBe("mixed");
+  await app.press(choice);
+  await app.waitUntil(() => busy() === true);
+  await app.press("Finish action");
+  await app.waitUntil(() => busy() === false);
+});
+
+test("a checkbox stays busy when the app applies the value before saving", async () => {
+  const app = await open("./fixtures/CheckboxInputEvents.tsx");
+  const choice = "role:checkbox[Update selection]";
+  await app.press("Apply before saving");
+  await app.press(choice);
+  await app.waitFor("Events: change true, action true");
+  expect(app.accessibility(choice)?.checked).toBe("true");
+  expect(app.accessibility(choice)?.busy).toBe(true);
+
+  await app.press("Finish action");
+  await app.waitUntil(() => app.accessibility(choice)?.busy === false);
+  expect(app.accessibility(choice)?.checked).toBe("true");
+});
+
+test("checkbox names and supporting text survive hidden labels and inert values", async () => {
+  const app = await open("./fixtures/CheckboxInputEvents.tsx");
+  const inert = "role:checkbox[Unchanged selection]";
+  await app.press(inert);
+  expect(app.accessibility(inert)?.checked).toBe("mixed");
+  expect(app.accessibility(inert)?.disabled).toBe(false);
+  expect(app.accessibility("role:checkbox[Hidden selection]")?.description).toBe("Hidden help");
+  const loading = "role:checkbox[Loading selection]";
+  const readonly = "role:checkbox[Read-only selection]";
+  expect(app.accessibility(loading)?.busy).toBe(true);
+  await app.press(loading);
+  await app.press(readonly);
+  expect(app.accessibility(loading)?.checked).toBe("mixed");
+  expect(app.accessibility(readonly)?.checked).toBe("mixed");
+  expect(app.texts().some((value) => value.includes("unexpected"))).toBe(false);
+  expect(app.accessibility("role:checkbox[Invalid selection]")?.description)
+    .toContain("Choose an option.");
+});
+
+test("a custom checkbox supports focus, extra descriptions and rem widths", async () => {
+  const app = await open("./fixtures/CheckboxInputCustomization.tsx");
+  const choice = "role:checkbox[Custom selection]";
+  const original = app.layout(choice);
+  expect(original?.width).toBe(app.layout("id:reference-width")?.width);
+  expect(original?.height).toBe(56);
+  expect(app.accessibility(choice)?.description).toBe(
+    "Selection applies to this workspace.\nChoose a backup folder.\nSome folders are unavailable.",
+  );
+
+  await app.keyboard.press("tab");
+  await app.waitFor("Focus: focus");
+  await app.keyboard.press("space");
+  expect(app.accessibility(choice)?.checked).toBe("true");
+  await app.waitFor("Yes");
+  await app.keyboard.press("tab");
+  await app.waitFor("Focus: focus, blur");
+  await app.keyboard.press("return");
+  expect(app.accessibility(choice)?.busy).toBe(true);
+  expect(app.layout(choice)).toEqual(original);
+  await app.keyboard.press("return");
+  expect(app.accessibility(choice)?.busy).toBe(false);
+  await app.press("Use default indicator");
+  expect(app.layout(choice)?.height).toBe(40);
+  expect(app.accessibility(choice)?.checked).toBe("true");
 });
 
 test("saving commits the draft and restores keyboard focus to Settings", async () => {

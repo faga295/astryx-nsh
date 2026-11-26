@@ -3,7 +3,10 @@ mod components;
 pub mod theme;
 
 pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
-pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
+pub use components::checkbox::{
+    CheckboxInput, CheckboxInputChange, CheckboxInputElement, CheckboxInputHandler,
+    CheckboxInputSize, CheckboxInputStatus, CheckboxInputStatusKind, CheckboxInputValue,
+};
 pub use components::dialog::{
     Dialog, DialogElement, DialogEndContentEdgeCompensation, DialogHeader, DialogHeaderElement,
     DialogPadding, DialogPosition, DialogPurpose, DialogVariant,
@@ -16,8 +19,8 @@ pub fn button<M>(label: impl IntoProp<SharedString, M>) -> ButtonElement {
 }
 
 /// A checkbox whose checked value belongs to the application.
-pub fn checkbox<M>(label: impl IntoProp<SharedString, M>) -> CheckboxElement {
-    components::checkbox::checkbox().label(label)
+pub fn checkbox_input<M>(label: impl IntoProp<SharedString, M>) -> CheckboxInputElement {
+    components::checkbox::checkbox_input().label(label)
 }
 
 /// A controlled dialog. Set is_open and handle on_open_change in the owner.
@@ -34,7 +37,8 @@ pub fn dialog_header<M>(title: impl IntoProp<SharedString, M>) -> DialogHeaderEl
 fn native(registry: &mut Registry) {
     registry
         .register::<Button>()
-        .register::<Checkbox>()
+        .class::<CheckboxInputChange>()
+        .register::<CheckboxInput>()
         .register::<Dialog>()
         .register::<DialogHeader>();
 }
