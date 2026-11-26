@@ -12,8 +12,9 @@
         "Pass the current text in source. Set isStreaming while chunks arrive, then clear it after the final chunk. Use compact density for smaller surfaces and copyLabel to localize the code copy button.",
         "Fenced code wraps and copies with its original line breaks. HTML is displayed as text. Links support HTTP(S), mailto, tel and relative destinations. Unsupported URLs render as link text or image descriptions.",
         "Set headingLevelStart from 1 to 6 to fit the surrounding heading hierarchy. Deeper headings stop at level 6.",
-        "The native API accepts source and emits onLinkPress. Astryx Core accepts string children and calls onLinkClick before browser navigation. Inline display, prose sizing and alignment, citations, custom renderers, plugins, and custom code languages are currently unavailable in NSH.",
-        "NSH enables bare autolinks by default and uses its native streaming parser. Core opts in to bare autolinks with autolink=\"gfm\" and fades in new streaming segments."
+        "The native API accepts source and emits onLinkPress. Astryx Core accepts string children and calls onLinkClick before browser navigation. Inline display, citations, custom renderers, plugins, and custom code languages are currently unavailable in NSH.",
+        "Set autolink=\"gfm\" to link bare URLs and email addresses. NSH uses its native streaming parser. Core also fades in new streaming segments.",
+        "Set contentWidth in points or as a percentage to limit prose width, and contentAlign to center the prose column. Code blocks and tables can use the available width."
       ]
     },
     "zh": {
@@ -23,8 +24,9 @@
         "通过 source 传入当前文本。接收内容时开启 isStreaming，最后一段到达后关闭。空间较紧时使用 compact 密度，通过 copyLabel 设置本地化的代码复制按钮名称。",
         "围栏代码会自动换行，复制时保留源码换行。HTML 按文本显示。链接支持 HTTP(S)、mailto、tel 和相对地址。不支持的地址会显示为链接文字或图片描述。",
         "用 headingLevelStart（1 到 6）配合页面的标题层级。更深的标题最多降至第 6 级。",
-        "原生 API 接收 source 并触发 onLinkPress。Astryx Core 接收字符串 children，并在浏览器导航前调用 onLinkClick。NSH 目前尚未支持内联显示、正文宽度和对齐、引用、自定义渲染器、插件和自定义代码语言。",
-        "NSH 默认识别裸链接，并使用原生流式解析器。Core 通过 autolink=\"gfm\" 开启裸链接识别，并对流式新增片段应用淡入效果。"
+        "原生 API 接收 source 并触发 onLinkPress。Astryx Core 接收字符串 children，并在浏览器导航前调用 onLinkClick。NSH 目前尚未支持内联显示、引用、自定义渲染器、插件和自定义代码语言。",
+        "设置 autolink=\"gfm\" 可将裸网址和邮箱地址转换为链接。NSH 使用原生流式解析器，Core 还会淡入新增片段。",
+        "用 contentWidth 设置正文最大宽度，支持点数和百分比。用 contentAlign 将正文列居中。代码块和表格可使用可用宽度。"
       ]
     }
   }

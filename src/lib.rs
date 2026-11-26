@@ -9,7 +9,9 @@ pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize,
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
 pub use components::empty_state::{EmptyState, EmptyStateElement, EmptyStateProps};
-pub use components::markdown::{Markdown, MarkdownDensity, MarkdownElement};
+pub use components::markdown::{
+    Markdown, MarkdownAutolink, MarkdownContentAlign, MarkdownDensity, MarkdownElement,
+};
 pub use components::popover::{
     Popover, PopoverElement, PopoverEvent, PopoverProps, PopoverReason, popover,
 };

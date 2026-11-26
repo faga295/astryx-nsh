@@ -1,9 +1,9 @@
 use crate::{ButtonSize, ButtonVariant, button, theme};
 use nsh_base::text_view::{
-    Block, CodeBlock, ColumnAlign, CustomNode, Document, Inline, MarkdownOptions, Parser, Table,
-    TextViewClasses, TextViewElement, TextViewPart, TextViewParts, text_view,
+    Block, CodeBlock, ColumnAlign, CustomNode, Document, Inline, MarkdownOptions, MarkdownPlugin,
+    Parser, Table, TextViewClasses, TextViewElement, TextViewPart, TextViewParts, text_view,
 };
-use nsh_core::prelude::*;
+use nsh_core::{element::StyleRefinement, prelude::*};
 
 const LINK_NODE: &str = "astryx-link";
 const HEADING_NODE: &str = "astryx-heading";
@@ -20,10 +20,39 @@ pub enum MarkdownDensity {
     Compact,
 }
 
+/// Placement of prose within the available width.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
+pub enum MarkdownContentAlign {
+    #[default]
+    Start,
+    Center,
+}
+
+/// Optional GitHub-flavored recognition of bare URLs and email addresses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum MarkdownAutolink {
+    Gfm,
+}
+
+struct ExplicitLinksOnly;
+
+impl MarkdownPlugin for ExplicitLinksOnly {
+    fn name(&self) -> &str {
+        "astryx-explicit-links-only"
+    }
+
+    fn configure(&self, options: &mut markdown::ParseOptions) {
+        options.constructs.autolink = false;
+        options.constructs.gfm_autolink_literal = false;
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Props)]
 pub struct MarkdownProps {
     /// CommonMark source with GitHub-flavored tables, task lists, and autolinks.
     pub source: Prop<SharedString>,
+    /// Enable GFM bare URLs and email addresses. Explicit links work by default.
+    pub autolink: Prop<Option<MarkdownAutolink>>,
     /// Use the streaming grammar while more source is arriving.
     #[prop(default)]
     pub is_streaming: Prop<bool>,
@@ -33,6 +62,11 @@ pub struct MarkdownProps {
     /// Accessible level of a first-level Markdown heading (1 through 6).
     #[prop(default = 1)]
     pub heading_level_start: Prop<u32>,
+    /// Maximum prose width in points or a percentage. Defaults to 680 points.
+    pub content_width: Prop<Option<DefiniteLength>>,
+    /// Align prose within the available document width. Defaults to start.
+    #[prop(default)]
+    pub content_align: Prop<MarkdownContentAlign>,
     /// Accessible name of each fenced code block's copy button.
     pub copy_label: Prop<Option<SharedString>>,
 }
@@ -49,12 +83,21 @@ pub enum MarkdownEvent {
 pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElement {
     let document = computed(move || {
         let offset = props.heading_level_start.get().clamp(1, 6) as u8 - 1;
-        props
-            .source
-            .with(|source| Some(read_document(source, props.is_streaming.get(), offset)))
+        props.source.with(|source| {
+            Some(read_document(
+                source,
+                props.is_streaming.get(),
+                offset,
+                props.autolink.get(),
+            ))
+        })
     });
+    let prose = move |style| prose_style(style, props);
     provide_context(
         TextViewParts::new()
+            .part(TextViewPart::Paragraph, prose)
+            .part(TextViewPart::List, prose)
+            .part(TextViewPart::Blockquote, prose)
             .part(TextViewPart::Root, move |style| {
                 style
                     .gap(move || match props.density.get() {
@@ -106,7 +149,27 @@ pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElem
                         }),
                 )
         })
-        .render_custom(move |node: &CustomNode| render_custom(node, cx))
+        .render_custom(move |node: &CustomNode| {
+            let rendered = render_custom(node, cx);
+            if node.name == HEADING_NODE {
+                view().style_with(prose).child(rendered).into_element()
+            } else {
+                rendered
+            }
+        })
+}
+
+fn prose_style(style: StyleRefinement, props: MarkdownProps) -> StyleRefinement {
+    let style = style.w(relative(1.)).max_w(move || {
+        props
+            .content_width
+            .get()
+            .map_or_else(|| px(680.).into(), Length::from)
+    });
+    match props.content_align.get() {
+        MarkdownContentAlign::Start => style.self_start(),
+        MarkdownContentAlign::Center => style.self_center(),
+    }
 }
 
 fn render_custom(node: &CustomNode, cx: Scope<MarkdownEvent>) -> AnyElement {
@@ -299,15 +362,23 @@ fn render_link_label(inline: &Inline) -> AnyElement {
     .into_element()
 }
 
-fn read_document(source: &str, streaming: bool, heading_offset: u8) -> Document {
-    let mut document = Parser::new()
-        .options(MarkdownOptions {
-            math: false,
-            html: false,
-            streaming,
-            ..MarkdownOptions::default()
-        })
-        .markdown(source);
+fn read_document(
+    source: &str,
+    streaming: bool,
+    heading_offset: u8,
+    autolink: Option<MarkdownAutolink>,
+) -> Document {
+    let parser = Parser::new().options(MarkdownOptions {
+        math: false,
+        html: false,
+        streaming,
+        ..MarkdownOptions::default()
+    });
+    let parser = match autolink {
+        None => parser.plugin(ExplicitLinksOnly),
+        Some(MarkdownAutolink::Gfm) => parser,
+    };
+    let mut document = parser.markdown(source);
     prepare_blocks(&mut document.blocks, heading_offset);
     for footnote in &mut document.footnotes {
         prepare_blocks(&mut footnote.children, heading_offset);
@@ -406,11 +477,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn heading_levels_shift_and_clamp_inside_quotes() {
+        let document = read_document("# Top\n\n> ##### Nested", false, 2, None);
+        let [Block::Custom(top), Block::Blockquote { children, .. }] = document.blocks.as_slice()
+        else {
+            panic!("expected a heading and a blockquote");
+        };
+        let [Block::Custom(nested)] = children.as_slice() else {
+            panic!("expected a nested heading");
+        };
+        assert_eq!(top.attributes.get("level").map(String::as_str), Some("3"));
+        assert_eq!(
+            nested.attributes.get("level").map(String::as_str),
+            Some("6")
+        );
+    }
+
+    #[test]
+    fn bare_autolinks_are_opt_in() {
+        let source =
+            "https://example.com and <https://example.org> and [explicit](https://example.net)";
+        for streaming in [false, true] {
+            let default = read_document(source, streaming, 0, None);
+            let enabled = read_document(source, streaming, 0, Some(MarkdownAutolink::Gfm));
+            let count_links = |document: Document| {
+                let [Block::Paragraph { content }] = document.blocks.as_slice() else {
+                    panic!("expected one paragraph");
+                };
+                content
+                    .iter()
+                    .filter(
+                        |inline| matches!(inline, Inline::Custom(node) if node.name == LINK_NODE),
+                    )
+                    .count()
+            };
+            assert_eq!(count_links(default), 1);
+            assert_eq!(count_links(enabled), 3);
+        }
+    }
+
+    #[test]
     fn renders_literal_html_and_keeps_readable_destination_fallbacks() {
         let source = "<em>literal</em> $10 and $20\n\n\
             [**local file**][file] ![image description](data:image/png,empty)\n\n\
             [file]: file:///notes.md";
-        let document = read_document(source, false, 0);
+        let document = read_document(source, false, 0, None);
         assert_eq!(
             document.plain_text(),
             "<em>literal</em> $10 and $20\n\nlocal file image description"
@@ -431,6 +542,7 @@ mod tests {
             "> ```rust\n> let first = 1;\n> let second = 2;\n> ```",
             false,
             0,
+            None,
         );
         let [Block::Blockquote { children, .. }] = document.blocks.as_slice() else {
             panic!("expected a quoted code block");

@@ -65,6 +65,8 @@ with sync_playwright() as pw:
 | --- | --- | --- | --- |
 | notes.md | Ready | Lee | 10:00 |
 
+See https://example.com/review for the review log.
+
 [Local file](file:///notes.md) ![Image description](data:image/png,empty)
 
 [![Build status]({badge})](https://example.com/build)
@@ -76,7 +78,7 @@ with sync_playwright() as pw:
         'import { Markdown } from "astryx-nsh";\n'
         'const selectedLink = signal("");\n'
         'mount(() => <Scroll class="flex-1">'
-        f'<Markdown source={{{json.dumps(content)}}} headingLevelStart={{3}} '
+        f'<Markdown source={{{json.dumps(content)}}} headingLevelStart={{3}} autolink="gfm" '
         'onLinkPress={({ href }) => selectedLink.set(href)} />'
         '<Text>{selectedLink()}</Text></Scroll>);'
     )
@@ -88,6 +90,7 @@ with sync_playwright() as pw:
     expect(table.get_by_role("cell", name="notes.md")).to_be_visible()
     expect(stage).to_contain_text("Image description")
     expect(stage.get_by_role("link", name="Local file")).to_have_count(0)
+    expect(stage.get_by_role("link", name="https://example.com/review")).to_be_visible()
 
     build = stage.get_by_role("link", name="Build status")
     build_image = build.locator("img")
