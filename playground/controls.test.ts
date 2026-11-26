@@ -126,6 +126,20 @@ test("a checkbox runs uncancelled actions in order and restores the controlled v
   await app.waitUntil(() => busy() === false);
 });
 
+test("a checkbox stays busy when the app applies the value before saving", async () => {
+  const app = await open("./fixtures/CheckboxInputEvents.tsx");
+  const choice = "role:checkbox[Update selection]";
+  await app.press("Apply before saving");
+  await app.press(choice);
+  await app.waitFor("Events: change true, action true");
+  expect(app.accessibility(choice)?.checked).toBe("true");
+  expect(app.accessibility(choice)?.busy).toBe(true);
+
+  await app.press("Finish action");
+  await app.waitUntil(() => app.accessibility(choice)?.busy === false);
+  expect(app.accessibility(choice)?.checked).toBe("true");
+});
+
 test("checkbox names and supporting text survive hidden labels and inert values", async () => {
   const app = await open("./fixtures/CheckboxInputEvents.tsx");
   const inert = "role:checkbox[Unchanged selection]";

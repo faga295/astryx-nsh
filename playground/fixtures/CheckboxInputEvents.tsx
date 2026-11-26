@@ -3,7 +3,7 @@ import { Button, CheckboxInput } from "astryx-nsh";
 
 function App() {
   const value = signal<boolean | "indeterminate">("indeterminate");
-  const mode = signal<"accept" | "hold" | "cancel" | "reject">("accept");
+  const mode = signal<"accept" | "accept-early" | "hold" | "cancel" | "reject">("accept");
   const log = signal<string[]>([]);
   let finish: (() => void) | undefined;
   const record = (message: string) => log.set([...log(), message]);
@@ -16,6 +16,7 @@ function App() {
         onChange={(checked, event) => {
           record(`change ${checked}`);
           if (mode() === "cancel") event.preventDefault();
+          if (mode() === "accept-early") value.set(checked);
         }}
         changeAction={async (checked) => {
           record(`action ${checked}`);
@@ -29,6 +30,7 @@ function App() {
       <Button label="Keep mixed" onClick={() => { value.set("indeterminate"); mode.set("hold"); }} />
       <Button label="Cancel action" onClick={() => mode.set("cancel")} />
       <Button label="Reject action" onClick={() => mode.set("reject")} />
+      <Button label="Apply before saving" onClick={() => mode.set("accept-early")} />
       <CheckboxInput label="Unchanged selection" value="indeterminate" />
       <CheckboxInput label="Hidden selection" value={false} isLabelHidden description="Hidden help" />
       <CheckboxInput label="Loading selection" value="indeterminate" isLoading

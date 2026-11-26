@@ -291,7 +291,7 @@ pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<CheckboxInputEvent>) -
     let handling_change = signal(false);
     let pending = signal(None);
     let shown = move || pending.get().unwrap_or_else(|| props.value.get());
-    let busy = move || props.is_loading.get() || shown() != props.value.get();
+    let busy = move || props.is_loading.get() || pending.get().is_some();
     let marked = move || shown() != CheckboxInputValue::Unchecked;
     let disabled_message = move || {
         props
