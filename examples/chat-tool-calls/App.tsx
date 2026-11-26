@@ -1,6 +1,6 @@
 import { Scroll, Text, View, cleanup, mount, signal } from "nsh";
 import { Input } from "nsh/base";
-import { Button, ChatToolCalls, type ChatToolCall } from "astryx-nsh";
+import { Button, ChatToolCalls, type ChatToolCallItem } from "astryx-nsh";
 
 type Reply = "idle" | "pending" | "running" | "complete";
 
@@ -10,6 +10,7 @@ function App() {
   const draft = signal("");
   const sent = signal("");
   const reply = signal<Reply>("idle");
+  const expanded = signal(false);
   const working = () => reply() === "pending" || reply() === "running";
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -32,7 +33,7 @@ function App() {
     }, 400);
   }
 
-  function calls(): ChatToolCall[] {
+  function calls(): ChatToolCallItem[] {
     const pending = reply() === "pending";
     const complete = reply() === "complete";
     return [
@@ -90,7 +91,12 @@ function App() {
                 ? words("Assistant: README reviewed. Preview unavailable.", "助手：已检查 README，预览不可用。")
                 : words("Assistant: Checking the project…", "助手：正在检查项目…")}
             </Text>
-            <ChatToolCalls calls={calls()} language={words("en", "zh")} />
+            <ChatToolCalls
+              calls={calls()}
+              language={words("en", "zh")}
+              isExpanded={expanded()}
+              onExpandedChange={(isExpanded) => expanded.set(isExpanded)}
+            />
           </View>
         )}
       </View>

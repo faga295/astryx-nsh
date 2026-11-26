@@ -20,7 +20,7 @@ pub enum ChatToolCallStatus {
 /// A tool invocation in an assistant message.
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
 #[non_exhaustive]
-pub struct ChatToolCall {
+pub struct ChatToolCallItem {
     pub name: SharedString,
     #[prop(default)]
     pub status: ChatToolCallStatus,
@@ -36,11 +36,11 @@ pub struct ChatToolCall {
     pub result_detail: Option<SharedString>,
     /// Use a stable, unique key when calls can be inserted or reordered.
     pub key: Option<SharedString>,
-    /// Application data made available to custom renderers.
+    /// JSON-compatible application data made available to custom renderers.
     pub data: Option<JsonValue>,
 }
 
-impl ChatToolCall {
+impl ChatToolCallItem {
     pub fn new(name: impl Into<SharedString>) -> Self {
         Self {
             name: name.into(),
@@ -52,7 +52,7 @@ impl ChatToolCall {
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct ChatToolCallsProps {
     /// Tool calls in the order they happened.
-    pub calls: Prop<Vec<ChatToolCall>>,
+    pub calls: Prop<Vec<ChatToolCallItem>>,
     /// Label shown when the group is expanded.
     pub label: Prop<Option<SharedString>>,
     /// The group state when owned by the application.
@@ -64,15 +64,15 @@ pub struct ChatToolCallsProps {
     /// Defaults to the surface locale.
     pub language: Prop<Option<SharedString>>,
     /// Renders extra statistics next to a call.
-    pub render_stats: Prop<Option<Renderer<ChatToolCall>>>,
+    pub render_stats: Prop<Option<Renderer<ChatToolCallItem>>>,
     /// Replaces the text in calls that supply a result detail.
-    pub render_result_detail: Prop<Option<Renderer<ChatToolCall>>>,
+    pub render_result_detail: Prop<Option<Renderer<ChatToolCallItem>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Event)]
 pub enum ChatToolCallsEvent {
     /// The expansion state requested by the user.
-    #[args(is_expanded)]
+    #[args(event)]
     ExpandedChange(bool),
 }
 
@@ -156,6 +156,7 @@ pub fn ChatToolCalls(props: ChatToolCallsProps, cx: Scope<ChatToolCallsEvent>) -
                                             })
                                         }),
                                         chinese,
+                                        || None,
                                     )
                                 },
                             ))
@@ -207,7 +208,7 @@ pub fn ChatToolCalls(props: ChatToolCallsProps, cx: Scope<ChatToolCallsEvent>) -
     )
 }
 
-fn row_key(call: &ChatToolCall) -> SharedString {
+fn row_key(call: &ChatToolCallItem) -> SharedString {
     match &call.key {
         Some(key) => format!("key:{key}").into(),
         None => format!(
@@ -228,19 +229,19 @@ fn row_key(call: &ChatToolCall) -> SharedString {
 }
 
 fn call_row(
-    call: Memo<ChatToolCall>,
+    call: Memo<ChatToolCallItem>,
     open: Signal<bool>,
     chinese: Memo<bool>,
     render_key: SharedString,
-    stats: Prop<Option<Renderer<ChatToolCall>>>,
-    detail: Prop<Option<Renderer<ChatToolCall>>>,
+    stats: Prop<Option<Renderer<ChatToolCallItem>>>,
+    detail: Prop<Option<Renderer<ChatToolCallItem>>>,
 ) -> impl IntoElement {
     let has_detail = computed(move || call.with(|call| call.result_detail.is_some()));
     let accessible_name = move || -> SharedString {
         call.with(|call| {
             let mut parts = vec![call_title(call), call_status(call, chinese.get())];
             parts.extend(call.additions.map(|count| format!("+{count}").into()));
-            parts.extend(call.deletions.map(|count| format!("−{count}").into()));
+            parts.extend(call.deletions.map(|count| format!("-{count}").into()));
             let metadata = metadata(call);
             if !metadata.is_empty() {
                 parts.push(metadata);
@@ -260,7 +261,7 @@ fn call_row(
             when(has_detail, move || {
                 disclosure(computed(move || open.get()))
                     .label(accessible_name)
-                    .accessibility_controls(Some(panel))
+                    .accessibility_controls(move || open.get().then_some(panel))
                     .on_press(move || open.update(|open| *open = !*open))
                     .child(call_summary(call, chinese, stats_key.clone(), stats))
                     .child(chevron(computed(move || open.get())))
@@ -310,10 +311,10 @@ fn call_row(
 }
 
 fn call_summary(
-    call: Memo<ChatToolCall>,
+    call: Memo<ChatToolCallItem>,
     chinese: Memo<bool>,
     stats_key: SharedString,
-    stats: Prop<Option<Renderer<ChatToolCall>>>,
+    stats: Prop<Option<Renderer<ChatToolCallItem>>>,
 ) -> impl IntoElement {
     view()
         .flex_1()
@@ -328,6 +329,7 @@ fn call_summary(
                 .child(status_text(
                     computed(move || call.with(|call| call.status)),
                     chinese,
+                    move || call.with(|call| error_text(call).cloned()),
                 ))
                 .child(when(
                     move || call.with(|call| call.additions.is_some()),
@@ -344,7 +346,7 @@ fn call_summary(
                     move || call.with(|call| call.deletions.is_some()),
                     move || {
                         text(move || {
-                            call.with(|call| format!("−{}", call.deletions.unwrap_or_default()))
+                            call.with(|call| format!("-{}", call.deletions.unwrap_or_default()))
                         })
                         .text_color(theme::danger)
                         .text_size(px(12.))
@@ -421,7 +423,11 @@ fn added_color() -> AdaptiveColor {
     AdaptiveColor::rgb(0x146b43, 0x83d9a8)
 }
 
-fn status_text(status: Memo<ChatToolCallStatus>, chinese: Memo<bool>) -> impl IntoElement {
+fn status_text(
+    status: Memo<ChatToolCallStatus>,
+    chinese: Memo<bool>,
+    error: impl Fn() -> Option<SharedString> + Copy + 'static,
+) -> impl IntoElement {
     view()
         .flex_row()
         .flex_shrink_0()
@@ -439,12 +445,17 @@ fn status_text(status: Memo<ChatToolCallStatus>, chinese: Memo<bool>) -> impl In
                 ChatToolCallStatus::Pending => "○",
                 ChatToolCallStatus::Running => "◔",
             })
-            .accessibility_elements_hidden(true),
+            .accessibility_elements_hidden(true)
+            .tooltip(
+                nsh_base::tooltip()
+                    .disabled(move || error().is_none())
+                    .child(text(move || error().unwrap_or_default())),
+            ),
         )
         .child(text(move || status_label(status.get(), chinese.get())))
 }
 
-fn call_title(call: &ChatToolCall) -> SharedString {
+fn call_title(call: &ChatToolCallItem) -> SharedString {
     match &call.target {
         Some(target) => format!("{} · {target}", call.name).into(),
         None => call.name.clone(),
@@ -459,13 +470,13 @@ fn group_count(count: usize, chinese: bool) -> SharedString {
     }
 }
 
-fn error_text(call: &ChatToolCall) -> Option<&SharedString> {
+fn error_text(call: &ChatToolCallItem) -> Option<&SharedString> {
     call.error_message
         .as_ref()
         .filter(|_| call.status == ChatToolCallStatus::Error)
 }
 
-fn call_status(call: &ChatToolCall, chinese: bool) -> SharedString {
+fn call_status(call: &ChatToolCallItem, chinese: bool) -> SharedString {
     let status = status_label(call.status, chinese);
     match error_text(call) {
         Some(error) => format!("{status} · {error}").into(),
@@ -487,7 +498,7 @@ fn status_label(status: ChatToolCallStatus, chinese: bool) -> &'static str {
     }
 }
 
-fn metadata(call: &ChatToolCall) -> SharedString {
+fn metadata(call: &ChatToolCallItem) -> SharedString {
     let duration = call
         .duration
         .as_deref()

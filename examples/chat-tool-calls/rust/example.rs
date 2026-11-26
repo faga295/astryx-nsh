@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use astryx_nsh::{ChatToolCall, ChatToolCallStatus, button, chat_tool_calls, theme};
+use astryx_nsh::{ChatToolCallItem, ChatToolCallStatus, button, chat_tool_calls, theme};
 use nsh_core::{element::input, prelude::*};
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -20,6 +20,7 @@ pub fn scene() -> impl IntoElement {
     let draft = signal(String::new());
     let sent = signal(String::new());
     let reply = signal(Idle);
+    let expanded = signal(false);
     let working = computed(move || matches!(reply.get(), Pending | Running));
 
     let send = move || {
@@ -94,17 +95,19 @@ pub fn scene() -> impl IntoElement {
                         }))
                         .child(
                             chat_tool_calls(move || tool_calls(reply.get(), chinese.get()))
-                                .language(move || Some(words("en", "zh").into())),
+                                .language(move || Some(words("en", "zh").into()))
+                                .is_expanded(move || Some(expanded.get()))
+                                .on_expanded_change(move |next: &bool| expanded.set(*next)),
                         )
                 },
             )),
     )
 }
 
-fn tool_calls(reply: Reply, chinese: bool) -> Vec<ChatToolCall> {
+fn tool_calls(reply: Reply, chinese: bool) -> Vec<ChatToolCallItem> {
     let words = |en, zh| if chinese { zh } else { en };
     let complete = reply == Reply::Complete;
-    let mut read = ChatToolCall::new(words("Read file", "读取文件"));
+    let mut read = ChatToolCallItem::new(words("Read file", "读取文件"));
     read.key = Some("read".into());
     read.target = Some("README.md".into());
     read.status = if reply == Reply::Pending {
@@ -123,7 +126,7 @@ fn tool_calls(reply: Reply, chinese: bool) -> Vec<ChatToolCall> {
         );
     }
 
-    let mut preview = ChatToolCall::new(words("Load preview", "加载预览"));
+    let mut preview = ChatToolCallItem::new(words("Load preview", "加载预览"));
     preview.key = Some("preview".into());
     preview.target = Some("docs/index.html".into());
     preview.status = match reply {

@@ -55,6 +55,7 @@ with sync_playwright() as pw:
     page.keyboard.press("Tab")
     expect(read).to_be_focused()
     expect(read).to_have_attribute("aria-expanded", "false")
+    assert read.get_attribute("aria-controls") is None
     detail = stage.get_by_text("Found the local setup instructions.", exact=True)
     expect(detail).to_have_count(0)
     page.keyboard.press("Space")
@@ -99,6 +100,11 @@ function App() {
       <ChatToolCalls calls={[]} />
       <ChatToolCalls calls={[{ name: "Read only" }]} language="en" />
       <ChatToolCalls
+        calls={[{ name: "Compare", additions: 0, deletions: 0 }, { name: "Summarize" }]}
+        label="Default-open group"
+        defaultIsExpanded
+      />
+      <ChatToolCalls
         calls={[
           { key: "read", name: "Read", resultDetail: "Fallback", data: "Report" },
           {
@@ -110,7 +116,7 @@ function App() {
         language="en"
         isExpanded={expanded()}
         defaultIsExpanded
-        onExpandedChange={({ isExpanded }) => expanded.set(isExpanded)}
+        onExpandedChange={(isExpanded) => expanded.set(isExpanded)}
         renderStats={(call) => <Text>{call.name} stats</Text>}
         renderResultDetail={(call) => <Button label={String(call.data)} />}
       />
@@ -123,13 +129,21 @@ mount(App);
     page.locator("#run").click()
     expect(stage.get_by_text("Read only", exact=True)).to_be_visible()
     expect(stage.get_by_role("button", name=re.compile("Read only"))).to_have_count(0)
+    default_group = stage.get_by_role("button", name="Default-open group")
+    expect(default_group).to_have_attribute("aria-expanded", "true")
+    expect(stage.get_by_text("+0", exact=True)).to_be_visible()
+    expect(stage.get_by_text("-0", exact=True)).to_be_visible()
+    default_group.click()
+    expect(stage.get_by_role("button", name=re.compile("^2 tool calls.*Summarize"))).to_have_attribute(
+        "aria-expanded", "false"
+    )
     group = stage.get_by_role("button", name=re.compile("^2 tool calls.*Edit"))
     expect(group).to_have_attribute("aria-expanded", "false")
     group.click()
     group = stage.get_by_role("button", name="Edited files")
     expect(group).to_have_attribute("aria-expanded", "true")
     expect(stage.get_by_text("+12", exact=True)).to_be_visible()
-    expect(stage.get_by_text("−3", exact=True)).to_be_visible()
+    expect(stage.get_by_text("-3", exact=True)).to_be_visible()
     expect(stage.get_by_text("Read stats", exact=True)).to_be_visible()
     expect(stage.get_by_text("Edit stats", exact=True)).to_be_visible()
     read = stage.get_by_role("button", name="Read · Complete")

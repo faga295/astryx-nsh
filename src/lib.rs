@@ -7,7 +7,7 @@ pub use components::banner::{
 };
 pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
 pub use components::chat_tool_calls::{
-    ChatToolCall, ChatToolCallStatus, ChatToolCalls, ChatToolCallsElement, ChatToolCallsEvent,
+    ChatToolCallItem, ChatToolCallStatus, ChatToolCalls, ChatToolCallsElement, ChatToolCallsEvent,
     ChatToolCallsProps,
 };
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
@@ -22,6 +22,9 @@ pub use components::resize_handle::{
 pub use components::scrollable_area::{
     ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaRole,
 };
+/// The Rust name used before the item type adopted the upstream name.
+pub type ChatToolCall = ChatToolCallItem;
+
 use nsh_core::{element::IntoProp, prelude::*};
 
 /// A persistent notice with a required title and status.
@@ -45,7 +48,7 @@ pub fn dialog<M>(title: impl IntoProp<SharedString, M>) -> DialogElement {
 }
 
 /// Tool activity for an assistant message, in caller order.
-pub fn chat_tool_calls<M>(calls: impl IntoProp<Vec<ChatToolCall>, M>) -> ChatToolCallsElement {
+pub fn chat_tool_calls<M>(calls: impl IntoProp<Vec<ChatToolCallItem>, M>) -> ChatToolCallsElement {
     components::chat_tool_calls::chat_tool_calls().calls(calls)
 }
 
