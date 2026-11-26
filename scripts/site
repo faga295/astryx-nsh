@@ -32,5 +32,6 @@ cp .local/nsh/LICENSE-APACHE "$public/runtime/"
 cp assets/icon.svg "$public/"
 cp playground/*.tsx playground/theme.json "$public/samples/"
 cp examples/settings/src/{button,checkbox,dialog}.rs "$public/samples/"
+cp examples/chat-tool-calls/src/lib.rs "$public/samples/chattoolcalls.rs"
 cargo run --quiet --locked --example declarations > "$public/samples/api.d.ts"
 (cd web/site && bun run build)

@@ -55,6 +55,11 @@ export const copy = {
       "Tab stays in the open dialog. Escape or Save returns focus to Settings.",
       "Long content scrolls below the title. Set dismissOnBackdrop to false to keep the dialog open when someone clicks outside. Escape still requests dismissal.",
     ],
+    ChatToolCalls: [
+      "Show tool activity in an assistant reply. A single call displays directly. A collapsed group shows the latest call and the count. Open it to see every call in order.",
+      "Send a message to try the simulated reply. Tab to the group or a row with details, then press Enter or Space to toggle it. Collapsed rows and details leave the tab order. Select 中文 in the example to try the Chinese labels.",
+      "Pass calls in chronological order and give each call a stable key when the list changes. The status defaults to complete. Use resultDetail for text, or renderResultDetail for custom content. With isExpanded, update it from onExpandedChange. The example runs with ./scripts/nsh run examples/chat-tool-calls --target macos.",
+    ],
   },
   zh: {
     navigation: "文档导航",
@@ -109,6 +114,11 @@ export const copy = {
       "打开设置、更改选项并保存。按 Escape 可放弃本次修改。",
       "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。",
       "内容过长时可在标题下滚动。设置 dismissOnBackdrop 为 false 后，点击弹窗外部不会发出关闭请求，Escape 仍可请求关闭。",
+    ],
+    ChatToolCalls: [
+      "在助手回复中展示工具活动。单条调用直接展示，多条折叠时显示最近一次调用和总数，展开后按原顺序显示全部调用。",
+      "发送消息体验模拟回复。用 Tab 移到分组或带详情的调用，按回车或空格展开和收起。折叠的调用和详情不会进入 Tab 顺序。点击示例里的「中文」可体验中文标签。",
+      "按时间顺序传入调用列表。列表会变化时，为每次调用提供稳定的 key。状态默认是 complete。用 resultDetail 传入文本，或用 renderResultDetail 渲染自定义内容。传入 isExpanded 时，通过 onExpandedChange 更新它。在 macOS 上可用 ./scripts/nsh run examples/chat-tool-calls --target macos 运行 Rust 示例。",
     ],
   },
 };

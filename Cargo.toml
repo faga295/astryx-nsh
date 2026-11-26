@@ -6,7 +6,7 @@ publish = false
 description = "Astryx Neutral controls for Native Shell"
 
 [workspace]
-members = ["web/runtime", "examples/settings"]
+members = ["web/runtime", "examples/settings", "examples/chat-tool-calls"]
 exclude = [".local/nsh"]
 resolver = "3"
 

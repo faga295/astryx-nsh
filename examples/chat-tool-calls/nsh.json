@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Chat",
+  "id": "dev.astryx.nsh.chat",
+  "rust": ".",
+  "root": "Chat"
+}
