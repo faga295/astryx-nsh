@@ -10,7 +10,7 @@ A UI component library for [Native Shell](https://github.com/longbridge/nsh), ba
 
 ## Getting started
 
-The local development workflow targets macOS. Install Git, rustup, Xcode Command Line Tools, Homebrew LLVM (`brew install llvm`), Bun and Python 3, then run:
+To build the documentation on macOS, install Git, rustup, Xcode Command Line Tools, Homebrew LLVM (`brew install llvm`), Bun and Python 3, then run:
 
 ```sh
 git clone https://github.com/faga295/astryx-nsh.git
@@ -39,9 +39,14 @@ Import from `"astryx-nsh"` in your TSX files. For a Rust application using the s
 astryx-nsh = { path = "/path/to/astryx-nsh" }
 ```
 
-See the [TSX examples](playground) and [Rust example application](examples/settings) for complete working projects.
+See [the component examples](examples). Each component has a directly runnable TSX application. Its Rust example lives in the same directory and has its own NSH app entry.
 
-Run `./scripts/nsh run playground/ResizeHandle.tsx --target macos` to resize a sidebar and console with the pointer or keyboard. The local [Resize Handle guide](http://127.0.0.1:4173/en/resize-handle/) shows the Rust and TSX APIs.
+From the repository root, run `./scripts/setup` once, then launch the TSX or Rust Resize Handle example. NSH selects the native host for your OS. Pass `--target web` to try the TSX app in a browser.
+
+```sh
+./scripts/nsh run examples/resize-handle
+./scripts/nsh run examples/resize-handle/rust
+```
 
 ## Roadmap
 
@@ -55,12 +60,16 @@ Keep Rust and TSX behavior consistent, update both documentation languages, and 
 
 ```sh
 cargo check --locked --workspace --all-targets
-./scripts/nsh check playground
-./scripts/nsh test playground/controls.test.ts --target macos
-./scripts/nsh test examples/settings/settings.test.ts --target macos
+cargo test --locked -p astryx-nsh
+./scripts/nsh check examples
+./scripts/test-native tests/native/resize-handle/App.test.ts --target macos
+./scripts/test-native tests/native/resize-handle/rust/example.test.ts --target macos
+./scripts/test-native --target macos
 ```
 
-Browser verification lives in [tests/playground.py](tests/playground.py) and uses Python Playwright with Chromium against the running documentation site.
+Runnable examples live in [examples/](examples). Cargo runs the unit tests in [src/](src) and the Rust tests in [tests/](tests), which use NSH's headless driver for component interactions. Native tests in [tests/native/](tests/native) open the corresponding examples in real windows. Browser tests use Python Playwright with Chromium against the running documentation site.
+
+When adding a component, put its TSX entry in `App.tsx` and its Rust `scene()` in `rust/example.rs`. For a directory named `resize-handle`, the Rust app's `nsh.json` names the generated root `ResizeHandleExample`. Point the component's [documentation entry](web/site/src/catalog) to these two files.
 
 ## Acknowledgements
 

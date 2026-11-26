@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+shopt -s nullglob
+
+case "${1-}" in
+  -h|--help)
+    printf 'Usage: %s [tests/native/path/to/suite.test.ts] [nsh test options]\n' "$0"
+    exit 0
+    ;;
+  -*|"")
+    suites=(tests/native/*/*.test.ts tests/native/*/rust/*.test.ts)
+    ;;
+  *)
+    if [[ "$1" != tests/native/*.test.ts || ! -f "$1" ]]; then
+      printf 'Expected a test file under tests/native: %s\n' "$1" >&2
+      exit 2
+    fi
+    suites=("$1")
+    shift
+    ;;
+esac
+
+run_suite() (
+  suite="$1"
+  shift
+  app_dir="examples/${suite#tests/native/}"
+  app_dir="${app_dir%/*}"
+  repo_path="../../../../"
+  if [[ "$app_dir" == */rust ]]; then
+    repo_path="../$repo_path"
+  fi
+
+  # NSH chooses the host from the test entry's enclosing app.
+  mkdir -p "$app_dir/.nsh" || exit
+  scratch="$(mktemp -d "$app_dir/.nsh/native-test.XXXXXXXX")" || exit
+  entry="$scratch/run.test.ts"
+  trap 'rm -f "$entry"; rmdir "$scratch"' EXIT
+  printf 'import "%s%s";\n' "$repo_path" "$suite" > "$entry" || exit
+  printf '\n%s\n' "$suite"
+  ./scripts/nsh test "$entry" "$@"
+)
+
+status=0
+for suite in "${suites[@]}"; do
+  run_suite "$suite" "$@" || status=1
+done
+exit "$status"

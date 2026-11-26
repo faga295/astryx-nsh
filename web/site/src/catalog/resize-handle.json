@@ -1,9 +1,9 @@
 {
   "id": "ResizeHandle",
   "slug": "resize-handle/",
-  "rustExample": "examples/settings/src/resize_handle.rs",
+  "rustExample": "examples/resize-handle/rust/example.rs",
   "rustSample": "resize_handle.rs",
-  "tsxExample": "playground/ResizeHandle.tsx",
+  "tsxExample": "examples/resize-handle/App.tsx",
   "copy": {
     "en": {
       "description": "Drag the grip to resize the sidebar or console. The app applies the size from onResize to the pane and passes it back as size. Use axis=vertical for up and down, and isReversed for a pane after the grip.",

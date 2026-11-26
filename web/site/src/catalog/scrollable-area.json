@@ -1,9 +1,9 @@
 {
   "id": "ScrollableArea",
   "slug": "scrollable-area/",
-  "rustExample": "examples/settings/src/scrollable_area.rs",
+  "rustExample": "examples/scrollable-area/rust/example.rs",
   "rustSample": "scrollable_area.rs",
-  "tsxExample": "playground/ScrollableArea.tsx",
+  "tsxExample": "examples/scrollable-area/App.tsx",
   "copy": {
     "en": {
       "description": "A named native viewport for content that exceeds its available space. Give it a bounded height for the default block axis or a bounded width for the inline axis. Padding moves with the content and is measured in points. Each viewport scrolls along one axis, with scrollbars and nested scroll behavior provided by NSH.",

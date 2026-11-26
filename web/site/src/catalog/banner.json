@@ -1,9 +1,9 @@
 {
   "id": "Banner",
   "slug": "banner/",
-  "rustExample": "examples/settings/src/banner.rs",
+  "rustExample": "examples/banner/rust/example.rs",
   "rustSample": "banner.rs",
-  "tsxExample": "playground/Banner.tsx",
+  "tsxExample": "examples/banner/App.tsx",
   "copy": {
     "en": {
       "description": "Show a persistent notice with info, warning, error or success styling. Use a card in page content or a section for an edge-to-edge notice.",

@@ -7,7 +7,10 @@ export const guides = {
   playground: { kind: "guide", id: "playground", slug: "playground/" },
 } as const;
 
-export const supportSamples = ["Blank", "Theme", "ButtonFocusRepro"];
+export const supportSamples = {
+  Blank: "examples/blank/App.tsx",
+  Theme: "examples/theme/App.tsx",
+};
 
 const examplePath = z.string().regex(/^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/);
 const text = z.string().trim().min(1);
@@ -43,7 +46,7 @@ function reserve(owners: Map<string, string>, value: string, field: string, file
 export function loadCatalog(siteRoot: URL): ComponentDoc[] {
   const directory = new URL("src/catalog/", siteRoot);
   const repoRoot = new URL("../../", siteRoot);
-  const ids = new Map(supportSamples.map((id) => [id.toLowerCase(), "the " + id + " support sample"]));
+  const ids = new Map(Object.keys(supportSamples).map((id) => [id.toLowerCase(), "the " + id + " support sample"]));
   const routes = new Map<string, string>(Object.values(guides).map(({ id, slug }) => [slug, "the " + id + " guide"]));
   routes.set("en/", "the English locale");
   const rustSamples = new Map<string, string>();

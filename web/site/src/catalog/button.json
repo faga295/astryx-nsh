@@ -1,9 +1,9 @@
 {
   "id": "Button",
   "slug": "",
-  "rustExample": "examples/settings/src/button.rs",
+  "rustExample": "examples/button/rust/example.rs",
   "rustSample": "button.rs",
-  "tsxExample": "playground/Button.tsx",
+  "tsxExample": "examples/button/App.tsx",
   "copy": {
     "en": {
       "description": "Choose from four variants and three sizes. Pass icon or endContent to add decorative content, or set isIconOnly for a square icon button. The label still names the control for screen readers.",
