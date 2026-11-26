@@ -1,9 +1,9 @@
 {
   "id": "Dialog",
   "slug": "dialog/",
-  "rustExample": "examples/settings/src/dialog.rs",
+  "rustExample": "examples/dialog/rust/example.rs",
   "rustSample": "dialog.rs",
-  "tsxExample": "playground/Dialog.tsx",
+  "tsxExample": "examples/dialog/App.tsx",
   "copy": {
     "en": {
       "description": "Open settings, change the option and save. Escape discards the draft.",

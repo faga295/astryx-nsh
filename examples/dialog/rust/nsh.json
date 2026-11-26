@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Dialog",
+  "id": "dev.astryx.nsh.dialog",
+  "rust": "../../settings",
+  "root": "DialogExample"
+}

@@ -1,9 +1,9 @@
 {
   "id": "Popover",
   "slug": "popover/",
-  "rustExample": "examples/settings/src/popover.rs",
+  "rustExample": "examples/popover/rust/example.rs",
   "rustSample": "popover.rs",
-  "tsxExample": "playground/Popover.tsx",
+  "tsxExample": "examples/popover/App.tsx",
   "copy": {
     "en": {
       "description": "Show interactive content next to a button. The panel opens below the trigger, aligned to its start, and flips to fit when needed.",

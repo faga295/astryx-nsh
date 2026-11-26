@@ -1,0 +1,6 @@
+{
+  "name": "Astryx EmptyState",
+  "id": "dev.astryx.nsh.empty-state",
+  "rust": "../../settings",
+  "root": "EmptyStateExample"
+}

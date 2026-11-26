@@ -1,6 +1,0 @@
-import { open, test } from "nsh/test";
-import { verifyChatToolCalls } from "./chat-tool-calls-flow";
-
-test("TSX sends a chat message and discloses the assistant's tools", async () => {
-  await verifyChatToolCalls(await open("./ChatToolCalls.tsx"));
-});

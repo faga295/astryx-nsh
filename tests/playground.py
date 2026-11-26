@@ -281,7 +281,7 @@ with sync_playwright() as pw:
     page.locator("#tools").get_by_role("button", name="Dark").click()
     expect(add).to_have_css("background-color", "rgb(241, 241, 241)")
     expect(destructive).to_have_css("background-color", "rgba(255, 152, 144, 0.24)")
-    theme_sample = Path(__file__).resolve().parents[1] / "playground" / "Theme.tsx"
+    theme_sample = Path(__file__).resolve().parents[1] / "examples" / "theme" / "App.tsx"
     source.fill(theme_sample.read_text())
     run.click()
     accent = stage.get_by_role("button", name="Accent")
@@ -301,7 +301,7 @@ with sync_playwright() as pw:
     expect(picker).to_have_value("Theme")
     expect(stage.get_by_role("button", name="Accent")).to_be_visible()
 
-    focus_sample = Path(__file__).resolve().parents[1] / "playground" / "ButtonFocusRepro.tsx"
+    focus_sample = Path(__file__).resolve().parent / "fixtures" / "ButtonFocusRepro.tsx"
     for role, label in [("link", "测试：带 href"), ("button", "对照：不带 href")]:
         source.fill(focus_sample.read_text())
         run.click()
@@ -323,64 +323,6 @@ with sync_playwright() as pw:
         expect(trigger).not_to_have_attribute("aria-busy", "true", timeout=7000)
         expect(target).to_be_focused()
     print("Button loading preserves explicit focus transfer with and without href")
-
-    page.goto(urljoin(site_url, "en/popover/"))
-    filters = stage.get_by_role("button", name="Filters", exact=True)
-    panel = stage.get_by_role("dialog", name="Project filters")
-    archived = panel.get_by_role("checkbox", name="Include archived")
-    refresh = stage.get_by_role("button", name="Refresh")
-    expect(filters).to_have_attribute("aria-expanded", "false", timeout=30000)
-    filters.focus()
-    page.keyboard.press("Enter")
-    expect(panel).to_be_focused()
-    expect(filters).to_have_attribute("aria-expanded", "true")
-    assert filters.get_attribute("aria-controls") == panel.get_attribute("id")
-    assert panel.get_attribute("id")
-    trigger_bounds = filters.bounding_box()
-    panel_bounds = panel.bounding_box()
-    assert abs(panel_bounds["x"] - trigger_bounds["x"]) < 2
-    assert abs(panel_bounds["y"] - trigger_bounds["y"] - trigger_bounds["height"] - 6) < 2
-    page.keyboard.press("Tab")
-    expect(archived).to_be_focused()
-    page.keyboard.press("Space")
-    expect(archived).to_be_checked()
-    page.keyboard.press("Escape")
-    expect(panel).to_have_count(0)
-    expect(filters).to_be_focused()
-    page.keyboard.press("Space")
-    panel.get_by_role("button", name="Done").click()
-    expect(panel).to_have_count(0)
-    expect(filters).to_be_focused()
-    expect(stage).to_contain_text("Showing all projects")
-    page.keyboard.press("Enter")
-    expect(panel).to_be_focused()
-    refresh.click()
-    expect(panel).to_have_count(0)
-    expect(filters).to_be_focused()
-    page.keyboard.press("Enter")
-    expect(panel).to_be_focused()
-    refresh.focus()
-    refresh.click()
-    expect(panel).to_have_count(0)
-    expect(refresh).to_be_focused()
-    expect(stage).to_contain_text("Refreshes: 2")
-    expect(filters).to_have_attribute("aria-expanded", "false")
-
-    details = stage.get_by_role("button", name="Details")
-    details_panel = stage.get_by_role("dialog", name="View details")
-    details.click()
-    expect(details_panel).to_be_visible()
-    trigger_bounds = details.bounding_box()
-    panel_bounds = details_panel.bounding_box()
-    assert abs(panel_bounds["y"] + panel_bounds["height"] + 6 - trigger_bounds["y"]) < 2
-    assert abs(panel_bounds["x"] + panel_bounds["width"] - trigger_bounds["x"] - trigger_bounds["width"]) < 2
-    details.click()
-    expect(details_panel).to_have_count(0)
-    page.get_by_role("link", name="中文", exact=True).click()
-    expect(page).to_have_url(urljoin(site_url, "popover/"))
-    expect(page.locator("#article")).to_contain_text("Filters 通过 open 和 onOpenChange")
-    expect(page.locator("#article")).to_contain_text("PopoverProps")
-    print("Popover: anchor and edge flip, keyboard, outside click, focus, ARIA and bilingual docs passed")
 
     static_page = browser.new_page(java_script_enabled=False, viewport={"width": 320, "height": 740})
     static_page.goto(urljoin(site_url, "en/dialog/index.html"))

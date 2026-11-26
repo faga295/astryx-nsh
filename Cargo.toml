@@ -6,7 +6,7 @@ publish = false
 description = "Astryx Neutral controls for Native Shell"
 
 [workspace]
-members = ["web/runtime", "examples/settings", "examples/chat-tool-calls"]
+members = ["web/runtime", "examples/settings"]
 exclude = [".local/nsh"]
 resolver = "3"
 
@@ -29,3 +29,7 @@ nsh-platform-web = { path = ".local/nsh/crates/nsh-platform-web" }
 
 [dev-dependencies]
 nsh-core = { version = "=0.6.0", features = ["declarations"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+nsh-engine = { path = ".local/nsh/crates/nsh-engine", default-features = false }
+nsh-testing = { path = ".local/nsh/crates/nsh-testing", default-features = false }

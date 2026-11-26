@@ -1,22 +1,22 @@
 {
   "id": "ChatToolCalls",
   "slug": "chat-tool-calls/",
-  "rustExample": "examples/chat-tool-calls/src/lib.rs",
+  "rustExample": "examples/chat-tool-calls/rust/example.rs",
   "rustSample": "chattoolcalls.rs",
-  "tsxExample": "playground/ChatToolCalls.tsx",
+  "tsxExample": "examples/chat-tool-calls/App.tsx",
   "copy": {
     "en": {
       "description": "Show tool activity in an assistant reply. A single call displays directly. A collapsed group shows the latest call and the count. Open it to see every call in order.",
       "keyboard": "Send a message to try the simulated reply. Tab to the group or a row with details, then press Enter or Space to toggle it. Collapsed rows and details leave the tab order. Select 中文 in the example to try the Chinese labels.",
       "notes": [
-        "Pass calls in chronological order and give each call a stable key when the list changes. The status defaults to complete. Use resultDetail for text, or renderResultDetail for custom content. With isExpanded, update it from onExpandedChange. The example runs with ./scripts/nsh run examples/chat-tool-calls --target macos."
+        "Pass calls in chronological order and give each call a stable key when the list changes. The status defaults to complete. Use resultDetail for text, or renderResultDetail for custom content. With isExpanded, update it from onExpandedChange. The example runs with ./scripts/nsh run examples/chat-tool-calls/rust --target macos."
       ]
     },
     "zh": {
       "description": "在助手回复中展示工具活动。单条调用直接展示，多条折叠时显示最近一次调用和总数，展开后按原顺序显示全部调用。",
       "keyboard": "发送消息体验模拟回复。用 Tab 移到分组或带详情的调用，按回车或空格展开和收起。折叠的调用和详情不会进入 Tab 顺序。点击示例里的「中文」可体验中文标签。",
       "notes": [
-        "按时间顺序传入调用列表。列表会变化时，为每次调用提供稳定的 key。状态默认是 complete。用 resultDetail 传入文本，或用 renderResultDetail 渲染自定义内容。传入 isExpanded 时，通过 onExpandedChange 更新它。在 macOS 上可用 ./scripts/nsh run examples/chat-tool-calls --target macos 运行 Rust 示例。"
+        "按时间顺序传入调用列表。列表会变化时，为每次调用提供稳定的 key。状态默认是 complete。用 resultDetail 传入文本，或用 renderResultDetail 渲染自定义内容。传入 isExpanded 时，通过 onExpandedChange 更新它。在 macOS 上可用 ./scripts/nsh run examples/chat-tool-calls/rust --target macos 运行 Rust 示例。"
       ]
     }
   }

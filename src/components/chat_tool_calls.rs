@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use crate::theme;
 use nsh_core::{
     JsonValue,
@@ -26,8 +28,8 @@ pub struct ChatToolCall {
     pub node: Option<SharedString>,
     /// Shown after the call completes.
     pub duration: Option<SharedString>,
-    pub additions: Option<u32>,
-    pub deletions: Option<u32>,
+    pub additions: Option<f64>,
+    pub deletions: Option<f64>,
     pub stats: Option<SharedString>,
     pub error_message: Option<SharedString>,
     /// Detail text, or a fallback for the application's detail renderer.
@@ -91,6 +93,7 @@ pub fn ChatToolCalls(props: ChatToolCallsProps, cx: Scope<ChatToolCallsEvent>) -
         move || count.get() > 0,
         move || {
             let panel = element_ref();
+            let next_render_id = Cell::new(0_u64);
             let show_rows = computed(move || count.get() == 1 || expanded.get());
             view()
                 .min_w(px(0.))
@@ -166,20 +169,14 @@ pub fn ChatToolCalls(props: ChatToolCallsProps, cx: Scope<ChatToolCallsEvent>) -
                         .element_ref(&panel)
                         .accessibility_elements_hidden(move || !show_rows.get())
                         .child(each(
-                            move || {
-                                props
-                                    .calls
-                                    .get()
-                                    .into_iter()
-                                    .enumerate()
-                                    .collect::<Vec<_>>()
-                            },
-                            |(index, call)| row_key(*index, call),
+                            move || props.calls.get(),
+                            row_key,
                             move |item, _| {
                                 let open = signal(false);
-                                let render_key =
-                                    item.with_untracked(|(index, call)| row_key(*index, call));
-                                let call = computed(move || item.with(|(_, call)| call.clone()));
+                                let render_id = next_render_id.get();
+                                next_render_id.set(render_id + 1);
+                                let render_key = SharedString::from(render_id.to_string());
+                                let call = computed(move || item.get());
                                 when(show_rows, move || {
                                     call_row(
                                         call,
@@ -197,10 +194,23 @@ pub fn ChatToolCalls(props: ChatToolCallsProps, cx: Scope<ChatToolCallsEvent>) -
     )
 }
 
-fn row_key(index: usize, call: &ChatToolCall) -> SharedString {
+fn row_key(call: &ChatToolCall) -> SharedString {
     match &call.key {
         Some(key) => format!("key:{key}").into(),
-        None => format!("position:{index}:{}", call.name).into(),
+        None => format!(
+            "metadata:{:?}",
+            (
+                &call.name,
+                call.status,
+                &call.target,
+                &call.node,
+                &call.duration,
+                call.additions,
+                call.deletions,
+                &call.error_message,
+            ),
+        )
+        .into(),
     }
 }
 
@@ -229,6 +239,7 @@ fn call_row(
     let stats_key = render_key.clone();
     let detail_key = render_key;
 
+    let static_stats_key = stats_key.clone();
     view()
         .min_w(px(0.))
         .gap(px(4.))
@@ -238,10 +249,12 @@ fn call_row(
                     .label(accessible_name)
                     .accessibility_controls(Some(panel))
                     .on_press(move || open.update(|open| *open = !*open))
-                    .child(call_summary(call, chinese))
+                    .child(call_summary(call, chinese, stats_key.clone(), stats))
                     .child(chevron(computed(move || open.get())))
             })
-            .otherwise(move || row_layout().child(call_summary(call, chinese))),
+            .otherwise(move || {
+                row_layout().child(call_summary(call, chinese, static_stats_key.clone(), stats))
+            }),
         )
         .child(when(
             move || call.with(|call| error_text(call).is_some()),
@@ -253,16 +266,6 @@ fn call_row(
                     .px(px(8.))
             },
         ))
-        .child(dynamic(move || {
-            let render = stats.get()?;
-            let value = call.get();
-            Some(
-                view()
-                    .min_w(px(0.))
-                    .px(px(8.))
-                    .child(render.render(stats_key.clone(), value)),
-            )
-        }))
         .child(
             view()
                 .min_w(px(0.))
@@ -293,7 +296,12 @@ fn call_row(
         )
 }
 
-fn call_summary(call: Memo<ChatToolCall>, chinese: Memo<bool>) -> impl IntoElement {
+fn call_summary(
+    call: Memo<ChatToolCall>,
+    chinese: Memo<bool>,
+    stats_key: SharedString,
+    stats: Prop<Option<Renderer<ChatToolCall>>>,
+) -> impl IntoElement {
     view()
         .flex_1()
         .min_w(px(0.))
@@ -336,7 +344,12 @@ fn call_summary(call: Memo<ChatToolCall>, chinese: Memo<bool>) -> impl IntoEleme
                         .text_color(secondary)
                         .min_w(px(0.))
                         .truncate(),
-                ),
+                )
+                .child(dynamic(move || {
+                    stats
+                        .get()
+                        .map(|render| render.render(stats_key.clone(), call.get()))
+                })),
         )
 }
 
