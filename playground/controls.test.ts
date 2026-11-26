@@ -1,5 +1,34 @@
 import { expect, open, test } from "nsh/test";
 
+test("Stack relayouts the same accessible buttons without moving focus", async () => {
+  const app = await open("./Stack.tsx");
+  const change = "role:button[Change layout]";
+  const save = "role:button[Save layout]";
+  const rowFirst = app.layout(change);
+  const rowSecond = app.layout(save);
+  if (!rowFirst || !rowSecond) throw new Error("Stack buttons were not laid out");
+  expect(rowSecond.x - (rowFirst.x + rowFirst.width)).toBe(6);
+  expect(rowFirst.y - rowSecond.y).toBe(4);
+
+  await app.keyboard.press("tab");
+  await app.keyboard.press("return");
+  await app.waitFor("Vertical layout");
+  const columnFirst = app.layout(change);
+  const columnSecond = app.layout(save);
+  if (!columnFirst || !columnSecond) throw new Error("Stack buttons disappeared");
+  expect(columnSecond.y - (columnFirst.y + columnFirst.height)).toBe(6);
+  expect(columnSecond.x - columnFirst.x).toBe(23);
+
+  await app.keyboard.press("return");
+  await app.waitFor("Horizontal layout");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("return");
+  await app.waitFor("Layout saved");
+  await app.keyboard.press("shift+tab");
+  await app.keyboard.press("return");
+  await app.waitFor("Vertical layout");
+});
+
 test("Button receives pointer and keyboard input", async () => {
   const app = await open("./Button.tsx");
   await app.keyboard.press("tab");

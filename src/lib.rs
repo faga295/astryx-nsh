@@ -5,6 +5,9 @@ pub mod theme;
 pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
+pub use components::stack::{
+    Stack, StackAlignment, StackDirection, StackElement, StackProps, StackWrap, stack,
+};
 use nsh_core::{element::IntoProp, prelude::*};
 
 /// A labeled button, secondary and medium by default.
@@ -27,5 +30,6 @@ fn native(registry: &mut Registry) {
     registry
         .register::<Button>()
         .register::<Checkbox>()
-        .register::<Dialog>();
+        .register::<Dialog>()
+        .register::<Stack>();
 }

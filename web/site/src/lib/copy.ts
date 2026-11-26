@@ -55,6 +55,11 @@ export const copy = {
       "Tab stays in the open dialog. Escape or Save returns focus to Settings.",
       "Long content scrolls below the title. Set dismissOnBackdrop to false to keep the dialog open when someone clicks outside. Escape still requests dismissal.",
     ],
+    Stack: [
+      "Stack arranges children in a column by default. Use horizontal direction for a row and wrap to start a new line when space runs out.",
+      "Stack leaves roles and keyboard focus to its children. Tab to Change layout, press Return, then Tab to Save layout. Changing direction keeps focus on the current button.",
+      "Each gap or padding step is four points. Edge padding overrides axis and all-side padding. Use align for the cross axis and justify for the main axis, or override them with hAlign and vAlign. For scrolling, place Stack inside an NSH Scroll.",
+    ],
   },
   zh: {
     navigation: "文档导航",
@@ -109,6 +114,11 @@ export const copy = {
       "打开设置、更改选项并保存。按 Escape 可放弃本次修改。",
       "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。",
       "内容过长时可在标题下滚动。设置 dismissOnBackdrop 为 false 后，点击弹窗外部不会发出关闭请求，Escape 仍可请求关闭。",
+    ],
+    Stack: [
+      "Stack 默认纵向排列子项。将 direction 设为 horizontal 可横向排列，空间不足时可用 wrap 换行。",
+      "子项保留各自的无障碍角色和键盘焦点。用 Tab 移到「Change layout」，按回车切换方向，再用 Tab 移到「Save layout」。切换方向时，焦点留在当前按钮。",
+      "间距和内边距每一级为 4 点，单边设置优先于轴向和四边设置。align 控制交叉轴，justify 控制主轴，hAlign 和 vAlign 可以覆盖对应轴的对齐方式。需要滚动时，将 Stack 放在 NSH Scroll 中。",
     ],
   },
 };
