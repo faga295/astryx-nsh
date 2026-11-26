@@ -1,6 +1,6 @@
 use astryx_nsh::{
-    button, stack, stack_item, ButtonSize, ButtonVariant, StackCrossAlignment, StackDirection,
-    StackWrap,
+    ButtonSize, ButtonVariant, StackCrossAlignment, StackDirection, StackWrap, button, stack,
+    stack_item,
 };
 use nsh_core::prelude::*;
 
@@ -27,21 +27,25 @@ pub fn scene() -> impl IntoElement {
                 .max_width(relative(1.0))
                 .wrap(StackWrap::Wrap)
                 .child(
-                    stack_item().child(
-                        button("Change layout")
-                            .size(ButtonSize::Sm)
-                            .width(DefiniteLength::from(px(144.0)))
-                            .on_click(move || vertical.update(|value| *value = !*value)),
-                    ),
+                    stack_item()
+                        .cross_align_self(StackCrossAlignment::Center)
+                        .child(
+                            button("Change layout")
+                                .size(ButtonSize::Sm)
+                                .width(DefiniteLength::from(px(144.0)))
+                                .on_click(move || vertical.update(|value| *value = !*value)),
+                        ),
                 )
                 .child(
-                    stack_item().child(
-                        button("Save layout")
-                            .size(ButtonSize::Lg)
-                            .variant(ButtonVariant::Primary)
-                            .width(DefiniteLength::from(px(98.0)))
-                            .on_click(move || saved.set(true)),
-                    ),
+                    stack_item()
+                        .cross_align_self(StackCrossAlignment::Center)
+                        .child(
+                            button("Save layout")
+                                .size(ButtonSize::Lg)
+                                .variant(ButtonVariant::Primary)
+                                .width(DefiniteLength::from(px(98.0)))
+                                .on_click(move || saved.set(true)),
+                        ),
                 ),
         )
         .child(text(move || {

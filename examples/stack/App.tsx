@@ -17,7 +17,7 @@ function App() {
           maxWidth="100%"
           wrap="wrap"
         >
-          <StackItem>
+          <StackItem crossAlignSelf="center">
             <Button
               label="Change layout"
               size="sm"
@@ -25,7 +25,7 @@ function App() {
               onClick={() => vertical.set(!vertical())}
             />
           </StackItem>
-          <StackItem>
+          <StackItem crossAlignSelf="center">
             <Button
               label="Save layout"
               size="lg"
