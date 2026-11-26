@@ -169,14 +169,27 @@ pub fn ChatToolCalls(props: ChatToolCallsProps, cx: Scope<ChatToolCallsEvent>) -
                         .element_ref(&panel)
                         .accessibility_elements_hidden(move || !show_rows.get())
                         .child(each(
-                            move || props.calls.get(),
-                            row_key,
+                            move || {
+                                let calls = props.calls.get();
+                                let single = calls.len() == 1;
+                                calls
+                                    .into_iter()
+                                    .map(|call| (single, call))
+                                    .collect::<Vec<_>>()
+                            },
+                            |(single, call)| {
+                                if *single {
+                                    SharedString::from("single")
+                                } else {
+                                    row_key(call)
+                                }
+                            },
                             move |item, _| {
                                 let open = signal(false);
                                 let render_id = next_render_id.get();
                                 next_render_id.set(render_id + 1);
                                 let render_key = SharedString::from(render_id.to_string());
-                                let call = computed(move || item.get());
+                                let call = computed(move || item.with(|(_, call)| call.clone()));
                                 when(show_rows, move || {
                                     call_row(
                                         call,
