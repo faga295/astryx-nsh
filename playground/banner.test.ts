@@ -1,7 +1,11 @@
 import { expect, open, test } from "nsh/test";
 
 test("Banner actions, disclosure, and dismissal work from the keyboard", async () => {
-  const app = await open("./Banner.tsx");
+  const app = await open("./Banner.tsx", {
+    platform: "macos",
+    locale: "en-US",
+    localeSettings: { languages: ["en-US"] },
+  });
   const details = "Running tasks will pause and resume after maintenance.";
   const showDetails = "role:button[Show details for Scheduled maintenance]";
   const hideDetails = "role:button[Hide details for Scheduled maintenance]";
