@@ -1,8 +1,8 @@
-use astryx_nsh::checkbox;
+use astryx_nsh::{CheckboxInputValue, checkbox_input};
 use nsh_core::prelude::*;
 
 pub fn notification_option(enabled: Signal<bool>) -> impl IntoElement {
-    checkbox("Notifications")
-        .checked(move || enabled.get())
-        .on_change(move |next: &bool| enabled.set(*next))
+    checkbox_input("Notifications")
+        .value(move || CheckboxInputValue::from(enabled.get()))
+        .on_change(move |checked, _| enabled.set(checked))
 }

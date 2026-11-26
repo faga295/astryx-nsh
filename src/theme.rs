@@ -54,14 +54,29 @@ pub(crate) fn on_danger_muted() -> AdaptiveColor {
 }
 
 pub(crate) fn button_hover(fill: AdaptiveColor) -> AdaptiveColor {
-    button_overlay(fill, "astryx-overlay-hover", 13.0 / 255.0)
+    overlay(fill, overlay_token("astryx-overlay-hover", 13.0 / 255.0))
 }
 
 pub(crate) fn button_pressed(fill: AdaptiveColor) -> AdaptiveColor {
-    button_overlay(fill, "astryx-overlay-pressed", 26.0 / 255.0)
+    overlay(fill, pressed_overlay())
 }
 
-fn button_overlay(fill: AdaptiveColor, key: &str, opacity: f32) -> AdaptiveColor {
+pub(crate) fn pressed_overlay() -> AdaptiveColor {
+    overlay_token("astryx-overlay-pressed", 26.0 / 255.0)
+}
+
+pub(crate) fn checkbox_hover(fill: AdaptiveColor, opacity: f32) -> AdaptiveColor {
+    let tint = named("astryx-tint-hover", 0x000000, 0xffffff).opacity(opacity);
+    overlay(fill, tint)
+}
+
+fn overlay_token(key: &str, opacity: f32) -> AdaptiveColor {
+    nsh_core::element::tokens()
+        .color(key)
+        .unwrap_or_else(|| AdaptiveColor::rgb(0, 0xffffff).opacity(opacity))
+}
+
+fn overlay(fill: AdaptiveColor, overlay: AdaptiveColor) -> AdaptiveColor {
     use nsh_core::color::Rgba;
 
     fn over(fill: Rgba, overlay: Rgba) -> Rgba {
@@ -78,11 +93,51 @@ fn button_overlay(fill: AdaptiveColor, key: &str, opacity: f32) -> AdaptiveColor
         }
     }
 
-    let overlay = nsh_core::element::tokens()
-        .color(key)
-        .unwrap_or_else(|| AdaptiveColor::rgb(0, 0xffffff).opacity(opacity));
     AdaptiveColor::new(
         over(fill.light.into(), overlay.light.into()),
         over(fill.dark.into(), overlay.dark.into()),
     )
+}
+
+pub(crate) fn checkbox_disabled_border() -> AdaptiveColor {
+    nsh_core::element::tokens()
+        .color("astryx-border")
+        .unwrap_or_else(|| {
+            AdaptiveColor::new(
+                nsh_core::color::rgba(0x00000014),
+                nsh_core::color::rgba(0xffffff1a),
+            )
+        })
+}
+
+pub(crate) fn checkbox_muted() -> AdaptiveColor {
+    named("astryx-background-muted", 0xf1f1f1, 0x1b1b1b)
+}
+
+pub(crate) fn checkbox_disabled_text() -> AdaptiveColor {
+    named("astryx-text-disabled", 0x919191, 0x525252)
+}
+
+pub(crate) fn checkbox_supporting_text() -> AdaptiveColor {
+    named("astryx-text-secondary", 0x474747, 0x9e9e9e)
+}
+
+pub(crate) fn checkbox_warning_muted() -> AdaptiveColor {
+    nsh_core::element::tokens()
+        .color("astryx-warning-muted")
+        .unwrap_or_else(|| AdaptiveColor::new(rgb(0xfae19e), nsh_core::color::rgba(0xe2b6233d)))
+}
+
+pub(crate) fn checkbox_on_warning_muted() -> AdaptiveColor {
+    named("astryx-on-warning-muted", 0x4b3900, 0xeec448)
+}
+
+pub(crate) fn checkbox_success_muted() -> AdaptiveColor {
+    nsh_core::element::tokens()
+        .color("astryx-success-muted")
+        .unwrap_or_else(|| AdaptiveColor::new(rgb(0xbce0bb), nsh_core::color::rgba(0x90ca903d)))
+}
+
+pub(crate) fn checkbox_on_success_muted() -> AdaptiveColor {
+    named("astryx-on-success-muted", 0x00490b, 0x90ca90)
 }

@@ -41,7 +41,7 @@ export async function initPlayground() {
 
   const params = new URLSearchParams(location.search);
   const requested = params.get("sample");
-  const sample = samples.find((name) => name === requested) ?? "Blank";
+  const sample = samples.find((name) => name === (requested === "Checkbox" ? "CheckboxInput" : requested)) ?? "Blank";
   const page = workbench.dataset.page;
   const draftPath = new URL(picker ? "playground/" : "./", document.baseURI).pathname;
   const draftKey = `editor-draft:${draftPath}:${page}:${picker ? sample : page}`;

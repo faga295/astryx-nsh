@@ -12,7 +12,8 @@ export function redirectLegacyLink() {
   if (!searchParams.has("lang") && !(isHome && searchParams.has("page"))) return false;
 
   const locale: Locale = searchParams.get("lang") === "en" ? "en" : "zh";
-  const requested = searchParams.get("page");
+  const legacyPage = searchParams.get("page");
+  const requested = legacyPage === "Checkbox" ? "CheckboxInput" : legacyPage;
   const page = isPlayground ? "playground" : pages.find((page) => page === requested) ?? "Button";
   const target = new URL(pagePath(locale, page), root);
   searchParams.delete("lang");

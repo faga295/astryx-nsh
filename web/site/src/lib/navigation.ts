@@ -1,7 +1,7 @@
 export const locales = ["zh", "en"] as const;
 export type Locale = (typeof locales)[number];
 
-export const components = ["Button", "Checkbox", "Dialog"] as const;
+export const components = ["Button", "CheckboxInput", "Dialog"] as const;
 export type ComponentPage = (typeof components)[number];
 
 export const guides = ["home", "theme", "playground"] as const;
@@ -13,7 +13,7 @@ export type Sample = (typeof samples)[number];
 
 export const slugs = {
   Button: "",
-  Checkbox: "checkbox/",
+  CheckboxInput: "checkbox/",
   Dialog: "dialog/",
   home: "installation/",
   theme: "theme/",

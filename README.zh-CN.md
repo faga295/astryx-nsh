@@ -4,7 +4,7 @@
 
 [English](README.md)
 
-为 Native Shell 提供 Button、Checkbox 和 Dialog。Rust 构造器和 TSX 导入使用同一份 Rust 实现。本地文档提供中英文组件参考和单文件 TSX 编辑器。
+为 Native Shell 提供 Button、CheckboxInput 和 Dialog。Rust 构造器和 TSX 导入使用同一份 Rust 实现。本地文档提供中英文组件参考和单文件 TSX 编辑器。
 
 ## 在 macOS 本地启动
 
@@ -22,7 +22,7 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
 
 ## 部署文档站
 
-把 `./scripts/site` 生成的整个 `dist/` 目录发布到静态托管平台，目录地址需返回对应的 `index.html`。同一份产物可放在域名根目录或 `/astryx-nsh/` 等子路径。从文档导航进入 **Playground**，或从组件页和主题页点「在 Playground 中打开」。进入后可直接切换空白、Button、Checkbox、Dialog 和主题示例。
+把 `./scripts/site` 生成的整个 `dist/` 目录发布到静态托管平台，目录地址需返回对应的 `index.html`。同一份产物可放在域名根目录或 `/astryx-nsh/` 等子路径。从文档导航进入 **Playground**，或从组件页和主题页点「在 Playground 中打开」。进入后可直接切换空白、Button、CheckboxInput、Dialog 和主题示例。
 
 ## 开发与验证
 
@@ -31,7 +31,7 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
 ./scripts/nsh run examples/settings --target macos
 ```
 
-第一条打开 TSX 设置示例，可把文件名换成 Button.tsx、Checkbox.tsx 或 Theme.tsx。第二条打开 Rust 设置应用，可以修改通知偏好或点击计数。两条命令分别在独立终端运行。修改 Rust 后，NSH 会重新构建原生宿主。
+第一条打开 TSX 设置示例，可把文件名换成 Button.tsx、CheckboxInput.tsx 或 Theme.tsx。第二条打开 Rust 设置应用，可以修改通知偏好或点击计数。两条命令分别在独立终端运行。修改 Rust 后，NSH 会重新构建原生宿主。
 
 ```sh
 cargo check --locked --workspace --all-targets
@@ -53,7 +53,7 @@ python3 -m venv .local/qa
 
 ## 接入本地组件库
 
-从独立 TSX 应用的目录执行 `/path/to/astryx-nsh/scripts/nsh add --path /path/to/astryx-nsh`，再从 `"astryx-nsh"` 导入 Button、Checkbox 和 Dialog。每个 [TSX 示例](playground) 都可独立运行。使用同一 NSH checkout 的 Rust 应用，在 dependencies 中添加 `astryx-nsh = { path = "/path/to/astryx-nsh" }`。[Rust 设置页](examples/settings/src/lib.rs) 使用了三个公开构造器。
+从独立 TSX 应用的目录执行 `/path/to/astryx-nsh/scripts/nsh add --path /path/to/astryx-nsh`，再从 `"astryx-nsh"` 导入 Button、CheckboxInput 和 Dialog。每个 [TSX 示例](playground) 都可独立运行。使用同一 NSH checkout 的 Rust 应用，在 dependencies 中添加 `astryx-nsh = { path = "/path/to/astryx-nsh" }`。[Rust 设置页](examples/settings/src/lib.rs) 使用了三个公开构造器。
 
 ## 主题与组件参考
 
@@ -69,8 +69,16 @@ python3 -m venv .local/qa
 
 在宿主 nsh.json 的根部设置 `theme` 指向 [theme.json](playground/theme.json) 这类文件，或将其内容传给 `setTheme`。主题页列出了可覆盖的颜色。Destructive 按钮使用专用浅色底和文字，焦点环使用错误色。中英文组件页共用 TSX 源码、参与编译的 Rust 用例和从 Rust 注册表生成的 API 声明。添加控件时，在 [src/lib.rs](src/lib.rs) 注册组件，补充 Rust 和 TSX 示例，在 [copy.ts](web/site/src/lib/copy.ts) 补齐两种语言的说明，并在 [navigation.ts](web/site/src/lib/navigation.ts) 加入组件及其路由。
 
-### Checkbox 和 Dialog
+### CheckboxInput
 
-Checkbox 的 `checked` 和 `indeterminate` 由应用控制。激活混合状态的复选框会请求 `checked: true`，应用接收后清除 `indeterminate`。紧凑尺寸在 TSX 里用 `size="sm"`，在 Rust 里用 `.size(CheckboxSize::Sm)`。
+TSX 可传入 `value={false}`、`value={true}` 或 `value="indeterminate"`。Rust 可使用 `checkbox_input(label).value(CheckboxInputValue::Indeterminate)`。点击整行或按空格会请求下一个布尔值。混合态会请求 `true`，调用方继续传入混合值时，控件仍显示混合态。紧凑的 `sm` 指示器为 20 点，默认 `md` 为 24 点。
+
+用 `onChange={(checked, event) => …}` 处理请求。异步操作可放进 `changeAction`，需要取消时在 `onChange` 调用 `event.preventDefault()`。Rust 对应 `.on_change(|checked, event| …)` 和 `.change_action(CheckboxInputHandler::asynchronous(…))`。操作期间会显示请求值并阻止重复触发，最终值由应用决定。用 `status` 提供校验提示。
+
+用 `labelIcon`、`isLabelHidden`、`description`、`width` 和 `status` 组合字段。NSH 0.6.0 将复选框渲染为可访问的视图，必填和只读通过辅助说明传达。Tab 会跳过禁用控件，禁用原因可通过辅助说明读取。
+
+用 `onFocus` 和 `onBlur` 监听键盘焦点。用 `accessibilityDescription` 把额外的读屏说明放在字段说明和状态之前。`indicator` 接收装饰性 JSX，按内容尺寸布局。控件负责绘制焦点环，忙碌时显示加载指示器。字段宽度接受点数、百分比和 `"12rem"` 这样的根字体单位。
+
+### Dialog
 
 Dialog 的标题保持在滚动区域上方。TSX 中设置 `dismissOnBackdrop={false}`，或在 Rust 中使用 `.dismiss_on_backdrop(false)`，可以在点击弹窗外部时保留弹窗。按 Escape 仍会发出关闭请求。
