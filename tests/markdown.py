@@ -47,7 +47,17 @@ with sync_playwright() as pw:
     expect(page.get_by_role("combobox", name="示例")).to_have_value("Markdown")
     expect(stage.get_by_role("heading", name="Workspace notes", level=1)).to_be_visible()
 
-    content = """## Review
+    playground_url = page.url
+    badge = urljoin(site_url, "markdown-badge.svg")
+    page.route(
+        badge,
+        lambda route: route.fulfill(
+            content_type="image/svg+xml",
+            body='<svg xmlns="http://www.w3.org/2000/svg" width="48" height="16">'
+            '<rect width="48" height="16" fill="green"/></svg>',
+        ),
+    )
+    content = f"""## Review
 
 - [x] Review complete
 
@@ -56,11 +66,19 @@ with sync_playwright() as pw:
 | notes.md | Ready | Lee | 10:00 |
 
 [Local file](file:///notes.md) ![Image description](data:image/png,empty)
+
+[![Build status]({badge})](https://example.com/build)
+
+[Read **![Guide badge]({badge}) the guide**](https://example.com/guide)
 """
     source.fill(
-        'import { mount, Scroll } from "nsh";\n'
+        'import { mount, Scroll, signal, Text } from "nsh";\n'
         'import { Markdown } from "astryx-nsh";\n'
-        f'mount(() => <Scroll class="flex-1"><Markdown source={{{json.dumps(content)}}} /></Scroll>);'
+        'const selectedLink = signal("");\n'
+        'mount(() => <Scroll class="flex-1">'
+        f'<Markdown source={{{json.dumps(content)}}} '
+        'onLinkPress={({ href }) => selectedLink.set(href)} />'
+        '<Text>{selectedLink()}</Text></Scroll>);'
     )
     page.locator("#run").click()
     expect(stage.get_by_role("heading", name="Review", level=2)).to_be_visible()
@@ -70,6 +88,22 @@ with sync_playwright() as pw:
     expect(table.get_by_role("cell", name="notes.md")).to_be_visible()
     expect(stage).to_contain_text("Image description")
     expect(stage.get_by_role("link", name="Local file")).to_have_count(0)
+
+    build = stage.get_by_role("link", name="Build status")
+    build_image = build.locator("img")
+    expect(build_image).to_be_visible()
+    expect(build_image).to_have_js_property("naturalWidth", 48)
+    expect(build_image).to_have_css("width", "48px")
+    build.click()
+    expect(stage.get_by_text("https://example.com/build", exact=True)).to_be_visible()
+    expect(page).to_have_url(playground_url)
+
+    guide = stage.get_by_role("link", name="Read Guide badge the guide")
+    expect(guide.locator("img")).to_be_visible()
+    expect(guide).to_contain_text("the guide")
+    guide.focus()
+    page.keyboard.press("Enter")
+    expect(stage.get_by_text("https://example.com/guide", exact=True)).to_be_visible()
 
     viewport = stage.get_by_role("region", name="File, Result, Reviewer, Time")
     assert viewport.evaluate("element => element.tabIndex") == -1
@@ -81,5 +115,5 @@ with sync_playwright() as pw:
         """() => [...document.querySelectorAll('#stage [role="region"]')]
             .some(viewport => viewport.scrollLeft > 0)"""
     )
-    print("Markdown keyboard, clipboard, streaming, bilingual routing and GFM rendering passed")
+    print("Markdown keyboard, clipboard, streaming, bilingual routing, linked images, and GFM passed")
     browser.close()

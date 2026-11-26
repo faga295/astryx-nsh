@@ -260,7 +260,7 @@ fn render_table(table: &Table, cx: Scope<MarkdownEvent>) -> impl IntoElement {
         )
 }
 
-fn render_link_label(inline: &Inline) -> Text {
+fn render_link_label(inline: &Inline) -> AnyElement {
     match inline {
         Inline::Strong { content } => text("")
             .font_weight(FontWeight::SEMIBOLD)
@@ -272,8 +272,27 @@ fn render_link_label(inline: &Inline) -> Text {
             .line_through()
             .children(content.iter().map(render_link_label)),
         Inline::Code { code } => text(code.clone()).font_family("monospace"),
+        Inline::Image(image) => {
+            // Inline attachments need explicit dimensions for remote images.
+            let size = signal(Size::new(px(1.), px(1.)));
+            return nsh_core::element::image(image.src.clone())
+                .object_fit(ResizeMode::Contain)
+                .w(move || size.get().width)
+                .h(move || size.get().height)
+                .on_load(move |loaded: &Size<DevicePixels>| {
+                    size.set(Size::new(
+                        px(loaded.width.0 as f32),
+                        px(loaded.height.0 as f32),
+                    ));
+                })
+                .role(AccessibilityRole::Image)
+                .label(image.alt.clone())
+                .when_some(image.title.clone(), |el, title| el.hint(title))
+                .into_element();
+        }
         _ => text(inline.plain_text()),
     }
+    .into_element()
 }
 
 fn read_document(source: &str, streaming: bool) -> Document {
