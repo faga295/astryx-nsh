@@ -12,6 +12,13 @@ pub use components::chat_tool_calls::{
 };
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
+pub use components::dropdown_menu::{
+    DropdownMenu, DropdownMenuDivider, DropdownMenuDividerElement, DropdownMenuElement,
+    DropdownMenuEvent, DropdownMenuItem, DropdownMenuItemElement, DropdownMenuItemEvent,
+    DropdownMenuItemProps, DropdownMenuItemVariant, DropdownMenuProps, DropdownMenuSubMenu,
+    DropdownMenuSubMenuElement, DropdownMenuSubMenuProps, dropdown_menu, dropdown_menu_divider,
+    dropdown_menu_item, dropdown_menu_sub_menu,
+};
 pub use components::empty_state::{EmptyState, EmptyStateElement, EmptyStateProps};
 pub use components::list::{
     List, ListDensity, ListEdge, ListElement, ListItem, ListItemAlign, ListItemElement, ListStyle,
@@ -110,6 +117,10 @@ fn native(registry: &mut Registry) {
         .register::<ChatToolCalls>()
         .register::<Checkbox>()
         .register::<Dialog>()
+        .register::<DropdownMenu>()
+        .register::<DropdownMenuDivider>()
+        .register::<DropdownMenuItem>()
+        .register::<DropdownMenuSubMenu>()
         .register::<EmptyState>()
         .register::<List>()
         .register::<ListItem>()

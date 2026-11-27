@@ -3,6 +3,7 @@ pub mod button;
 pub mod chat_tool_calls;
 pub mod checkbox;
 pub mod dialog;
+pub mod dropdown_menu;
 pub mod empty_state;
 pub mod list;
 pub mod markdown;
