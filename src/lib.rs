@@ -6,9 +6,16 @@ pub use components::banner::{
     Banner, BannerContainer, BannerElement, BannerEvent, BannerProps, BannerStatus,
 };
 pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
+pub use components::chat_tool_calls::{
+    ChatToolCallItem, ChatToolCallStatus, ChatToolCalls, ChatToolCallsElement, ChatToolCallsEvent,
+    ChatToolCallsProps,
+};
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
 pub use components::empty_state::{EmptyState, EmptyStateElement, EmptyStateProps};
+pub use components::markdown::{
+    Markdown, MarkdownAutolink, MarkdownContentAlign, MarkdownDensity, MarkdownElement,
+};
 pub use components::popover::{
     Popover, PopoverElement, PopoverEvent, PopoverProps, PopoverReason, popover,
 };
@@ -23,6 +30,9 @@ pub use components::stack::{
     StackItem, StackItemElement, StackItemProps, StackItemSize, StackMainAlignment, StackProps,
     StackTag, StackWrap, stack, stack_item,
 };
+/// The Rust name used before the item type adopted the upstream name.
+pub type ChatToolCall = ChatToolCallItem;
+
 use nsh_core::{element::IntoProp, prelude::*};
 
 /// A persistent notice with a required title and status.
@@ -45,6 +55,11 @@ pub fn dialog<M>(title: impl IntoProp<SharedString, M>) -> DialogElement {
     components::dialog::dialog().title(title)
 }
 
+/// Tool activity for an assistant message, in caller order.
+pub fn chat_tool_calls<M>(calls: impl IntoProp<Vec<ChatToolCallItem>, M>) -> ChatToolCallsElement {
+    components::chat_tool_calls::chat_tool_calls().calls(calls)
+}
+
 /// An empty content area with a heading and optional description, icon and actions.
 pub fn empty_state<M>(title: impl IntoProp<SharedString, M>) -> EmptyStateElement {
     components::empty_state::empty_state().title(title)
@@ -60,14 +75,21 @@ pub fn scrollable_area<M>(label: impl IntoProp<SharedString, M>) -> ScrollableAr
     components::scrollable_area::scrollable_area().label(label)
 }
 
+/// Render Markdown from a string or reactive source.
+pub fn markdown<M>(source: impl IntoProp<SharedString, M>) -> MarkdownElement {
+    components::markdown::markdown().source(source)
+}
+
 #[native_module("astryx-nsh")]
 fn native(registry: &mut Registry) {
     registry
         .register::<Banner>()
         .register::<Button>()
+        .register::<ChatToolCalls>()
         .register::<Checkbox>()
         .register::<Dialog>()
         .register::<EmptyState>()
+        .register::<Markdown>()
         .register::<Popover>()
         .register::<ResizeHandle>()
         .register::<ScrollableArea>()

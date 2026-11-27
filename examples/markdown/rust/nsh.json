@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Markdown",
+  "id": "dev.astryx.nsh.markdown",
+  "rust": "../../settings",
+  "root": "MarkdownExample"
+}
