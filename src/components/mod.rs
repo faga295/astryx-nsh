@@ -4,6 +4,7 @@ pub mod chat_tool_calls;
 pub mod checkbox;
 pub mod dialog;
 pub mod empty_state;
+pub mod markdown;
 pub mod popover;
 pub mod resize_handle;
 pub mod scrollable_area;

@@ -13,6 +13,9 @@ pub use components::chat_tool_calls::{
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
 pub use components::empty_state::{EmptyState, EmptyStateElement, EmptyStateProps};
+pub use components::markdown::{
+    Markdown, MarkdownAutolink, MarkdownContentAlign, MarkdownDensity, MarkdownElement,
+};
 pub use components::popover::{
     Popover, PopoverElement, PopoverEvent, PopoverProps, PopoverReason, popover,
 };
@@ -67,6 +70,11 @@ pub fn scrollable_area<M>(label: impl IntoProp<SharedString, M>) -> ScrollableAr
     components::scrollable_area::scrollable_area().label(label)
 }
 
+/// Render Markdown from a string or reactive source.
+pub fn markdown<M>(source: impl IntoProp<SharedString, M>) -> MarkdownElement {
+    components::markdown::markdown().source(source)
+}
+
 #[native_module("astryx-nsh")]
 fn native(registry: &mut Registry) {
     registry
@@ -76,6 +84,7 @@ fn native(registry: &mut Registry) {
         .register::<Checkbox>()
         .register::<Dialog>()
         .register::<EmptyState>()
+        .register::<Markdown>()
         .register::<Popover>()
         .register::<ResizeHandle>()
         .register::<ScrollableArea>();
