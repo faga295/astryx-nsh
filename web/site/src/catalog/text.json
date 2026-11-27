@@ -1,0 +1,26 @@
+{
+  "id": "Text",
+  "slug": "text/",
+  "rustExample": "examples/text/rust/example.rs",
+  "tsxExample": "examples/text/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Text renders strings and inline spans with Astryx Neutral typography. Use type for the semantic scale and maxLines to clamp the paragraph. For plain content, assistive technology can still read the full string.",
+      "keyboard": "Text stays out of the tab order. The adjacent buttons in the example change its line limit and weight.",
+      "notes": [
+        "Use children for inline text or nested Text spans. Choose as=h1, h2 or h3 for an accessible heading. In NSH columns, display=inline sizes to content and display=block stretches. Clamp and capsize force block sizing.",
+        "With hasCapsize, NSH trims the paragraph using its font metrics and removes a multiline clamp. A one-line clamp still applies. textWrap supports wrap, nowrap and pretty. NSH controls word breaking and does not expose balance or wordBreak.",
+        "Plain content shows a truncation hint on hover, above by default. Pass false to disable it or pass above, below, start or end. The native hint uses NSH focus behavior. Rich children use the same paragraph clamp, with the original child instances retained."
+      ]
+    },
+    "zh": {
+      "description": "Text 使用 Astryx Neutral 字体样式显示字符串和行内文本。用 type 选择语义样式，用 maxLines 限制段落的可见行数。纯文本 content 截断后，辅助技术仍可读取完整文字。",
+      "keyboard": "文字不会进入 Tab 顺序。示例中的按钮可调整行数上限和字重。",
+      "notes": [
+        "用 children 放置行内文字或嵌套 Text。as=h1、h2 或 h3 会提供可访问的标题层级。在 NSH 列布局中，display=inline 按内容确定宽度，display=block 则拉伸。截断和 hasCapsize 会强制采用块式尺寸。",
+        "hasCapsize 根据字体度量裁剪段落边缘并解除多行截断，单行截断仍然生效。textWrap 支持 wrap、nowrap 和 pretty。词内断行由 NSH 控制，当前没有 balance 和 wordBreak 接口。",
+        "纯文本 content 截断后，悬停默认会在上方显示提示。传 false 关闭提示，或传 above、below、start、end 指定位置。键盘焦点遵循 NSH 原生提示行为。富文本子节点共用段落的截断规则，并保留原有实例。"
+      ]
+    }
+  }
+}

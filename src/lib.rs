@@ -30,6 +30,10 @@ pub use components::stack::{
     StackItem, StackItemElement, StackItemProps, StackItemSize, StackMainAlignment, StackProps,
     StackTag, StackWrap, stack, stack_item,
 };
+pub use components::text::{
+    Text, TextAs, TextColor, TextDisplay, TextElement, TextJustify, TextProps, TextSize,
+    TextTruncateTooltip, TextType, TextWeight, TextWrap,
+};
 /// The Rust name used before the item type adopted the upstream name.
 pub type ChatToolCall = ChatToolCallItem;
 
@@ -80,6 +84,11 @@ pub fn markdown<M>(source: impl IntoProp<SharedString, M>) -> MarkdownElement {
     components::markdown::markdown().source(source)
 }
 
+/// Themed static text.
+pub fn text<M>(content: impl IntoProp<SharedString, M>) -> TextElement {
+    components::text::text().content(content)
+}
+
 #[native_module("astryx-nsh")]
 fn native(registry: &mut Registry) {
     registry
@@ -94,5 +103,6 @@ fn native(registry: &mut Registry) {
         .register::<ResizeHandle>()
         .register::<ScrollableArea>()
         .register::<Stack>()
-        .register::<StackItem>();
+        .register::<StackItem>()
+        .register::<Text>();
 }

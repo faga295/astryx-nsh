@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Text",
+  "id": "dev.astryx.nsh.text",
+  "rust": "../../settings",
+  "root": "TextExample"
+}

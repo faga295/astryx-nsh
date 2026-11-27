@@ -21,6 +21,12 @@ pub fn foreground() -> AdaptiveColor {
 pub(crate) fn secondary_foreground() -> AdaptiveColor {
     named("astryx-text-secondary", 0x474747, 0x9e9e9e)
 }
+pub(crate) fn text_accent() -> AdaptiveColor {
+    adaptive("astryx-text-accent", accent())
+}
+pub(crate) fn text_disabled() -> AdaptiveColor {
+    named("astryx-text-disabled", 0x919191, 0x525252)
+}
 pub fn neutral() -> AdaptiveColor {
     nsh_core::element::tokens()
         .color("astryx-neutral")

@@ -331,4 +331,42 @@ with sync_playwright() as pw:
     expect(static_page.locator("header")).to_have_css("display", "flex")
     assert static_page.locator("html").evaluate("root => root.scrollWidth") == 320
     print("Legacy links, nested index.html, static docs without JavaScript, and 320px layout passed")
+
+    page.goto(urljoin(site_url, "en/text/"))
+    summary = "The agent reviewed the workspace, updated three files, and ran the checks. 它已完成检查。"
+    text = stage.locator('[data-testid="summary"]')
+    expand = stage.get_by_role("button", name="Show all lines")
+    bold = stage.get_by_role("button", name="Toggle bold total")
+    expect(expand).to_be_visible(timeout=30000)
+    snapshot = stage.aria_snapshot()
+    assert summary in snapshot and "…" not in snapshot
+    assert "…" in text.inner_text()
+    clamped_height = text.bounding_box()["height"]
+    heading_size = stage.get_by_text("Workspace activity", exact=True).evaluate(
+        "element => parseFloat(getComputedStyle(element).fontSize)"
+    )
+    supporting_size = stage.get_by_text("Session summary", exact=True).evaluate(
+        "element => parseFloat(getComputedStyle(element).fontSize)"
+    )
+    assert heading_size > supporting_size
+    expect(page.locator("#article")).to_contain_text("TextProps")
+    expand.focus()
+    page.keyboard.press("Tab")
+    expect(bold).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(expand).to_be_focused()
+    page.keyboard.press("Enter")
+    collapse = stage.get_by_role("button", name="Show fewer lines")
+    expect(collapse).to_be_focused()
+    assert text.bounding_box()["height"] > clamped_height
+    page.keyboard.press("Enter")
+    expect(expand).to_be_focused()
+    assert text.bounding_box()["height"] == clamped_height
+    page.get_by_role("link", name="中文", exact=True).click()
+    expect(page).to_have_url(urljoin(site_url, "text/"))
+    expect(page.locator("#description")).to_contain_text("辅助技术仍可读取完整文字")
+    page.get_by_role("link", name="在 Playground 中打开").click()
+    expect(page.get_by_role("combobox", name="示例")).to_have_value("Text")
+    expect(expand).to_be_visible(timeout=30000)
+    print("Text clamping, accessible content, keyboard focus and bilingual Playground passed")
     browser.close()
