@@ -11,6 +11,7 @@ exclude = [".local/nsh"]
 resolver = "3"
 
 [dependencies]
+markdown = "1"
 nsh-core = "=0.6.0"
 nsh-base = { version = "=0.6.0", default-features = false }
 
@@ -29,3 +30,7 @@ nsh-platform-web = { path = ".local/nsh/crates/nsh-platform-web" }
 
 [dev-dependencies]
 nsh-core = { version = "=0.6.0", features = ["declarations"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+nsh-engine = { path = ".local/nsh/crates/nsh-engine", default-features = false }
+nsh-testing = { path = ".local/nsh/crates/nsh-testing", default-features = false }

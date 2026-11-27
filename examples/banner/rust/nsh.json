@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Banner",
+  "id": "dev.astryx.nsh.banner",
+  "rust": "../../settings",
+  "root": "BannerExample"
+}

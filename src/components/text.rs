@@ -1,0 +1,483 @@
+use crate::theme;
+use nsh_base::tooltip;
+use nsh_core::{
+    LineHeight, PropertyValue, StyleDecl, StyleKey, TextAlign,
+    element::{
+        FontWeight, JsHost, JsIn, JsOwned, JsValue, PropError, Style, TsTypes, layout_rtl, os,
+    },
+    platform::Os,
+    prelude::*,
+};
+
+/// A semantic role in the Astryx Neutral type scale.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum TextType {
+    #[default]
+    Body,
+    Large,
+    Label,
+    Supporting,
+    Code,
+    #[prop(rename = "display-1")]
+    Display1,
+    #[prop(rename = "display-2")]
+    Display2,
+    #[prop(rename = "display-3")]
+    Display3,
+    Inherit,
+}
+
+impl TextType {
+    fn typography(self) -> Option<(f32, f32, FontWeight)> {
+        let (size, line_height, weight) = match self {
+            Self::Body | Self::Code => (14.0, 20.0, TextWeight::Normal),
+            Self::Large => (17.0, 24.0, TextWeight::Semibold),
+            Self::Label => (14.0, 20.0, TextWeight::Medium),
+            Self::Supporting => (12.0, 20.0, TextWeight::Normal),
+            Self::Display1 => (42.0, 52.0, TextWeight::Normal),
+            Self::Display2 => (35.0, 44.0, TextWeight::Normal),
+            Self::Display3 => (29.0, 36.0, TextWeight::Normal),
+            Self::Inherit => return None,
+        };
+        Some((size, line_height / size, weight.font_weight()))
+    }
+
+    fn color(self) -> TextColor {
+        match self {
+            Self::Supporting => TextColor::Secondary,
+            Self::Inherit => TextColor::Inherit,
+            _ => TextColor::Primary,
+        }
+    }
+}
+
+/// Explicit size overrides from the Neutral font scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum TextSize {
+    #[prop(rename = "4xs")]
+    XxxxSmall,
+    #[prop(rename = "3xs")]
+    XxxSmall,
+    #[prop(rename = "2xs")]
+    XxSmall,
+    #[prop(rename = "xsm")]
+    XSmall,
+    #[prop(rename = "sm")]
+    Small,
+    Base,
+    #[prop(rename = "lg")]
+    Large,
+    #[prop(rename = "xl")]
+    XLarge,
+    #[prop(rename = "2xl")]
+    XxLarge,
+    #[prop(rename = "3xl")]
+    XxxLarge,
+    #[prop(rename = "4xl")]
+    XxxxLarge,
+}
+
+impl TextSize {
+    fn points(self) -> Points {
+        px(match self {
+            Self::XxxxSmall => 6.0,
+            Self::XxxSmall => 7.0,
+            Self::XxSmall => 8.0,
+            Self::XSmall => 10.0,
+            Self::Small => 12.0,
+            Self::Base => 14.0,
+            Self::Large => 17.0,
+            Self::XLarge => 20.0,
+            Self::XxLarge => 24.0,
+            Self::XxxLarge => 29.0,
+            Self::XxxxLarge => 35.0,
+        })
+    }
+}
+
+/// A semantic foreground color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum TextColor {
+    Primary,
+    Secondary,
+    Disabled,
+    Placeholder,
+    Accent,
+    Inherit,
+}
+
+impl TextColor {
+    fn resolve(self) -> Option<AdaptiveColor> {
+        Some(match self {
+            Self::Primary => theme::foreground(),
+            Self::Secondary | Self::Placeholder => theme::secondary_foreground(),
+            Self::Disabled => theme::text_disabled(),
+            Self::Accent => theme::text_accent(),
+            Self::Inherit => return None,
+        })
+    }
+}
+
+/// An explicit weight override.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum TextWeight {
+    Normal,
+    Medium,
+    Semibold,
+    Bold,
+}
+
+impl TextWeight {
+    fn font_weight(self) -> FontWeight {
+        match self {
+            Self::Normal => FontWeight::NORMAL,
+            Self::Medium => FontWeight::MEDIUM,
+            Self::Semibold => FontWeight::SEMIBOLD,
+            Self::Bold => FontWeight::BOLD,
+        }
+    }
+}
+
+/// Alignment of the text within its layout box.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum TextJustify {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
+/// Size the paragraph to its content or stretch it in a column.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum TextDisplay {
+    #[default]
+    Inline,
+    Block,
+}
+
+/// Paragraph wrapping supported by the NSH text engines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum TextWrap {
+    Wrap,
+    Nowrap,
+    Pretty,
+}
+
+/// The semantic role of the paragraph or inline span.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum TextAs {
+    #[default]
+    Span,
+    #[prop(rename = "h1")]
+    H1,
+    #[prop(rename = "h2")]
+    H2,
+    #[prop(rename = "h3")]
+    H3,
+}
+
+impl TextAs {
+    fn heading_level(self) -> u32 {
+        match self {
+            Self::H1 => 1,
+            Self::H2 => 2,
+            Self::H3 => 3,
+            _ => 0,
+        }
+    }
+}
+
+/// Enable or place the truncation hint.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum TextTruncateTooltip {
+    Disabled,
+    #[default]
+    Above,
+    Below,
+    Start,
+    End,
+}
+
+impl JsValue for TextTruncateTooltip {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "boolean | 'above' | 'below' | 'start' | 'end'".into()
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        match (value.as_bool(), value.as_string().as_deref()) {
+            (Some(false), _) => Ok(Self::Disabled),
+            (Some(true), _) | (_, Some("above")) => Ok(Self::Above),
+            (_, Some("below")) => Ok(Self::Below),
+            (_, Some("start")) => Ok(Self::Start),
+            (_, Some("end")) => Ok(Self::End),
+            _ => Err(value.expected("a boolean or a tooltip placement")),
+        }
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self {
+            Self::Disabled => false.to_js(host),
+            Self::Above => "above".to_owned().to_js(host),
+            Self::Below => "below".to_owned().to_js(host),
+            Self::Start => "start".to_owned().to_js(host),
+            Self::End => "end".to_owned().to_js(host),
+        }
+    }
+}
+
+impl TextTruncateTooltip {
+    fn placement(self, rtl: bool) -> Placement {
+        match self {
+            Self::Disabled | Self::Above => Placement::Top,
+            Self::Below => Placement::Bottom,
+            Self::Start if rtl => Placement::Right,
+            Self::End if rtl => Placement::Left,
+            Self::Start => Placement::Left,
+            Self::End => Placement::Right,
+        }
+    }
+}
+
+/// Properties shared by Rust and TSX Text instances.
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct TextProps {
+    /// The full plain-text content, including when the visible lines are clamped.
+    #[prop(default)]
+    pub content: Prop<SharedString>,
+    /// Inline text, styled spans, and NSH inline attachments.
+    pub children: Prop<Children>,
+    /// Defaults to span. Heading values assign the native heading role and level.
+    #[prop(default, rename = "as")]
+    pub text_as: Prop<TextAs>,
+    /// Defaults to inline. Clamping and cap-height trim make it block-sized.
+    #[prop(default)]
+    pub display: Prop<TextDisplay>,
+    /// Explicit wrapping treatment.
+    pub text_wrap: Prop<Option<TextWrap>>,
+    /// Trim to cap height and the final baseline. Overrides multi-line clamping.
+    #[prop(default)]
+    pub has_capsize: Prop<bool>,
+    /// Show the full plain-text content when clamped. Defaults to above.
+    #[prop(default)]
+    pub has_truncate_tooltip: Prop<TextTruncateTooltip>,
+    /// Semantic typography. Defaults to body.
+    #[prop(default, rename = "type")]
+    pub text_type: Prop<TextType>,
+    /// Overrides the size without changing the semantic leading ratio.
+    pub size: Prop<Option<TextSize>>,
+    /// Defaults to secondary for supporting, inherited for inherit, and primary otherwise.
+    pub color: Prop<Option<TextColor>>,
+    /// Overrides the semantic weight.
+    pub weight: Prop<Option<TextWeight>>,
+    /// Maximum visible lines. Zero allows all lines.
+    #[prop(default)]
+    pub max_lines: Prop<u32>,
+    /// Alignment. Defaults to the natural start for the writing direction.
+    #[prop(default)]
+    pub justify: Prop<TextJustify>,
+    /// Draw a line through the text.
+    #[prop(default)]
+    pub has_strikethrough: Prop<bool>,
+    /// Use equal-width digits when supported by the font.
+    #[prop(default)]
+    pub has_tabular_numbers: Prop<bool>,
+}
+
+#[derive(Clone, Copy)]
+struct TextParagraph;
+
+/// Themed text with native rich spans and paragraph wrapping.
+#[component]
+pub fn Text(props: TextProps) -> impl IntoElement {
+    let lines = move || effective_lines(props.max_lines.get(), props.has_capsize.get());
+    let nested = use_context::<TextParagraph>().is_some();
+    provide_context(TextParagraph);
+    let plain = !nested && props.children.get().is_empty();
+    let clamped_plain = move || plain && lines() > 0;
+    let tooltip_enabled = move || {
+        clamped_plain() && props.has_truncate_tooltip.get() != TextTruncateTooltip::Disabled
+    };
+    let visible_height = signal(0.0_f32);
+    let full_height = signal(0.0_f32);
+    let truncated = move || full_height.get() > visible_height.get() + 0.5;
+    let trim = signal((0.0_f32, 0.0_f32));
+    let geometry = signal_with(None, SignalEquals::Never);
+
+    let text = nsh_core::element::text(props.content)
+        .child(props.children)
+        .number_of_lines(lines)
+        .on_layout(move |bounds: &Bounds<Points>| visible_height.set(bounds.size.height.0))
+        .on_text_layout(move |layout| geometry.set(Some(layout.clone())));
+
+    effect(move || {
+        let capsize = props.has_capsize.get();
+        if !capsize {
+            return;
+        }
+        let Some(geometry) = geometry.get() else {
+            return;
+        };
+        let visible_lines = geometry.lines();
+        let edges = visible_lines
+            .first()
+            .zip(visible_lines.last())
+            .map(|(first, last)| {
+                (
+                    (first.y.0 + first.ascender.0 - first.cap_height.0).max(0.0),
+                    (last.height.0 - last.ascender.0).max(0.0),
+                )
+            });
+        trim.set(edges.unwrap_or_default());
+    });
+
+    if plain {
+        let web = os() == Os::Web;
+        // Web needs a separate accessible copy because its host paints visible runs only.
+        let root = view()
+            .optional_label(move || (!web && clamped_plain()).then(|| props.content.get()))
+            .child(text.accessibility_elements_hidden(move || web && clamped_plain()))
+            // CoreText and the headless engine can report the source range
+            // of the whole last line even when some glyphs were ellipsized.
+            .child(when(tooltip_enabled, move || {
+                nsh_core::element::text(props.content)
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .right(px(0.0))
+                    .invisible()
+                    // NSH ignores nowrap on the visible paragraph when a clamp is active.
+                    .style_when(
+                        move || props.text_wrap.get() == Some(TextWrap::Nowrap),
+                        |style| style.whitespace_normal(),
+                    )
+                    .accessibility_elements_hidden(true)
+                    .select_none()
+                    .pointer_events(PointerEvents::None)
+                    .on_layout(move |bounds: &Bounds<Points>| full_height.set(bounds.size.height.0))
+            }))
+            .child(when(
+                move || web && clamped_plain(),
+                move || {
+                    nsh_core::element::text(props.content)
+                        .absolute()
+                        .top(px(0.0))
+                        .left(px(0.0))
+                        .size(px(1.0))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .opacity(0.0)
+                        .select_none()
+                        .pointer_events(PointerEvents::None)
+                },
+            ));
+        text_root(root, props, plain, truncated, trim).into_element()
+    } else {
+        text_root(text, props, plain, truncated, trim).into_element()
+    }
+}
+
+fn text_root<E: Interactive + Accessible>(
+    root: E,
+    props: TextProps,
+    plain: bool,
+    truncated: impl Fn() -> bool + Copy + 'static,
+    trim: Signal<(f32, f32)>,
+) -> E {
+    let rtl = layout_rtl();
+    let lines = move || effective_lines(props.max_lines.get(), props.has_capsize.get());
+    style_text(root, props.clone())
+        .role(move || {
+            if props.text_as.get().heading_level() > 0 {
+                AccessibilityRole::Header
+            } else {
+                AccessibilityRole::None
+            }
+        })
+        .accessibility_level(move || props.text_as.get().heading_level())
+        .style_with(move |style| {
+            let style = if lines() > 0
+                || props.has_capsize.get()
+                || props.display.get() == TextDisplay::Block
+            {
+                style.self_stretch()
+            } else {
+                style.self_start()
+            };
+            if props.has_capsize.get() {
+                let (top, bottom) = trim.get();
+                style.mt(px(-top)).mb(px(-bottom))
+            } else {
+                style
+            }
+        })
+        .tooltip(
+            tooltip()
+                .disabled(move || {
+                    !plain
+                        || lines() == 0
+                        || !truncated()
+                        || props.has_truncate_tooltip.get() == TextTruncateTooltip::Disabled
+                })
+                .placement(move || props.has_truncate_tooltip.get().placement(rtl))
+                .rounded(px(8.0))
+                .bg(theme::foreground)
+                .text_color(theme::surface)
+                .text_size(px(12.0))
+                .px(px(8.0))
+                .py(px(4.0))
+                .child(nsh_core::element::text(props.content)),
+        )
+}
+
+fn effective_lines(lines: u32, has_capsize: bool) -> u32 {
+    if has_capsize && lines > 1 { 0 } else { lines }
+}
+
+fn style_text<E: Element>(root: E, props: TextProps) -> E {
+    root.min_w(px(0.0))
+        .inline_style(move || {
+            let align = match props.justify.get() {
+                TextJustify::Start => return Style::default(),
+                TextJustify::Center => TextAlign::Center,
+                TextJustify::End => TextAlign::Right,
+            };
+            Style::from_decls([StyleDecl::Set(
+                StyleKey::TextAlign,
+                PropertyValue::TextAlign(Some(align), false),
+            )])
+        })
+        .style_with(move |mut style| {
+            let text_type = props.text_type.get();
+            if let Some((size, leading, weight)) = text_type.typography() {
+                style = style
+                    .text_size(px(size))
+                    .line_height(LineHeight::Multiple(leading))
+                    .font_weight(weight);
+            }
+            if text_type == TextType::Code {
+                style = style.font_family("monospace");
+            }
+            if let Some(size) = props.size.get() {
+                style = style.text_size(size.points());
+            }
+            if let Some(weight) = props.weight.get() {
+                style = style.font_weight(weight.font_weight());
+            }
+            if let Some(color) = props
+                .color
+                .get()
+                .unwrap_or_else(|| text_type.color())
+                .resolve()
+            {
+                style = style.text_color(color);
+            }
+            match props.text_wrap.get() {
+                Some(TextWrap::Wrap) => style.whitespace_normal(),
+                Some(TextWrap::Nowrap) => style.whitespace_nowrap(),
+                Some(TextWrap::Pretty) => style.text_pretty(),
+                None => style,
+            }
+        })
+        .style_when(props.has_strikethrough, |style| style.line_through())
+        .style_when(props.has_tabular_numbers, |style| style.tabular_nums())
+}

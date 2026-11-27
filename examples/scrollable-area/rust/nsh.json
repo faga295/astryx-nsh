@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ScrollableArea",
+  "id": "dev.astryx.nsh.scrollable-area",
+  "rust": "../../settings",
+  "root": "ScrollableAreaExample"
+}

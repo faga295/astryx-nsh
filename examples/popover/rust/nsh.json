@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Popover",
+  "id": "dev.astryx.nsh.popover",
+  "rust": "../../settings",
+  "root": "PopoverExample"
+}

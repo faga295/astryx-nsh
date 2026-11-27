@@ -58,7 +58,7 @@ pub enum ButtonElevation {
 }
 
 impl ButtonElevation {
-    fn style(self, style: StyleRefinement) -> StyleRefinement {
+    pub(super) fn style(self, style: StyleRefinement) -> StyleRefinement {
         let (near, far, inset) = match self {
             Self::None => return style,
             Self::Low => ((2.0, 4.0, 13, 64), (4.0, 8.0, 26, 102), 20),

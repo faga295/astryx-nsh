@@ -1,0 +1,10 @@
+{
+  "name": "Astryx Examples",
+  "id": "dev.astryx.nsh.playground",
+  "entry": "App.tsx",
+  "dependencies": {
+    "astryx-nsh": {
+      "path": ".."
+    }
+  }
+}
