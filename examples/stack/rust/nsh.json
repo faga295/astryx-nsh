@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Stack",
+  "id": "dev.astryx.nsh.stack",
+  "rust": "../../settings",
+  "root": "StackExample"
+}
