@@ -25,6 +25,11 @@ pub use components::resize_handle::{
 pub use components::scrollable_area::{
     ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaRole,
 };
+pub use components::stack::{
+    SpacingStep, Stack, StackAlignment, StackCrossAlignment, StackDirection, StackElement,
+    StackItem, StackItemElement, StackItemProps, StackItemSize, StackMainAlignment, StackProps,
+    StackTag, StackWrap, stack, stack_item,
+};
 /// The Rust name used before the item type adopted the upstream name.
 pub type ChatToolCall = ChatToolCallItem;
 
@@ -87,5 +92,7 @@ fn native(registry: &mut Registry) {
         .register::<Markdown>()
         .register::<Popover>()
         .register::<ResizeHandle>()
-        .register::<ScrollableArea>();
+        .register::<ScrollableArea>()
+        .register::<Stack>()
+        .register::<StackItem>();
 }
