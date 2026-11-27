@@ -1,0 +1,6 @@
+{
+  "name": "Astryx List",
+  "id": "dev.astryx.nsh.list",
+  "rust": "../../settings",
+  "root": "ListExample"
+}

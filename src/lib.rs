@@ -13,6 +13,9 @@ pub use components::chat_tool_calls::{
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
 pub use components::empty_state::{EmptyState, EmptyStateElement, EmptyStateProps};
+pub use components::list::{
+    List, ListDensity, ListEdge, ListElement, ListItem, ListItemAlign, ListItemElement, ListStyle,
+};
 pub use components::markdown::{
     Markdown, MarkdownAutolink, MarkdownContentAlign, MarkdownDensity, MarkdownElement,
 };
@@ -69,6 +72,16 @@ pub fn empty_state<M>(title: impl IntoProp<SharedString, M>) -> EmptyStateElemen
     components::empty_state::empty_state().title(title)
 }
 
+/// A vertical collection of ListItems.
+pub fn list() -> ListElement {
+    components::list::list()
+}
+
+/// A labeled row for a List.
+pub fn list_item<M>(label: impl IntoProp<SharedString, M>) -> ListItemElement {
+    components::list::list_item().label(label)
+}
+
 /// A labeled resize grip. Set its size and bounds and apply each resize request.
 pub fn resize_handle<M>(label: impl IntoProp<SharedString, M>) -> ResizeHandleElement {
     components::resize_handle::resize_handle().label(label)
@@ -98,6 +111,8 @@ fn native(registry: &mut Registry) {
         .register::<Checkbox>()
         .register::<Dialog>()
         .register::<EmptyState>()
+        .register::<List>()
+        .register::<ListItem>()
         .register::<Markdown>()
         .register::<Popover>()
         .register::<ResizeHandle>()

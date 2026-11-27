@@ -44,6 +44,7 @@ fn settings_screen() -> impl IntoElement {
         )
         .child(banner::scene())
         .child(popover::scene())
+        .child(list::scene())
 }
 
 #[native_module("astryx-settings")]
