@@ -1,0 +1,25 @@
+{
+  "id": "DropdownMenu",
+  "slug": "dropdown-menu/",
+  "rustExample": "examples/dropdown-menu/rust/example.rs",
+  "rustSample": "dropdown-menu.rs",
+  "tsxExample": "examples/dropdown-menu/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Open a menu of project actions from a button. Add action rows, checkable settings, dividers, and submenus.",
+      "keyboard": "Focus Project actions and press Return, Space, or Down to open on the first enabled item. Use the arrow keys, Home, End, or type an item name to move. Right opens a submenu, and Left returns to its parent row. Escape closes the current menu and restores focus. Tab and Shift+Tab close the menu. On macOS, press Tab again to move on from the trigger.",
+      "notes": [
+        "Set label to name the trigger button. Use open with onOpenChange for controlled visibility, or omit open and optionally set defaultOpen. The desktop popup flips to fit at the window edge.",
+        "A row with checked becomes a checkbox menu item. Update its value in onSelect and set closeOnSelect to false to keep the menu open. Disabled rows are announced as disabled and NSH skips them during keyboard navigation."
+      ]
+    },
+    "zh": {
+      "description": "从按钮打开操作菜单，可放入操作项、可勾选设置、分隔线和子菜单。",
+      "keyboard": "聚焦 Project actions 后按回车、空格或向下方向键，打开菜单并聚焦首个可用项。用方向键、Home、End 或输入名称移动焦点。向右打开子菜单，向左返回父项。Escape 关闭当前菜单并恢复焦点。Tab 和 Shift+Tab 关闭菜单。在 macOS 上，再按一次 Tab 可从触发按钮移到下一个控件。",
+      "notes": [
+        "通过 label 为触发按钮命名。通过 open 和 onOpenChange 控制开关，省略 open 可使用内部状态，或用 defaultOpen 设置初始状态。桌面菜单在窗口边缘会按可用空间翻转。",
+        "传入 checked 会把条目标记为复选菜单项。在 onSelect 中更新勾选状态，设置 closeOnSelect 为 false 可在选择后保留菜单。辅助技术会读出条目的禁用状态，NSH 键盘导航会跳过禁用项。"
+      ]
+    }
+  }
+}
