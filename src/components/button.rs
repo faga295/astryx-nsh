@@ -142,7 +142,12 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
     };
     let fill = move || props.variant.get().fill();
     let foreground = move || props.variant.get().foreground();
-    let destination = computed(move || props.href.get().filter(|href| valid_destination(href)));
+    let destination = computed(move || {
+        props
+            .href
+            .get()
+            .filter(|href| super::valid_destination(href))
+    });
     let is_link = move || !props.is_disabled.get() && destination.get().is_some();
     let has_href = computed(move || enabled() && destination.get().is_some());
 
@@ -388,14 +393,6 @@ impl ButtonVariant {
             Self::Secondary | Self::Ghost => theme::foreground(),
         }
     }
-}
-
-fn valid_destination(href: &str) -> bool {
-    if href.is_empty() || href.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return false;
-    }
-    let first = href.split(['/', '?', '#']).next().unwrap_or_default();
-    !first.contains(':') || check_url(href).is_ok()
 }
 
 fn spinner(foreground: impl Fn() -> AdaptiveColor + Copy + 'static) -> impl IntoElement {

@@ -8,8 +8,12 @@ export function readSample(name: string) {
 
 export function readComponentApi(component: ComponentPage) {
   const api = readSample("api.d.ts");
-  const props = api.match(
-    new RegExp("export interface " + component + "Props[^{}]*\\{[\\s\\S]*?\\n\\}"),
-  );
-  return (props?.[0] ?? api).trim();
+  const names = component === "List" ? ["List", "ListItem"] : [component];
+  const props = names.flatMap((name) => {
+    const declaration = api.match(
+      new RegExp("export interface " + name + "Props[^{}]*\\{[\\s\\S]*?\\n\\}"),
+    );
+    return declaration ? [declaration[0]] : [];
+  });
+  return (props.length ? props.join("\n\n") : api).trim();
 }

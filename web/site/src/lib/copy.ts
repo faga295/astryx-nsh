@@ -55,6 +55,10 @@ export const copy = {
       "Tab stays in the open dialog. Escape or Save returns focus to Settings.",
       "Long content scrolls below the title. Set dismissOnBackdrop to false to keep the dialog open when someone clicks outside. Escape still requests dismissal.",
     ],
+    List: [
+      "Group related rows under an optional heading. Choose a density, dividers, and bullet or number markers. ListItem supports a description and leading and trailing content. Set interactive for a button row, or href for a link row. Handle onPress for app routes and update selected to mark the current row.",
+      "Tab and Shift+Tab move between enabled actions. Enter and Space activate the focused row. Static rows and disabled actions are skipped. Give each action a distinct label and use decorative content in its slots.",
+    ],
   },
   zh: {
     navigation: "文档导航",
@@ -109,6 +113,10 @@ export const copy = {
       "打开设置、更改选项并保存。按 Escape 可放弃本次修改。",
       "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。",
       "内容过长时可在标题下滚动。设置 dismissOnBackdrop 为 false 后，点击弹窗外部不会发出关闭请求，Escape 仍可请求关闭。",
+    ],
+    List: [
+      "把相关条目放在同一个列表中，可加标题、调整密度、显示分隔线，以及添加圆点或数字标记。ListItem 支持描述和首尾插槽。设置 interactive 可创建按钮行，设置 href 可创建链接行。用 onPress 处理应用内跳转，用 selected 标记当前条目。",
+      "用 Tab 和 Shift+Tab 在可用操作间移动，按回车或空格激活当前焦点所在的行。焦点会跳过静态行和禁用操作。为每个操作提供可区分的标签，操作行的插槽用于装饰内容。",
     ],
   },
 };

@@ -1,6 +1,7 @@
 mod button;
 mod checkbox;
 mod dialog;
+mod list;
 
 use nsh_core::{element::desktop::window, prelude::*};
 
@@ -34,6 +35,7 @@ fn settings_screen() -> impl IntoElement {
         }))
         .child(dialog::preferences(open, draft, saved))
         .child(button::counter())
+        .child(list::workspace_lists())
 }
 
 #[native_module("astryx-settings")]

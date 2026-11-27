@@ -5,6 +5,9 @@ pub mod theme;
 pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
 pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
 pub use components::dialog::{Dialog, DialogElement};
+pub use components::list::{
+    List, ListDensity, ListEdge, ListElement, ListItem, ListItemAlign, ListItemElement, ListStyle,
+};
 use nsh_core::{element::IntoProp, prelude::*};
 
 /// A labeled button, secondary and medium by default.
@@ -22,10 +25,22 @@ pub fn dialog<M>(title: impl IntoProp<SharedString, M>) -> DialogElement {
     components::dialog::dialog().title(title)
 }
 
+/// A vertical collection of ListItems.
+pub fn list() -> ListElement {
+    components::list::list()
+}
+
+/// A labeled row for a List.
+pub fn list_item<M>(label: impl IntoProp<SharedString, M>) -> ListItemElement {
+    components::list::list_item().label(label)
+}
+
 #[native_module("astryx-nsh")]
 fn native(registry: &mut Registry) {
     registry
         .register::<Button>()
         .register::<Checkbox>()
-        .register::<Dialog>();
+        .register::<Dialog>()
+        .register::<List>()
+        .register::<ListItem>();
 }
