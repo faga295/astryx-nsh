@@ -72,7 +72,7 @@ pub(crate) fn button_pressed(fill: AdaptiveColor) -> AdaptiveColor {
     button_overlay(fill, "astryx-overlay-pressed", 26.0 / 255.0)
 }
 
-fn button_overlay(fill: AdaptiveColor, key: &str, opacity: f32) -> AdaptiveColor {
+pub(crate) fn button_overlay(fill: AdaptiveColor, key: &str, opacity: f32) -> AdaptiveColor {
     use nsh_core::color::Rgba;
 
     fn over(fill: Rgba, overlay: Rgba) -> Rgba {

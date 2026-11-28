@@ -1,4 +1,4 @@
-use astryx_nsh::{ButtonVariant, button, checkbox, dialog};
+use astryx_nsh::{ButtonVariant, CheckboxChangeHandler, button, checkbox_input, dialog};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
@@ -26,9 +26,11 @@ fn preferences(open: Signal<bool>, draft: Signal<bool>, saved: Signal<bool>) -> 
         .open(move || open.get())
         .on_dismiss(move || open.set(false))
         .child(
-            checkbox("Notifications")
-                .checked(move || draft.get())
-                .on_change(move |next: &bool| draft.set(*next)),
+            checkbox_input("Notifications")
+                .value(move || draft.get())
+                .on_change(Some(CheckboxChangeHandler::new(move |checked, _| {
+                    draft.set(checked)
+                }))),
         )
         .child(button("Cancel").on_click(move || open.set(false)))
         .child(

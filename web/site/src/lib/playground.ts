@@ -39,7 +39,8 @@ export async function initPlayground() {
   if (!source || !stage || !run || !reset || !error || !status || !language) return;
 
   const params = new URLSearchParams(location.search);
-  const requested = params.get("sample");
+  const oldSample = params.get("sample");
+  const requested = oldSample === "Checkbox" ? "CheckboxInput" : oldSample;
   const sample = Array.from(picker?.options ?? []).find((option) => option.value === requested)?.value ?? "Blank";
   const page = workbench.dataset.page;
   const draftPath = new URL(picker ? "playground/" : "./", document.baseURI).pathname;
