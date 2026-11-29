@@ -1,0 +1,8 @@
+{
+  "name": "Astryx Checkbox Bridge Tests",
+  "id": "dev.astryx.nsh.checkbox-tests",
+  "entry": "fixtures/CheckboxBridge.tsx",
+  "dependencies": {
+    "astryx-nsh": { "path": ".." }
+  }
+}

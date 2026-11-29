@@ -7,11 +7,19 @@
   "copy": {
     "en": {
       "description": "Open settings, change the option and save. Escape discards the draft.",
-      "keyboard": "Tab stays in the open dialog. Escape or Save returns focus to Settings."
+      "keyboard": "Tab stays in the open dialog. Escape or Save returns focus to Settings.",
+      "notes": [
+        "Use isOpen with onOpenChange(next). purpose=\"info\" allows Escape and backdrop dismissal; \"form\" allows Escape; \"required\" requires an explicit application action.",
+        "DialogHeader provides the title, subtitle and action slots. Providing its onOpenChange callback adds a close action. Standard dialogs default to width 400 and maxHeight 75%; fullscreen ignores those dimensions. padding uses the shared spacing scale (default 4). isInline omits modal behavior for previews."
+      ]
     },
     "zh": {
       "description": "打开设置、更改选项并保存。按 Escape 可放弃本次修改。",
-      "keyboard": "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。"
+      "keyboard": "打开后用 Tab 在弹窗内移动。按 Escape 或保存后，焦点回到设置按钮。",
+      "notes": [
+        "通过 isOpen 和 onOpenChange(next) 控制开关。purpose=\"info\" 允许 Escape 和背景点击关闭，\"form\" 仅允许 Escape，\"required\" 需要应用显式关闭。",
+        "DialogHeader 提供标题、副标题和操作插槽，传入它的 onOpenChange 会添加关闭按钮。标准弹窗默认宽度 400、最大高度 75%；fullscreen 忽略这些尺寸。padding 使用共享间距刻度（默认 4），isInline 为预览移除模态行为。"
+      ]
     }
   }
 }

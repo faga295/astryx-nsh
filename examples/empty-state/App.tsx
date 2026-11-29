@@ -3,6 +3,19 @@ import { Button, EmptyState } from "astryx-nsh";
 
 function App() {
   const filtered = signal(true);
+  const actions = (
+    <>
+      <Button
+        label={filtered() ? "Clear filters" : "清除筛选"}
+        variant="primary"
+        onClick={() => filtered.set(false)}
+      />
+      <Button
+        label={filtered() ? "Restore filters" : "恢复筛选"}
+        onClick={() => filtered.set(true)}
+      />
+    </>
+  );
   return (
     <View class="flex-1 justify-center">
       <EmptyState
@@ -17,19 +30,7 @@ function App() {
             ⌕
           </Text>
         }
-        actions={
-          <>
-            <Button
-              label={filtered() ? "Clear filters" : "清除筛选"}
-              variant="primary"
-              onClick={() => filtered.set(false)}
-            />
-            <Button
-              label={filtered() ? "Restore filters" : "恢复筛选"}
-              onClick={() => filtered.set(true)}
-            />
-          </>
-        }
+        actions={actions}
       />
     </View>
   );

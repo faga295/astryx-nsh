@@ -1,7 +1,8 @@
+use super::node_content::NodeContent;
 use crate::theme;
 use nsh_base::tooltip;
 use nsh_core::{
-    LineHeight, PropertyValue, StyleDecl, StyleKey, TextAlign,
+    LineHeight, PropertyValue, StyleDecl, StyleKey, TextAlign, WebElement,
     element::{
         FontWeight, JsHost, JsIn, JsOwned, JsValue, PropError, Style, TsTypes, layout_rtl, os,
     },
@@ -168,6 +169,8 @@ pub enum TextWrap {
 pub enum TextAs {
     #[default]
     Span,
+    P,
+    Div,
     #[prop(rename = "h1")]
     H1,
     #[prop(rename = "h2")]
@@ -245,7 +248,8 @@ pub struct TextProps {
     #[prop(default)]
     pub content: Prop<SharedString>,
     /// Inline text, styled spans, and NSH inline attachments.
-    pub children: Prop<Children>,
+    #[prop(default)]
+    pub children: Prop<NodeContent>,
     /// Defaults to span. Heading values assign the native heading role and level.
     #[prop(default, rename = "as")]
     pub text_as: Prop<TextAs>,
@@ -288,11 +292,21 @@ struct TextParagraph;
 
 /// Themed text with native rich spans and paragraph wrapping.
 #[component]
-pub fn Text(props: TextProps) -> impl IntoElement {
+pub fn Text(mut props: TextProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let lines = move || effective_lines(props.max_lines.get(), props.has_capsize.get());
     let nested = use_context::<TextParagraph>().is_some();
     provide_context(TextParagraph);
-    let plain = !nested && props.children.get().is_empty();
+    let children = props.children;
+    let scalar = computed(move || scalar_text(&children.get()));
+    let content = props.content;
+    props.content = Prop::bind(move || {
+        let mut value = content.get().to_string();
+        if let Some(children) = scalar.get() {
+            value.push_str(&children);
+        }
+        value.into()
+    });
+    let plain = !nested && scalar.get().is_some();
     let clamped_plain = move || plain && lines() > 0;
     let tooltip_enabled = move || {
         clamped_plain() && props.has_truncate_tooltip.get() != TextTruncateTooltip::Disabled
@@ -304,7 +318,12 @@ pub fn Text(props: TextProps) -> impl IntoElement {
     let geometry = signal_with(None, SignalEquals::Never);
 
     let text = nsh_core::element::text(props.content)
-        .child(props.children)
+        .child(dynamic(move || {
+            scalar
+                .get()
+                .is_none()
+                .then(|| children.get().render(cx.__host(), "children"))
+        }))
         .number_of_lines(lines)
         .on_layout(move |bounds: &Bounds<Points>| visible_height.set(bounds.size.height.0))
         .on_text_layout(move |layout| geometry.set(Some(layout.clone())));
@@ -330,7 +349,7 @@ pub fn Text(props: TextProps) -> impl IntoElement {
         trim.set(edges.unwrap_or_default());
     });
 
-    if plain {
+    if plain || (!nested && matches!(props.text_as.get(), TextAs::P | TextAs::Div)) {
         let web = os() == Os::Web;
         // Web needs a separate accessible copy because its host paints visible runs only.
         let root = view()
@@ -376,6 +395,29 @@ pub fn Text(props: TextProps) -> impl IntoElement {
     }
 }
 
+fn scalar_text(content: &NodeContent) -> Option<String> {
+    match content {
+        NodeContent::Text(value) => Some(value.to_string()),
+        NodeContent::Number(value) => Some(value.to_string()),
+        NodeContent::Empty | NodeContent::Bool(_) => Some(String::new()),
+        NodeContent::List(values) => values
+            .iter()
+            .map(scalar_text)
+            .collect::<Option<Vec<_>>>()
+            .map(|parts| parts.concat()),
+        NodeContent::Native(_) | NodeContent::Script(_) => None,
+    }
+}
+
+impl TextElement {
+    /// Append native spans or attachments without replacing earlier children.
+    pub fn child(mut self, content: impl IntoElement) -> Self {
+        let previous = self.__element().__props_mut().children;
+        let content = NodeContent::element(content);
+        self.children(move || NodeContent::List(vec![previous.get(), content.clone()]))
+    }
+}
+
 fn text_root<E: Interactive + Accessible>(
     root: E,
     props: TextProps,
@@ -385,6 +427,11 @@ fn text_root<E: Interactive + Accessible>(
 ) -> E {
     let rtl = layout_rtl();
     let lines = move || effective_lines(props.max_lines.get(), props.has_capsize.get());
+    let root = if props.text_as.get() == TextAs::P {
+        root.web_element(WebElement::P)
+    } else {
+        root
+    };
     style_text(root, props.clone())
         .role(move || {
             if props.text_as.get().heading_level() > 0 {

@@ -7,26 +7,24 @@
   "copy": {
     "en": {
       "description": "Render workspace notes or an agent reply from CommonMark with GitHub-flavored tables, task lists and autolinks.",
-      "keyboard": "Use Tab and Shift+Tab to move between interactive elements. Press Enter to select a link or activate a copy button. The app receives the link destination through onLinkPress and decides where to navigate.",
+      "keyboard": "Use Tab and Shift+Tab between interactive elements. Enter activates links and copy buttons. onLinkClick receives the destination before native navigation; return false to cancel it.",
       "notes": [
-        "Pass the current text in source. Set isStreaming while chunks arrive, then clear it after the final chunk. Use compact density for smaller surfaces and copyLabel to localize the code copy button.",
-        "Fenced code wraps and copies with its original line breaks. HTML is displayed as text. Links support HTTP(S), mailto, tel and relative destinations. Unsupported URLs render as link text or image descriptions.",
-        "Set headingLevelStart from 1 to 6 to fit the surrounding heading hierarchy. Deeper headings stop at level 6.",
-        "The native API accepts source and emits onLinkPress. Astryx Core accepts string children and calls onLinkClick before browser navigation. Inline display, citations, custom renderers, plugins, and custom code languages are currently unavailable in NSH.",
-        "Set autolink=\"gfm\" to link bare URLs and email addresses. NSH uses its native streaming parser. Core also fades in new streaming segments.",
-        "Set contentWidth in points or as a percentage to limit prose width, and contentAlign to center the prose column. Code blocks and tables can use the available width."
+        "Pass Markdown as string children. display=\"inline\" keeps the content in a text span and leaves block syntax literal. source and onLinkPress remain compatibility aliases; use onLinkClick for cancelable navigation. Relative routes need an application navigator because native hosts have no browser document base.",
+        "Set isStreaming while chunks arrive, then clear it after the final chunk. Use compact density for smaller surfaces and copyLabel to localize code copy buttons. Code copies retain original line breaks; HTML is displayed as text.",
+        "Set headingLevelStart from 1 to 6. contentWidth defaults to 680 points; 0 removes that limit. contentAlign=\"center\" centers prose. Tables and code can use the available width. Set autolink=\"gfm\" for bare URLs and email addresses.",
+        "sources maps IDs to title/url/src/icon metadata. Matching [id] and 【id】 markers become citations, numbered by first appearance; citationStyle chooses label or number. icon accepts an image URL or nested JSX content.",
+        "components supports code, inlineCode, math, citation, image and hr renderers. Supplying math enables math parsing. plugins supports upstream branded transforms, syntax extensions and renderers, including sourceLines and headingLinks. inlinePlugins and codeLanguages use the upstream match/tokenizer contracts. Native-to-JavaScript rich children for link/heading/paragraph/blockquote renderers and Web regular-expression receiver calls remain host limitations; see API_PARITY.md for the exact scope."
       ]
     },
     "zh": {
       "description": "用 CommonMark 渲染工作区笔记或智能体回复，支持 GitHub 风格的表格、任务列表和自动链接。",
-      "keyboard": "用 Tab 和 Shift+Tab 在可交互元素之间移动，按回车选择链接或激活复制按钮。应用通过 onLinkPress 接收链接目标并决定如何跳转。",
+      "keyboard": "用 Tab 和 Shift+Tab 在可交互元素之间移动，按回车激活链接或复制按钮。onLinkClick 在原生导航前接收目标地址，返回 false 可取消跳转。",
       "notes": [
-        "通过 source 传入当前文本。接收内容时开启 isStreaming，最后一段到达后关闭。空间较紧时使用 compact 密度，通过 copyLabel 设置本地化的代码复制按钮名称。",
-        "围栏代码会自动换行，复制时保留源码换行。HTML 按文本显示。链接支持 HTTP(S)、mailto、tel 和相对地址。不支持的地址会显示为链接文字或图片描述。",
-        "用 headingLevelStart（1 到 6）配合页面的标题层级。更深的标题最多降至第 6 级。",
-        "原生 API 接收 source 并触发 onLinkPress。Astryx Core 接收字符串 children，并在浏览器导航前调用 onLinkClick。NSH 目前尚未支持内联显示、引用、自定义渲染器、插件和自定义代码语言。",
-        "设置 autolink=\"gfm\" 可将裸网址和邮箱地址转换为链接。NSH 使用原生流式解析器，Core 还会淡入新增片段。",
-        "用 contentWidth 设置正文最大宽度，支持点数和百分比。用 contentAlign 将正文列居中。代码块和表格可使用可用宽度。"
+        "通过字符串 children 传入 Markdown。display=\"inline\" 将内容作为文本跨度显示，保留块级语法文字。source 和 onLinkPress 保留为兼容接口；可取消导航使用 onLinkClick。原生宿主没有浏览器文档基址，相对路由需要应用自行导航。",
+        "接收内容时开启 isStreaming，最后一段到达后关闭。空间较紧时使用 compact 密度，通过 copyLabel 设置代码复制按钮名称。围栏代码复制时保留源码换行；HTML 按文本显示。",
+        "headingLevelStart 接收 1 到 6。contentWidth 默认 680 点，设为 0 可取消上限。contentAlign=\"center\" 将正文居中，表格和代码可使用可用宽度。autolink=\"gfm\" 可将裸网址和邮箱转换为链接。",
+        "sources 按 ID 提供 title/url/src/icon 元数据，匹配的 [id] 和 【id】 显示为引用，按首次出现顺序编号。citationStyle 选择 label 或 number。icon 支持图片 URL 和嵌套 JSX 内容。",
+        "components 支持 code、inlineCode、math、citation、image 和 hr 自定义渲染器，传入 math 会开启数学语法。plugins 支持上游带品牌标记的 AST 变换、语法扩展与渲染器，以及 sourceLines、headingLinks。inlinePlugins 和 codeLanguages 使用上游匹配和分词契约。link/heading/paragraph/blockquote 渲染器所需的原生富 children 到 JavaScript 桥接，以及 Web 正则表达式的 receiver 调用仍受宿主限制，精确范围见 API_PARITY.md。"
       ]
     }
   }

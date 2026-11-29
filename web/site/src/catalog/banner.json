@@ -6,19 +6,21 @@
   "tsxExample": "examples/banner/App.tsx",
   "copy": {
     "en": {
-      "description": "Show a persistent notice with info, warning, error or success styling. Use a card in page content or a section for an edge-to-edge notice.",
+      "description": "Show a persistent notice with info, warning, error or success styling. title, description, icon, endContent and children accept text, numbers, arrays or JSX content. Use a card in page content or a section for an edge-to-edge notice.",
       "keyboard": "Tab to the action, disclosure or close button, then press Space or Return. The notice itself is skipped. When closing a notice, return focus to a control that remains on screen, as shown in onDismiss.",
       "notes": [
-        "Add actions through endContent. Details start closed. Set defaultOpen to start open, handle onOpenChange to control open, or set collapsible to false to keep details visible.",
-        "Describe the status in the title. Enable urgent for an immediate alert covering only the title and description. Announce other async outcomes from the action that produced them."
+        "Details start closed. Set collapsible={{defaultIsOpen: true}} to start open, use collapsible={{isOpen, onOpenChange}} for scalar controlled updates, or set collapsible={false} to keep details visible. Legacy defaultOpen/open/onOpenChange remain supported; config fields take priority.",
+        "Describe the status in the title. Enable urgent for an immediate alert covering only the title and description. NSH cannot capture a DOM focus relatedTarget; use onDismiss to restore focus to a surviving control.",
+        "In Rust, use NodeContent::from for primitive content and NodeContent::element for an element builder. Repeated .child(...) calls append supplemental content; .children(...) accepts the canonical NodeContent value."
       ]
     },
     "zh": {
-      "description": "持续展示信息、警告、错误或成功提示。页面内容内用 card，横跨整个区域时用 section。",
+      "description": "持续展示信息、警告、错误或成功提示。title、description、icon、endContent 和 children 可接收文字、数字、数组或 JSX 内容。页面内容内用 card，横跨整个区域时用 section。",
       "keyboard": "用 Tab 移到操作、详情或关闭按钮，按空格或回车触发。提示文字不会占用 Tab 焦点。关闭后可在 onDismiss 中把焦点移回仍在页面上的控件。",
       "notes": [
-        "用 endContent 添加操作。详情默认收起，可用 defaultOpen 设定初始展开状态。受控用法是在 onOpenChange 中更新 open。设置 collapsible 为 false 可常显详情。",
-        "在标题中写明状态。需要用户立即处理时开启 urgent，播报范围只包含标题和描述。其他异步结果由触发结果的操作负责播报。"
+        "详情默认收起。collapsible={{defaultIsOpen: true}} 设置初始展开状态，collapsible={{isOpen, onOpenChange}} 提供受控状态和布尔值回调，collapsible={false} 常显详情。兼容保留 defaultOpen/open/onOpenChange，配置对象字段优先。",
+        "在标题中写明状态。需要立即处理时开启 urgent，播报范围只包含标题和描述。NSH 不提供 DOM focus relatedTarget，请用 onDismiss 把焦点移回仍在页面上的控件。",
+        "Rust 使用 NodeContent::from 传入基础内容，用 NodeContent::element 包装元素构建器。多次 .child(...) 会追加详情内容；.children(...) 接收 canonical NodeContent 值。"
       ]
     }
   }

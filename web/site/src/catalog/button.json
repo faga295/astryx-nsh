@@ -7,11 +7,21 @@
   "copy": {
     "en": {
       "description": "Choose from four variants and three sizes. Pass icon or endContent to add decorative content, or set isIconOnly for a square icon button. The label still names the control for screen readers.",
-      "keyboard": "Press Space or Return to run onClick. Save demonstrates caller-controlled isLoading, which keeps focus and prevents repeat activations. isDisabled skips the button during Tab navigation."
+      "keyboard": "Press Space or Return to run onClick. Save uses clickAction: its returned promise keeps the button loading and suppresses repeat activations until it settles. isLoading remains available for externally controlled work; isInterruptible allows activation while busy. NSH skips disabled controls during Tab navigation.",
+      "notes": [
+        "onClick(event) and clickAction(event) receive the same native event. Synchronous event.preventDefault() skips clickAction; a later Promise microtask cannot cancel an action already decided. A Promise returned by onClick is ignored. clickAction awaits its own Promise and releases busy state after success or failure; onActionError reports failures. Rust supports on_click(||), on_click_event(|event|) and CallbackProp::new for actions.",
+        "The event exposes live defaultPrevented, isDefaultPrevented(), pointer click count, modifier keys and root coordinates. It is not a DOM MouseEvent and has no DOM target or propagation controls. NSH opens href through the system URL service, without browser target/rel. Disabled controls remain outside Tab traversal.",
+        "icon, endContent and children accept text, numbers, arrays or JSX. children replaces the visible label unless it is null or omitted; label remains the accessible name. Rust uses NodeContent::from or NodeContent::element, and .child(...) appends native content."
+      ]
     },
     "zh": {
       "description": "提供四种变体和三档尺寸。用 icon 或 endContent 添加装饰内容，用 isIconOnly 显示方形纯图标按钮。读屏仍使用 label 中的名称。",
-      "keyboard": "按空格或回车触发 onClick。Save 演示调用方控制的 isLoading，加载时保留焦点并阻止重复触发。Tab 会跳过 isDisabled 的按钮。"
+      "keyboard": "按空格或回车触发 onClick。Save 使用 clickAction：返回的 Promise 完成前持续显示加载状态，并阻止重复触发。外部任务仍可使用 isLoading；isInterruptible 允许加载时继续触发。NSH 的 Tab 导航会跳过禁用控件。",
+      "notes": [
+        "onClick(event) 与 clickAction(event) 接收同一个原生事件。同步 event.preventDefault() 会跳过 clickAction；稍后的 Promise 微任务不能取消已判定的 action。onClick 返回的 Promise 不会被等待。clickAction 等待自身的 Promise，并在成功或失败后清除忙碌状态；onActionError 接收错误。Rust 支持 on_click(||)、on_click_event(|event|)，以及用 CallbackProp::new 提供 action。",
+        "事件提供实时 defaultPrevented、isDefaultPrevented()、点击次数、修饰键和根视图坐标；它不是 DOM MouseEvent，没有 DOM target 或传播控制。NSH 通过系统 URL 服务打开 href，不提供浏览器 target/rel。禁用控件仍不参与 Tab 导航。",
+        "icon、endContent 和 children 支持文字、数字、数组或 JSX。children 非 null 且已提供时替换可见 label，label 仍提供无障碍名称。Rust 使用 NodeContent::from 或 NodeContent::element，.child(...) 追加原生内容。"
+      ]
     }
   }
 }

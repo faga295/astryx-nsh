@@ -1,47 +1,242 @@
-use crate::theme;
-use nsh_core::prelude::*;
+use super::content_renderer::ContentRenderer;
+use super::dropdown_menu::{DropdownMenuTriggerAction, DropdownMenuTriggerRef};
+use crate::{NodeContent, SpacingStep, theme};
+use nsh_core::element::{JsHost, JsIn, JsKind, JsOwned, JsValue, PropError, TsTypes};
+use nsh_core::{
+    TouchEvent, TouchPhase,
+    element::{layout_rtl, modal},
+    prelude::*,
+};
+use std::rc::Rc;
+
+/// Internal wiring for this library's button, independent of platform key bubbling.
+#[derive(Clone)]
+pub(crate) struct PopoverButtonContext {
+    pub claim: Rc<dyn Fn(nsh_core::NodeId, ElementRef) -> bool>,
+    pub activate: Option<Rc<dyn Fn()>>,
+    pub panel: ElementRef,
+    pub open: Memo<bool>,
+}
+
+/// Logical placement, mirrored with the current writing direction.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
+pub enum LayerPlacement {
+    Above,
+    #[default]
+    Below,
+    Start,
+    End,
+    /// Compatibility spelling of above.
+    Top,
+    /// Compatibility spelling of below.
+    Bottom,
+    /// Physical-side compatibility spelling.
+    Left,
+    /// Physical-side compatibility spelling.
+    Right,
+}
+impl LayerPlacement {
+    pub(crate) fn physical(self, rtl: bool) -> Placement {
+        match self {
+            Self::Above | Self::Top => Placement::Top,
+            Self::Below | Self::Bottom => Placement::Bottom,
+            Self::Start if rtl => Placement::Right,
+            Self::End if rtl => Placement::Left,
+            Self::Start | Self::Left => Placement::Left,
+            Self::End | Self::Right => Placement::Right,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
+pub enum PopoverRole {
+    #[default]
+    Dialog,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
+pub enum PopoverPresentation {
+    #[default]
+    Popover,
+    #[prop(rename = "bottom-sheet")]
+    BottomSheet,
+    Adaptive,
+}
+
+/// Explicit trigger wiring passed to function-valued Popover children.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PopoverTriggerRenderProps {
+    /// Attach to the actual custom control; Rust renderers can attach an ElementRef.
+    pub trigger_ref: DropdownMenuTriggerRef,
+    /// Forward the click snapshot to toggle; a cancelled click does not toggle.
+    pub on_click: DropdownMenuTriggerAction,
+    /// Whether the associated panel is currently open.
+    pub aria_expanded: bool,
+    /// The native panel identifier; native accessibility uses its ElementRef relation.
+    pub aria_controls: SharedString,
+}
+impl JsValue for PopoverTriggerRenderProps {
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("PopoverTriggerRenderProps", |types| format!(
+            "export interface PopoverTriggerRenderProps {{ ref: (node: ViewRef | null) => void; onClick: {}; 'aria-haspopup': 'dialog'; 'aria-expanded': boolean; 'aria-controls': string; }}",
+            <DropdownMenuTriggerAction as JsValue>::ts_type(types),
+        ))
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        Err(value.expected("the trigger props supplied to Popover children"))
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        let object = JsOwned::new(host, host.new_object()?);
+        for (key, value) in [
+            ("ref", self.trigger_ref.to_js(host)?),
+            ("onClick", self.on_click.to_js(host)?),
+            ("aria-haspopup", SharedString::from("dialog").to_js(host)?),
+            ("aria-expanded", self.aria_expanded.to_js(host)?),
+            ("aria-controls", self.aria_controls.to_js(host)?),
+        ] {
+            host.set_field(object.get().raw(), key, value.into_raw())?;
+        }
+        Ok(object)
+    }
+}
+
+/// Ordinary trigger content or a renderer that receives explicit trigger wiring.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PopoverChildren {
+    /// A trigger node, or popup content when using the compatibility trigger prop.
+    Content(NodeContent),
+    /// A Rust trigger renderer; JavaScript functions use the same render contract.
+    Trigger(ContentRenderer<PopoverTriggerRenderProps>),
+}
+impl PopoverChildren {
+    /// Render a native trigger with the supplied reference, click handler and state.
+    pub fn render<E: IntoElement>(
+        render: impl Fn(&PopoverTriggerRenderProps) -> E + 'static,
+    ) -> Self {
+        Self::Trigger(ContentRenderer::new(render))
+    }
+    fn content(&self) -> Option<NodeContent> {
+        match self {
+            Self::Content(content) => Some(content.clone()),
+            Self::Trigger(_) => None,
+        }
+    }
+    fn is_function(&self) -> bool {
+        match self {
+            Self::Content(content) => content.is_function(),
+            Self::Trigger(_) => true,
+        }
+    }
+    fn renderer(&self) -> Option<ContentRenderer<PopoverTriggerRenderProps>> {
+        match self {
+            Self::Content(_) => None,
+            Self::Trigger(renderer) => Some(renderer.clone()),
+        }
+    }
+}
+impl From<NodeContent> for PopoverChildren {
+    fn from(content: NodeContent) -> Self {
+        Self::Content(content)
+    }
+}
+impl From<NodeContent> for Option<PopoverChildren> {
+    fn from(content: NodeContent) -> Self {
+        Some(content.into())
+    }
+}
+impl JsValue for PopoverChildren {
+    fn ts_type(types: &mut TsTypes) -> String {
+        format!(
+            "Exclude<JSX.Element, (...args: any[]) => unknown> | ((props: {}) => JSX.Element)",
+            PopoverTriggerRenderProps::ts_type(types),
+        )
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        if value.kind() == JsKind::Function {
+            ContentRenderer::from_js(value).map(Self::Trigger)
+        } else {
+            NodeContent::from_js(value).map(Self::Content)
+        }
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self {
+            Self::Content(content) => content.to_js(host),
+            Self::Trigger(renderer) => renderer.to_js(host),
+        }
+    }
+}
 
 /// Properties shared by the Rust and TSX Popover.
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct PopoverProps {
-    /// The single button that toggles and anchors the panel.
-    pub trigger: Prop<Option<Slot>>,
-    /// Accessible dialog name. Omit when the content supplies its own popup role.
+    /// Popup content. With this prop, children are the trigger.
+    pub content: Prop<Option<NodeContent>>,
+    /// Compatibility trigger slot; when used without content, children are the popup.
+    pub trigger: Prop<Option<NodeContent>>,
+    /// Accessible name for the dialog panel.
     pub label: Prop<Option<SharedString>>,
-    /// Controlled visibility. Omit to let the component manage its own state.
+    /// Controlled visibility, taking precedence over open.
+    pub is_open: Prop<Option<bool>>,
+    /// Compatibility alias for isOpen.
     pub open: Prop<Option<bool>>,
-    /// Initial visibility for an uncontrolled popover.
+    /// Initial uncontrolled visibility.
     #[prop(default)]
     pub default_open: Prop<bool>,
-    /// Preferred side of the trigger. The host can flip it to fit.
+    /// Whether activating the trigger can change visibility.
+    #[prop(default = true)]
+    pub is_enabled: Prop<bool>,
+    /// Logical side of the trigger used by an anchored panel.
     #[prop(default)]
-    pub placement: Prop<Placement>,
-    /// Alignment along the trigger. Defaults to start.
+    pub placement: Prop<LayerPlacement>,
+    /// Alignment along the trigger, overriding the align alias.
+    pub alignment: Prop<Option<Align>>,
+    /// Compatibility alias for alignment.
     #[prop(default = Align::Start)]
     pub align: Prop<Align>,
-    /// Preferred panel width in points. The host fits it to the available space.
-    #[prop(default = px(240.0))]
-    pub width: Prop<Points>,
-    /// Move focus to the named panel on open. Neutral content owns its focus.
+    /// Content width, with the trigger width as its minimum by default.
+    pub width: Prop<Option<DefiniteLength>>,
+    /// Shared spacing scale, default 3 (12 points).
+    pub padding: Prop<Option<SpacingStep>>,
+    /// Dialog by default; none lets content supply its own role.
+    #[prop(default)]
+    pub role: Prop<PopoverRole>,
+    /// Isolate a dialog-style popover from the rest of the window.
+    #[prop(default = true)]
+    pub is_modal: Prop<bool>,
+    /// Anchored popover, bottom sheet, or a choice based on the touch viewport.
+    #[prop(default)]
+    pub presentation: Prop<PopoverPresentation>,
+    /// Move focus into an anchored dialog when it opens.
+    pub has_auto_focus: Prop<Option<bool>>,
+    /// Compatibility alias for hasAutoFocus.
     #[prop(default = true)]
     pub auto_focus: Prop<bool>,
-    /// Allow Escape or the platform Back action to dismiss the panel.
+    /// Allow Escape or platform cancel to request closing.
+    pub has_escape_dismiss: Prop<Option<bool>>,
+    /// Compatibility alias for hasEscapeDismiss.
     #[prop(default = true)]
     pub close_on_escape: Prop<bool>,
-    /// Allow a press outside the trigger and panel to dismiss it.
+    /// Allow a press outside the panel to request closing.
+    pub has_light_dismiss: Prop<Option<bool>>,
+    /// Compatibility alias for hasLightDismiss.
     #[prop(default = true)]
     pub close_on_press_outside: Prop<bool>,
-    /// Content created on each opening.
-    #[prop(lazy)]
-    pub children: Prop<Children>,
+    /// Include the fallback close control, shown on keyboard focus.
+    #[prop(default = true)]
+    pub has_close_button: Prop<bool>,
+    /// Accessible name of the fallback close control.
+    pub close_button_label: Prop<Option<SharedString>>,
+    /// Trigger node or function receiving PopoverTriggerRenderProps; panel content in legacy mode.
+    pub children: Prop<Option<PopoverChildren>>,
 }
 
 /// Visibility requests and lifecycle notifications for a Popover.
 #[derive(Debug, Clone, PartialEq, Event)]
 pub enum PopoverEvent {
     /// The trigger, an outside press, or a platform cancel requested a change.
-    #[args(open, reason)]
-    OpenChange(bool, PopoverReason),
+    #[args(event)]
+    OpenChange(bool),
     /// The panel is mounted and its content can receive focus.
     Open,
     /// The panel has been removed.
@@ -59,20 +254,141 @@ pub enum PopoverReason {
     Cancel,
 }
 
+#[derive(Clone, Copy)]
+struct AutomaticTriggerContext {
+    anchor: ElementRef,
+    panel: ElementRef,
+    width: Signal<Points>,
+    name: Signal<Option<SharedString>>,
+}
+#[derive(Debug, Clone, PartialEq, Props)]
+struct AutomaticTriggerProps {
+    content: Prop<Option<Slot>>,
+    is_open: Prop<bool>,
+    is_enabled: Prop<bool>,
+}
+#[derive(Debug, Clone, PartialEq, Event)]
+enum AutomaticTriggerEvent {
+    Activate,
+}
+#[component]
+fn AutomaticTrigger(
+    props: AutomaticTriggerProps,
+    cx: Scope<AutomaticTriggerEvent>,
+) -> impl IntoElement {
+    let target = use_context::<AutomaticTriggerContext>().expect("popover trigger context");
+    props.content.place(move |control| {
+        control
+            .element_ref(&target.anchor)
+            .accessibility_controls(Some(target.panel))
+            .accessibility_state(move || AccessibilityState {
+                expanded: Some(props.is_open.get()),
+                has_popup: true,
+                ..Default::default()
+            })
+            .on_layout(move |bounds: &Bounds<Points>| {
+                target.width.set(bounds.size.width);
+                spawn(async move {
+                    target
+                        .name
+                        .set(Some(target.anchor.text_content().await.into()));
+                });
+            })
+            .on_press(move || {
+                if props.is_enabled.get_untracked() {
+                    cx.emit(AutomaticTriggerEvent::Activate);
+                }
+            })
+    })
+}
+
 /// An Astryx Neutral panel anchored to a button.
 #[component]
 pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement {
+    let children = Prop::bind(move || props.children.get().and_then(|value| value.content()));
     let own_open = signal(props.default_open.get_untracked());
-    let open = move || props.open.get().unwrap_or_else(|| own_open.get());
-    let shown = move || open() && props.trigger.get().is_some();
-    let request = move |next, reason| {
-        cx.emit(PopoverEvent::OpenChange(next, reason));
-        if props.open.get_untracked().is_none() {
+    let controlled = move || props.is_open.get().or_else(|| props.open.get());
+    let open = move || controlled().unwrap_or_else(|| own_open.get());
+    let legacy = move || props.content.get().is_none() && props.trigger.get().is_some();
+    let legacy_trigger = move || {
+        props.trigger.get().is_some()
+            && (props.content.get().is_none() || props.children.get().is_none())
+    };
+    let explicit_trigger = move || {
+        !legacy_trigger()
+            && props
+                .children
+                .get()
+                .is_some_and(|content| content.is_function())
+    };
+    let light_dismiss = move || {
+        props
+            .has_light_dismiss
+            .get()
+            .unwrap_or_else(|| props.close_on_press_outside.get())
+    };
+    let escape_dismiss = move || {
+        props
+            .has_escape_dismiss
+            .get()
+            .unwrap_or_else(|| props.close_on_escape.get())
+            || light_dismiss()
+    };
+    let shown = move || open() && (props.trigger.get().is_some() || props.children.get().is_some());
+    let modal_panel = move || props.is_modal.get() && props.role.get() == PopoverRole::Dialog;
+    let request = move |next, _reason: PopoverReason| {
+        cx.emit(PopoverEvent::OpenChange(next));
+        if untracked(controlled).is_none() {
             own_open.set(next);
         }
     };
+    let requested_sheet = move || match props.presentation.get() {
+        PopoverPresentation::Popover => false,
+        PopoverPresentation::BottomSheet => true,
+        PopoverPresentation::Adaptive => {
+            !is_desktop() && (window().width.0 < 768. || window().height.0 < 500.)
+        }
+    };
+    let held_sheet = signal(None::<bool>);
+    effect(move || {
+        if open() {
+            if held_sheet.get_untracked().is_none() {
+                held_sheet.set(Some(requested_sheet()));
+            }
+        } else {
+            held_sheet.set(None);
+        }
+    });
+    let sheet = move || held_sheet.get().unwrap_or_else(requested_sheet);
+    let trigger_width = signal(px(0.));
+    let trigger_text = signal(None::<SharedString>);
     let anchor = element_ref();
+    let trigger_ref = DropdownMenuTriggerRef::new();
+    let panel_id = stored(SharedString::from(format!(
+        "astryx-popover-{}",
+        cx.__host()
+    )));
     let panel = element_ref();
+    provide_context(AutomaticTriggerContext {
+        anchor,
+        panel,
+        width: trigger_width,
+        name: trigger_text,
+    });
+    let automatic_focus = stored(None::<crate::CallbackProp>);
+    let native_trigger = stored(None::<ElementRef>);
+    let return_to_trigger = stored(false);
+    let restore_trigger = move || {
+        if return_to_trigger.get()
+            && let Some(target) = native_trigger.get()
+            && target.node().is_some()
+        {
+            return_to_trigger.replace(false);
+            target.focus_back(panel);
+        }
+    };
+    let trigger_bounds = stored(None::<Bounds<Points>>);
+    let touch_start = stored(None::<(u32, Point<Points>)>);
     let focus_inside = stored(false);
     panel.on_focus_in(move || {
         focus_inside.replace(true);
@@ -83,17 +399,24 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
 
     let was_shown = stored(false);
     let generation = stored(0_u64);
+    let restore_ref = trigger_ref.clone();
     effect(move || {
         let is_shown = shown();
         match (was_shown.replace(is_shown), is_shown) {
             (false, true) => {
-                anchor.focus_back_origin();
+                return_to_trigger.replace(false);
                 let opening = generation.get();
                 after_answer(move || {
                     if generation.get() != opening {
                         return;
                     }
-                    if props.auto_focus.get_untracked() && props.label.get_untracked().is_some() {
+                    if props
+                        .has_auto_focus
+                        .get_untracked()
+                        .unwrap_or_else(|| props.auto_focus.get_untracked())
+                        && props.role.get_untracked() == PopoverRole::Dialog
+                        && !untracked(sheet)
+                    {
                         panel.focus();
                     }
                     cx.emit(PopoverEvent::Open);
@@ -102,7 +425,24 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
             (true, false) => {
                 generation.replace(generation.get().wrapping_add(1));
                 if focus_inside.get() {
-                    anchor.focus_back(panel);
+                    if native_trigger.get().is_some() {
+                        // A controlled TSX children getter may replace the trigger
+                        // in a later mount batch of the same visibility change.
+                        return_to_trigger.replace(true);
+                        after_answer(restore_trigger);
+                    } else if untracked(explicit_trigger) {
+                        restore_ref.restore(panel);
+                    } else if automatic_focus.get().is_some() {
+                        after_answer(move || {
+                            if let Some(focus) = automatic_focus.get() {
+                                spawn(async move {
+                                    let _ = focus.call(()).await;
+                                });
+                            }
+                        });
+                    } else {
+                        anchor.focus_back(panel);
+                    }
                 }
                 after_answer(move || cx.emit(PopoverEvent::Close));
             }
@@ -111,74 +451,388 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
     });
 
     let desktop = is_desktop();
-    view()
-        .child(props.trigger.place(move |trigger| {
-            trigger
-                .element_ref(&anchor)
-                .accessibility_controls(Some(panel))
-                .accessibility_state(move || AccessibilityState {
-                    expanded: Some(open()),
-                    ..AccessibilityState::default()
-                })
-                .on_press(move || request(!untracked(open), PopoverReason::TriggerPress))
-        }))
-        .child(when(shown, move || {
-            (!desktop).then(|| {
-                overlay()
-                    .inset_0()
-                    .focusable(false)
-                    .pointer_events(move || {
-                        if props.close_on_press_outside.get() {
-                            PointerEvents::Auto
-                        } else {
-                            PointerEvents::None
+    let trigger_open = computed(open);
+    let explicit_target = stored(trigger_ref.clone());
+    let provide_button_context = move |native: bool| {
+        let claim = Rc::new(move |host, handle| {
+            fn contains_host(content: NodeContent, host: nsh_core::NodeId) -> bool {
+                match content {
+                    NodeContent::List(children) => children
+                        .into_iter()
+                        .any(|content| contains_host(content, host)),
+                    content => content.node_id() == Some(host),
+                }
+            }
+            let is_trigger = native
+                || (untracked(explicit_trigger) && explicit_target.get().node_id() == Some(host))
+                || (!untracked(explicit_trigger)
+                    && (if untracked(legacy_trigger) {
+                        props.trigger.get_untracked()
+                    } else {
+                        children.get_untracked()
+                    })
+                    .is_some_and(|content| contains_host(content, host)));
+            if !is_trigger {
+                return false;
+            }
+            // A TSX children getter can mount a replacement before its old
+            // Button is disposed. The JS node id identifies the new trigger.
+            if native && native_trigger.get().is_some() {
+                return false;
+            }
+            native_trigger.replace(Some(handle));
+            if return_to_trigger.get() {
+                after_answer(restore_trigger);
+            }
+            cleanup(move || {
+                if native_trigger.get() == Some(handle) {
+                    native_trigger.replace(None);
+                }
+            });
+            true
+        });
+        provide_context(Some(PopoverButtonContext {
+            claim,
+            activate: Some(Rc::new(move || {
+                if !untracked(explicit_trigger) && props.is_enabled.get_untracked() {
+                    request(!untracked(open), PopoverReason::TriggerPress);
+                }
+            }) as Rc<dyn Fn()>),
+            panel,
+            open: trigger_open,
+        }));
+    };
+    provide_button_context(false);
+    let explicit_action = DropdownMenuTriggerAction::new(move |_| {
+        if props.is_enabled.get_untracked() {
+            request(!untracked(open), PopoverReason::TriggerPress);
+        }
+    });
+    let bind_trigger = move |trigger: View| {
+        trigger
+            .element_ref(&anchor)
+            .on_layout(move |bounds: &Bounds<Points>| {
+                trigger_width.set(bounds.size.width);
+                spawn(async move {
+                    trigger_text.set(Some(anchor.text_content().await.into()));
+                    trigger_bounds.replace(anchor.measure().await.map(|measurement| Bounds {
+                        origin: measurement.page,
+                        size: measurement.frame.size,
+                    }));
+                });
+            })
+            .accessibility_controls(Some(panel))
+            .accessibility_state(move || AccessibilityState {
+                expanded: Some(open()),
+                has_popup: true,
+                ..Default::default()
+            })
+    };
+    let render_automatic = move |content: Prop<Option<NodeContent>>, key: &'static str| {
+        dynamic(move || {
+            let Some(content) = content.get() else {
+                return view().into_element();
+            };
+            if !matches!(&content, NodeContent::Script(_)) {
+                provide_button_context(true);
+            }
+            if matches!(
+                &content,
+                NodeContent::Script(_) | NodeContent::Native(_) | NodeContent::List(_)
+            ) {
+                automatic_focus.replace(content.focus_callback());
+                bind_trigger(view().child(content.render(cx.__host(), key)))
+                    .on_touch(move |event: &TouchEvent| {
+                        if native_trigger.get().is_some() {
+                            return;
+                        }
+                        let Some(point) = event.points.iter().find(|point| point.changed) else {
+                            return;
+                        };
+                        match event.phase {
+                            TouchPhase::Start => {
+                                touch_start.replace(Some((point.id, point.page)));
+                            }
+                            TouchPhase::Move => {
+                                if let Some((id, start)) = touch_start.get() {
+                                    if id == point.id
+                                        && ((point.page.x.0 - start.x.0).abs() > 8.
+                                            || (point.page.y.0 - start.y.0).abs() > 8.)
+                                    {
+                                        touch_start.replace(None);
+                                    }
+                                }
+                            }
+                            TouchPhase::Cancel => {
+                                touch_start.replace(None);
+                            }
+                            TouchPhase::End => {
+                                if let Some((id, start)) = touch_start.replace(None) {
+                                    if id == point.id
+                                        && (point.page.x.0 - start.x.0).abs() <= 8.
+                                        && (point.page.y.0 - start.y.0).abs() <= 8.
+                                        && trigger_bounds
+                                            .get()
+                                            .is_none_or(|bounds| bounds.contains(&point.page))
+                                        && props.is_enabled.get_untracked()
+                                    {
+                                        request(!untracked(open), PopoverReason::TriggerPress);
+                                    }
+                                }
+                            }
                         }
                     })
-                    .on_press(move || request(false, PopoverReason::PressOutside))
+                    .on_key_down(move |event: &KeyEvent| {
+                        if !event.repeat
+                            && native_trigger.get().is_none()
+                            && !event.default_prevented
+                            && matches!(event.key.as_ref(), "Enter" | " ")
+                            && props.is_enabled.get_untracked()
+                        {
+                            request(!untracked(open), PopoverReason::TriggerPress);
+                        }
+                    })
+                    .into_element()
+            } else {
+                automatic_focus.replace(None);
+                automatic_trigger()
+                    .content(content.render(cx.__host(), key))
+                    .is_open(open)
+                    .is_enabled(props.is_enabled)
+                    .on_activate(move || request(!untracked(open), PopoverReason::TriggerPress))
+                    .into_element()
+            }
+        })
+    };
+    let body = move || {
+        scroll().min_h(px(0.0)).flex_shrink(1.0_f32).child(
+            view()
+                .when(untracked(sheet), |view| {
+                    view.element_ref(&panel).native_id(&panel_id.get())
+                })
+                .p(move || {
+                    props
+                        .padding
+                        .get()
+                        .unwrap_or(SpacingStep::from(3.))
+                        .points()
+                })
+                .gap(px(8.0))
+                .child(NodeContent::place(
+                    props.content,
+                    cx.__host(),
+                    "popover:content",
+                    |slot| slot,
+                ))
+                .child(when(legacy, move || {
+                    view().child(NodeContent::place(
+                        children,
+                        cx.__host(),
+                        "popover:children",
+                        |slot| slot,
+                    ))
+                }))
+                .child(when(
+                    move || props.has_close_button.get(),
+                    move || {
+                        view()
+                            .role(AccessibilityRole::Button)
+                            .focusable(true)
+                            .label(move || {
+                                props
+                                    .close_button_label
+                                    .get()
+                                    .unwrap_or_else(|| "Close popover".into())
+                            })
+                            .absolute()
+                            .bottom(px(0.))
+                            .right(px(0.))
+                            .opacity(0.0_f32)
+                            .focus(|style| style.opacity(1.0_f32))
+                            .on_press(move || request(false, PopoverReason::Cancel))
+                            .child(text("×"))
+                    },
+                )),
+        )
+    };
+    view()
+        .child(when(legacy_trigger, move || {
+            render_automatic(props.trigger, "popover:trigger")
+        }))
+        .child(when(
+            move || !legacy_trigger() && !explicit_trigger(),
+            move || render_automatic(children, "popover:children"),
+        ))
+        .child(when(explicit_trigger, move || {
+            let trigger_ref = trigger_ref.clone();
+            let explicit_action = explicit_action.clone();
+            dynamic(move || {
+                let Some(renderer) = props.children.get().and_then(|content| content.renderer())
+                else {
+                    return view().into_element();
+                };
+                let renderer = renderer.render(
+                    cx.__host(),
+                    "popover:explicit-trigger".into(),
+                    PopoverTriggerRenderProps {
+                        trigger_ref: trigger_ref.clone(),
+                        on_click: explicit_action.clone(),
+                        aria_expanded: open(),
+                        aria_controls: panel_id.get(),
+                    },
+                );
+                bind_trigger(view().child(renderer)).into_element()
             })
         }))
-        .child(when(shown, move || {
-            overlay()
-                .anchor_content(&anchor)
-                .placement(props.placement)
-                .align(props.align)
-                .offset(px(6.0))
-                .margin(px(8.0))
-                .on_press_outside(move |_: &Point<Points>| {
-                    if desktop && props.close_on_press_outside.get_untracked() {
-                        request(false, PopoverReason::PressOutside);
+        .child(when(
+            move || shown() && !sheet() && !modal_panel(),
+            move || {
+                (!desktop).then(|| {
+                    overlay()
+                        .inset_0()
+                        .focusable(false)
+                        .pointer_events(move || {
+                            if light_dismiss() {
+                                PointerEvents::Auto
+                            } else {
+                                PointerEvents::None
+                            }
+                        })
+                        .on_press(move || request(false, PopoverReason::PressOutside))
+                })
+            },
+        ))
+        .child(when(
+            move || shown() && !sheet(),
+            move || {
+                dynamic(move || {
+                    let layer = overlay()
+                        .on_press(|| {})
+                        .anchor_content(&anchor)
+                        .placement(move || props.placement.get().physical(layout_rtl()))
+                        .align(move || props.alignment.get().unwrap_or_else(|| props.align.get()))
+                        .offset(px(6.0))
+                        .margin(px(8.0))
+                        .when(desktop && !modal_panel(), |layer| {
+                            layer.on_press_outside(move |_: &Point<Points>| {
+                                if untracked(light_dismiss) {
+                                    request(false, PopoverReason::PressOutside);
+                                }
+                            })
+                        })
+                        .on_cancel(move || {
+                            if untracked(escape_dismiss) {
+                                request(false, PopoverReason::Cancel);
+                            }
+                        })
+                        .element_ref(&panel)
+                        .native_id(&panel_id.get())
+                        .role(move || {
+                            if props.role.get() == PopoverRole::Dialog {
+                                AccessibilityRole::Dialog
+                            } else {
+                                AccessibilityRole::None
+                            }
+                        })
+                        .optional_label(props.label)
+                        .focusable(move || props.role.get() == PopoverRole::Dialog)
+                        .focus_visible(|style| style.outline(px(2.0)).outline_color(theme::focus))
+                        .style_with(move |style| match props.width.get() {
+                            Some(width) => style.w(width),
+                            None => style,
+                        })
+                        .min_w(move || {
+                            if props.width.get().is_none() {
+                                trigger_width.get()
+                            } else {
+                                px(0.)
+                            }
+                        })
+                        .max_w(relative(1.0))
+                        .max_h(relative(1.0))
+                        .rounded(px(12.0))
+                        .border(px(1.0))
+                        .border_color(theme::border)
+                        .bg(theme::surface)
+                        .text_color(theme::foreground)
+                        .shadow_lg()
+                        .child(body());
+                    if !modal_panel() {
+                        return layer.into_element();
+                    }
+                    // A modal is a transparent full-window root. The overlay
+                    // keeps its anchor and is reparented into that root, while
+                    // the platform scopes focus, input and accessibility to it.
+                    modal()
+                        .animation(ModalAnimation::None)
+                        .close_on_escape(false)
+                        .close_on_backdrop_press(false)
+                        .close_on_swipe(false)
+                        .on_cancel(move || {
+                            if untracked(escape_dismiss) {
+                                request(false, PopoverReason::Cancel);
+                            }
+                        })
+                        .child(dynamic(move || {
+                            view().absolute().inset_0().focusable(false).when(
+                                light_dismiss(),
+                                |backdrop| {
+                                    backdrop.on_press(move || {
+                                        request(false, PopoverReason::PressOutside)
+                                    })
+                                },
+                            )
+                        }))
+                        .child(layer)
+                        .into_element()
+                })
+            },
+        ))
+        .child(when(sheet, move || {
+            nsh_base::sheet()
+                .open(move || Some(shown()))
+                .side(Placement::Bottom)
+                .close_on_escape(move || {
+                    props
+                        .has_escape_dismiss
+                        .get()
+                        .unwrap_or_else(|| props.close_on_escape.get())
+                })
+                .close_on_backdrop_press(true)
+                .close_on_swipe(true)
+                .accessibility_label(move || props.label.get().or_else(|| trigger_text.get()))
+                .popup_style(|style| {
+                    style
+                        .bg(theme::surface)
+                        .text_color(theme::foreground)
+                        .rounded_t(px(16.))
+                        .max_h(relative(0.85))
+                })
+                .backdrop_style(|style| style.bg(AdaptiveColor::rgb(0, 0).opacity(0.45)))
+                .on_open_change(move |event: &nsh_base::SheetEvent| {
+                    if let nsh_base::SheetEvent::OpenChange(next, _) = event {
+                        request(*next, PopoverReason::Cancel);
                     }
                 })
-                .on_cancel(move || {
-                    if props.close_on_escape.get_untracked() {
-                        request(false, PopoverReason::Cancel);
-                    }
-                })
-                .element_ref(&panel)
-                .role(move || {
-                    if props.label.get().is_some() {
-                        AccessibilityRole::Dialog
-                    } else {
-                        AccessibilityRole::None
-                    }
-                })
-                .optional_label(props.label)
-                .focusable(move || props.label.get().is_some())
-                .focus_visible(|style| style.outline(px(2.0)).outline_color(theme::focus))
-                .w(move || props.width.get())
-                .max_w(relative(1.0))
-                .max_h(relative(1.0))
-                .rounded(px(12.0))
-                .border(px(1.0))
-                .border_color(theme::border)
-                .bg(theme::surface)
-                .text_color(theme::foreground)
-                .shadow_lg()
-                .child(
-                    scroll()
-                        .min_h(px(0.0))
-                        .flex_shrink(1.0_f32)
-                        .child(view().p(px(12.0)).gap(px(8.0)).child(props.children)),
-                )
+                .child(body())
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn logical_placements_follow_direction() {
+        assert_eq!(LayerPlacement::Start.physical(false), Placement::Left);
+        assert_eq!(LayerPlacement::Start.physical(true), Placement::Right);
+        assert_eq!(LayerPlacement::End.physical(true), Placement::Left);
+        assert_eq!(LayerPlacement::Left.physical(true), Placement::Left);
+    }
+}
+
+impl PopoverElement {
+    /// Place the canonical trigger in the children slot.
+    pub fn child(self, content: impl IntoElement) -> Self {
+        self.children(NodeContent::element(content))
+    }
 }

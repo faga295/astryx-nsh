@@ -4,6 +4,7 @@ import {
   DropdownMenu,
   DropdownMenuDivider,
   DropdownMenuItem,
+  DropdownMenuCheckboxItem,
   DropdownMenuSubMenu,
 } from "astryx-nsh";
 
@@ -17,28 +18,33 @@ function App() {
     selections.set(selections() + 1);
   };
 
+  const actions = (
+    <>
+      <DropdownMenuItem label="Rename" onClick={() => select("Rename")} />
+      <DropdownMenuItem label="Duplicate" isDisabled onClick={() => select("Duplicate")} />
+      <DropdownMenuSubMenu label="Share">
+        <DropdownMenuItem label="Copy link" onClick={() => select("Copy link")} />
+      </DropdownMenuSubMenu>
+      <DropdownMenuDivider />
+      <DropdownMenuCheckboxItem
+        label="Show archived"
+        value={showArchived()}
+        onChange={(next) => showArchived.set(next)}
+      />
+      <DropdownMenuItem label="Archive" variant="destructive" onClick={() => select("Archive")} />
+    </>
+  );
+
   return (
     <View class="flex-1 gap-4 p-6">
       <View class="flex-row gap-4">
         <Button label="Back" onClick={() => select("Back")} />
         <DropdownMenu
-          label="Project actions"
-          open={open()}
-          onOpenChange={({ open: next }) => open.set(next)}
+          button={{ label: "Project actions" }}
+          isMenuOpen={open()}
+          onOpenChange={(next) => open.set(next)}
         >
-          <DropdownMenuItem label="Rename" onSelect={() => select("Rename")} />
-          <DropdownMenuItem label="Duplicate" disabled onSelect={() => select("Duplicate")} />
-          <DropdownMenuSubMenu label="Share">
-            <DropdownMenuItem label="Copy link" onSelect={() => select("Copy link")} />
-          </DropdownMenuSubMenu>
-          <DropdownMenuDivider />
-          <DropdownMenuItem
-            label="Show archived"
-            checked={showArchived()}
-            closeOnSelect={false}
-            onSelect={() => showArchived.set(!showArchived())}
-          />
-          <DropdownMenuItem label="Archive" variant="destructive" onSelect={() => select("Archive")} />
+          {actions}
         </DropdownMenu>
         <Button label="Refresh" onClick={() => select("Refresh")} />
       </View>
@@ -47,9 +53,11 @@ function App() {
       <Text>{showArchived() ? "Showing all projects" : "Showing active projects"}</Text>
       <View class="flex-1" />
       <View class="w-full flex-row justify-end">
-        <DropdownMenu align="end" label="More actions">
-          <DropdownMenuItem label="Export" onSelect={() => select("Export")} />
-        </DropdownMenu>
+        <DropdownMenu
+          alignment="end"
+          renderTrigger={(props) => <Button label="More actions" {...props} />}
+          items={[{ id: "export", label: <Text>Export</Text>, icon: <Text>↓</Text>, onClick: () => select("Export") }]}
+        />
       </View>
     </View>
   );

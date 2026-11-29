@@ -1,0 +1,998 @@
+//! Menu interaction and surfaces built from NSH's public primitives.
+//! Regions stay outside the menu viewport, so they keep ordinary Tab behavior.
+use nsh_base::OpenChangeReason;
+use nsh_core::{
+    RevealOptions, ScrollAlignment,
+    element::{KeyOptions, OrderWatch, Style, layout_rtl, modal, watch_order},
+    keymap::When,
+    prelude::*,
+    time::{Instant, now},
+};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
+
+type Action = Rc<dyn Fn()>;
+type Close = Rc<dyn Fn(OpenChangeReason)>;
+type Content = Rc<dyn Fn() -> AnyElement>;
+
+#[derive(Clone)]
+struct Row {
+    id: u64,
+    node: ElementRef,
+    label: Rc<dyn Fn() -> Option<SharedString>>,
+    disabled: Rc<dyn Fn() -> bool>,
+    activate: Action,
+    submenu: Option<Action>,
+}
+
+struct Shared {
+    owner: Owner,
+    next: Cell<u64>,
+    active: Signal<u64>,
+    close: Close,
+}
+struct Level {
+    id: u64,
+    panel_id: SharedString,
+    open: Memo<bool>,
+    parent: Option<MenuSurfaceContext>,
+    shared: Rc<Shared>,
+    rows: RefCell<Vec<Row>>,
+    order: RefCell<Option<OrderWatch>>,
+    current: Signal<Option<u64>>,
+    focused: Signal<Option<u64>>,
+    pending: Cell<Option<bool>>,
+    pointer_open: Cell<bool>,
+    passive_open: Cell<bool>,
+    initialized: Cell<bool>,
+    covered: Signal<u32>,
+    typing: RefCell<(String, Option<Instant>)>,
+    panel: ElementRef,
+    viewport: ElementRef,
+    panel_focused: Signal<bool>,
+    viewport_focused: Signal<bool>,
+    regions: Signal<bool>,
+    leave: RefCell<Close>,
+    close_child: RefCell<Vec<(u64, Close)>>,
+    movement: Cell<u64>,
+    focus_pending: Cell<bool>,
+    tab_blur: Cell<bool>,
+}
+
+/// One menu level. Children inherit its root dismissal and active-level state.
+#[derive(Clone)]
+pub(crate) struct MenuSurfaceContext(Rc<Level>);
+
+impl MenuSurfaceContext {
+    pub(crate) fn panel_id(&self) -> SharedString {
+        self.0.panel_id.clone()
+    }
+
+    pub(crate) fn new(open: Memo<bool>, close: Close, parent: Option<Self>) -> Self {
+        let shared = parent
+            .as_ref()
+            .map(|p| p.0.shared.clone())
+            .unwrap_or_else(|| {
+                Rc::new(Shared {
+                    owner: Owner::current(),
+                    next: Cell::new(1),
+                    active: signal(0),
+                    close: close.clone(),
+                })
+            });
+        let id = shared.next.get();
+        shared.next.set(id + 1);
+        thread_local! { static NEXT_PANEL: Cell<u64> = const { Cell::new(1) }; }
+        let panel_id = NEXT_PANEL.with(|counter| {
+            let n = counter.get();
+            counter.set(n + 1);
+            format!("astryx-menu-{n}").into()
+        });
+        let context = Self(Rc::new(Level {
+            panel_id,
+            id,
+            open,
+            parent,
+            shared,
+            rows: RefCell::new(Vec::new()),
+            order: RefCell::new(None),
+            current: signal(None),
+            focused: signal(None),
+            pending: Cell::new(None),
+            pointer_open: Cell::new(false),
+            passive_open: Cell::new(false),
+            initialized: Cell::new(false),
+            covered: signal(0),
+            typing: RefCell::new((String::new(), None)),
+            panel: element_ref(),
+            viewport: element_ref(),
+            panel_focused: signal(false),
+            viewport_focused: signal(false),
+            regions: signal(false),
+            leave: RefCell::new(close),
+            close_child: RefCell::new(Vec::new()),
+            movement: Cell::new(0),
+            focus_pending: Cell::new(false),
+            tab_blur: Cell::new(false),
+        }));
+        let collect = context.clone();
+        let reorder = context.clone();
+        let order = watch_order(
+            move || collect.0.rows.borrow().iter().map(|row| row.node).collect(),
+            move |order| {
+                let old = reorder.0.rows.borrow().clone();
+                *reorder.0.rows.borrow_mut() = order
+                    .iter()
+                    .filter_map(|&index| old.get(index).cloned())
+                    .collect();
+                reorder.flush_pending();
+            },
+        );
+        context.0.order.replace(Some(order));
+        let panel = context.0.panel_focused;
+        let panel_entered = context.clone();
+        context.0.panel.on_focus_in(move || {
+            panel.set(true);
+            panel_entered.0.focus_pending.set(false);
+            panel_entered.0.tab_blur.set(false);
+        });
+        let blurred = context.clone();
+        context.0.panel.on_focus_out(move || {
+            panel.set(false);
+            if blurred.0.tab_blur.replace(false) {
+                return;
+            }
+            let blurred = blurred.clone();
+            after_answer(move || {
+                if blurred.is_open()
+                    && !blurred.0.panel_focused.get_untracked()
+                    && !blurred.0.focus_pending.get()
+                    && blurred.0.shared.active.get_untracked() == blurred.0.id
+                {
+                    blurred.leave(OpenChangeReason::Focus);
+                }
+            });
+        });
+        let viewport = context.0.viewport_focused;
+        let entered = context.clone();
+        context.0.viewport.on_focus_in(move || {
+            viewport.set(true);
+            entered.0.focus_pending.set(false);
+            entered.0.shared.active.set(entered.0.id);
+        });
+        let region_entered = context.clone();
+        context.0.viewport.on_focus_out(move || {
+            viewport.set(false);
+            if region_entered.0.panel_focused.get_untracked() {
+                region_entered.0.focus_pending.set(false);
+            }
+        });
+        let lifecycle = context.clone();
+        effect(move || {
+            let first = !lifecycle.0.initialized.replace(true);
+            if lifecycle.0.open.get() {
+                if !lifecycle.0.passive_open.get() {
+                    lifecycle.0.shared.active.set(lifecycle.0.id);
+                }
+                lifecycle.0.typing.borrow_mut().0.clear();
+                if !first
+                    && lifecycle.0.pending.get().is_none()
+                    && !lifecycle.0.pointer_open.get()
+                    && !lifecycle.0.passive_open.get()
+                {
+                    lifecycle.0.pending.set(Some(false));
+                }
+                let ready = lifecycle.clone();
+                after_answer(move || ready.flush_pending());
+            } else {
+                if lifecycle.0.shared.active.get_untracked() == lifecycle.0.id {
+                    lifecycle
+                        .0
+                        .shared
+                        .active
+                        .set(lifecycle.0.parent.as_ref().map_or(0, |p| p.0.id));
+                }
+                lifecycle.0.current.set(None);
+                lifecycle.0.focused.set(None);
+                lifecycle.0.pending.set(None);
+                lifecycle.0.pointer_open.set(false);
+                lifecycle.0.passive_open.set(false);
+                lifecycle.0.tab_blur.set(false);
+                let closed = lifecycle.clone();
+                after_answer(move || {
+                    if !closed.is_open() {
+                        closed.0.focus_pending.set(false);
+                    }
+                });
+                lifecycle.close_child(OpenChangeReason::Cancel);
+            }
+        });
+        context.bind_keys();
+        context
+    }
+
+    // Deferred focus work can run after an entire submenu has unmounted.
+    fn is_open(&self) -> bool {
+        untracked(|| self.0.open.try_get()) == Some(true)
+    }
+
+    pub(crate) fn panel(&self) -> ElementRef {
+        self.0.panel
+    }
+    pub(crate) fn owns_focus(&self) -> bool {
+        self.0.panel_focused.get_untracked() || self.0.focus_pending.get()
+    }
+    pub(crate) fn set_leave(&self, leave: Close) {
+        self.0.leave.replace(leave);
+    }
+    pub(crate) fn set_close_child(&self, close: Close) {
+        let id = self.0.shared.next.get();
+        self.0.shared.next.set(id + 1);
+        self.0.close_child.borrow_mut().push((id, close));
+        let level = Rc::downgrade(&self.0);
+        cleanup(move || {
+            if let Some(level) = level.upgrade() {
+                level.close_child.borrow_mut().retain(|(key, _)| *key != id);
+            }
+        });
+    }
+    pub(crate) fn close(&self, reason: OpenChangeReason) {
+        (self.0.shared.close)(reason);
+    }
+    /// Actions may remove their row before their callback continuation runs.
+    pub(crate) fn with_root_owner<R>(&self, f: impl FnOnce() -> R) -> R {
+        self.0.shared.owner.run(f)
+    }
+    pub(crate) fn leave(&self, reason: OpenChangeReason) {
+        if reason != OpenChangeReason::Focus
+            && let Some(parent) = &self.0.parent
+        {
+            // Left/Escape remove the focused child before the platform
+            // applies its trigger-focus command in the parent level.
+            parent.0.focus_pending.set(true);
+        }
+        (self.0.leave.borrow().clone())(reason);
+    }
+    pub(crate) fn focus_first(&self) {
+        self.0.passive_open.set(false);
+        self.0.pointer_open.set(false);
+        self.0.pending.set(Some(false));
+        self.flush_pending();
+    }
+    pub(crate) fn focus_last(&self) {
+        self.0.passive_open.set(false);
+        self.0.pointer_open.set(false);
+        self.0.pending.set(Some(true));
+        self.flush_pending();
+    }
+
+    /// Pointer opening focuses the menu container without selecting a row.
+    pub(crate) fn focus_menu(&self) {
+        self.0.passive_open.set(false);
+        self.0.pointer_open.set(true);
+        self.0.pending.set(None);
+        let menu = self.clone();
+        after_answer(move || menu.flush_pending());
+    }
+    /// Hover can reveal a submenu while its parent retains keyboard focus.
+    pub(crate) fn open_hover(&self) {
+        self.0.passive_open.set(true);
+        self.0.pointer_open.set(false);
+        self.0.pending.set(None);
+    }
+    pub(crate) fn is_covered(&self) -> bool {
+        self.0.covered.get() > 0
+    }
+    fn cover_parent(&self) {
+        let Some(parent) = &self.0.parent else {
+            return;
+        };
+        parent.0.covered.update(|count| *count += 1);
+        let covered = parent.0.covered;
+        cleanup(move || {
+            if let Some(count) = untracked(|| covered.try_get()) {
+                covered.try_set(count.saturating_sub(1));
+            }
+        });
+    }
+    pub(crate) fn register(
+        &self,
+        node: ElementRef,
+        label: Rc<dyn Fn() -> Option<SharedString>>,
+        disabled: Rc<dyn Fn() -> bool>,
+        activate: Action,
+        submenu: Option<Action>,
+    ) -> MenuRow {
+        let id = self.0.shared.next.get();
+        self.0.shared.next.set(id + 1);
+        self.0.rows.borrow_mut().push(Row {
+            id,
+            node,
+            label,
+            disabled: disabled.clone(),
+            activate,
+            submenu,
+        });
+        let availability = self.clone();
+        effect(move || {
+            let disabled = disabled();
+            if disabled && availability.0.current.get_untracked() == Some(id) {
+                availability.0.current.set(None);
+                availability.0.pending.set(Some(false));
+            }
+            if availability.0.pending.get().is_some() {
+                let ready = availability.clone();
+                after_answer(move || ready.flush_pending());
+            }
+        });
+        if let Some(order) = self.0.order.borrow().as_ref() {
+            order.invalidate();
+        }
+        let entered = self.clone();
+        node.on_focus_in(move || {
+            entered.0.focus_pending.set(false);
+            let changed = entered.0.current.get_untracked() != Some(id);
+            entered.0.current.set(Some(id));
+            entered.0.focused.set(Some(id));
+            entered.0.shared.active.set(entered.0.id);
+            if changed {
+                entered.close_child(OpenChangeReason::Focus);
+            }
+        });
+        let left = self.clone();
+        node.on_focus_out(move || {
+            if left.0.focused.get_untracked() == Some(id) {
+                left.0.focused.set(None);
+            }
+        });
+        let removed = self.clone();
+        cleanup(move || {
+            removed.0.rows.borrow_mut().retain(|row| row.id != id);
+            if let Some(order) = removed.0.order.borrow().as_ref() {
+                order.invalidate();
+            }
+            if untracked(|| removed.0.current.try_get()) == Some(Some(id)) {
+                removed.0.current.try_set(None);
+                removed.0.pending.set(Some(false));
+                let ready = removed.clone();
+                after_answer(move || ready.flush_pending());
+            }
+        });
+        let ready = self.clone();
+        after_answer(move || ready.flush_pending());
+        MenuRow {
+            context: self.clone(),
+            id,
+        }
+    }
+
+    fn close_child(&self, reason: OpenChangeReason) {
+        for (_, close) in self.0.close_child.borrow().clone() {
+            close(reason);
+        }
+    }
+    fn enabled(&self) -> Vec<Row> {
+        self.0
+            .rows
+            .borrow()
+            .iter()
+            .filter(|row| !(row.disabled)())
+            .cloned()
+            .collect()
+    }
+    fn flush_pending(&self) {
+        if !self.is_open() {
+            return;
+        }
+        let Some(last) = self.0.pending.get() else {
+            if self.0.pointer_open.get() && self.0.current.get_untracked().is_none() {
+                self.0.viewport.focus();
+            }
+            return;
+        };
+        let rows = self.enabled();
+        let row = if last { rows.last() } else { rows.first() };
+        if let Some(row) = row.filter(|row| row.node.node().is_some()) {
+            self.0.pending.set(None);
+            self.focus(row.id, true);
+        } else {
+            self.0.viewport.focus();
+        }
+    }
+    fn focus(&self, id: u64, reveal: bool) {
+        let row = self.enabled().into_iter().find(|row| row.id == id);
+        let Some(row) = row else {
+            return;
+        };
+        if self.0.current.get_untracked() != Some(id) {
+            self.close_child(if reveal {
+                OpenChangeReason::Focus
+            } else {
+                OpenChangeReason::Hover
+            });
+        }
+        self.0.current.set(Some(id));
+        self.0.focus_pending.set(true);
+        self.0.shared.active.set(self.0.id);
+        self.0.movement.set(self.0.movement.get() + 1);
+        let context = self.clone();
+        // The focusable binding must reach the node before the focus command.
+        after_answer(move || {
+            if context.is_open() && context.0.current.get_untracked() == Some(id) {
+                row.node.focus();
+                if context.0.focused.get_untracked() == Some(id)
+                    && context.0.panel_focused.get_untracked()
+                {
+                    context.0.focus_pending.set(false);
+                }
+                if reveal {
+                    row.node.reveal(
+                        RevealOptions::default()
+                            .vertical(ScrollAlignment::Nearest)
+                            .animated(false),
+                    );
+                }
+            }
+        });
+    }
+    fn step(&self, step: isize) {
+        let rows = self.enabled();
+        if rows.is_empty() {
+            return;
+        }
+        let current = self.0.current.get_untracked();
+        let at = rows.iter().position(|row| Some(row.id) == current);
+        let next = match at {
+            Some(at) => (at as isize + step).rem_euclid(rows.len() as isize) as usize,
+            None if step < 0 => rows.len() - 1,
+            None => 0,
+        };
+        self.focus(rows[next].id, true);
+    }
+    fn page(&self, forward: bool) {
+        let rows = self.enabled();
+        if rows.is_empty() {
+            return;
+        }
+        let current = self.0.current.get_untracked();
+        let index = rows
+            .iter()
+            .position(|row| Some(row.id) == current)
+            .unwrap_or(if forward { 0 } else { rows.len() - 1 });
+        let token = self.0.movement.get() + 1;
+        self.0.movement.set(token);
+        let menu = self.clone();
+        spawn(async move {
+            let viewport = menu.0.viewport.measure().await;
+            let origin = rows[index].node.measure().await;
+            let mut chosen = if forward {
+                (index + 10).min(rows.len() - 1)
+            } else {
+                index.saturating_sub(10)
+            };
+            if let (Some(viewport), Some(origin)) = (viewport, origin) {
+                let target = origin.page.y.0
+                    + if forward {
+                        viewport.frame.size.height.0
+                    } else {
+                        -viewport.frame.size.height.0
+                    };
+                let mut best = f32::INFINITY;
+                for (at, row) in rows.iter().enumerate() {
+                    if forward && at <= index || !forward && at >= index {
+                        continue;
+                    }
+                    if let Some(bounds) = row.node.measure().await {
+                        let distance = (bounds.page.y.0 - target).abs();
+                        if distance < best {
+                            best = distance;
+                            chosen = at;
+                        }
+                    }
+                }
+            }
+            if menu.0.movement.get() == token {
+                menu.focus(rows[chosen].id, true);
+            }
+        });
+    }
+    fn choose(&self, submenu_only: bool) {
+        let current = self.0.current.get_untracked();
+        let row = self
+            .enabled()
+            .into_iter()
+            .find(|row| Some(row.id) == current);
+        if let Some(row) = row {
+            if let Some(submenu) = row.submenu {
+                submenu();
+            } else if !submenu_only {
+                (row.activate)();
+            }
+        }
+    }
+    fn type_ahead(&self, character: char) {
+        let at = now();
+        let query = {
+            let mut typing = self.0.typing.borrow_mut();
+            if typing
+                .1
+                .is_none_or(|last| at.duration_since(last) > Duration::from_millis(1000))
+            {
+                typing.0.clear();
+            }
+            typing.1 = Some(at);
+            typing.0.extend(character.to_lowercase());
+            let repeated = typing.0.chars().all(|c| Some(c) == typing.0.chars().next());
+            if repeated {
+                character.to_lowercase().collect::<String>()
+            } else {
+                typing.0.clone()
+            }
+        };
+        let rows = self.enabled();
+        if rows.is_empty() {
+            return;
+        }
+        let current = self.0.current.get_untracked();
+        let start = rows
+            .iter()
+            .position(|row| Some(row.id) == current)
+            .map_or(0, |at| (at + 1) % rows.len());
+        for delta in 0..rows.len() {
+            let row = &rows[(start + delta) % rows.len()];
+            if (row.label)()
+                .is_some_and(|label| label.trim_start().to_lowercase().starts_with(&query))
+            {
+                self.focus(row.id, true);
+                break;
+            }
+        }
+    }
+    fn region_ancestor(&self) -> Option<Self> {
+        if self.0.regions.get_untracked() {
+            Some(self.clone())
+        } else {
+            self.0.parent.as_ref().and_then(Self::region_ancestor)
+        }
+    }
+    fn bind_keys(&self) {
+        let context = self.clone();
+        effect(move || {
+            if !context.0.open.get() || context.0.shared.active.get() != context.0.id {
+                return;
+            }
+            let in_menu = context.0.viewport_focused.get();
+            if in_menu {
+                for (key, step) in [("up", -1), ("down", 1)] {
+                    let menu = context.clone();
+                    on_key_with(
+                        key,
+                        KeyOptions {
+                            when: When::NotEditing,
+                            repeat: true,
+                            ..Default::default()
+                        },
+                        move |_| menu.step(step),
+                    );
+                }
+                for (key, forward) in [("pageup", false), ("pagedown", true)] {
+                    let menu = context.clone();
+                    on_key_with(
+                        key,
+                        KeyOptions {
+                            when: When::NotEditing,
+                            repeat: true,
+                            ..Default::default()
+                        },
+                        move |_| menu.page(forward),
+                    );
+                }
+                for (key, last) in [("home", false), ("end", true)] {
+                    let menu = context.clone();
+                    on_key_with(
+                        key,
+                        KeyOptions {
+                            when: When::NotEditing,
+                            repeat: true,
+                            ..Default::default()
+                        },
+                        move |_| {
+                            if last {
+                                menu.focus_last()
+                            } else {
+                                menu.focus_first()
+                            }
+                        },
+                    );
+                }
+                if context.0.current.get().is_some() {
+                    for key in ["enter", "space"] {
+                        let menu = context.clone();
+                        on_key_with(
+                            key,
+                            KeyOptions {
+                                when: When::NotEditing,
+                                repeat: false,
+                                ..Default::default()
+                            },
+                            move |_| menu.choose(false),
+                        );
+                    }
+                }
+                let menu = context.clone();
+                on_key_with(
+                    if layout_rtl() { "left" } else { "right" },
+                    KeyOptions {
+                        when: When::NotEditing,
+                        repeat: false,
+                        ..Default::default()
+                    },
+                    move |_| menu.choose(true),
+                );
+                if context.0.parent.is_some() {
+                    let menu = context.clone();
+                    on_key_with(
+                        if layout_rtl() { "right" } else { "left" },
+                        KeyOptions {
+                            when: When::NotEditing,
+                            repeat: false,
+                            ..Default::default()
+                        },
+                        move |_| menu.leave(OpenChangeReason::Cancel),
+                    );
+                }
+                for key in [
+                    "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p",
+                    "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "0", "1", "2", "3", "4", "5",
+                    "6", "7", "8", "9",
+                ] {
+                    let menu = context.clone();
+                    on_key_with(
+                        key,
+                        KeyOptions {
+                            when: When::NotEditing,
+                            repeat: false,
+                            ..Default::default()
+                        },
+                        move |key| {
+                            if let Some(c) = key.chars().next() {
+                                menu.type_ahead(c);
+                            }
+                        },
+                    );
+                }
+            }
+            if !context.0.regions.get() && context.0.panel_focused.get() {
+                for key in ["tab", "shift+tab"] {
+                    let menu = context.clone();
+                    on_key_with(
+                        key,
+                        KeyOptions {
+                            when: When::Always,
+                            pass_through: true,
+                            ..Default::default()
+                        },
+                        move |_| {
+                            if let Some(region) =
+                                menu.0.parent.as_ref().and_then(Self::region_ancestor)
+                            {
+                                // Closing a flyout briefly removes the focused node
+                                // before native Tab continues from its parent row.
+                                // Keep the containing dialog through that handoff.
+                                region.0.focus_pending.set(true);
+                                let mut level = Some(menu.clone());
+                                while let Some(current) = level {
+                                    if current.0.id == region.0.id {
+                                        break;
+                                    }
+                                    current.leave(OpenChangeReason::Focus);
+                                    level = current.0.parent.clone();
+                                }
+                                after_answer(move || {
+                                    if untracked(|| region.0.panel_focused.try_get()) == Some(true)
+                                    {
+                                        region.0.focus_pending.set(false);
+                                    }
+                                });
+                            } else {
+                                // The same native Tab also reports blur. A
+                                // controlled owner may reject this close, so
+                                // blur must not request that close a second time.
+                                let mut level = Some(menu.clone());
+                                while let Some(current) = level {
+                                    current.0.tab_blur.set(true);
+                                    level = current.0.parent.clone();
+                                }
+                                menu.close(OpenChangeReason::Focus);
+                            }
+                        },
+                    );
+                }
+            }
+        });
+    }
+}
+
+/// An item's registration; binding focusability makes one row a Tab stop.
+#[derive(Clone)]
+pub(crate) struct MenuRow {
+    context: MenuSurfaceContext,
+    id: u64,
+}
+impl MenuRow {
+    pub(crate) fn is_tab_stop(&self) -> bool {
+        if self.context.is_covered() {
+            return false;
+        }
+        self.context.0.shared.active.get() == self.context.0.id
+            && self.context.0.current.get() == Some(self.id)
+    }
+    pub(crate) fn hover(&self) {
+        self.context.focus(self.id, false);
+    }
+    /// Pointer presses need not have been preceded by a mouse-enter event.
+    pub(crate) fn pressed(&self) {
+        self.context.focus(self.id, true);
+    }
+}
+
+/// Placement of one mounted level. Header and footer are outside the scroll area.
+#[derive(Clone)]
+pub(crate) struct MenuSurfaceOptions {
+    pub anchor: ElementRef,
+    pub parent_panel: Option<ElementRef>,
+    pub sheet: bool,
+    pub drill_in: bool,
+    pub placement: Placement,
+    pub align: Align,
+    pub offset: Points,
+    pub margin: Points,
+    pub width: Option<DefiniteLength>,
+    pub max_height: Points,
+    pub has_regions: bool,
+    pub popup_style: Style,
+    pub backdrop_style: Style,
+    pub on_hover: Option<Rc<dyn Fn(bool)>>,
+    pub label: Option<SharedString>,
+}
+
+pub(crate) fn render_menu_surface(
+    context: MenuSurfaceContext,
+    options: MenuSurfaceOptions,
+    header: Content,
+    items: Content,
+    footer: Content,
+) -> AnyElement {
+    context.0.regions.set(options.has_regions);
+    let menu_label = options.label.clone().unwrap_or_else(|| {
+        if locale().language() == "zh" {
+            "菜单".into()
+        } else {
+            "Menu".into()
+        }
+    });
+    if options.drill_in {
+        context.cover_parent();
+    }
+    let back_label = if locale().language() == "zh" {
+        "返回"
+    } else {
+        "Back"
+    };
+    let room = signal(options.max_height);
+    let dismiss = context.clone();
+    let outside = context.clone();
+    let panel = context.panel();
+    let panel_id = context.panel_id();
+    let typing = context.clone();
+    let menu = scroll()
+        .element_ref(&context.0.viewport)
+        .role(AccessibilityRole::Menu)
+        .label(menu_label.clone())
+        .focusable({
+            let context = context.clone();
+            move || context.0.current.get().is_none() && !context.is_covered()
+        })
+        .bounces(false)
+        .scrollbar(false)
+        .min_h(px(0.))
+        .flex_shrink(1.)
+        .keyboard_taps(KeyboardTaps::Handled)
+        .on_key_down(move |event: &KeyEvent| {
+            if event.repeat
+                || event.modifiers.cmd
+                || ((event.modifiers.ctrl || event.modifiers.alt) && !event.modifiers.alt_graph)
+                || typing.0.shared.active.get_untracked() != typing.0.id
+            {
+                return;
+            }
+            let mut characters = event.key.chars();
+            if let Some(character) = characters.next()
+                && characters.next().is_none()
+                && character != ' '
+                && !character.is_control()
+                && (!character.is_ascii_alphanumeric()
+                    || event.modifiers.shift
+                    || event.modifiers.alt_graph)
+            {
+                typing.type_ahead(character);
+            }
+        })
+        .child(items());
+    let back = context.clone();
+    let content = view()
+        .flex_col()
+        .min_h(px(0.))
+        .when(options.drill_in, |frame| {
+            frame.child(
+                crate::button(back_label)
+                    .variant(crate::ButtonVariant::Ghost)
+                    .on_click(move || back.leave(OpenChangeReason::Cancel)),
+            )
+        })
+        .child(region_frame(context.clone(), header()))
+        .child(menu)
+        .child(region_frame(context.clone(), footer()));
+    if options.sheet {
+        let visible = context.clone();
+        let dismissed = context.clone();
+        let entered = options.on_hover.clone();
+        let left = options.on_hover.clone();
+        let sheet = nsh_base::sheet()
+            .open(move || Some(visible.0.open.get()))
+            .side(Placement::Bottom)
+            .close_on_escape(true)
+            .close_on_backdrop_press(true)
+            .close_on_swipe(true)
+            .accessibility_label(Some(menu_label.clone()))
+            .backdrop_style(move |style| {
+                style.bg(options
+                    .backdrop_style
+                    .background_color()
+                    .unwrap_or_else(|| AdaptiveColor::rgb(0, 0).opacity(0.45)))
+            })
+            .on_open_change(move |event: &nsh_base::SheetEvent| {
+                if let nsh_base::SheetEvent::OpenChange(false, reason) = event {
+                    dismissed.leave(*reason);
+                }
+            })
+            .child(
+                content
+                    .inline_style(options.popup_style)
+                    .element_ref(&panel)
+                    .native_id(&panel_id)
+                    .max_h(options.max_height)
+                    .on_mouse_enter(move |_: &MouseEvent| {
+                        if let Some(entered) = &entered {
+                            entered(true);
+                        }
+                    })
+                    .on_mouse_leave(move |_: &MouseEvent| {
+                        if let Some(left) = &left {
+                            left(false);
+                        }
+                    }),
+            );
+        return sheet.into_element();
+    }
+    let entered = options.on_hover.clone();
+    let left = options.on_hover.clone();
+    let mut popup = overlay()
+        .element_ref(&panel)
+        .native_id(&panel_id)
+        .role(if options.has_regions || options.sheet {
+            AccessibilityRole::Dialog
+        } else {
+            AccessibilityRole::Group
+        })
+        .label(menu_label)
+        .on_mouse_enter(move |_: &MouseEvent| {
+            if let Some(entered) = &entered {
+                entered(true);
+            }
+        })
+        .on_mouse_leave(move |_: &MouseEvent| {
+            if let Some(left) = &left {
+                left(false);
+            }
+        })
+        .inline_style(options.popup_style)
+        .max_h(move || room.get())
+        .max_w(relative(1.))
+        .on_cancel(move || dismiss.leave(OpenChangeReason::Cancel));
+    if !options.has_regions {
+        popup = popup.on_press_outside(move |_: &Point<Points>| {
+            outside.leave(OpenChangeReason::PressOutside)
+        });
+    }
+    if options.drill_in {
+        if let Some(parent) = options.parent_panel {
+            let bounds = signal(None::<Bounds<Points>>);
+            spawn(async move {
+                bounds.set(parent.measure().await.map(|measurement| Bounds {
+                    origin: measurement.page,
+                    size: measurement.frame.size,
+                }));
+            });
+            popup = popup
+                .left(move || bounds.get().map(|bounds| bounds.origin.x).unwrap_or(px(0.)))
+                .top(move || bounds.get().map(|bounds| bounds.origin.y).unwrap_or(px(0.)))
+                .h(move || {
+                    bounds
+                        .get()
+                        .map(|bounds| bounds.size.height)
+                        .unwrap_or(options.max_height)
+                })
+                .w(move || {
+                    bounds
+                        .get()
+                        .map(|bounds| bounds.size.width)
+                        .unwrap_or(px(240.))
+                });
+        }
+    } else {
+        popup = match options.parent_panel {
+            Some(parent) => popup.anchor_beside(&options.anchor, &parent),
+            None => popup.anchor_content(&options.anchor),
+        };
+        popup = popup
+            .placement(options.placement)
+            .align(options.align)
+            .offset(options.offset)
+            .margin(options.margin)
+            .on_position(move |position: &OverlayPosition| {
+                room.set(position.available.height.min(options.max_height))
+            });
+        if let Some(width) = options.width {
+            popup = popup.min_w(width);
+        }
+    }
+    let popup = popup.child(content);
+    if options.has_regions {
+        let close = context.clone();
+        modal()
+            .animation(ModalAnimation::None)
+            .presentation(ModalPresentation::FullScreen)
+            .close_on_escape(false)
+            .close_on_backdrop_press(false)
+            .close_on_swipe(false)
+            .on_cancel(move || close.leave(OpenChangeReason::Cancel))
+            .child(
+                view()
+                    .absolute()
+                    .inset_0()
+                    .inline_style(options.backdrop_style)
+                    .on_press(move || context.leave(OpenChangeReason::BackdropPress)),
+            )
+            .child(popup)
+            .into_element()
+    } else {
+        popup.into_element()
+    }
+}
+
+fn region_frame(context: MenuSurfaceContext, content: AnyElement) -> impl IntoElement {
+    let hidden = context.clone();
+    let visible = context.clone();
+    view()
+        .flex_shrink(0.)
+        .style_with(move |style| {
+            if hidden.is_covered() {
+                style.invisible()
+            } else {
+                style
+            }
+        })
+        .accessibility_elements_hidden(move || visible.is_covered())
+        .pointer_events(move || {
+            if context.is_covered() {
+                PointerEvents::None
+            } else {
+                PointerEvents::Auto
+            }
+        })
+        .child(content)
+}

@@ -4,6 +4,7 @@ import { Banner, Button } from "astryx-nsh";
 function App() {
   const visible = signal(true);
   const reviewing = signal(false);
+  const detailsOpen = signal(false);
   const toggleLabel = () => visible() ? "Hide maintenance notice" : "Show maintenance notice";
   let noticeToggle: ViewRef | undefined;
 
@@ -26,6 +27,7 @@ function App() {
             title="Scheduled maintenance"
             description="The workspace will be read-only on Sunday from 02:00 to 04:00."
             isDismissable
+            collapsible={{ isOpen: detailsOpen(), onOpenChange: (open) => detailsOpen.set(open) }}
             endContent={
               <Button
                 label="Review schedule"
@@ -42,7 +44,7 @@ function App() {
           </Banner>
         )}
         {reviewing() && <Text>Schedule reviewed</Text>}
-        <Banner status="warning" title="Storage is almost full" container="section" />
+        <Banner status="warning" title={<Text>Storage is almost full</Text>} container="section" />
         <Banner status="error" title="Workspace connection failed" collapsible={false}>
           <Text>Check your network connection, then reconnect.</Text>
         </Banner>

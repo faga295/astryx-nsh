@@ -5,6 +5,27 @@ function App() {
   const vertical = signal(false);
   const saved = signal(false);
   const scrolling = signal(true);
+  const layoutActions = (
+    <>
+      <StackItem>
+        <Button
+          label="Change layout"
+          size="sm"
+          width={144}
+          onClick={() => vertical.set(!vertical())}
+        />
+      </StackItem>
+      <StackItem>
+        <Button
+          label="Save layout"
+          size="lg"
+          variant="primary"
+          width={98}
+          onClick={() => saved.set(true)}
+        />
+      </StackItem>
+    </>
+  );
   return (
     <View class="flex-1 p-6">
       <Stack as="section" gap={3}>
@@ -18,23 +39,7 @@ function App() {
           maxWidth="100%"
           wrap="wrap"
         >
-          <StackItem>
-            <Button
-              label="Change layout"
-              size="sm"
-              width={144}
-              onClick={() => vertical.set(!vertical())}
-            />
-          </StackItem>
-          <StackItem>
-            <Button
-              label="Save layout"
-              size="lg"
-              variant="primary"
-              width={98}
-              onClick={() => saved.set(true)}
-            />
-          </StackItem>
+          {layoutActions}
         </Stack>
         <Text>{vertical() ? "Vertical layout" : "Horizontal layout"}</Text>
         <Text>{saved() ? "Layout saved" : "Layout draft"}</Text>
@@ -42,7 +47,7 @@ function App() {
         <Stack height={42} isScrollable accessibilityLabel="Fitting viewport">
           <Text>Fits</Text>
         </Stack>
-        {scrolling() ? <ScrollExamples key="on" enabled /> : <ScrollExamples key="off" enabled={false} />}
+        <ScrollExamples enabled={scrolling()} />
       </Stack>
     </View>
   );

@@ -16,6 +16,8 @@ with sync_playwright() as pw:
     back = stage.get_by_role("button", name="Back")
     refresh = stage.get_by_role("button", name="Refresh")
     menu = stage.get_by_role("menu")
+    # The scrollable menu is inset inside the anchored popup's border and padding.
+    popup = menu.locator('xpath=ancestor::*[@role="group"][1]')
     rename = stage.get_by_role("menuitem", name="Rename")
     duplicate = stage.get_by_role("menuitem", name="Duplicate")
     share = stage.get_by_role("menuitem", name="Share")
@@ -29,7 +31,7 @@ with sync_playwright() as pw:
     expect(archive).to_be_focused()
     expect(duplicate).to_have_attribute("aria-disabled", "true")
     anchor_bounds = trigger.bounding_box()
-    menu_bounds = menu.bounding_box()
+    menu_bounds = popup.bounding_box()
     assert abs(menu_bounds["x"] - anchor_bounds["x"]) < 2
     assert abs(menu_bounds["y"] - anchor_bounds["y"] - anchor_bounds["height"] - 6) < 2
 
@@ -94,7 +96,7 @@ with sync_playwright() as pw:
 
     more = stage.get_by_role("button", name="More actions")
     more.click()
-    menu_bounds = menu.bounding_box()
+    menu_bounds = popup.bounding_box()
     more_bounds = more.bounding_box()
     assert abs(menu_bounds["y"] + menu_bounds["height"] + 6 - more_bounds["y"]) < 2
     assert abs(menu_bounds["x"] + menu_bounds["width"] - more_bounds["x"] - more_bounds["width"]) < 2

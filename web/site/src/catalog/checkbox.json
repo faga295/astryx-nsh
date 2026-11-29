@@ -1,17 +1,39 @@
 {
-  "id": "Checkbox",
+  "id": "CheckboxInput",
   "slug": "checkbox/",
   "rustExample": "examples/checkbox/rust/example.rs",
   "rustSample": "checkbox.rs",
   "tsxExample": "examples/checkbox/App.tsx",
   "copy": {
     "en": {
-      "description": "A controlled choice. Write the checked value from onChange back to your signal.",
-      "keyboard": "Use indeterminate for a partial selection. Activating a mixed checkbox requests checked: true. Clear indeterminate when applying the change. Choose sm for a compact row or keep the default md."
+      "description": "A controlled three-state field matching Astryx Core/Neutral 0.7.18 at d63c249. Pass value as true, false or 'indeterminate'; onChange receives (checked, event). Write checked back to your signal to accept a change.",
+      "keyboard": [
+        "Tab and Shift+Tab move focus, including read-only and loading fields. The pinned NSH runtime skips truly disabled nodes; upstream keeps them focusable. Space requests a change; Return does not toggle. Activating an indeterminate value requests true.",
+        "isDisabled, isReadOnly and loading block changes. Disabled inputs retain the disabled accessibility state and expose disabledMessage on hover and in their accessible description. Read-only inputs keep full opacity. onFocus and onBlur follow platform focus events; a disabled NSH node cannot receive focus."
+      ],
+      "notes": [
+        "onChange runs before changeAction. event.preventDefault() cancels the action, not an application update already made by onChange. changeAction may return a Promise; its optimistic value remains until all overlapping actions settle. isLoading or a difference between optimistic and controlled values shows the spinner and blocks activation. If the owner adopts the optimistic value before the Promise settles, activation becomes available again, as upstream does. Rejection clears the optimistic transition and restores the controlled value.",
+        "isLabelHidden hides the label, description and labelIcon visually while preserving the accessible label and description. status accepts {type: 'error' | 'warning' | 'success', message?: string}; only error marks the input invalid, and a nonempty message renders below the field. isOptional wins the visible marker when both optionality flags are true; isRequired still describes the required state.",
+        "The default size is md. The fixed source uses 24px and 20px indicators for md and sm, respectively, an 8px label gap and 6px corners. Plain single-line rows follow those sizes; descriptions can increase height. width applies to the whole field. labelIcon resolves the 29 upstream core names (such as check or search) and numberInput:stepperDown to their default SVGs. Unknown names render nothing; custom JSX nodes remain intact. Rust uses NodeContent for this prop; use NSH styles for presentation.",
+        "The component ref exposes focus(), blur() and getValue(); Rust uses ComponentRef<CheckboxInput>::api::<CheckboxInputApi>(). The Rust equivalents are checkbox_input, CheckboxValue, CheckboxChangeHandler, CheckboxChangeAction and CheckboxFocusHandler. The old Checkbox/checkbox entry remains a compatibility adapter for checked/indeterminate/disabled. New code should use CheckboxInput and value. Declarations below are generated from the same Rust component registry.",
+        "Platform mapping with unmodified NSH: htmlName supplies the event target name; the custom checkbox view is not an HTML form participant. isRequired and isReadOnly are conveyed through labels/descriptions and interaction guards; the pinned AccessibilityState has no required/read-only fields. HTML constraint validation, FormData participation and dedicated required/read-only accessibility attributes are unavailable through this custom-view API. Callback targets are NSH snapshots, not HTMLInputElement objects. Disabled accessibility is preserved, so ViewProps::focus_stop excludes disabled inputs from Tab and programmatic focus. See docs/checkbox-parity.md for source evidence.",
+        "Remaining platform differences: event targets are immutable native snapshots (no DOM mutation, relatedTarget or nativeEvent); width accepts points/percentages rather than arbitrary CSS expressions. Status messages use a persistent live region (errors assertive, warnings and successes polite). React refs, CSS/StyleX, forced-colors media queries and indicator replacement registries are not interchangeable with NSH refs/styles. The row uses native touch hit-slop and event handling. React CheckboxRowPressContext cannot be imported directly; this framework integration difference does not establish that equivalent nested ownership is impossible in NSH. These mappings are not a claim of complete DOM or pixel equivalence. The native JS bridge dispatches changeAction in a later turn, after onChange microtasks, unlike React’s same-stack invocation. Cancellation is captured when onChange returns synchronously, so a later preventDefault does not cancel the action. This scheduling difference follows NSH run_posted/run_jobs (crates/nsh-js/src/host.rs); action code can observe intervening microtask side effects."
+      ]
     },
     "zh": {
-      "description": "由应用控制选中状态。将 onChange 提供的 checked 值写回 signal 即可更新。",
-      "keyboard": "部分选中时设置 indeterminate。激活混合状态的复选框会请求 checked: true，应用接收后清除 indeterminate。紧凑行可用 sm，默认尺寸为 md。"
+      "description": "对照 Astryx Core/Neutral 0.7.18 固定提交 d63c249 实现的受控三态字段。value 为 true、false 或 'indeterminate'；onChange 接收 (checked, event)。将 checked 写回 signal 即可接受变更。",
+      "keyboard": [
+        "用 Tab 和 Shift+Tab 移动焦点，只读和加载中的字段可聚焦。固定 NSH 会跳过真实禁用节点，而上游会保留其可聚焦性。空格请求变更，回车不会切换。激活 indeterminate 状态会请求 true。",
+        "isDisabled、isReadOnly 和加载状态阻止变更。禁用输入保留 disabled 无障碍状态，并通过悬停及无障碍描述提供 disabledMessage。只读输入保持完整不透明度。onFocus 和 onBlur 跟随平台焦点事件；NSH 禁用节点无法获得焦点。"
+      ],
+      "notes": [
+        "先调用 onChange，再调用 changeAction。event.preventDefault() 取消后者，但不会撤销应用已经在 onChange 中完成的更新。changeAction 可返回 Promise；所有重叠动作结束前保留乐观值。isLoading 为真或乐观值与受控值不同时显示加载标记并阻止激活。若应用在 Promise 结束前接受了乐观值，便可再次激活，与上游一致。动作失败后清除乐观过渡并恢复受控值。",
+        "isLabelHidden 仅在视觉上隐藏标签、描述和 labelIcon，仍保留无障碍名称及描述。status 接收 {type: 'error' | 'warning' | 'success', message?: string}；只有 error 将输入标为无效，非空 message 显示在字段下方。同时设置 isOptional 和 isRequired 时显示可选标记，但 isRequired 仍描述必填状态。",
+        "默认尺寸为 md。固定源码中 md 和 sm 的指示器分别为 24px 和 20px，标签间隔为 8px，圆角为 6px。普通单行的行高随指示器尺寸；描述可能增加高度。width 设置整个字段的宽度。labelIcon 将 check、search 等 29 个上游核心名称及 numberInput:stepperDown 渲染为默认 SVG；未知名称不渲染，自定义 JSX 节点保留。Rust 中该属性使用 NodeContent，外观使用 NSH 样式。",
+        "组件引用提供 focus()、blur() 和 getValue()；Rust 使用 ComponentRef<CheckboxInput>::api::<CheckboxInputApi>()。Rust 对应接口为 checkbox_input、CheckboxValue、CheckboxChangeHandler、CheckboxChangeAction 和 CheckboxFocusHandler。旧 Checkbox/checkbox 保留为 checked/indeterminate/disabled 的兼容适配层，新代码应使用 CheckboxInput 和 value。下方声明由同一 Rust 组件注册表生成。",
+        "未修改 NSH 的平台映射：htmlName 提供事件目标名称；自定义复选框视图不是 HTML 表单控件。isRequired 和 isReadOnly 通过标签、描述和交互保护表达；固定版本 AccessibilityState 没有 required/read-only 字段。此自定义视图 API 不支持 HTML 约束校验、FormData 参与或专用的必填/只读无障碍属性。回调目标是 NSH 快照，而非 HTMLInputElement。保留真实 disabled 无障碍语义，因此 ViewProps::focus_stop 会将禁用输入排除在 Tab 和程序化焦点之外。源码依据见 docs/checkbox-parity.md。",
+        "尚存平台差异：事件目标是不可变的原生快照，不提供 DOM 修改、relatedTarget 或 nativeEvent；width 支持点数和百分比，不支持任意 CSS 表达式。状态消息使用持久 live region（错误为 assertive，警告和成功为 polite）。React ref、CSS/StyleX、强制颜色媒体查询及指示器替换注册表不能直接替换为 NSH 引用和样式。触摸区域使用原生 hit-slop 和事件处理。React CheckboxRowPressContext 不能直接导入；这一框架整合差异并不能证明 NSH 无法实现等效的嵌套交互所有权。这些映射不代表 DOM 或像素级完全等价。 原生 JS 桥在后续轮次调用 changeAction，晚于 onChange 排入的微任务；React 则在同一调用栈调用。取消决定在 onChange 同步返回时截取，因此后续 preventDefault 不会取消动作。这一调度差异来自 NSH 的 run_posted/run_jobs（crates/nsh-js/src/host.rs）；动作代码可能观察到中间微任务的副作用。"
+      ]
     }
   }
 }

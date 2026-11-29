@@ -1,5 +1,6 @@
 //! Astryx flex layout for Rust and TSX.
 
+use super::node_content::NodeContent;
 use super::scrollable_area::{ScrollableAreaAxis, overflow_viewport};
 use nsh_core::{
     StyleKey, StyleValue, WebElement,
@@ -76,6 +77,13 @@ pub enum StackWrap {
 /// A numeric spacing token on the Astryx scale.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct SpacingStep(f32);
+
+impl SpacingStep {
+    /// Resolve an Astryx spacing step to native points.
+    pub fn points(self) -> Points {
+        px(self.0 * 4.0)
+    }
+}
 
 impl From<f32> for SpacingStep {
     fn from(step: f32) -> Self {
@@ -199,43 +207,134 @@ pub struct StackProps {
     pub max_width: Prop<Option<DefiniteLength>>,
     /// Lower bound on the container height.
     pub min_height: Prop<Option<DefiniteLength>>,
-    /// Scroll overflowing content along the stack direction. Off by default. Set when mounting.
+    /// Scroll overflowing content along the stack direction. Off by default. Changes update the viewport.
     #[prop(default)]
     pub is_scrollable: Prop<bool>,
     /// Native accessible name. Scrollable views default to Content.
     pub accessibility_label: Prop<Option<SharedString>>,
-    /// Initial HTML root tag on the web. Defaults to div.
+    /// HTML root tag on the web. Defaults to div.
     #[prop(default, rename = "as")]
     pub tag: Prop<StackTag>,
     /// Content arranged in source order.
-    pub children: Prop<Children>,
+    #[prop(default)]
+    pub children: Prop<NodeContent>,
 }
 
 /// Arrange children in a row or column while keeping their focus order and semantics.
 #[component]
-pub fn Stack(props: StackProps, _cx: Scope<NoEvent>) -> impl IntoElement {
-    dynamic(move || {
-        let tag = props.tag.get_untracked();
-        if !props.is_scrollable.get_untracked() {
-            return stack_tag(stack_content(props, true), tag)
+pub fn Stack(props: StackProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    provide_context(props.clone());
+    stack_projection().child(dynamic(move || {
+        props.children.get().render(cx.__host(), "children")
+    }))
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+struct StackProjectionProps {
+    children: Prop<Children>,
+}
+
+#[component]
+fn StackProjection(projection: StackProjectionProps) -> impl IntoElement {
+    let props = use_context::<StackProps>().expect("Stack provides its layout");
+    let mode = changing_layout(move || {
+        (
+            props.tag.get(),
+            props.is_scrollable.get().then(|| props.direction.get()),
+        )
+    });
+    let (registry, children) = movable_children(projection.children);
+    view().child(registry).child(dynamic(move || {
+        let Some((tag, scroll_direction)) = mode.get() else {
+            return view()
+                .style_with(move |style| stack_size(style, &props))
+                .into_element();
+        };
+        let Some(direction) = scroll_direction else {
+            return stack_tag(stack_content(props, true, children), tag)
                 .optional_label(props.accessibility_label)
                 .into_element();
-        }
+        };
 
-        let axis = match props.direction.get_untracked() {
+        let axis = match direction {
             StackDirection::Horizontal => ScrollableAreaAxis::Inline,
             StackDirection::Vertical => ScrollableAreaAxis::Block,
         };
-        stack_tag(overflow_viewport(axis, stack_content(props, false)), tag)
-            .style_with(move |style| stack_size(style, &props))
-            .role(AccessibilityRole::Group)
-            .label(move || scroll_label(props.accessibility_label))
-            .into_element()
-    })
+        stack_tag(
+            overflow_viewport(axis, stack_content(props, false, children)),
+            tag,
+        )
+        .style_with(move |style| stack_size(style, &props))
+        .role(AccessibilityRole::Group)
+        .label(move || scroll_label(props.accessibility_label))
+        .into_element()
+    }))
 }
 
-fn stack_content(props: StackProps, apply_size: bool) -> View {
-    let StackProps { wrap, children, .. } = props;
+// Keep the component's one Children placement stable while the viewport
+// changes. Child handles refer to the original nodes; moving those handles
+// does not recreate their components or their state.
+fn movable_children(children: Prop<Children>) -> (View, Signal<Vec<(usize, Child)>>) {
+    let nodes = signal(Vec::<(usize, Child)>::new());
+    let registry = view().hidden().children_each(children, move |child, at| {
+        effect(move || {
+            let index = at.index();
+            nodes.update(|nodes| {
+                if let Some(entry) = nodes.iter_mut().find(|(_, node)| *node == child) {
+                    entry.0 = index;
+                } else {
+                    nodes.push((index, child));
+                }
+                nodes.sort_by_key(|(index, _)| *index);
+            });
+        });
+        cleanup(move || {
+            if let Some(mut current) = untracked(|| nodes.try_get()) {
+                current.retain(|(_, node)| *node != child);
+                nodes.try_set(current);
+            }
+        });
+        view().hidden()
+    });
+    (registry, nodes)
+}
+
+fn place_children(nodes: Signal<Vec<(usize, Child)>>) -> Vec<Child> {
+    nodes.get().into_iter().map(|(_, child)| child).collect()
+}
+
+// NSH keeps projected children outside their native placement. Release the
+// previous placement before moving it to a different wrapper: placing it twice
+// in one reconciliation is rejected by the engine. The next answer reuses the
+// same children, including their component state.
+fn changing_layout<T: Copy + PartialEq + 'static>(
+    read: impl Fn() -> T + 'static,
+) -> Signal<Option<T>> {
+    let mode = signal(Some(untracked(&read)));
+    let generation = signal(0_u64);
+    effect(move || {
+        let next = read();
+        if mode.get_untracked() == Some(next) {
+            return;
+        }
+        let token = generation.get_untracked() + 1;
+        generation.set(token);
+        mode.set(None);
+        after_answer(move || {
+            if generation.get_untracked() == token {
+                mode.set(Some(next));
+            }
+        });
+    });
+    mode
+}
+
+fn stack_content(
+    props: StackProps,
+    apply_size: bool,
+    children: Signal<Vec<(usize, Child)>>,
+) -> View {
+    let StackProps { wrap, .. } = props;
     view()
         .style_with(move |style| {
             let style = layout(style, &props);
@@ -252,7 +351,7 @@ fn stack_content(props: StackProps, apply_size: bool) -> View {
                 .expect("StackWrap names are NSH flexWrap values");
             Style::default().with(key, value)
         })
-        .child(children)
+        .children(place_children(children))
 }
 
 fn layout(mut style: StyleRefinement, props: &StackProps) -> StyleRefinement {
@@ -334,7 +433,7 @@ fn stack_size(mut style: StyleRefinement, props: &StackProps) -> StyleRefinement
 }
 
 fn spacing(step: SpacingStep) -> Points {
-    px(step.0 * 4.0)
+    step.points()
 }
 
 /// Flex sizing behavior for a StackItem.
@@ -352,41 +451,94 @@ pub struct StackItemProps {
     pub size: Prop<StackItemSize>,
     /// Override the parent Stack's cross-axis alignment for this child.
     pub cross_align_self: Prop<Option<StackCrossAlignment>>,
-    /// Scroll overflowing item content vertically. Off by default. Set when mounting.
+    /// Scroll overflowing item content vertically. Off by default. Changes update the viewport.
     #[prop(default)]
     pub is_scrollable: Prop<bool>,
     /// Native accessible name. Scrollable views default to Content.
     pub accessibility_label: Prop<Option<SharedString>>,
-    /// Initial HTML root tag on the web. Defaults to div.
+    /// HTML root tag on the web. Defaults to div.
     #[prop(default, rename = "as")]
     pub tag: Prop<StackTag>,
     /// Content rendered inside the item.
-    pub children: Prop<Children>,
+    #[prop(default)]
+    pub children: Prop<NodeContent>,
 }
 
 /// Size or align an individual child of a Stack.
 #[component]
-pub fn StackItem(props: StackItemProps) -> impl IntoElement {
-    dynamic(move || {
-        let tag = props.tag.get_untracked();
-        if props.is_scrollable.get_untracked() {
-            stack_tag(
-                overflow_viewport(ScrollableAreaAxis::Block, view().child(props.children)),
-                tag,
-            )
-            .style_with(move |style| item_layout(style, &props))
-            .role(AccessibilityRole::Group)
-            .label(move || scroll_label(props.accessibility_label))
-            .into_element()
-        } else {
-            stack_tag(view(), tag)
-                .flex_col()
-                .optional_label(props.accessibility_label)
-                .style_with(move |style| item_layout(style, &props))
-                .child(props.children)
-                .into_element()
+pub fn StackItem(props: StackItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    provide_context(props.clone());
+    stack_item_projection().child(dynamic(move || {
+        props.children.get().render(cx.__host(), "children")
+    }))
+}
+
+#[component]
+fn StackItemProjection(projection: StackProjectionProps) -> impl IntoElement {
+    let props = use_context::<StackItemProps>().expect("StackItem provides its layout");
+    let parent = use_context::<StackProps>();
+    let limit = move |style: StyleRefinement| {
+        let mut style = item_layout(style, &props);
+        if props.size.get() == StackItemSize::Fill
+            && let Some(parent) = parent
+        {
+            if let Some(height) = parent.height.get() {
+                style = style.max_h(height);
+            }
+            if let Some(width) = parent.width.get() {
+                style = style.max_w(width);
+            }
         }
-    })
+        style
+    };
+    let mode = changing_layout(move || (props.tag.get(), props.is_scrollable.get()));
+    let (registry, children) = movable_children(projection.children);
+    view()
+        .style_with(limit)
+        .child(registry)
+        .child(dynamic(move || {
+            let Some((tag, scrolling)) = mode.get() else {
+                return view().style_with(limit).into_element();
+            };
+            if scrolling {
+                stack_tag(
+                    overflow_viewport(
+                        ScrollableAreaAxis::Block,
+                        view().children(place_children(children)),
+                    ),
+                    tag,
+                )
+                .style_with(limit)
+                .role(AccessibilityRole::Group)
+                .label(move || scroll_label(props.accessibility_label))
+                .into_element()
+            } else {
+                stack_tag(view(), tag)
+                    .flex_col()
+                    .optional_label(props.accessibility_label)
+                    .style_with(limit)
+                    .children(place_children(children))
+                    .into_element()
+            }
+        }))
+}
+
+impl StackElement {
+    /// Append native content without replacing earlier children.
+    pub fn child(mut self, content: impl IntoElement) -> Self {
+        let previous = self.__element().__props_mut().children;
+        let content = NodeContent::element(content);
+        self.children(move || NodeContent::List(vec![previous.get(), content.clone()]))
+    }
+}
+
+impl StackItemElement {
+    /// Append native content without replacing earlier children.
+    pub fn child(mut self, content: impl IntoElement) -> Self {
+        let previous = self.__element().__props_mut().children;
+        let content = NodeContent::element(content);
+        self.children(move || NodeContent::List(vec![previous.get(), content.clone()]))
+    }
 }
 
 fn item_layout(style: StyleRefinement, props: &StackItemProps) -> StyleRefinement {

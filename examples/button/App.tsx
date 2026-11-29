@@ -5,16 +5,14 @@ const guidePath = "/guide";
 
 function App() {
   const count = signal(0);
-  const saving = signal(false);
   const saves = signal(0);
   const destination = signal("");
   const requests = signal(0);
   const requesting = signal(false);
 
-  function save() {
-    saving.set(true);
+  async function save() {
     saves.update((value) => value + 1);
-    setTimeout(() => saving.set(false), 1800);
+    await new Promise<void>((resolve) => setTimeout(resolve, 1800));
   }
 
   return (
@@ -40,8 +38,7 @@ function App() {
         <Button
           label="Save"
           variant="primary"
-          isLoading={saving()}
-          onClick={save}
+          clickAction={save}
         />
         <Text>{`Saves: ${saves()}`}</Text>
       </View>

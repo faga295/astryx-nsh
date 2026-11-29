@@ -1,4 +1,4 @@
-use astryx_nsh::{ButtonVariant, button, empty_state};
+use astryx_nsh::{ButtonVariant, NodeContent, button, empty_state};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
@@ -20,13 +20,13 @@ pub fn scene() -> impl IntoElement {
     })
     .heading_level(2)
     .is_compact(move || !filtered.get())
-    .icon(
+    .icon(NodeContent::element(
         text("⌕")
             .text_2xl()
             .role(AccessibilityRole::Image)
             .label("Search illustration"),
-    )
-    .actions(dynamic(move || {
+    ))
+    .actions(NodeContent::element(dynamic(move || {
         [
             button(move || {
                 if filtered.get() {
@@ -46,5 +46,5 @@ pub fn scene() -> impl IntoElement {
             })
             .on_click(move || filtered.set(true)),
         ]
-    }))
+    })))
 }

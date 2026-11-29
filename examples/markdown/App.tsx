@@ -22,10 +22,11 @@ function App() {
       <View class="min-w-0 gap-3 p-6">
         <Markdown
           density="compact"
-          source={streaming() ? source + "\n\nReceiving **results" : source}
           isStreaming={streaming()}
-          onLinkPress={({ href: destination }) => href.set(destination)}
-        />
+          onLinkClick={(destination) => { href.set(destination); return false; }}
+        >
+          {streaming() ? source + "\n\nReceiving **results" : source}
+        </Markdown>
         <Text>{href() ? `Selected link: ${href()}` : "Select a link to inspect its destination."}</Text>
         <Button
           label={streaming() ? "Reset notes" : "Preview streaming"}

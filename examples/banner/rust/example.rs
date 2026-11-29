@@ -1,4 +1,4 @@
-use astryx_nsh::{BannerStatus, ButtonSize, banner, button};
+use astryx_nsh::{BannerStatus, ButtonSize, CollapsibleConfig, NodeContent, banner, button};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
@@ -33,13 +33,19 @@ pub fn scene() -> impl IntoElement {
         )
         .child(when(visible, move || {
             banner("Scheduled maintenance", BannerStatus::Info)
-                .description("The workspace will be read-only on Sunday from 02:00 to 04:00.")
+                .description(NodeContent::from(
+                    "The workspace will be read-only on Sunday from 02:00 to 04:00.",
+                ))
                 .is_dismissable(true)
-                .end_content(
+                .collapsible(CollapsibleConfig {
+                    default_is_open: Some(false),
+                    ..Default::default()
+                })
+                .end_content(NodeContent::element(
                     button("Review schedule")
                         .size(ButtonSize::Sm)
                         .on_click(move || reviewed.set(true)),
-                )
+                ))
                 .on_dismiss(move || {
                     visible.set(false);
                     notice_toggle.focus();

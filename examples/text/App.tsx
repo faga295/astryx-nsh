@@ -1,4 +1,4 @@
-import { mount, signal, View } from "nsh";
+import { mount, signal, Text as NativeText, View } from "nsh";
 import { Button, Text } from "astryx-nsh";
 
 function App() {
@@ -30,8 +30,10 @@ function App() {
         <Text testID="inline">Inline</Text>
         <Text testID="block" display="block">Block</Text>
         <Text testID="rich" type="supporting">
-          {"Nested "}
-          <Text type="inherit" testID="rich-emphasis" weight="bold">emphasis</Text>
+          <NativeText>
+            {"Nested "}
+            <NativeText testID="rich-emphasis" class="font-bold">emphasis</NativeText>
+          </NativeText>
         </Text>
         <Text testID="capsize" maxLines={2} hasCapsize hasTruncateTooltip={false}>
           {"First line\nSecond line\nThird line"}

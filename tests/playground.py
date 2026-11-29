@@ -68,7 +68,7 @@ with sync_playwright() as pw:
     expect(source).to_have_value(initial)
     expect(add).to_be_visible()
     source.fill(edited)
-    picker.select_option("Checkbox")
+    picker.select_option("CheckboxInput")
     expect(stage.get_by_role("checkbox", name="Notifications")).to_be_visible()
     picker.select_option("Button")
     expect(source).to_have_value(edited)
@@ -146,7 +146,7 @@ with sync_playwright() as pw:
     expect(page).to_have_url(urljoin(site_url, "en/playground/?sample=List"))
     print("List: item semantics, markers, dividers, keyboard, focus, current item and bilingual docs passed")
 
-    page.locator("#nav").get_by_role("link", name="Checkbox").click()
+    page.locator("#nav").get_by_role("link", name="CheckboxInput").click()
     checkbox = stage.get_by_role("checkbox", name="Notifications")
     checkbox.focus()
     page.keyboard.press("Space")
@@ -154,8 +154,8 @@ with sync_playwright() as pw:
     expect(stage).to_contain_text("On")
     mixed = stage.get_by_role("checkbox", name="Select all files")
     expect(mixed).to_have_attribute("aria-checked", "mixed")
-    assert mixed.bounding_box()["height"] == 28
-    assert checkbox.bounding_box()["height"] == 32
+    assert mixed.bounding_box()["height"] == 20
+    assert checkbox.bounding_box()["height"] == 24
     mixed.get_by_text("Select all files", exact=True).click()
     expect(mixed).to_be_checked()
     expect(stage.get_by_role("checkbox", name="Required by your organization")).to_be_disabled()
@@ -224,7 +224,7 @@ with sync_playwright() as pw:
     expect(modal).to_have_count(0)
     expect(reviewer).to_be_focused()
     page.set_viewport_size({"width": 1380, "height": 900})
-    print("Checkbox, Dialog, Save, Escape, focus return, bilingual docs and blank entry passed")
+    print("CheckboxInput, Dialog, Save, Escape, focus return, bilingual docs and blank entry passed")
 
     page.locator("#nav").get_by_role("link", name="Button").click()
     expect(add).to_be_visible()

@@ -1,13 +1,13 @@
 import { mount, signal, Text, View } from "nsh";
-import { Checkbox, ScrollableArea } from "astryx-nsh";
+import { CheckboxInput, ScrollableArea } from "astryx-nsh";
 
 function App() {
   const showHistory = signal(true);
   return (
     <View class="flex-1 gap-3 p-4">
-      <Checkbox label="Show activity history" checked={showHistory()}
-        onChange={({ checked }) => showHistory.set(checked)} />
-      <ScrollableArea label="Workspace activity" role="region" height={120} padding={8}>
+      <CheckboxInput label="Show activity history" value={showHistory()}
+        onChange={(checked) => showHistory.set(checked)} />
+      <ScrollableArea label="Workspace activity" role="region" height={120} padding={2}>
         <Text class="h-8 shrink-0">Workspace opened</Text>
         {() => showHistory() ? (
           <>
@@ -18,7 +18,7 @@ function App() {
           </>
         ) : null}
       </ScrollableArea>
-      <ScrollableArea label="Open files" axis="inline" maxWidth={256} height={48} padding={8}>
+      <ScrollableArea label="Open files" axis="inline" maxWidth={256} height={48} padding={2}>
         <View class="flex-row gap-2">
           <Text class="w-32 shrink-0">src/main.rs</Text>
           <Text class="w-32 shrink-0">tests/app.rs</Text>

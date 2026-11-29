@@ -1,3 +1,9 @@
+use super::{
+    button::{ButtonClickEvent, ButtonClickHandler},
+    callback::CallbackProp,
+    list_swipe::{ItemSwipeActions, ItemSwipeBehavior, ListItemKey, Swipe},
+    node_content::NodeContent,
+};
 use crate::theme;
 use nsh_core::{AccessibilityCurrent, WebElement, open_url::check_url, prelude::*};
 
@@ -24,6 +30,13 @@ pub enum ListEdge {
     #[default]
     Padded,
     Flush,
+    Outset,
+    Bleed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum)]
+pub enum ListEdgeCompensation {
+    Inline,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
@@ -40,18 +53,22 @@ pub enum ListItemAlign {
     #[default]
     Center,
     Start,
+    #[prop(rename = "first-line")]
+    FirstLine,
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct ListProps {
     /// Optional visible heading and accessible name of the collection.
-    pub header: Prop<Option<SharedString>>,
+    #[prop(default)]
+    pub header: Prop<NodeContent>,
     /// Spacing of the rows. Defaults to balanced.
     #[prop(default)]
     pub density: Prop<ListDensity>,
     /// Inline row padding. Use flush to align row content with the header.
-    #[prop(default)]
-    pub edge: Prop<ListEdge>,
+    pub edge: Prop<Option<ListEdge>>,
+    /// Deprecated alias for edge="outset". An explicit edge takes precedence.
+    pub edge_compensation: Prop<Option<ListEdgeCompensation>>,
     /// Draw a separator between adjacent items.
     #[prop(default)]
     pub has_dividers: Prop<bool>,
@@ -62,52 +79,211 @@ pub struct ListProps {
     #[prop(default = 1)]
     pub start: Prop<i32>,
     /// The rows, in reading and keyboard order.
-    pub children: Prop<Children>,
+    #[prop(default)]
+    pub children: Prop<NodeContent>,
 }
 
 #[derive(Clone, Copy)]
 struct ListSpacing {
     density: Prop<ListDensity>,
-    edge: Prop<ListEdge>,
+    edge: Memo<ListEdge>,
+    container: Option<ListContainerPadding>,
+}
+
+#[derive(Clone, Copy)]
+struct ListHitAreas {
+    refs: Stored<Vec<(nsh_core::NodeId, ElementRef)>>,
+    rects: Signal<Vec<(nsh_core::NodeId, nsh_core::Measurement)>>,
+}
+impl ListHitAreas {
+    fn refresh(self) {
+        let references = self.refs.get();
+        spawn(async move {
+            let mut rects = Vec::with_capacity(references.len());
+            for (id, reference) in references {
+                if let Some(measured) = reference.measure().await {
+                    rects.push((id, measured));
+                }
+            }
+            self.rects.try_set(rects);
+        });
+    }
+
+    fn available(self, host: nsh_core::NodeId, wanted: f32) -> (f32, f32) {
+        self.rects.with(|rects| {
+            let Some((_, own)) = rects.iter().find(|(id, _)| *id == host) else {
+                return (0., 0.);
+            };
+            let (mut top, mut bottom) = (wanted, wanted);
+            let own_end = own.page.y.0 + own.frame.size.height.0;
+            for (id, other) in rects {
+                if *id == host
+                    || other.page.x.0 >= own.page.x.0 + own.frame.size.width.0
+                    || other.page.x.0 + other.frame.size.width.0 <= own.page.x.0
+                {
+                    continue;
+                }
+                let other_end = other.page.y.0 + other.frame.size.height.0;
+                if other_end <= own.page.y.0 {
+                    top = top.min(((own.page.y.0 - other_end) / 2.).max(0.));
+                } else if other.page.y.0 >= own_end {
+                    bottom = bottom.min(((other.page.y.0 - own_end) / 2.).max(0.));
+                }
+            }
+            (top, bottom)
+        })
+    }
 }
 
 impl ListSpacing {
     fn inline_padding(self) -> f32 {
         match self.edge.get() {
             ListEdge::Flush => 0.0,
-            ListEdge::Padded if self.density.get() == ListDensity::Spacious => 12.0,
-            ListEdge::Padded => 8.0,
+            ListEdge::Padded | ListEdge::Outset | ListEdge::Bleed
+                if self.density.get() == ListDensity::Spacious =>
+            {
+                12.0
+            }
+            ListEdge::Padded | ListEdge::Outset | ListEdge::Bleed => 8.0,
+        }
+    }
+}
+
+/// Padding shared by Astryx containers with their descendant lists.
+#[derive(Clone, Copy)]
+pub(crate) struct ListContainerPadding {
+    start: Memo<Points>,
+    end: Memo<Points>,
+}
+
+pub(crate) fn provide_list_padding(
+    start: impl Fn() -> Points + 'static,
+    end: impl Fn() -> Points + 'static,
+) {
+    provide_context(ListContainerPadding {
+        start: computed(start),
+        end: computed(end),
+    });
+}
+
+impl ListSpacing {
+    fn container_padding(self, start: bool) -> f32 {
+        self.container.map_or(0., |p| {
+            if start {
+                p.start.get().0
+            } else {
+                p.end.get().0
+            }
+        })
+    }
+
+    fn outset(self, start: bool) -> f32 {
+        let padding = self.container_padding(start);
+        match self.edge.get() {
+            ListEdge::Outset => padding.min(self.inline_padding()),
+            ListEdge::Bleed => padding,
+            _ => 0.,
+        }
+    }
+
+    fn row_padding(self, start: bool) -> f32 {
+        if self.edge.get() == ListEdge::Bleed && self.container.is_some() {
+            self.inline_padding().max(self.container_padding(start))
+        } else {
+            self.inline_padding()
         }
     }
 }
 
 /// A named collection with optional separators and markers.
 #[component]
-pub fn List(props: ListProps) -> impl IntoElement {
+pub fn List(props: ListProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    provide_context(props.clone());
+    list_projection().child(dynamic(move || {
+        props.children.get().render(cx.__host(), "children")
+    }))
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+struct ListProjectionProps {
+    children: Prop<Children>,
+}
+
+#[component]
+fn ListProjection(projection: ListProjectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let props = use_context::<ListProps>().expect("List provides its layout");
+    super::list_swipe::provide_swipe_group();
+    let hit_areas = ListHitAreas {
+        refs: stored(Vec::new()),
+        rects: signal(Vec::new()),
+    };
+    provide_context(hit_areas);
+    let host = cx.__host();
     let spacing = ListSpacing {
         density: props.density,
-        edge: props.edge,
+        edge: computed(move || {
+            props.edge.get().unwrap_or_else(|| {
+                if props.edge_compensation.get().is_some() {
+                    ListEdge::Outset
+                } else {
+                    ListEdge::Padded
+                }
+            })
+        }),
+        container: use_context::<ListContainerPadding>(),
     };
     provide_context(spacing);
+    let header_ref = element_ref();
+    let header_text = signal(None::<SharedString>);
+    let refresh_header = move || {
+        spawn(async move {
+            let value = header_ref.text_content().await;
+            header_text.set((!value.is_empty()).then(|| value.into()));
+        });
+    };
+    after_answer(refresh_header);
 
     view()
-        .child(dynamic(move || {
-            props.header.get().map(|header| {
-                text(header)
+        .child(when(
+            move || {
+                !matches!(
+                    props.header.get(),
+                    NodeContent::Empty | NodeContent::Bool(_)
+                )
+            },
+            move || {
+                view()
+                    .element_ref(&header_ref)
+                    .on_layout(move |_: &Bounds<Points>| refresh_header())
                     .role(AccessibilityRole::Header)
                     .pb(px(4.))
                     .text_size(px(14.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::foreground)
-            })
-        }))
-        .child(
+                    .child(dynamic(move || props.header.get().render(host, "header")))
+            },
+        ))
+        .child(dynamic(move || {
             view()
                 .role(AccessibilityRole::List)
-                .web_element(WebElement::Ul)
-                .optional_label(props.header)
-                .children_each(props.children, move |child, at| {
+                .optional_label(move || {
+                    let plain = props.header.get().plain_text();
+                    if plain.is_empty() {
+                        header_text.get()
+                    } else {
+                        Some(plain.into())
+                    }
+                })
+                .web_element(if props.list_style.get() == ListStyle::Decimal {
+                    WebElement::Ol
+                } else {
+                    WebElement::Ul
+                })
+                .ms(move || px(-spacing.outset(true)))
+                .me(move || px(-spacing.outset(false)))
+                .children_each(projection.children, move |child, at| {
                     view()
+                        .on_layout(move |_: &Bounds<Points>| hit_areas.refresh())
                         .web_element(WebElement::Li)
                         .flex_row()
                         .items_start()
@@ -144,24 +320,42 @@ pub fn List(props: ListProps) -> impl IntoElement {
                             },
                         ))
                         .child(view().flex_1().min_w(px(0.)).child(child))
-                }),
-        )
+                })
+        }))
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct ListItemProps {
-    /// Visible label and accessible name of an actionable row.
-    pub label: Prop<SharedString>,
+    /// Visible text or custom content; its text supplies the accessible name.
+    #[prop(default)]
+    pub label: Prop<NodeContent>,
     /// Supporting text shown below the label.
-    pub description: Prop<Option<SharedString>>,
+    #[prop(default)]
+    pub description: Prop<NodeContent>,
     /// Content before the label, such as an avatar or icon.
-    pub start_content: Prop<Option<Slot>>,
+    pub start_content: Prop<Option<NodeContent>>,
     /// Content after the label, such as a badge or shortcut.
-    pub end_content: Prop<Option<Slot>>,
+    pub end_content: Prop<Option<NodeContent>>,
     /// Alignment of the leading and trailing content.
     #[prop(default)]
     pub align: Prop<ListItemAlign>,
-    /// Make the row a button that emits onPress.
+    /// Called before link navigation. Synchronous preventDefault cancels navigation.
+    #[prop(rename = "onClick")]
+    pub click_handler: Prop<Option<ButtonClickHandler>>,
+    /// Whether the row is disabled. Takes precedence over the legacy disabled alias.
+    pub is_disabled: Prop<Option<bool>>,
+    /// Whether this is the selected row. Takes precedence over the legacy selected alias.
+    pub is_selected: Prop<Option<bool>>,
+    /// Identity passed to shared swipe action handlers.
+    pub item_key: Prop<Option<ListItemKey>>,
+    /// A reusable definition from createSwipe; takes precedence over swipeActions.
+    pub swipe: Prop<Option<Swipe>>,
+    /// Compatibility action configuration.
+    pub swipe_actions: Prop<Option<ItemSwipeActions>>,
+    /// Compatibility behavior; a swipe definition owns its own behavior.
+    #[prop(default)]
+    pub swipe_behavior: Prop<ItemSwipeBehavior>,
+    /// Make the row a button that emits the legacy onPress event.
     #[prop(default)]
     pub interactive: Prop<bool>,
     /// A destination. Absolute URLs open through NSH; handle app paths in onPress.
@@ -183,9 +377,11 @@ pub enum ListItemEvent {
 /// A static row, button or link inside a List.
 #[component]
 pub fn ListItem(props: ListItemProps, cx: Scope<ListItemEvent>) -> impl IntoElement {
+    let host = cx.__host();
     let spacing = use_context::<ListSpacing>().unwrap_or(ListSpacing {
         density: Prop::from(ListDensity::Balanced),
-        edge: Prop::from(ListEdge::Padded),
+        edge: computed(|| ListEdge::Padded),
+        container: None,
     });
     let href = computed(move || {
         props
@@ -193,34 +389,98 @@ pub fn ListItem(props: ListItemProps, cx: Scope<ListItemEvent>) -> impl IntoElem
             .get()
             .filter(|href| super::valid_destination(href))
     });
-    let actionable = move || props.interactive.get() || href.get().is_some();
+    let disabled = move || {
+        props
+            .is_disabled
+            .get()
+            .unwrap_or_else(|| props.disabled.get())
+    };
+    let selected = move || {
+        props
+            .is_selected
+            .get()
+            .unwrap_or_else(|| props.selected.get())
+    };
+    let actionable = move || {
+        props.click_handler.get().is_some() || props.interactive.get() || href.get().is_some()
+    };
+    let label_ref = element_ref();
+    let description_ref = element_ref();
+    let accessible_label = signal(SharedString::default());
+    let accessible_description = signal(None::<SharedString>);
+    let refresh_label = move || {
+        spawn(async move {
+            accessible_label.set(label_ref.text_content().await.into());
+            let value = description_ref.text_content().await;
+            accessible_description.set((!value.is_empty()).then(|| value.into()));
+        });
+    };
+    after_answer(refresh_label);
     let native = platform_name() != "web";
+    let row_height = signal(px(44.));
+    let row_ref = element_ref();
+    let hit_areas = use_context::<ListHitAreas>();
+    if let Some(areas) = hit_areas {
+        areas.refs.with(|refs| refs.push((host, row_ref)));
+        cleanup(move || {
+            areas
+                .refs
+                .try_with(|refs| refs.retain(|(id, _)| *id != host));
+            if let Some(mut rects) = areas.rects.try_get() {
+                rects.retain(|(id, _)| *id != host);
+                areas.rects.try_set(rects);
+            }
+        });
+    }
     let fill = move || {
-        if props.selected.get() {
+        if selected() {
             theme::neutral()
         } else {
             AdaptiveColor::TRANSPARENT
         }
     };
 
+    let has_swipe =
+        computed(move || props.swipe.get().is_some() || props.swipe_actions.get().is_some());
     dynamic(move || {
         let action = actionable();
-        view()
+        let row = view()
             .flex_row()
             .items_center()
             .style_when(
                 move || props.align.get() == ListItemAlign::Start,
                 |s| s.items_start(),
             )
+            .style_when(
+                move || props.align.get() == ListItemAlign::FirstLine,
+                |s| s.items_baseline(),
+            )
             .gap(px(8.))
-            .px(move || px(spacing.inline_padding()))
+            .ps(move || px(spacing.row_padding(true)))
+            .pe(move || px(spacing.row_padding(false)))
             .py(move || px(spacing.density.get().block_padding()))
-            .rounded(px(6.))
+            .rounded(move || {
+                px(
+                    if spacing.edge.get() == ListEdge::Bleed && spacing.container.is_some() {
+                        0.
+                    } else {
+                        6.
+                    },
+                )
+            })
             .text_color(theme::foreground)
             .bg(fill)
+            .element_ref(&row_ref)
+            .on_layout(move |bounds: &Bounds<Points>| {
+                row_height.set(bounds.size.height);
+                if let Some(areas) = hit_areas {
+                    areas.refresh();
+                }
+            })
             .accessibility_state(move || AccessibilityState {
-                selected: native && props.selected.get(),
-                current: props.selected.get().then_some(AccessibilityCurrent::True),
+                disabled: disabled(),
+                selected: native && selected(),
+                current: selected().then_some(AccessibilityCurrent::True),
                 ..AccessibilityState::default()
             })
             .when(action, |v| {
@@ -231,12 +491,43 @@ pub fn ListItem(props: ListItemProps, cx: Scope<ListItemEvent>) -> impl IntoElem
                         AccessibilityRole::Button
                     }
                 })
-                .label(props.label)
-                .optional_accessibility_description(props.description)
+                .label(move || {
+                    let plain = props.label.get().plain_text();
+                    if plain.is_empty() {
+                        accessible_label.get()
+                    } else {
+                        plain.into()
+                    }
+                })
+                .optional_accessibility_description(move || {
+                    let plain = props.description.get().plain_text();
+                    if plain.is_empty() {
+                        accessible_description.get()
+                    } else {
+                        Some(plain.into())
+                    }
+                })
+                .on_focus(refresh_label)
                 .focusable(true)
-                .disabled(props.disabled)
-                .__link_href(move || (!props.disabled.get()).then(|| href.get()).flatten())
-                .style_when(move || !props.disabled.get(), |s| s.cursor_pointer())
+                .disabled(disabled)
+                .hit_slop(move || {
+                    use nsh_core::{EdgeInsets, element::idiom, platform::Idiom};
+                    let block = if !disabled() && matches!(idiom(), Idiom::Phone | Idiom::Pad) {
+                        ((44. - row_height.get().0) / 2.).max(0.)
+                    } else {
+                        0.
+                    };
+                    let (top, bottom) =
+                        hit_areas.map_or((block, block), |areas| areas.available(host, block));
+                    EdgeInsets {
+                        top: px(top),
+                        bottom: px(bottom),
+                        left: px(0.),
+                        right: px(0.),
+                    }
+                })
+                .__link_href(move || (!disabled()).then(|| href.get()).flatten())
+                .style_when(move || !disabled(), |s| s.cursor_pointer())
                 .hover(move |s| s.bg(move || theme::button_hover(fill())))
                 .active(move |s| s.bg(move || theme::button_pressed(fill())))
                 .focus_visible(|s| {
@@ -244,33 +535,173 @@ pub fn ListItem(props: ListItemProps, cx: Scope<ListItemEvent>) -> impl IntoElem
                         .outline_offset(px(-2.))
                         .outline_color(theme::focus)
                 })
-                .disabled_style(|s| s.opacity(0.5))
-                .on_press(move || {
-                    if !props.disabled.get() {
-                        if let Some(url) = href.get_untracked()
+                .style_when(disabled, |s| s.opacity(0.5))
+                .on_press(move |press: &PressEvent| {
+                    if disabled() {
+                        return;
+                    }
+                    let href = href.get_untracked();
+                    let navigate = move || {
+                        if let Some(url) = href
                             && check_url(&url).is_ok()
                         {
                             drop(open_url(url.to_string()));
                         }
-                        cx.emit(ListItemEvent::Press);
+                    };
+                    if let Some(handler) = props.click_handler.get_untracked() {
+                        let event = ButtonClickEvent::new(*press);
+                        let handled = event.dispatch_to(&handler);
+                        spawn(async move {
+                            if let Err(error) = handled.await {
+                                eprintln!("ListItem onClick: {error}");
+                            }
+                            if !event.action_prevented() {
+                                navigate();
+                            }
+                        });
+                    } else {
+                        navigate();
                     }
+                    cx.emit(ListItemEvent::Press);
                 })
             })
-            .child(props.start_content.place(|slot| slot.flex_shrink_0()))
+            .child(when(
+                move || props.start_content.get().is_some(),
+                move || {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .flex_shrink_0()
+                        .child(when(
+                            move || props.align.get() == ListItemAlign::FirstLine,
+                            || {
+                                text("\u{200b}")
+                                    .w(px(0.))
+                                    .text_size(px(14.))
+                                    .accessibility_elements_hidden(true)
+                            },
+                        ))
+                        .child(NodeContent::place(
+                            props.start_content,
+                            host,
+                            "start",
+                            |slot| slot.flex_shrink_0(),
+                        ))
+                },
+            ))
             .child(
                 view()
                     .flex_1()
                     .min_w(px(0.))
-                    .child(text(props.label).text_size(px(14.)).truncate())
-                    .child(dynamic(move || {
-                        props.description.get().map(|description| {
-                            text(description)
+                    .child(
+                        view()
+                            .element_ref(&label_ref)
+                            .text_size(px(14.))
+                            .on_layout(move |_: &Bounds<Points>| refresh_label())
+                            .child(dynamic(move || {
+                                render_label(props.label.get(), host, "label")
+                            })),
+                    )
+                    .child(when(
+                        move || {
+                            !matches!(
+                                props.description.get(),
+                                NodeContent::Empty | NodeContent::Bool(_)
+                            )
+                        },
+                        move || {
+                            view()
+                                .element_ref(&description_ref)
                                 .text_size(px(12.))
                                 .text_color(|| theme::foreground().opacity(0.7))
-                                .truncate()
-                        })
-                    })),
+                                .on_layout(move |_: &Bounds<Points>| refresh_label())
+                                .child(dynamic(move || {
+                                    render_label(props.description.get(), host, "description")
+                                }))
+                        },
+                    )),
             )
-            .child(props.end_content.place(|slot| slot.flex_shrink_0()))
+            .child(when(
+                move || props.end_content.get().is_some(),
+                move || {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .flex_shrink_0()
+                        .child(when(
+                            move || props.align.get() == ListItemAlign::FirstLine,
+                            || {
+                                text("\u{200b}")
+                                    .w(px(0.))
+                                    .text_size(px(14.))
+                                    .accessibility_elements_hidden(true)
+                            },
+                        ))
+                        .child(NodeContent::place(props.end_content, host, "end", |slot| {
+                            slot.flex_shrink_0()
+                        }))
+                },
+            ));
+        if has_swipe.get() {
+            super::list_swipe::wrap_swipe(
+                row,
+                props.swipe,
+                props.swipe_actions,
+                props.swipe_behavior,
+                props.item_key,
+                disabled,
+                move || href.get().is_some(),
+                host,
+            )
+            .into_element()
+        } else {
+            row.into_element()
+        }
     })
+}
+
+impl ListElement {
+    /// Append native content without replacing earlier children.
+    pub fn child(mut self, content: impl IntoElement) -> Self {
+        let previous = self.__element().__props_mut().children;
+        let content = NodeContent::element(content);
+        self.children(move || NodeContent::List(vec![previous.get(), content.clone()]))
+    }
+}
+
+fn render_label(content: NodeContent, host: nsh_core::NodeId, key: &str) -> AnyElement {
+    match content {
+        NodeContent::Text(value) => super::text::text()
+            .content(value)
+            .max_lines(1_u32)
+            .text_type(super::text::TextType::Inherit)
+            .into_element(),
+        other => other.render(host, key),
+    }
+}
+
+impl ListItemElement {
+    /// Original Rust builder for argument-free activation callbacks.
+    pub fn on_click<M>(
+        self,
+        handler: impl nsh_core::element::IntoProp<Option<CallbackProp>, M>,
+    ) -> Self {
+        self.click_handler(handler.into_prop().map(|handler| {
+            handler.map(|handler| {
+                ButtonClickHandler::new(move |_| {
+                    let pending = handler.call(());
+                    spawn(async move {
+                        if let Err(error) = pending.await {
+                            eprintln!("ListItem onClick: {error}");
+                        }
+                    });
+                })
+            })
+        }))
+    }
+
+    /// Receives the same cancellable press snapshot as the TSX onClick handler.
+    pub fn on_click_event(self, handler: impl Fn(ButtonClickEvent) + 'static) -> Self {
+        self.click_handler(ButtonClickHandler::new(handler))
+    }
 }

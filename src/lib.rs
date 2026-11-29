@@ -3,37 +3,77 @@ mod components;
 pub mod theme;
 
 pub use components::banner::{
-    Banner, BannerContainer, BannerElement, BannerEvent, BannerProps, BannerStatus,
+    Banner, BannerCollapsible, BannerContainer, BannerElement, BannerEvent, BannerProps,
+    BannerStatus, CollapsibleConfig,
 };
-pub use components::button::{Button, ButtonElement, ButtonElevation, ButtonSize, ButtonVariant};
+pub use components::button::{
+    Button, ButtonClickEvent, ButtonClickHandler, ButtonElement, ButtonElevation, ButtonEvent,
+    ButtonProps, ButtonSize, ButtonVariant,
+};
+pub use components::callback::{CallbackProp, SyncCallbackProp};
 pub use components::chat_tool_calls::{
-    ChatToolCallItem, ChatToolCallStatus, ChatToolCalls, ChatToolCallsElement, ChatToolCallsEvent,
-    ChatToolCallsProps,
+    ChatToolCallContent, ChatToolCallData, ChatToolCallItem, ChatToolCallStatus, ChatToolCalls,
+    ChatToolCallsElement, ChatToolCallsEvent, ChatToolCallsProps,
 };
-pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
-pub use components::dialog::{Dialog, DialogElement};
+pub use components::checkbox::{
+    Checkbox, CheckboxElement, CheckboxEvent, CheckboxInput, CheckboxInputApi,
+    CheckboxInputElement, CheckboxInputProps, CheckboxProps, CheckboxSize,
+};
+pub use components::checkbox_types::*;
+pub use components::content_renderer::ContentRenderer;
+pub use components::dialog::{
+    Dialog, DialogElement, DialogEvent, DialogHeader, DialogHeaderEdgeCompensation,
+    DialogHeaderElement, DialogHeaderProps, DialogPosition, DialogProps, DialogPurpose,
+    DialogVariant, dialog_header,
+};
 pub use components::dropdown_menu::{
-    DropdownMenu, DropdownMenuDivider, DropdownMenuDividerElement, DropdownMenuElement,
-    DropdownMenuEvent, DropdownMenuItem, DropdownMenuItemElement, DropdownMenuItemEvent,
-    DropdownMenuItemProps, DropdownMenuItemVariant, DropdownMenuProps, DropdownMenuSubMenu,
-    DropdownMenuSubMenuElement, DropdownMenuSubMenuProps, dropdown_menu, dropdown_menu_divider,
-    dropdown_menu_item, dropdown_menu_sub_menu,
+    DropdownMenu, DropdownMenuButtonProps, DropdownMenuCheckboxItem,
+    DropdownMenuCheckboxItemElement, DropdownMenuCheckboxItemEvent, DropdownMenuCheckboxItemProps,
+    DropdownMenuDivider, DropdownMenuDividerElement, DropdownMenuElement, DropdownMenuEvent,
+    DropdownMenuGroup, DropdownMenuGroupElement, DropdownMenuGroupProps, DropdownMenuItem,
+    DropdownMenuItemElement, DropdownMenuItemEvent, DropdownMenuItemProps, DropdownMenuItemVariant,
+    DropdownMenuOption, DropdownMenuPresentation, DropdownMenuProps, DropdownMenuRadioGroup,
+    DropdownMenuRadioGroupElement, DropdownMenuRadioGroupEvent, DropdownMenuRadioGroupProps,
+    DropdownMenuRadioItem, DropdownMenuRadioItemElement, DropdownMenuRadioItemProps,
+    DropdownMenuSubMenu, DropdownMenuSubMenuElement, DropdownMenuSubMenuEvent,
+    DropdownMenuSubMenuPresentation, DropdownMenuSubMenuProps, DropdownMenuTriggerAction,
+    DropdownMenuTriggerEvent, DropdownMenuTriggerProps, DropdownMenuTriggerRef, dropdown_menu,
+    dropdown_menu_checkbox_item, dropdown_menu_divider, dropdown_menu_group, dropdown_menu_item,
+    dropdown_menu_radio_group, dropdown_menu_radio_item, dropdown_menu_sub_menu,
 };
-pub use components::empty_state::{EmptyState, EmptyStateElement, EmptyStateProps};
+pub use components::empty_state::{
+    EmptyState, EmptyStateElement, EmptyStateHeadingLevel, EmptyStateProps,
+};
 pub use components::list::{
-    List, ListDensity, ListEdge, ListElement, ListItem, ListItemAlign, ListItemElement, ListStyle,
+    List, ListDensity, ListEdge, ListEdgeCompensation, ListElement, ListItem, ListItemAlign,
+    ListItemElement, ListItemEvent, ListItemProps, ListProps, ListStyle,
+};
+pub use components::list_swipe::{
+    CreateSwipeOptions, ItemSwipeAction, ItemSwipeActionVariant, ItemSwipeActions,
+    ItemSwipeBehavior, ListItemKey, Swipe, SwipeAction, SwipeActivateEvent, create_swipe,
 };
 pub use components::markdown::{
-    Markdown, MarkdownAutolink, MarkdownContentAlign, MarkdownDensity, MarkdownElement,
+    Markdown, MarkdownAutolink, MarkdownContentAlign, MarkdownDensity, MarkdownDisplay,
+    MarkdownElement, MarkdownEvent, MarkdownHeadingLevel, MarkdownLinkDecision, MarkdownProps,
 };
+pub use components::markdown_plugins::{
+    MarkdownCodeLanguage, MarkdownCodeLanguages, MarkdownCodeToken, MarkdownInlineMatchProps,
+    MarkdownInlinePlugin, MarkdownInlinePlugins, MarkdownMatch, MarkdownMatchEnd, MarkdownPlugin,
+    MarkdownPlugins, MarkdownTokenizerInput, MarkdownTransformContext,
+};
+pub use components::markdown_renderers::*;
+pub use components::node_content::NodeContent;
 pub use components::popover::{
-    Popover, PopoverElement, PopoverEvent, PopoverProps, PopoverReason, popover,
+    LayerPlacement, Popover, PopoverChildren, PopoverElement, PopoverEvent, PopoverPresentation,
+    PopoverProps, PopoverReason, PopoverRole, PopoverTriggerRenderProps, popover,
 };
 pub use components::resize_handle::{
-    ResizeHandle, ResizeHandleElement, ResizeHandleEvent, ResizeHandleProps,
+    PillPlacement, ResizableProps, ResizableRegion, ResizeController, ResizeHandle,
+    ResizeHandleElement, ResizeHandleEvent, ResizeHandlePosition, ResizeHandleProps,
 };
 pub use components::scrollable_area::{
-    ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaRole,
+    ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaProps,
+    ScrollableAreaRole,
 };
 pub use components::stack::{
     SpacingStep, Stack, StackAlignment, StackCrossAlignment, StackDirection, StackElement,
@@ -51,7 +91,11 @@ use nsh_core::{element::IntoProp, prelude::*};
 
 /// A persistent notice with a required title and status.
 pub fn banner<M>(title: impl IntoProp<SharedString, M>, status: BannerStatus) -> BannerElement {
-    components::banner::banner().title(title).status(status)
+    components::banner::banner()
+        .title(NodeContent::element(nsh_core::element::text(
+            title.into_prop(),
+        )))
+        .status(status)
 }
 
 /// A labeled button, secondary and medium by default.
@@ -62,6 +106,11 @@ pub fn button<M>(label: impl IntoProp<SharedString, M>) -> ButtonElement {
 /// A checkbox whose checked value belongs to the application.
 pub fn checkbox<M>(label: impl IntoProp<SharedString, M>) -> CheckboxElement {
     components::checkbox::checkbox().label(label)
+}
+
+/// A controlled checkbox using the upstream value and callback contract.
+pub fn checkbox_input<M>(label: impl IntoProp<SharedString, M>) -> CheckboxInputElement {
+    components::checkbox::checkbox_input().label(label)
 }
 
 /// A modal dialog. Set open and handle dismiss in the owner.
@@ -85,7 +134,7 @@ pub fn list() -> ListElement {
 }
 
 /// A labeled row for a List.
-pub fn list_item<M>(label: impl IntoProp<SharedString, M>) -> ListItemElement {
+pub fn list_item<M>(label: impl IntoProp<NodeContent, M>) -> ListItemElement {
     components::list::list_item().label(label)
 }
 
@@ -101,7 +150,8 @@ pub fn scrollable_area<M>(label: impl IntoProp<SharedString, M>) -> ScrollableAr
 
 /// Render Markdown from a string or reactive source.
 pub fn markdown<M>(source: impl IntoProp<SharedString, M>) -> MarkdownElement {
-    components::markdown::markdown().source(source)
+    let source = source.into_prop();
+    components::markdown::markdown().children(move || Some(source.get()))
 }
 
 /// Themed static text.
@@ -111,16 +161,29 @@ pub fn text<M>(content: impl IntoProp<SharedString, M>) -> TextElement {
 
 #[native_module("astryx-nsh")]
 fn native(registry: &mut Registry) {
+    register_checkbox_types(registry);
+    components::button::register_button_types(registry);
+    components::dropdown_menu::register_menu_types(registry);
     registry
+        .module::<components::list_swipe::SwipeFunctions>()
+        .class::<components::node_content::NativeContentBridge>()
+        .class::<components::content_renderer::NativeRendererBridge>()
+        .class::<components::markdown_plugins::MarkdownDiagnostics>()
         .register::<Banner>()
         .register::<Button>()
         .register::<ChatToolCalls>()
         .register::<Checkbox>()
+        .register::<CheckboxInput>()
         .register::<Dialog>()
+        .register::<DialogHeader>()
         .register::<DropdownMenu>()
         .register::<DropdownMenuDivider>()
         .register::<DropdownMenuItem>()
         .register::<DropdownMenuSubMenu>()
+        .register::<DropdownMenuCheckboxItem>()
+        .register::<DropdownMenuGroup>()
+        .register::<DropdownMenuRadioGroup>()
+        .register::<DropdownMenuRadioItem>()
         .register::<EmptyState>()
         .register::<List>()
         .register::<ListItem>()
