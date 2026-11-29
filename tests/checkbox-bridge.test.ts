@@ -3,6 +3,7 @@ import { expect, open, test } from "nsh/test";
 const fixture = "./fixtures/CheckboxBridge.tsx";
 // NSH's default headless platform is iOS, where Tab does not traverse views.
 const openFixture = () => open(fixture, { platform: "macos", width: 560, height: 960 });
+const openLifecycleFixture = () => open("./fixtures/CheckboxLifecycleBridge.tsx", { platform: "macos", width: 560, height: 960 });
 
 test("CheckboxInput sends positional arguments and one cancellable event to both callbacks", async () => {
   const app = await openFixture();
@@ -91,4 +92,59 @@ test("CheckboxInput decides cancellation before onChange Promise microtasks", as
   await app.waitFor("Late cancellation action ran");
   expect(app.accessibility("role:checkbox[Late cancellation]")?.busy).toBe(false);
   expect(app.accessibility("role:checkbox[Late cancellation]")?.checked).toBe("false");
+});
+
+test("CheckboxInput skips changeAction after onChange throws and allows a successful retry", async () => {
+  const app = await openLifecycleFixture();
+  const checkbox = "role:checkbox[Throwing change]";
+  await app.press(checkbox);
+  await app.waitFor("Change attempts 1; actions 0");
+  expect(app.accessibility(checkbox)?.checked).toBe("false");
+  expect(app.accessibility(checkbox)?.busy).toBe(false);
+  await app.press(checkbox);
+  await app.waitFor("Change attempts 2; actions 1");
+  expect(app.accessibility(checkbox)?.checked).toBe("true");
+  expect(app.accessibility(checkbox)?.busy).toBe(false);
+});
+
+test("CheckboxInput restores the latest controlled value after a pending action", async () => {
+  const app = await openLifecycleFixture();
+  const checkbox = "role:checkbox[Changing owner]";
+  await app.press(checkbox);
+  await app.waitFor("Group started 1; requested true; finished 0");
+  expect(app.accessibility(checkbox)?.checked).toBe("true");
+  expect(app.accessibility(checkbox)?.busy).toBe(false);
+  await app.press("role:button[Set owner indeterminate]");
+  await app.waitFor("Owner value indeterminate");
+  expect(app.accessibility(checkbox)?.checked).toBe("true");
+  expect(app.accessibility(checkbox)?.busy).toBe(true);
+  await app.press("role:button[Finish newest group action]");
+  await app.waitFor("Group started 1; finished 1; last 1");
+  expect(app.accessibility(checkbox)?.checked).toBe("mixed");
+  expect(app.accessibility(checkbox)?.busy).toBe(false);
+});
+
+test("CheckboxInput keeps the latest optimism until concurrent actions settle against the latest owner value", async () => {
+  const app = await openLifecycleFixture();
+  const checkbox = "role:checkbox[Changing owner]";
+  await app.press(checkbox);
+  await app.waitFor("Group started 1; requested true; finished 0");
+  expect(app.accessibility(checkbox)?.busy).toBe(false);
+  await app.press(checkbox);
+  await app.waitFor("Group started 2; requested false; finished 0");
+  expect(app.accessibility(checkbox)?.checked).toBe("false");
+  expect(app.accessibility(checkbox)?.busy).toBe(false);
+  await app.press("role:button[Set owner indeterminate]");
+  await app.waitFor("Owner value indeterminate");
+  expect(app.accessibility(checkbox)?.checked).toBe("false");
+  expect(app.accessibility(checkbox)?.busy).toBe(true);
+  // The newest action settles first, while the older action keeps the group alive.
+  await app.press("role:button[Finish newest group action]");
+  await app.waitFor("Group started 2; finished 1; last 2");
+  expect(app.accessibility(checkbox)?.checked).toBe("false");
+  expect(app.accessibility(checkbox)?.busy).toBe(true);
+  await app.press("role:button[Finish newest group action]");
+  await app.waitFor("Group started 2; finished 2; last 1");
+  expect(app.accessibility(checkbox)?.checked).toBe("mixed");
+  expect(app.accessibility(checkbox)?.busy).toBe(false);
 });

@@ -11,8 +11,8 @@ pub use components::chat_tool_calls::{
     ChatToolCallsProps,
 };
 pub use components::checkbox::{
-    Checkbox, CheckboxElement, CheckboxEvent, CheckboxInput, CheckboxInputApi, CheckboxInputElement,
-    CheckboxInputProps, CheckboxProps, CheckboxSize,
+    Checkbox, CheckboxElement, CheckboxEvent, CheckboxInput, CheckboxInputApi,
+    CheckboxInputElement, CheckboxInputProps, CheckboxProps, CheckboxSize,
 };
 pub use components::checkbox_types::*;
 pub use components::dialog::{Dialog, DialogElement};
