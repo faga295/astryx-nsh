@@ -396,6 +396,13 @@ impl ButtonVariant {
 }
 
 fn spinner(foreground: impl Fn() -> AdaptiveColor + Copy + 'static) -> impl IntoElement {
+    spinner_sized(px(14.), foreground)
+}
+
+pub(super) fn spinner_sized(
+    diameter: Points,
+    foreground: impl Fn() -> AdaptiveColor + Copy + 'static,
+) -> impl IntoElement {
     let angle = animated_value(0.0);
     effect(move || {
         if !reduce_motion() {
@@ -414,7 +421,7 @@ fn spinner(foreground: impl Fn() -> AdaptiveColor + Copy + 'static) -> impl Into
         .accessibility_elements_hidden(true)
         .child(
             view()
-                .size(px(14.0))
+                .size(diameter)
                 .rounded_full()
                 .border(px(2.0))
                 .border_color(move || foreground().opacity(0.25))

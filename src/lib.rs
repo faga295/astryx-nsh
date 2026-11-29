@@ -10,7 +10,11 @@ pub use components::chat_tool_calls::{
     ChatToolCallItem, ChatToolCallStatus, ChatToolCalls, ChatToolCallsElement, ChatToolCallsEvent,
     ChatToolCallsProps,
 };
-pub use components::checkbox::{Checkbox, CheckboxElement, CheckboxSize};
+pub use components::checkbox::{
+    Checkbox, CheckboxElement, CheckboxEvent, CheckboxInput, CheckboxInputApi, CheckboxInputElement,
+    CheckboxInputProps, CheckboxProps, CheckboxSize,
+};
+pub use components::checkbox_types::*;
 pub use components::dialog::{Dialog, DialogElement};
 pub use components::dropdown_menu::{
     DropdownMenu, DropdownMenuDivider, DropdownMenuDividerElement, DropdownMenuElement,
@@ -64,6 +68,11 @@ pub fn checkbox<M>(label: impl IntoProp<SharedString, M>) -> CheckboxElement {
     components::checkbox::checkbox().label(label)
 }
 
+/// A controlled checkbox using the upstream value and callback contract.
+pub fn checkbox_input<M>(label: impl IntoProp<SharedString, M>) -> CheckboxInputElement {
+    components::checkbox::checkbox_input().label(label)
+}
+
 /// A modal dialog. Set open and handle dismiss in the owner.
 pub fn dialog<M>(title: impl IntoProp<SharedString, M>) -> DialogElement {
     components::dialog::dialog().title(title)
@@ -111,11 +120,13 @@ pub fn text<M>(content: impl IntoProp<SharedString, M>) -> TextElement {
 
 #[native_module("astryx-nsh")]
 fn native(registry: &mut Registry) {
+    register_checkbox_types(registry);
     registry
         .register::<Banner>()
         .register::<Button>()
         .register::<ChatToolCalls>()
         .register::<Checkbox>()
+        .register::<CheckboxInput>()
         .register::<Dialog>()
         .register::<DropdownMenu>()
         .register::<DropdownMenuDivider>()

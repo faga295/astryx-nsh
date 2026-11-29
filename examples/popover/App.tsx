@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import { Button, Checkbox, Popover } from "astryx-nsh";
+import { Button, CheckboxInput, Popover } from "astryx-nsh";
 
 function App() {
   const open = signal(false);
@@ -15,10 +15,10 @@ function App() {
           open={open()}
           onOpenChange={({ open: next }) => open.set(next)}
         >
-          <Checkbox
+          <CheckboxInput
             label="Include archived"
-            checked={includeArchived()}
-            onChange={({ checked }) => includeArchived.set(checked)}
+            value={includeArchived()}
+            onChange={(checked) => includeArchived.set(checked)}
           />
           <Button label="Done" variant="primary" onClick={() => open.set(false)} />
         </Popover>

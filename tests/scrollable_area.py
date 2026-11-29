@@ -45,9 +45,9 @@ with sync_playwright() as pw:
     # Shrink the content using a pointer move while the viewport has focus.
     source = page.locator("#source")
     original = source.input_value()
-    before = '<Checkbox label="Show activity history"'
+    before = '<CheckboxInput label="Show activity history"'
     after = ('<View onMouseEnter={() => showHistory.set(false)}><Text>Clear history</Text></View>\n'
-             '      <Checkbox label="Show activity history"')
+             '      <CheckboxInput label="Show activity history"')
     assert before in original
     source.fill(original.replace(before, after, 1))
     page.locator("#run").click()

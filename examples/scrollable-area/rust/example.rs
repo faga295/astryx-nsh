@@ -1,4 +1,6 @@
-use astryx_nsh::{ScrollableAreaAxis, ScrollableAreaRole, checkbox, scrollable_area};
+use astryx_nsh::{
+    CheckboxChangeHandler, ScrollableAreaAxis, ScrollableAreaRole, checkbox_input, scrollable_area,
+};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
@@ -6,9 +8,11 @@ pub fn scene() -> impl IntoElement {
     view()
         .gap(px(12.))
         .child(
-            checkbox("Show activity history")
-                .checked(show_history)
-                .on_change(move |checked: &bool| show_history.set(*checked)),
+            checkbox_input("Show activity history")
+                .value(move || show_history.get())
+                .on_change(Some(CheckboxChangeHandler::new(move |checked, _| {
+                    show_history.set(checked)
+                }))),
         )
         .child(
             scrollable_area("Workspace activity")

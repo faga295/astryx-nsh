@@ -10,7 +10,8 @@ export function redirectLegacyLink() {
   if (!searchParams.has("lang") && !(isHome && searchParams.has("page"))) return false;
 
   const prefix = searchParams.get("lang") === "en" ? "en/" : "";
-  const requested = searchParams.get("page");
+  const oldPage = searchParams.get("page");
+  const requested = oldPage === "Checkbox" ? "CheckboxInput" : oldPage;
   const links = document.querySelectorAll<HTMLAnchorElement>("#nav [data-page]");
   const page = Array.from(links).find((link) => link.dataset.page === requested);
   const slug = isPlayground ? "playground/" : page?.dataset.slug ?? "";

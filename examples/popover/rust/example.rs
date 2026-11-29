@@ -1,4 +1,6 @@
-use astryx_nsh::{ButtonVariant, PopoverEvent, button, checkbox, popover};
+use astryx_nsh::{
+    ButtonVariant, CheckboxChangeHandler, PopoverEvent, button, checkbox_input, popover,
+};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
@@ -25,9 +27,11 @@ pub fn scene() -> impl IntoElement {
                             }
                         })
                         .child(
-                            checkbox("Include archived")
-                                .checked(include_archived)
-                                .on_change(move |next: &bool| include_archived.set(*next)),
+                            checkbox_input("Include archived")
+                                .value(move || include_archived.get())
+                                .on_change(Some(CheckboxChangeHandler::new(move |checked, _| {
+                                    include_archived.set(checked)
+                                }))),
                         )
                         .child(
                             button("Done")
