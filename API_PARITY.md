@@ -90,4 +90,4 @@ cargo check --locked -p astryx-nsh --lib --target wasm32-unknown-unknown
 
 组件内容和自定义触发器的挂载、属性展开、更新与焦点恢复见 [tests/content_nodes.rs](tests/content_nodes.rs)、[tests/popover_render.rs](tests/popover_render.rs)。其他回归位于 [tests/controls_api.rs](tests/controls_api.rs)、[tests/button_events.rs](tests/button_events.rs)、[tests/node_content.rs](tests/node_content.rs)、[tests/overlay_api.rs](tests/overlay_api.rs)、[tests/list.rs](tests/list.rs)、[tests/list_swipe.rs](tests/list_swipe.rs)、[tests/stack.rs](tests/stack.rs)、[tests/markdown.rs](tests/markdown.rs)、[tests/markdown_plugins.rs](tests/markdown_plugins.rs)。仓库另有按平台运行的窗口和浏览器交互测试。
 
-固定基线验证通过 76 个 Rust 用例、6 个 Checkbox JS 桥接用例，以及 macOS 桌面模式下 27 套示例的 42 个交互用例。Playground 的 WASM 发布构建和 34 页文档站静态构建均通过。Chromium 用例见 [Button](tests/button_async.py)、[Popover](tests/popover.py) 和 [DropdownMenu](tests/dropdown_menu.py)。
+固定基线验证通过 76 个 Rust 用例、9 个 Checkbox JS 桥接用例，以及 macOS 桌面模式下 27 套示例的 42 个交互用例。Playground 的 WASM 发布构建和 34 页文档站静态构建均通过。Chromium 用例见 [Button](tests/button_async.py)、[Popover](tests/popover.py) 和 [DropdownMenu](tests/dropdown_menu.py)。

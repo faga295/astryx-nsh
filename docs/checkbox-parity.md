@@ -25,6 +25,19 @@ NodeContent::from("check") for a name or NodeContent::new for a node factory.
 The public native ref provides focus, blur and displayed-value inspection.
 Calling focus requests focus from NSH; it does not override NSH's disabled rule.
 
+## Change lifecycle ownership
+
+The private `checkbox/change.rs` module owns activation guards, callback
+snapshots, cancellation decisions and overlapping action lifetimes. The view
+requests activation and reads the displayed value and busy state. A pending
+action does not by itself make the input busy: the owner can adopt the optimistic
+value and allow another activation. When the whole action group settles, the
+input displays the latest controlled value. See the [glossary](../GLOSSARY.md).
+
+The Rust/JS callback adapters retain responsibility for sealing cancellation at
+synchronous callback return. `JsSync` still owns the host-specific dispatch
+mechanics; moving the lifecycle does not change the bridge-turn limits below.
+
 ## Source-backed platform limits
 
 All NSH paths below refer to the unmodified commit above.
@@ -64,6 +77,11 @@ These headless checks do not establish browser form participation or physical
 platform event behavior; those limits remain as described above.
 
 ## 中文说明
+
+私有 `checkbox/change.rs` 模块统一管理激活保护、回调快照、取消判定与重叠
+action 的生命周期；视图只请求激活并读取显示值和 busy。父级采纳乐观值后
+允许再次激活，全部 action 完成后恢复到父级最新值。Rust/JS 回调适配仍负责
+在同步返回时固定取消决定，桥接调度时机保持不变。
 
 本实现使用固定且未修改的 NSH，不保留依赖补丁，也不通过清空 disabled
 无障碍状态来伪装可聚焦。NSH 的 `ViewProps::focus_stop` 明确排除 disabled
