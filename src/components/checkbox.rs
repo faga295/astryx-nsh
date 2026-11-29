@@ -1,5 +1,8 @@
+mod change;
+
 use super::checkbox_types::*;
 use crate::theme;
+use change::ChangeLifecycle;
 use nsh_core::prelude::*;
 
 /// Compatibility name for the upstream checkbox size.
@@ -99,33 +102,6 @@ pub struct CheckboxInputProps {
     pub status: Prop<Option<InputStatus>>,
 }
 
-/// Optimistic transitions share their lifetime, as React's transitions do.
-/// Adopting the optimistic value unlocks activation before an action settles.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct TransitionState {
-    optimistic: Option<CheckboxValue>,
-    pending: usize,
-    dispatching: bool,
-}
-impl TransitionState {
-    fn value(self, controlled: CheckboxValue) -> CheckboxValue {
-        self.optimistic.unwrap_or(controlled)
-    }
-    fn busy(self, controlled: CheckboxValue, loading: bool) -> bool {
-        loading || self.value(controlled) != controlled
-    }
-    fn start(&mut self, checked: bool) {
-        self.optimistic = Some(checked.into());
-        self.pending += 1;
-    }
-    fn finish(&mut self) {
-        self.pending -= 1;
-        if self.pending == 0 {
-            self.optimistic = None;
-        }
-    }
-}
-
 /// Native ref operations corresponding to focusing and inspecting the input.
 pub struct CheckboxInputApi {
     input: nsh_core::element::ElementRef,
@@ -156,14 +132,9 @@ pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<NoEvent>) -> impl Into
         element::{announce_for_accessibility, locale, spawn},
         keymap::Keystroke,
     };
-    let transitions = signal(TransitionState::default());
-    let value = move || transitions.get().value(props.value.get());
-    let busy = move || {
-        transitions
-            .get()
-            .busy(props.value.get(), props.is_loading.get())
-    };
-    let blocked = move || props.is_disabled.get() || props.is_read_only.get() || busy();
+    let change = ChangeLifecycle::new(&props);
+    let value = move || change.value();
+    let busy = move || change.busy();
     let focused = signal(false);
     let hovered = signal(false);
     let pressed = signal(false);
@@ -257,41 +228,7 @@ pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<NoEvent>) -> impl Into
             cleanup(move || task.cancel());
         }
     });
-    let activate = move || {
-        if blocked() || transitions.get_untracked().dispatching {
-            return;
-        }
-        let checked = value() != CheckboxValue::Checked;
-        let event = CheckboxChangeEvent::new(checked, props.html_name.get_untracked());
-        // Reserve before crossing the JS turn, so two queued native presses
-        // cannot race the same controlled value while onChange is delivered.
-        transitions.update(|state| state.dispatching = true);
-        let on_change = props.on_change.get_untracked();
-        let action = props.change_action.get_untracked();
-        spawn(async move {
-            let result = if let Some(handler) = on_change {
-                handler.call(checked, event.clone()).await
-            } else {
-                Ok(())
-            };
-            transitions.update(|state| state.dispatching = false);
-            if let Err(error) = result {
-                eprintln!("CheckboxInput onChange: {error}");
-                return;
-            }
-            if event.action_prevented() {
-                return;
-            }
-            if let Some(action) = action {
-                transitions.update(|state| state.start(checked));
-                let result = action.call(checked, event).await;
-                transitions.update(TransitionState::finish);
-                if let Err(error) = result {
-                    eprintln!("CheckboxInput changeAction: {error}");
-                }
-            }
-        });
-    };
+    let activate = move || change.activate();
     let marked = move || value() != CheckboxValue::Unchecked;
     let fill = move || {
         if marked() {
@@ -697,33 +634,5 @@ fn status_colors(status: InputStatusType) -> (AdaptiveColor, AdaptiveColor) {
                 AdaptiveColor::rgb(0x00490b, 0x90ca90),
             ),
         ),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn optimistic_busy_tracks_controlled_value_not_pending_count() {
-        let mut state = TransitionState::default();
-        state.start(true);
-        assert!(state.busy(CheckboxValue::Unchecked, false));
-        assert!(!state.busy(CheckboxValue::Checked, false));
-        assert!(state.busy(CheckboxValue::Checked, true));
-        // A parent adopting the first change permits a concurrent second action.
-        state.start(false);
-        state.finish();
-        assert_eq!(
-            state.value(CheckboxValue::Checked),
-            CheckboxValue::Unchecked
-        );
-        assert!(state.busy(CheckboxValue::Checked, false));
-        state.finish();
-        assert_eq!(
-            state.value(CheckboxValue::Indeterminate),
-            CheckboxValue::Indeterminate
-        );
-        assert!(!state.busy(CheckboxValue::Indeterminate, false));
     }
 }
