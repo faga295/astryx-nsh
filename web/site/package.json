@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun --bun astro check && bun --bun astro build"
+    "build": "bun --bun astro check && bun --bun astro build",
+    "test:browser": "bun --bun vitest run"
   },
   "dependencies": {
     "@astrojs/react": "^6.0.5",
@@ -19,6 +20,9 @@
     "@types/node": "^22",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
-    "typescript": "^5.9.3"
+    "@vitest/browser-playwright": "5.1.2",
+    "playwright": "1.65.1",
+    "typescript": "^5.9.3",
+    "vitest": "5.1.2"
   }
 }

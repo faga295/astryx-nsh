@@ -69,7 +69,7 @@ cargo test --locked -p astryx-nsh
 ./scripts/test-native --target macos
 ```
 
-Runnable examples live in [examples/](examples). Cargo runs the unit tests in [src/](src) and the Rust tests in [tests/](tests), which use NSH's headless driver for component interactions. Native tests in [tests/native/](tests/native) open the corresponding examples in real windows. Browser tests use Python Playwright with Chromium against the running documentation site.
+Runnable examples live in [examples/](examples). Cargo runs the unit tests in [src/](src) and the Rust tests in [tests/](tests), which use NSH's headless driver for component interactions. Native tests in [tests/native/](tests/native) open the corresponding examples in real windows. With the documentation site running, use `cd web/site && bun run test:browser` to run the Chromium tests in Vitest Browser Mode. Install Chromium once with `bunx playwright install chromium` from that directory, or set `CHROMIUM` to an existing executable. Set `SITE_URL` when serving the site somewhere other than `http://127.0.0.1:4173/`.
 
 When adding a component, put its TSX entry in `App.tsx` and its Rust `scene()` in `rust/example.rs`. For a directory named `resize-handle`, the Rust app's `nsh.json` names the generated root `ResizeHandleExample`. Point the component's [documentation entry](web/site/src/catalog) to these two files.
 

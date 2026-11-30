@@ -69,7 +69,7 @@ cargo test --locked -p astryx-nsh
 ./scripts/test-native --target macos
 ```
 
-[examples/](examples) 存放可直接运行的示例。Cargo 运行 [src/](src) 内的单元测试和 [tests/](tests) 中的 Rust 测试，后者通过 NSH 的无窗口驱动验证组件交互。[tests/native/](tests/native) 下的原生测试会打开对应示例的真实窗口。浏览器测试用 Python Playwright 在 Chromium 中验证正在运行的文档站。
+[examples/](examples) 存放可直接运行的示例。Cargo 运行 [src/](src) 内的单元测试和 [tests/](tests) 中的 Rust 测试，后者通过 NSH 的无窗口驱动验证组件交互。[tests/native/](tests/native) 下的原生测试会打开对应示例的真实窗口。启动文档站后，运行 `cd web/site && bun run test:browser`，在 Vitest Browser Mode 中执行 Chromium 测试。首次在该目录执行 `bunx playwright install chromium` 安装浏览器，也可用 `CHROMIUM` 指定已有的可执行文件。站点地址默认为 `http://127.0.0.1:4173/`，可通过 `SITE_URL` 更改。
 
 新增组件时，把 TSX 入口放在 `App.tsx`，Rust 的 `scene()` 放在 `rust/example.rs`。以 `resize-handle` 目录为例，Rust 应用的 `nsh.json` 指定生成的入口 `ResizeHandleExample`。在[组件文档条目](web/site/src/catalog)里填入这两个文件的路径。
 
