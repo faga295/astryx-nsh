@@ -669,6 +669,15 @@ pub struct PreparedMarkdown {
     renderers: BTreeMap<String, PreparedRenderer>,
     heading_links: BTreeMap<String, String>,
 }
+impl From<Document> for PreparedMarkdown {
+    fn from(document: Document) -> Self {
+        Self {
+            document,
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum PreparedRenderer {
     Extension {
@@ -1034,19 +1043,18 @@ fn has_native_math(node: &JsonValue) -> bool {
     }
 }
 
-/// Prepare custom callbacks before handing the resulting document to TextView.
-/// Errors leave the latest valid document intact and are returned to the caller.
-pub async fn prepare_markdown(
+/// Apply extensions to the parsed document and collect their renderer metadata.
+pub(super) async fn apply_markdown_plugins(
     source: SharedString,
     is_final: bool,
     display: SharedString,
-    document: Document,
+    document: &Document,
     plugins: MarkdownPlugins,
     inline_plugins: MarkdownInlinePlugins,
     code_languages: MarkdownCodeLanguages,
     parse: impl Fn(&str) -> Document,
 ) -> Result<PreparedMarkdown, String> {
-    let mut native = serde_json::to_value(&document).map_err(|e| e.to_string())?;
+    let mut native = serde_json::to_value(document).map_err(|e| e.to_string())?;
     if let Some((modified, extensions)) =
         tokenize_syntax(&source, is_final, &display, &plugins).await?
     {
@@ -1791,11 +1799,11 @@ mod tests {
         inline: MarkdownInlinePlugins,
         languages: MarkdownCodeLanguages,
     ) -> PreparedMarkdown {
-        ready(prepare_markdown(
+        ready(apply_markdown_plugins(
             source.to_owned().into(),
             true,
             "block".into(),
-            Parser::new().markdown(source),
+            &Parser::new().markdown(source),
             plugins,
             inline,
             languages,

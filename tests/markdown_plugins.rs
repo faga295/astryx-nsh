@@ -106,3 +106,50 @@ mount(()=>View({children:[
     );
     Ok(())
 }
+
+#[test]
+fn only_the_current_preparation_can_publish_a_document_or_plugin_error() -> Result<(), String> {
+    let source = r#"
+import {mount, signal, View, Text} from 'nsh';
+import {Markdown, Button} from 'astryx-nsh';
+const kind = '@astryxdesign/core/MarkdownPluginEntry';
+mount(() => {
+  const source = signal('Old success'), started = signal(''), errors = signal(0);
+  const pending = [];
+  const definition = Object.freeze({name:'delayed', apiVersion:1, transform(ast, context) {
+    if (context.source === 'Current failure') throw Error('current failure');
+    started.set(context.source);
+    return new Promise((resolve, reject) => {
+      pending.push(() => context.source === 'Old success' ? resolve(ast) : reject(Error('old failure')));
+    });
+  }});
+  const plugin = Object.freeze({name:definition.name, apiVersion:1,
+    [Symbol.for(kind)]:Object.freeze({kind, apiVersion:1, definition})});
+  return View({children:[
+    Markdown({get children(){return source();}, get plugins(){return source() === 'Plain' ? [] : [plugin];},
+      onPluginError:() => errors.update(n => n + 1)}),
+    Text({get children(){return 'Started: ' + started();}}),
+    Text({get children(){return 'Errors: ' + errors();}}),
+    Button({label:'Next plugin', onClick:() => source.set('Old failure')}),
+    Button({label:'Use plain', onClick:() => source.set('Plain')}),
+    Button({label:'Finish old work', onClick:() => pending.splice(0).forEach(finish => finish())}),
+    Button({label:'Fail current input', onClick:() => source.set('Current failure')})
+  ]});
+});
+"#;
+    let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
+    config.ui_sets = vec![astryx_nsh::registry()];
+    let mut app = Headless::start(config).map_err(|error| error.to_string())?;
+    app.wait_for("text:Started: Old success")?;
+    app.press("Next plugin")?;
+    app.wait_for("text:Started: Old failure")?;
+    app.press("Use plain")?;
+    app.wait_for("text:Plain")?;
+    app.press("Finish old work")?;
+    assert!(app.idle(std::time::Duration::from_millis(100))?);
+    assert!(app.screen().shows("Plain"));
+    assert!(app.screen().shows("Errors: 0"));
+    app.press("Fail current input")?;
+    app.wait_for("text:Current failure")?;
+    app.wait_for("text:Errors: 1")
+}
