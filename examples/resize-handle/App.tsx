@@ -3,6 +3,7 @@ import { ResizeHandle } from "astryx-nsh";
 
 function App() {
   const width = signal(120);
+  let widthAtStart = 120;
   const height = signal(64);
   const paneColor = () => colorScheme() === "dark" ? "#ffffff1a" : "#0000000f";
   return (
@@ -13,11 +14,16 @@ function App() {
         </View>
         <ResizeHandle
           label="Sidebar width"
-          size={width()}
-          minSize={80}
-          maxSize={180}
+          resizable={{
+            _isResizableProps: true,
+            _size: width(), _isCollapsed: false,
+            _minSizePx: 80, _maxSizePx: 180, _snaps: [],
+            _collapsedSize: 0, _collapsible: false,
+            _onResizeStart: () => { widthAtStart = width(); },
+            _onResizeMove: (delta) => width.set(Math.max(80, Math.min(180, widthAtStart + delta))),
+            _onResizeEnd: () => {},
+          }}
           hasDivider
-          onResize={({ size }) => width.set(size)}
         />
         <View class="flex-1 justify-center rounded-md px-2" style={{ backgroundColor: paneColor() }}>
           <Text>Workspace</Text>
@@ -29,7 +35,7 @@ function App() {
         </View>
         <ResizeHandle
           label="Console height"
-          axis="vertical"
+          direction="vertical"
           isReversed
           size={height()}
           minSize={40}

@@ -1,4 +1,5 @@
-use crate::theme;
+use super::node_content::NodeContent;
+use crate::{SpacingStep, theme};
 use nsh_core::{element::PropEnum, prelude::*};
 
 /// The direction of the native scroll viewport.
@@ -21,6 +22,14 @@ pub enum ScrollableAreaRole {
     Region,
 }
 
+#[derive(Clone, Copy)]
+struct ContainerPadding {
+    inline_start: Memo<Points>,
+    inline_end: Memo<Points>,
+    block_start: Memo<Points>,
+    block_end: Memo<Points>,
+}
+
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct ScrollableAreaProps {
     /// An accessible name that describes the scrollable content.
@@ -32,27 +41,102 @@ pub struct ScrollableAreaProps {
     #[prop(default)]
     pub role: Prop<ScrollableAreaRole>,
     /// The viewport's width in points, or let the parent layout size it.
-    pub width: Prop<Option<Points>>,
+    pub width: Prop<Option<DefiniteLength>>,
     /// The viewport's height in points, or let the parent layout size it.
-    pub height: Prop<Option<Points>>,
+    pub height: Prop<Option<DefiniteLength>>,
     /// Maximum viewport width in points.
-    pub max_width: Prop<Option<Points>>,
+    pub max_width: Prop<Option<DefiniteLength>>,
     /// Minimum viewport height in points.
-    pub min_height: Prop<Option<Points>>,
-    /// Inset on each edge of the scrolling content, in points.
+    pub min_height: Prop<Option<DefiniteLength>>,
+    /// Content inset on the Astryx spacing scale (one step is four points).
     #[prop(default)]
-    pub padding: Prop<Points>,
+    pub padding: Prop<SpacingStep>,
+    /// Inline-axis padding overrides padding.
+    pub padding_inline: Prop<Option<SpacingStep>>,
+    /// Block-axis padding overrides padding.
+    pub padding_block: Prop<Option<SpacingStep>>,
+    /// Inline-start padding, taking precedence over axis and all padding.
+    pub padding_inline_start: Prop<Option<SpacingStep>>,
+    /// Inline-end padding, taking precedence over axis and all padding.
+    pub padding_inline_end: Prop<Option<SpacingStep>>,
+    /// Block-start padding, taking precedence over axis and all padding.
+    pub padding_block_start: Prop<Option<SpacingStep>>,
+    /// Block-end padding, taking precedence over axis and all padding.
+    pub padding_block_end: Prop<Option<SpacingStep>>,
+    /// Escape the nearest Astryx container's padding, including block edges
+    /// only when this viewport is the first or last child.
+    #[prop(default)]
+    pub is_full_bleed: Prop<bool>,
     /// Content laid out inside the viewport.
-    pub children: Prop<Children>,
+    pub children: Prop<Option<NodeContent>>,
 }
 
 /// A named native viewport that takes keyboard focus when its content overflows.
 #[component]
-pub fn ScrollableArea(props: ScrollableAreaProps) -> impl IntoElement {
-    dynamic(move || viewport(&props, props.axis.get()))
+pub fn ScrollableArea(props: ScrollableAreaProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let inherited = use_context::<ContainerPadding>();
+    let padding = ContainerPadding {
+        inline_start: computed(move || {
+            props
+                .padding_inline_start
+                .get()
+                .or_else(|| props.padding_inline.get())
+                .unwrap_or_else(|| props.padding.get())
+                .points()
+        }),
+        inline_end: computed(move || {
+            props
+                .padding_inline_end
+                .get()
+                .or_else(|| props.padding_inline.get())
+                .unwrap_or_else(|| props.padding.get())
+                .points()
+        }),
+        block_start: computed(move || {
+            props
+                .padding_block_start
+                .get()
+                .or_else(|| props.padding_block.get())
+                .unwrap_or_else(|| props.padding.get())
+                .points()
+        }),
+        block_end: computed(move || {
+            props
+                .padding_block_end
+                .get()
+                .or_else(|| props.padding_block.get())
+                .unwrap_or_else(|| props.padding.get())
+                .points()
+        }),
+    };
+    provide_context(padding);
+    super::list::provide_list_padding(
+        move || {
+            props
+                .padding_inline_start
+                .get()
+                .or_else(|| props.padding_inline.get())
+                .unwrap_or_else(|| props.padding.get())
+                .points()
+        },
+        move || {
+            props
+                .padding_inline_end
+                .get()
+                .or_else(|| props.padding_inline.get())
+                .unwrap_or_else(|| props.padding.get())
+                .points()
+        },
+    );
+    dynamic(move || viewport(&props, props.axis.get(), inherited, cx.__host()))
 }
 
-fn viewport(props: &ScrollableAreaProps, axis: ScrollableAreaAxis) -> Scroll {
+fn viewport(
+    props: &ScrollableAreaProps,
+    axis: ScrollableAreaAxis,
+    inherited: Option<ContainerPadding>,
+    host: nsh_core::NodeId,
+) -> Scroll {
     let ScrollableAreaProps {
         label,
         role,
@@ -61,16 +145,74 @@ fn viewport(props: &ScrollableAreaProps, axis: ScrollableAreaAxis) -> Scroll {
         max_width,
         min_height,
         padding,
+        padding_inline,
+        padding_block,
+        padding_inline_start,
+        padding_inline_end,
+        padding_block_start,
+        padding_block_end,
+        is_full_bleed,
         children,
         ..
     } = *props;
     overflow_viewport(
         axis,
         view()
-            .p(move || Length::from(padding.get()))
-            .child(children),
+            .ps(move || {
+                padding_inline_start
+                    .get()
+                    .or_else(|| padding_inline.get())
+                    .unwrap_or_else(|| padding.get())
+                    .points()
+            })
+            .pe(move || {
+                padding_inline_end
+                    .get()
+                    .or_else(|| padding_inline.get())
+                    .unwrap_or_else(|| padding.get())
+                    .points()
+            })
+            .pt(move || {
+                padding_block_start
+                    .get()
+                    .or_else(|| padding_block.get())
+                    .unwrap_or_else(|| padding.get())
+                    .points()
+            })
+            .pb(move || {
+                padding_block_end
+                    .get()
+                    .or_else(|| padding_block.get())
+                    .unwrap_or_else(|| padding.get())
+                    .points()
+            })
+            .child(dynamic(move || {
+                children
+                    .get()
+                    .map(|content| content.render(host, "children"))
+            })),
     )
     .min_w(px(0.))
+    .ms(move || {
+        inherited
+            .filter(|_| is_full_bleed.get())
+            .map_or(px(0.), |padding| -padding.inline_start.get())
+    })
+    .me(move || {
+        inherited
+            .filter(|_| is_full_bleed.get())
+            .map_or(px(0.), |padding| -padding.inline_end.get())
+    })
+    .app_class(move || {
+        inherited.filter(|_| is_full_bleed.get()).map(|padding| {
+            format!(
+                "first:-mt-[{}px] last:-mb-[{}px]",
+                padding.block_start.get().0,
+                padding.block_end.get().0
+            )
+            .into()
+        })
+    })
     .style_with(move |mut style| {
         if let Some(width) = width.get() {
             style = style.w(width);
@@ -80,8 +222,10 @@ fn viewport(props: &ScrollableAreaProps, axis: ScrollableAreaAxis) -> Scroll {
         }
         if let Some(max_width) = max_width.get() {
             style = style.max_w(max_width);
+        } else if !is_full_bleed.get() {
+            style = style.max_w(relative(1.));
         }
-        style.min_h(min_height.get().unwrap_or(px(0.)))
+        style.min_h(min_height.get().unwrap_or_else(|| px(0.).into()))
     })
     .role(move || match role.get() {
         ScrollableAreaRole::Group => AccessibilityRole::Group,
@@ -130,4 +274,18 @@ pub(crate) fn overflow_viewport(axis: ScrollableAreaAxis, content: View) -> Scro
                 .flex_shrink_0()
                 .on_layout(move |bounds: &Bounds<Points>| content_size.set(axis_size(bounds))),
         )
+}
+
+impl ScrollableAreaElement {
+    /// Append native content inside the viewport.
+    pub fn child(mut self, content: impl IntoElement) -> Self {
+        let previous = self.0.__props_mut().children;
+        let content = NodeContent::element(content);
+        self.children(move || {
+            Some(match previous.get() {
+                Some(previous) => NodeContent::List(vec![previous, content.clone()]),
+                None => content.clone(),
+            })
+        })
+    }
 }

@@ -31,7 +31,7 @@ pub fn scene() -> impl IntoElement {
                 .child(pane(text("Editor")).flex_1())
                 .child(
                     resize_handle("Console height")
-                        .axis(Axis::Vertical)
+                        .direction(Axis::Vertical)
                         .is_reversed(true)
                         .size(height)
                         .min_size(40.)

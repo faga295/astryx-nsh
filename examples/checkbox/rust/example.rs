@@ -80,7 +80,7 @@ pub fn scene() -> impl IntoElement {
             checkbox_input("Save preference")
                 .html_name(Some("preference".into()))
                 .width(Some(relative(1.)))
-                .label_icon(text("✓"))
+                .label_icon(astryx_nsh::NodeContent::from("check"))
                 .value(move || saved.get())
                 .description(Some(
                     "The optimistic value is shown until saving finishes.".into(),

@@ -56,17 +56,17 @@ with sync_playwright() as pw:
 
     details = stage.get_by_role("button", name="Details")
     details_panel = stage.get_by_role("dialog", name="View details")
+    trigger_bounds = details.bounding_box()
     details.click()
     expect(details_panel).to_be_visible()
-    trigger_bounds = details.bounding_box()
     panel_bounds = details_panel.bounding_box()
     assert abs(panel_bounds["y"] + panel_bounds["height"] + 6 - trigger_bounds["y"]) < 2
     assert abs(panel_bounds["x"] + panel_bounds["width"] - trigger_bounds["x"] - trigger_bounds["width"]) < 2
-    details.click()
+    page.keyboard.press("Escape")
     expect(details_panel).to_have_count(0)
     page.get_by_role("link", name="中文", exact=True).click()
     expect(page).to_have_url(urljoin(site_url, "popover/"))
-    expect(page.locator("#article")).to_contain_text("Filters 通过 open 和 onOpenChange")
+    expect(page.locator("#article")).to_contain_text("Filters 通过 isOpen 和 onOpenChange")
     expect(page.locator("#article")).to_contain_text("PopoverProps")
     print("Popover: anchor and edge flip, keyboard, outside click, focus, ARIA and bilingual docs passed")
 

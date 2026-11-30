@@ -1,6 +1,7 @@
 use astryx_nsh::{
-    DropdownMenuEvent, DropdownMenuItemVariant, button, dropdown_menu, dropdown_menu_divider,
-    dropdown_menu_item, dropdown_menu_sub_menu,
+    ButtonClickHandler, DropdownMenuButtonProps, DropdownMenuItemVariant, DropdownMenuOption,
+    DropdownMenuTriggerProps, NodeContent, button, dropdown_menu, dropdown_menu_checkbox_item,
+    dropdown_menu_divider, dropdown_menu_item, dropdown_menu_sub_menu,
 };
 use nsh_core::prelude::*;
 
@@ -24,43 +25,44 @@ pub fn scene() -> impl IntoElement {
                 .child(button("Back").on_click(move || select("Back")))
                 .child(
                     dropdown_menu()
-                        .label("Project actions")
-                        .open(move || Some(open.get()))
-                        .on_open_change(move |event: &DropdownMenuEvent| {
-                            let DropdownMenuEvent::OpenChange(next, _) = event;
-                            open.set(*next);
+                        .button(DropdownMenuButtonProps {
+                            label: "Project actions".into(),
+                            ..Default::default()
                         })
+                        .is_menu_open(move || Some(open.get()))
+                        .on_open_change(move |next: &bool| open.set(*next))
                         .child(
                             dropdown_menu_item()
-                                .label("Rename")
-                                .on_select(move || select("Rename")),
+                                .label(NodeContent::from("Rename"))
+                                .on_click(move || select("Rename")),
                         )
                         .child(
                             dropdown_menu_item()
-                                .label("Duplicate")
-                                .disabled(true)
-                                .on_select(move || select("Duplicate")),
+                                .label(NodeContent::from("Duplicate"))
+                                .is_disabled(true)
+                                .on_click(move || select("Duplicate")),
                         )
                         .child(
-                            dropdown_menu_sub_menu().label("Share").child(
-                                dropdown_menu_item()
-                                    .label("Copy link")
-                                    .on_select(move || select("Copy link")),
-                            ),
+                            dropdown_menu_sub_menu()
+                                .label(NodeContent::from("Share"))
+                                .child(
+                                    dropdown_menu_item()
+                                        .label(NodeContent::from("Copy link"))
+                                        .on_click(move || select("Copy link")),
+                                ),
                         )
                         .child(dropdown_menu_divider())
                         .child(
-                            dropdown_menu_item()
-                                .label("Show archived")
-                                .checked(move || Some(show_archived.get()))
-                                .close_on_select(false)
-                                .on_select(move || show_archived.update(|value| *value = !*value)),
+                            dropdown_menu_checkbox_item()
+                                .label(NodeContent::from("Show archived"))
+                                .value(show_archived)
+                                .on_change(move |next: &bool| show_archived.set(*next)),
                         )
                         .child(
                             dropdown_menu_item()
-                                .label("Archive")
+                                .label(NodeContent::from("Archive"))
                                 .variant(DropdownMenuItemVariant::Destructive)
-                                .on_select(move || select("Archive")),
+                                .on_click(move || select("Archive")),
                         ),
                 )
                 .child(button("Refresh").on_click(move || select("Refresh"))),
@@ -78,13 +80,22 @@ pub fn scene() -> impl IntoElement {
         .child(
             view().w(relative(1.0)).flex_row().justify_end().child(
                 dropdown_menu()
-                    .align(Align::End)
-                    .label("More actions")
-                    .child(
-                        dropdown_menu_item()
-                            .label("Export")
-                            .on_select(move || select("Export")),
-                    ),
+                    .alignment(Align::End)
+                    .render_trigger(|props: &DropdownMenuTriggerProps| {
+                        let on_click = props.on_click.clone();
+                        let control = element_ref();
+                        props.trigger_ref.attach(control);
+                        button("More actions")
+                            .element_ref(&control)
+                            .on_click(move || on_click.call())
+                    })
+                    .items(vec![DropdownMenuOption {
+                        id: Some("export".into()),
+                        label: NodeContent::new(|| text("Export")),
+                        icon: Some(NodeContent::new(|| text("↓"))),
+                        on_click: Some(ButtonClickHandler::new(move |_| select("Export"))),
+                        ..Default::default()
+                    }]),
             ),
         )
 }

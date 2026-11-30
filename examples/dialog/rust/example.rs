@@ -1,4 +1,6 @@
-use astryx_nsh::{ButtonVariant, CheckboxChangeHandler, button, checkbox_input, dialog};
+use astryx_nsh::{
+    ButtonVariant, CheckboxChangeHandler, button, checkbox_input, dialog, dialog_header,
+};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
@@ -22,9 +24,10 @@ pub fn scene() -> impl IntoElement {
 }
 
 fn preferences(open: Signal<bool>, draft: Signal<bool>, saved: Signal<bool>) -> impl IntoElement {
-    dialog("Preferences")
-        .open(move || open.get())
-        .on_dismiss(move || open.set(false))
+    dialog("")
+        .is_open(move || Some(open.get()))
+        .on_open_change(move |next: &bool| open.set(*next))
+        .child(dialog_header().title(astryx_nsh::NodeContent::element(text("Preferences"))))
         .child(
             checkbox_input("Notifications")
                 .value(move || draft.get())

@@ -1,6 +1,4 @@
-use astryx_nsh::{
-    ButtonVariant, CheckboxChangeHandler, PopoverEvent, button, checkbox_input, popover,
-};
+use astryx_nsh::{ButtonVariant, CheckboxChangeHandler, button, checkbox_input, popover};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
@@ -19,25 +17,26 @@ pub fn scene() -> impl IntoElement {
                 .child(
                     popover()
                         .label("Project filters")
-                        .trigger(button("Filters"))
-                        .open(move || Some(open.get()))
-                        .on_open_change(move |event: &PopoverEvent| {
-                            if let PopoverEvent::OpenChange(next, _) = event {
-                                open.set(*next);
-                            }
-                        })
-                        .child(
-                            checkbox_input("Include archived")
-                                .value(move || include_archived.get())
-                                .on_change(Some(CheckboxChangeHandler::new(move |checked, _| {
-                                    include_archived.set(checked)
-                                }))),
-                        )
-                        .child(
-                            button("Done")
-                                .variant(ButtonVariant::Primary)
-                                .on_click(move || open.set(false)),
-                        ),
+                        .is_modal(false)
+                        .child(button("Filters"))
+                        .is_open(move || Some(open.get()))
+                        .on_open_change(move |next: &bool| open.set(*next))
+                        .content(astryx_nsh::NodeContent::element(
+                            view()
+                                .gap(px(8.))
+                                .child(
+                                    checkbox_input("Include archived")
+                                        .value(move || include_archived.get())
+                                        .on_change(Some(CheckboxChangeHandler::new(
+                                            move |checked, _| include_archived.set(checked),
+                                        ))),
+                                )
+                                .child(
+                                    button("Done")
+                                        .variant(ButtonVariant::Primary)
+                                        .on_click(move || open.set(false)),
+                                ),
+                        )),
                 )
                 .child(button("Refresh").on_click(move || refreshed.update(|count| *count += 1))),
         )
@@ -54,9 +53,11 @@ pub fn scene() -> impl IntoElement {
             view().w(relative(1.0)).flex_row().justify_end().child(
                 popover()
                     .label("View details")
-                    .align(Align::End)
-                    .trigger(button("Details"))
-                    .child(text("Projects are listed by last activity.")),
+                    .alignment(Align::End)
+                    .child(button("Details"))
+                    .content(astryx_nsh::NodeContent::element(text(
+                        "Projects are listed by last activity.",
+                    ))),
             ),
         )
 }

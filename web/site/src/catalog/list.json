@@ -6,12 +6,26 @@
   "tsxExample": "examples/list/App.tsx",
   "copy": {
     "en": {
-      "description": "Group related rows under an optional heading. Choose a density, dividers, and bullet or number markers. ListItem supports a description and leading and trailing content. Set interactive for a button row, or href for a link row. Handle onPress for app routes and update selected to mark the current row.",
-      "keyboard": "Tab and Shift+Tab move between enabled actions. Enter and Space activate the focused row. Static rows and disabled actions are skipped. Give each action a distinct label and use decorative content in its slots."
+      "description": "Group related rows under an optional heading. Choose a density, dividers, and bullet or number markers. ListItem accepts text or rich nodes for its label, description and leading or trailing content. onClick(event) makes a row interactive. Call event.preventDefault() synchronously to cancel href navigation. Control its state with isDisabled and isSelected.",
+      "keyboard": "Tab and Shift+Tab move between enabled actions. Enter and Space activate the focused row. Static rows and disabled actions are skipped. Give each action a distinct label and use decorative content in its slots.",
+      "notes": [
+        "align accepts center, start and first-line. edge accepts padded, flush, outset and bleed. Outset and bleed use the nearest participating Dialog or explicitly padded ScrollableArea; without one they fall back to padded. edge wins over the deprecated edgeCompensation=\"inline\" alias.",
+        "The older interactive, disabled, selected and onPress names remain compatible. Explicit isDisabled and isSelected values take precedence over their aliases, including false. Native disabled controls are removed from Tab order by NSH.",
+        "String labels and descriptions use automatic single-line truncation with the full-text hint. Rich nodes control their own wrapping and retain their event handlers and state.",
+        "Use createSwipe({leading, trailing}) with itemKey to reveal actions. onActivate receives {id, itemKey}; reveal is the default, while commit activates a single action after a confirming drag. Leading and trailing follow the reading direction. Link and disabled rows do not activate swipe actions. An explicit swipe definition takes precedence over the deprecated swipeActions/swipeBehavior props.",
+        "DOM link target/rel and interactiveRef delegation require bridges NSH does not expose. Full animatedLayout and reorderable contracts also need retained copies of arbitrary child subtrees for exit and drag presentation."
+      ]
     },
     "zh": {
-      "description": "把相关条目放在同一个列表中，可加标题、调整密度、显示分隔线，以及添加圆点或数字标记。ListItem 支持描述和首尾插槽。设置 interactive 可创建按钮行，设置 href 可创建链接行。用 onPress 处理应用内跳转，用 selected 标记当前条目。",
-      "keyboard": "用 Tab 和 Shift+Tab 在可用操作间移动，按回车或空格激活当前焦点所在的行。焦点会跳过静态行和禁用操作。为每个操作提供可区分的标签，操作行的插槽用于装饰内容。"
+      "description": "把相关条目放在同一个列表中，可加标题、调整密度、显示分隔线，以及添加圆点或数字标记。ListItem 的标签、描述和首尾内容支持文字或富节点。提供 onClick(event) 会启用交互。在回调内同步调用 event.preventDefault() 可取消 href 导航。用 isDisabled 和 isSelected 控制状态。",
+      "keyboard": "用 Tab 和 Shift+Tab 在可用操作间移动，按回车或空格激活当前焦点所在的行。焦点会跳过静态行和禁用操作。为每个操作提供可区分的标签，操作行的插槽用于装饰内容。",
+      "notes": [
+        "align 支持 center、start、first-line。edge 支持 padded、flush、outset、bleed。outset 和 bleed 使用最近的 Dialog 或显式设置内边距的 ScrollableArea；没有参与容器时回退为 padded。显式 edge 优先于旧别名 edgeCompensation=\"inline\"。",
+        "旧 interactive、disabled、selected 和 onPress 仍可使用。isDisabled 和 isSelected 的显式值优先于旧别名，false 也会覆盖。NSH 会从 Tab 顺序中排除原生禁用控件。",
+        "字符串标签和描述自动单行截断，并提供完整文本提示。富节点自行控制换行，保留其事件处理和状态。",
+        "通过 createSwipe({leading, trailing}) 和 itemKey 定义滑动操作。onActivate 接收 {id, itemKey}；默认 reveal 展开操作，commit 在达到确认距离后触发单个操作。leading 和 trailing 遵循阅读方向。链接行和禁用行不启用滑动操作。显式 swipe 优先于旧 swipeActions/swipeBehavior。",
+        "DOM 链接 target/rel 和 interactiveRef 委托需要 NSH 尚未提供的桥接。完整 animatedLayout 和 reorderable 约定还需要保留任意子树副本，用于退出和拖动显示。"
+      ]
     }
   }
 }

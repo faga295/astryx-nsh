@@ -8,7 +8,7 @@ use nsh_core::{
     platform::{Idiom, Os},
     prelude::*,
 };
-use nsh_engine::EngineConfig;
+use nsh_engine::{Bundle, EngineConfig};
 use nsh_testing::{Headless, windowed_root};
 use std::task::{Poll, Waker};
 
@@ -324,4 +324,58 @@ fn declarations_and_value_codec_preserve_upstream_contract() {
         CheckboxValue::Indeterminate
     );
     assert!(from_json::<CheckboxValue>(&nsh_core::JsonValue::String("true".into())).is_err());
+}
+
+#[test]
+fn semantic_label_icons_render_svg_without_replacing_custom_nodes() -> Result<(), String> {
+    let source = r#"
+import {mount, signal, Text, View} from 'nsh';
+import {Button, CheckboxInput} from 'astryx-nsh';
+mount(() => {
+  const icon = signal('search'), count = signal(0);
+  const custom = Text({get children() { return `Custom icon:${count()}`; }});
+  return View({children: [
+    CheckboxInput({label: 'Semantic icon', value: false, get labelIcon() { return icon(); }}),
+    CheckboxInput({label: 'Unknown icon', value: false, labelIcon: 'missing:icon'}),
+    CheckboxInput({label: 'Custom icon field', value: false, labelIcon: custom}),
+    Button({label: 'Update custom icon', onClick: () => count.update(n => n + 1)}),
+    Button({label: 'Remove semantic icon', onClick: () => icon.set('missing:icon')})
+  ]});
+});
+"#;
+    let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
+    config.ui_sets = vec![astryx_nsh::registry()];
+    config.environment.os = Os::Android;
+    config.environment.idiom = Idiom::Phone;
+    let mut app = Headless::start(config).map_err(|error| error.to_string())?;
+    app.wait_for("text:Custom icon:0")?;
+    assert!(!app.screen().shows("search"));
+    assert!(!app.screen().shows("missing:icon"));
+    let canvases: Vec<_> = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .filter(|node| node.kind == nsh_core::ViewKind::Canvas)
+        .collect();
+    assert_eq!(
+        canvases.len(),
+        1,
+        "only the recognized semantic name paints an SVG"
+    );
+    assert_eq!(canvases[0].bounds.size.width, px(16.));
+    assert_eq!(canvases[0].bounds.size.height, px(16.));
+    app.press("Update custom icon")?;
+    app.wait_for("text:Custom icon:1")?;
+    app.press("Remove semantic icon")?;
+    assert!(!app.screen().shows("missing:icon"));
+    assert_eq!(
+        app.screen()
+            .layout_nodes()
+            .into_iter()
+            .filter(|node| node.kind == nsh_core::ViewKind::Canvas)
+            .count(),
+        0
+    );
+    assert!(app.screen().shows("Custom icon:1"));
+    Ok(())
 }

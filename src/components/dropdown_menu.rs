@@ -1,16 +1,77 @@
-use crate::{button, theme};
-use nsh_base::{MenuEvent, OpenChangeReason, menu, menu_item, menu_separator, submenu};
+use super::{
+    callback::{CallbackProp, SyncCallbackProp},
+    menu_surface::{
+        MenuRow, MenuSurfaceContext, MenuSurfaceOptions, menu_row_visibility, render_menu_surface,
+    },
+    node_content::NodeContent,
+    popover::LayerPlacement,
+};
+use crate::{ButtonClickEvent, ButtonElevation, ButtonSize, ButtonVariant, button, theme};
+use nsh_base::OpenChangeReason;
+use nsh_core::element::{
+    Instance, JsHost, JsIn, JsOwned, JsValue, PropError, Ret, Settles, TsTypes,
+};
+use nsh_core::{Checked, NodeId};
 use nsh_core::{
-    element::{KeyOptions, Style, StyleRefinement},
+    element::{Renderer, Style, StyleRefinement, layout_rtl},
     keymap::When,
     prelude::*,
 };
+use std::{fmt, rc::Rc};
+
+fn menu_children(content: Prop<NodeContent>, host: NodeId, key: &'static str) -> AnyElement {
+    dynamic(move || content.get().render(host, key))
+}
+
+macro_rules! native_menu_children {
+    ($($element:ty),+ $(,)?) => {
+        $(impl $element {
+            /// Append native content while preserving existing and reactive children.
+            pub fn child(mut self, content: impl IntoElement) -> Self {
+                let previous = self.__element().__props_mut().children;
+                let content = NodeContent::element(content);
+                self.children(move || NodeContent::List(vec![previous.get(), content.clone()]))
+            }
+        })+
+    };
+}
+
+native_menu_children!(
+    DropdownMenuElement,
+    DropdownMenuSubMenuElement,
+    DropdownMenuGroupElement,
+    DropdownMenuRadioGroupElement,
+);
 
 /// Props for an action menu opened by a button.
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct DropdownMenuProps {
     /// Visible and accessible label of the button that opens the menu.
+    #[prop(default)]
     pub label: Prop<SharedString>,
+    /// Upstream standard trigger configuration.
+    pub button: Prop<Option<DropdownMenuButtonProps>>,
+    /// Custom control; NSH attaches menu interaction to its rendered wrapper.
+    pub render_trigger: Prop<Option<Renderer<DropdownMenuTriggerProps>>>,
+    /// Controlled menu visibility; takes precedence over the open alias.
+    pub is_menu_open: Prop<Option<bool>>,
+    /// Requested surface; defaults to an anchored popover.
+    pub presentation: Prop<Option<DropdownMenuPresentation>>,
+    /// Minimum popup width; content may grow within the viewport.
+    pub menu_width: Prop<Option<DefiniteLength>>,
+    /// Maximum popup height in points; defaults to 300.
+    pub menu_max_height: Prop<Option<Points>>,
+    /// Show the default trigger caret unless endContent replaces it.
+    #[prop(default = true)]
+    pub has_chevron: Prop<bool>,
+    /// Alignment along the selected placement axis; defaults to start.
+    pub alignment: Prop<Option<Align>>,
+    /// Content above the action rows.
+    pub header: Prop<Option<NodeContent>>,
+    /// Content below the action rows.
+    pub footer: Prop<Option<NodeContent>>,
+    /// Data-driven menu entries; label, description and decorative fields accept UI content.
+    pub items: Prop<Option<Vec<DropdownMenuOption>>>,
     /// Prevent the trigger from opening the menu.
     #[prop(default)]
     pub disabled: Prop<bool>,
@@ -21,13 +82,13 @@ pub struct DropdownMenuProps {
     pub default_open: Prop<bool>,
     /// Preferred side of the trigger. The popup can flip to fit.
     #[prop(default)]
-    pub placement: Prop<Placement>,
+    pub placement: Prop<LayerPlacement>,
     /// Alignment along the trigger.
     #[prop(default = Align::Start)]
     pub align: Prop<Align>,
     /// Menu rows, dividers, and submenus.
-    #[prop(lazy)]
-    pub children: Prop<Children>,
+    #[prop(default)]
+    pub children: Prop<NodeContent>,
 }
 
 /// Visibility requests from the trigger, menu or keyboard.
@@ -35,75 +96,357 @@ pub struct DropdownMenuProps {
 pub enum DropdownMenuEvent {
     /// Set `open` to accept a request when visibility is controlled.
     /// Leaving with Tab reports the `focus` reason.
-    #[args(open, reason)]
-    OpenChange(bool, OpenChangeReason),
+    #[args(event)]
+    OpenChange(bool),
+    /// The trigger requested opening or closing.
+    Click,
+    /// A data-driven action callback rejected.
+    #[args(event)]
+    ActionError(SharedString),
 }
 
-/// An Astryx Neutral action menu using NSH's native menu interaction.
+/// An action menu with explicit popover, sheet and adaptive presentation.
 #[component]
 pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> impl IntoElement {
     let own_open = signal(props.default_open.get_untracked());
-    let open = move || props.open.get().unwrap_or_else(|| own_open.get());
+    let controlled = move || props.is_menu_open.get().or_else(|| props.open.get());
+    let open = computed(move || controlled().unwrap_or_else(|| own_open.get()));
     let request = move |next, reason| {
-        if props.open.get_untracked().is_none() {
+        if untracked(controlled).is_none() {
             own_open.set(next);
         }
-        cx.emit(DropdownMenuEvent::OpenChange(next, reason));
+        cx.emit(DropdownMenuEvent::OpenChange(next));
+        if reason == OpenChangeReason::TriggerPress {
+            cx.emit(DropdownMenuEvent::Click);
+        }
     };
-
-    let root = element_ref();
-    let focused = signal(false);
-    root.on_focus_in(move || focused.set(true));
-    root.on_focus_out(move || focused.set(false));
+    let trigger_width = signal(px(0.));
+    let trigger_name = signal(None::<SharedString>);
+    let anchor = element_ref();
+    let trigger_ref = DropdownMenuTriggerRef::new();
+    let context =
+        MenuSurfaceContext::new(open, Rc::new(move |reason| request(false, reason)), None);
+    provide_context(context.clone());
+    let compact_now = || !is_desktop() && (window().width.0 < 768. || window().height.0 < 500.);
+    let compact_at_open = signal(None::<bool>);
+    let compact_touch = computed(move || compact_at_open.get().unwrap_or_else(compact_now));
+    provide_context(MenuOpening { compact_touch });
+    let requested_sheet = move || match props.presentation.get().unwrap_or_default() {
+        DropdownMenuPresentation::Popover => false,
+        DropdownMenuPresentation::BottomSheet => true,
+        DropdownMenuPresentation::Adaptive => compact_now(),
+    };
+    let held_sheet = signal(None::<bool>);
     effect(move || {
-        if open() && focused.get() {
-            for key in ["tab", "shift+tab"] {
-                // Let the host continue its normal focus traversal after closing.
+        if open.get() {
+            if held_sheet.get_untracked().is_none() {
+                held_sheet.set(Some(requested_sheet()));
+                compact_at_open.set(Some(compact_now()));
+            }
+        } else {
+            held_sheet.set(None);
+            compact_at_open.set(None);
+        }
+    });
+    let panel = context.panel();
+    let key_context = context.clone();
+    let trigger_focused = signal(false);
+    anchor.on_focus_in(move || trigger_focused.set(true));
+    anchor.on_focus_out(move || trigger_focused.set(false));
+    effect(move || {
+        if trigger_focused.get() && !open.get() {
+            for (key, last) in [("down", false), ("up", true)] {
+                let menu = key_context.clone();
                 on_key_with(
                     key,
                     KeyOptions {
-                        when: When::Always,
-                        pass_through: true,
-                        ..KeyOptions::default()
+                        when: When::NotEditing,
+                        ..Default::default()
                     },
-                    move |_| request(false, OpenChangeReason::Focus),
+                    move |_| {
+                        request(true, OpenChangeReason::TriggerPress);
+                        if last {
+                            menu.focus_last();
+                        } else {
+                            menu.focus_first();
+                        }
+                    },
                 );
             }
         }
     });
-
-    view().element_ref(&root).child(
-        menu()
-            .trigger(
-                button(props.label)
-                    .is_disabled(props.disabled)
-                    .end_content(text("⌄")),
-            )
-            .open(move || Some(open()))
-            .placement(props.placement)
-            .align(props.align)
-            .offset(px(6.0))
-            .margin(px(8.0))
-            .popup_style(|style| {
-                style
-                    .min_w(px(168.0))
-                    .max_w(relative(1.0))
-                    .p(px(4.0))
-                    .rounded(px(12.0))
-                    .border(px(1.0))
-                    .border_color(theme::border)
-                    .bg(theme::surface)
-                    .text_color(theme::foreground)
-                    .shadow_lg()
+    provide_context(MenuTriggerAccessibilityContext { panel });
+    let focus_inside = stored(false);
+    panel.on_focus_in(move || {
+        focus_inside.replace(true);
+    });
+    panel.on_focus_out(move || {
+        focus_inside.replace(false);
+    });
+    let previous = stored(false);
+    let focus_context = context.clone();
+    let restore_ref = trigger_ref.clone();
+    effect(move || {
+        let shown = open.get();
+        if previous.replace(shown) && !shown && (focus_inside.get() || focus_context.owns_focus()) {
+            if props.render_trigger.get_untracked().is_some() {
+                restore_ref.restore(panel);
+            } else {
+                anchor.focus_back(panel);
+            }
+        }
+    });
+    let trigger_context = context.clone();
+    let trigger = dynamic(move || {
+        if let Some(render) = props.render_trigger.get() {
+            let click_context = trigger_context.clone();
+            let next = !open.get();
+            return render
+                .render(
+                    "trigger",
+                    DropdownMenuTriggerProps {
+                        id: format!("{}-trigger", trigger_context.panel_id()).into(),
+                        aria_controls: trigger_context.panel_id(),
+                        trigger_ref: trigger_ref.clone(),
+                        is_menu_open: open.get(),
+                        aria_expanded: open.get(),
+                        aria_haspopup: if props.header.get().is_some()
+                            || props.footer.get().is_some()
+                        {
+                            "dialog"
+                        } else {
+                            "menu"
+                        }
+                        .into(),
+                        on_click: DropdownMenuTriggerAction::new(move |event| {
+                            if untracked(|| open.try_get()).is_some_and(|shown| shown != next) {
+                                request(next, OpenChangeReason::TriggerPress);
+                                if next {
+                                    if event.is_some_and(|event| event.detail == Some(0.)) {
+                                        click_context.focus_first();
+                                    } else {
+                                        click_context.focus_menu();
+                                    }
+                                }
+                            }
+                        }),
+                    },
+                )
+                .element_ref(&anchor)
+                .on_layout(move |bounds: &Bounds<Points>| {
+                    trigger_width.set(bounds.size.width);
+                    spawn(async move {
+                        trigger_name.set(Some(anchor.text_content().await.into()));
+                    });
+                })
+                .into_element();
+        }
+        let config = props
+            .button
+            .get()
+            .unwrap_or_else(|| DropdownMenuButtonProps {
+                label: if props.label.get().is_empty() {
+                    if locale().language() == "zh" {
+                        "菜单".into()
+                    } else {
+                        "Menu".into()
+                    }
+                } else {
+                    props.label.get()
+                },
+                ..Default::default()
+            });
+        let has_chevron =
+            props.has_chevron.get() && !config.is_icon_only && config.end_content.is_none();
+        let click_context = trigger_context.clone();
+        button(config.label)
+            .element_ref(&anchor)
+            .on_layout(move |bounds: &Bounds<Points>| {
+                trigger_width.set(bounds.size.width);
+                spawn(async move {
+                    trigger_name.set(Some(anchor.text_content().await.into()));
+                });
             })
-            .backdrop_style(|style| style.bg(AdaptiveColor::rgb(0, 0).opacity(0.45)))
-            .on_open_change(move |event: &MenuEvent| {
-                if let MenuEvent::OpenChange(next, reason) = event {
-                    request(*next, *reason);
+            .on_click_event(move |event| {
+                let next = !open.get_untracked();
+                request(next, OpenChangeReason::TriggerPress);
+                if next {
+                    if event.press().clicks == 0 {
+                        click_context.focus_first();
+                    } else {
+                        click_context.focus_menu();
+                    }
                 }
             })
-            .child(props.children),
+            .is_disabled(move || {
+                props
+                    .button
+                    .get()
+                    .map(|button| button.is_disabled)
+                    .unwrap_or_else(|| props.disabled.get())
+            })
+            .variant(config.variant)
+            .size(config.size)
+            .elevation(config.elevation)
+            .is_loading(config.is_loading)
+            .is_interruptible(config.is_interruptible)
+            .click_action(config.click_action)
+            .is_icon_only(config.is_icon_only)
+            .width(config.width)
+            .tooltip(config.tooltip)
+            .href(config.href)
+            .when_some(config.icon, |button, icon| {
+                button.icon(NodeContent::new(move || {
+                    icon.render(cx.__host(), "button:icon")
+                }))
+            })
+            .when_some(config.children, |button, children| {
+                button.children(NodeContent::new(move || {
+                    children.render(cx.__host(), "button:children")
+                }))
+            })
+            .when_some(config.end_content, |button, content| {
+                button.end_content(NodeContent::new(move || {
+                    content.render(cx.__host(), "button:end")
+                }))
+            })
+            .when(has_chevron, |button| {
+                button.end_content(NodeContent::from("⌄"))
+            })
+            .into_element()
+    });
+    view()
+        .child(menu_trigger_accessibility().is_open(open).children(trigger))
+        .child(when(
+            move || open.get(),
+            move || {
+                let context = context.clone();
+                dynamic(move || {
+                    let sheet = held_sheet.get().unwrap_or_else(requested_sheet);
+                    render_menu_surface(
+                        context.clone(),
+                        MenuSurfaceOptions {
+                            anchor,
+                            parent_panel: None,
+                            sheet,
+                            drill_in: false,
+                            placement: props.placement.get().physical(layout_rtl()),
+                            align: props.alignment.get().unwrap_or_else(|| props.align.get()),
+                            offset: px(6.),
+                            margin: px(8.),
+                            width: Some(
+                                props.menu_width.get().unwrap_or(trigger_width.get().into()),
+                            ),
+                            max_height: if sheet {
+                                px(window().height.0 * 0.85)
+                            } else {
+                                props.menu_max_height.get().unwrap_or(px(300.))
+                            },
+                            label: props
+                                .button
+                                .get()
+                                .map(|button| button.label)
+                                .or_else(|| trigger_name.get())
+                                .or_else(|| {
+                                    (!props.label.get().is_empty()).then(|| props.label.get())
+                                }),
+                            on_hover: None,
+                            has_regions: props.header.get().is_some()
+                                || props.footer.get().is_some(),
+                            popup_style: menu_surface_style(),
+                            backdrop_style: Style::from(
+                                StyleRefinement::default()
+                                    .bg(AdaptiveColor::rgb(0, 0).opacity(0.45)),
+                            ),
+                        },
+                        Rc::new(move || menu_content(props.header, cx.__host(), "header")),
+                        Rc::new(move || {
+                            view()
+                                .child(when(
+                                    move || props.items.get().is_none(),
+                                    move || menu_children(props.children, cx.__host(), "children"),
+                                ))
+                                .child(render_options(
+                                    Rc::new(move || props.items.get().unwrap_or_default()),
+                                    cx,
+                                    "items".into(),
+                                ))
+                                .into_element()
+                        }),
+                        Rc::new(move || menu_content(props.footer, cx.__host(), "footer")),
+                    )
+                })
+            },
+        ))
+}
+
+#[derive(Clone)]
+struct MenuTriggerAccessibilityContext {
+    panel: ElementRef,
+}
+#[derive(Clone, Debug, PartialEq, Props)]
+struct MenuTriggerAccessibilityProps {
+    is_open: Prop<bool>,
+    children: Prop<Option<Slot>>,
+}
+#[component]
+fn MenuTriggerAccessibility(props: MenuTriggerAccessibilityProps) -> impl IntoElement {
+    let context = use_context::<MenuTriggerAccessibilityContext>();
+    props.children.place(move |trigger| {
+        trigger
+            .accessibility_controls(context.as_ref().map(|context| context.panel))
+            .accessibility_state(move || AccessibilityState {
+                expanded: Some(props.is_open.get()),
+                has_popup: true,
+                ..Default::default()
+            })
+    })
+}
+
+fn menu_icon(content: Prop<Option<NodeContent>>, host: NodeId) -> AnyElement {
+    dynamic(move || {
+        content
+            .get()
+            .map(|content| super::icon_content::render_icon(&content, host, "menu:icon", px(16.)))
+    })
+}
+
+fn menu_surface_style() -> Style {
+    Style::from(
+        StyleRefinement::default()
+            .p(px(4.))
+            .rounded(px(12.))
+            .border(px(1.))
+            .border_color(theme::border())
+            .bg(theme::surface())
+            .text_color(theme::foreground())
+            .shadow_lg(),
     )
+}
+
+#[derive(Clone, Copy)]
+struct MenuOpening {
+    compact_touch: Memo<bool>,
+}
+
+/// The surface used for a root dropdown menu.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
+pub enum DropdownMenuPresentation {
+    #[default]
+    Popover,
+    #[prop(rename = "bottom-sheet")]
+    BottomSheet,
+    Adaptive,
+}
+
+/// How a submenu presents its next level of actions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
+pub enum DropdownMenuSubMenuPresentation {
+    Flyout,
+    #[prop(rename = "drill-in")]
+    DrillIn,
+    #[default]
+    Adaptive,
 }
 
 /// The visual priority of a menu action.
@@ -118,9 +461,22 @@ pub enum DropdownMenuItemVariant {
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct DropdownMenuItemProps {
     /// Visible label, accessible name and keyboard search text.
-    pub label: Prop<SharedString>,
+    pub label: Prop<Option<NodeContent>>,
     /// Optional explanation beneath the label.
-    pub description: Prop<Option<SharedString>>,
+    pub description: Prop<Option<NodeContent>>,
+    /// Decorative content before the label.
+    pub icon: Prop<Option<NodeContent>>,
+    /// Content after the primary text.
+    pub end_content: Prop<Option<NodeContent>>,
+    /// Destination opened when the action is selected.
+    pub href: Prop<Option<SharedString>>,
+    /// Receives the native click event; preventDefault keeps the menu open and skips navigation.
+    #[prop(rename = "onClick")]
+    pub click_handler: Prop<Option<SyncCallbackProp<ButtonClickEvent>>>,
+    /// Prevent activation while exposing the disabled state.
+    pub is_disabled: Prop<Option<bool>>,
+    /// Whether selecting this row closes its menu.
+    pub has_close_on_select: Prop<Option<bool>>,
     /// Dim the action and prevent selection.
     #[prop(default)]
     pub disabled: Prop<bool>,
@@ -130,8 +486,7 @@ pub struct DropdownMenuItemProps {
     #[prop(default)]
     pub variant: Prop<DropdownMenuItemVariant>,
     /// Whether choosing the item closes the menu.
-    #[prop(default = true)]
-    pub close_on_select: Prop<bool>,
+    pub close_on_select: Prop<Option<bool>>,
 }
 
 /// Selection of an enabled action.
@@ -159,40 +514,152 @@ pub fn DropdownMenuItem(
     props: DropdownMenuItemProps,
     cx: Scope<DropdownMenuItemEvent>,
 ) -> impl IntoElement {
-    let color = move || {
-        if props.disabled.get() {
-            theme::text_disabled()
+    let (label, label_content) = menu_text(props.label, cx.__host(), "label");
+    let (description, description_content) =
+        menu_text(props.description, cx.__host(), "description");
+    let disabled = move || {
+        props
+            .is_disabled
+            .get()
+            .unwrap_or_else(|| props.disabled.get())
+    };
+    let close_on_select = move || {
+        props
+            .has_close_on_select
+            .get()
+            .or_else(|| props.close_on_select.get())
+            .unwrap_or_else(|| props.checked.get().is_none())
+    };
+    let context = use_context::<MenuSurfaceContext>();
+    let chosen = context.clone();
+    let dispatching = signal(false);
+    let activate = move |press| {
+        if untracked(disabled) || dispatching.get_untracked() {
+            return;
+        }
+        dispatching.set(true);
+        let event = ButtonClickEvent::new(press);
+        let cancelled = Rc::new(std::cell::Cell::new(false));
+        let result = props.click_handler.get_untracked().map(|handler| {
+            let event_after = event.clone();
+            let cancelled = cancelled.clone();
+            handler.call_with_after(
+                event,
+                Some(Box::new(move || {
+                    cancelled.set(event_after.default_prevented())
+                })),
+            )
+        });
+        let href = props.href.get_untracked();
+        let close = untracked(close_on_select);
+        let chosen = chosen.clone();
+        let owner = chosen.clone();
+        let dispatch = move || {
+            spawn(async move {
+                let result = match result {
+                    Some(result) => result.await,
+                    None => Ok(()),
+                };
+                let row_alive = dispatching.try_set(false);
+                if let Err(error) = result {
+                    eprintln!("DropdownMenuItem onClick: {error}");
+                    return;
+                }
+                if row_alive {
+                    cx.emit(DropdownMenuItemEvent::Select);
+                }
+                if cancelled.get() {
+                    return;
+                }
+                if let Some(href) = href
+                    && nsh_core::open_url::check_url(&href).is_ok()
+                {
+                    drop(open_url(href.to_string()));
+                }
+                if close && let Some(context) = chosen {
+                    context.close(OpenChangeReason::Select);
+                }
+            });
+        };
+        if let Some(owner) = owner {
+            owner.with_root_owner(dispatch);
         } else {
-            match props.variant.get() {
-                DropdownMenuItemVariant::Default => theme::foreground(),
-                DropdownMenuItemVariant::Destructive => theme::danger(),
-            }
+            dispatch();
         }
     };
-    menu_item()
-        .accessibility_label(move || Some(props.label.get()))
-        .accessibility_description(props.description)
-        .disabled(props.disabled)
-        .checked(props.checked)
-        .indicator_style(|style| style.w(px(16.0)).items_center())
-        .close_on_select(props.close_on_select)
+    MenuRow::selectable_view(context, label, disabled, activate)
+        .role(move || {
+            if props.checked.get().is_some() {
+                AccessibilityRole::MenuItemCheckbox
+            } else {
+                AccessibilityRole::Menuitem
+            }
+        })
+        .optional_accessibility_description(description)
+        .accessibility_state(move || AccessibilityState {
+            checked: props.checked.get().map(|checked| {
+                if checked {
+                    Checked::True
+                } else {
+                    Checked::False
+                }
+            }),
+            ..Default::default()
+        })
         .inline_style(move || {
-            Style::from(row_style(StyleRefinement::default()).text_color(color()))
+            Style::from(
+                row_style(StyleRefinement::default()).text_color(if disabled() {
+                    theme::text_disabled()
+                } else if props.variant.get() == DropdownMenuItemVariant::Destructive {
+                    theme::danger()
+                } else {
+                    theme::foreground()
+                }),
+            )
         })
         .hover(|style| style.bg(theme::neutral))
         .focus(|style| style.bg(theme::neutral))
-        .focus_visible(|style| style.outline(px(2.0)).outline_color(theme::focus))
-        .on_select(move || cx.emit(DropdownMenuItemEvent::Select))
-        .child(view().min_w(px(0.0)).child(text(props.label)).child(when(
-            move || props.description.get().is_some(),
-            move || text(move || props.description.get().unwrap_or_default()).text_size(px(12.0)),
-        )))
+        .focus_visible(|style| style.outline(px(2.)).outline_color(theme::focus))
+        .child(when(
+            move || props.checked.get().is_some(),
+            move || {
+                text(move || {
+                    if props.checked.get() == Some(true) {
+                        "✓"
+                    } else {
+                        ""
+                    }
+                })
+                .w(px(16.))
+                .accessibility_elements_hidden(true)
+            },
+        ))
+        .child(menu_icon(props.icon, cx.__host()))
+        .child(
+            view()
+                .min_w(px(0.))
+                .child(label_content)
+                .child(description_content),
+        )
+        .child(menu_content(props.end_content, cx.__host(), "end"))
+}
+
+impl DropdownMenuItemElement {
+    /// A click handler that does not need the event snapshot.
+    pub fn on_click(self, handler: impl Fn() + 'static) -> Self {
+        self.click_handler(SyncCallbackProp::new(move |_| handler()))
+    }
+    /// Receives the cancellable native click before close and navigation.
+    pub fn on_click_event(self, handler: impl Fn(ButtonClickEvent) + 'static) -> Self {
+        self.click_handler(SyncCallbackProp::new(handler))
+    }
 }
 
 /// A visual separator between adjacent sets of actions.
 #[component]
 pub fn DropdownMenuDivider() -> impl IntoElement {
-    menu_separator()
+    menu_row_visibility(view(), use_context::<MenuSurfaceContext>())
+        .accessibility_elements_hidden(true)
         .h(px(1.0))
         .my(px(4.0))
         .mx(px(4.0))
@@ -203,32 +670,1082 @@ pub fn DropdownMenuDivider() -> impl IntoElement {
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct DropdownMenuSubMenuProps {
     /// Visible label and accessible name of the row.
-    pub label: Prop<SharedString>,
+    pub label: Prop<Option<NodeContent>>,
+    /// Supporting content below the primary label.
+    pub description: Prop<Option<NodeContent>>,
+    /// Decorative content before the label.
+    pub icon: Prop<Option<NodeContent>>,
+    /// Content after the primary text.
+    pub end_content: Prop<Option<NodeContent>>,
+    /// Prevent activation while exposing the disabled state.
+    pub is_disabled: Prop<Option<bool>>,
+    /// Show a loading indicator in place of the submenu caret.
+    #[prop(default)]
+    pub has_spinner: Prop<bool>,
+    /// Minimum popup width; content may grow within the viewport.
+    pub menu_width: Prop<Option<DefiniteLength>>,
+    /// Content above the action rows.
+    pub header: Prop<Option<NodeContent>>,
+    /// Content below the action rows.
+    pub footer: Prop<Option<NodeContent>>,
+    /// Flyout, same-surface drill-in, or adaptive presentation.
+    #[prop(default)]
+    pub presentation: Prop<DropdownMenuSubMenuPresentation>,
+    /// Hover-open delay in milliseconds; keyboard and touch open immediately.
+    #[prop(default = 150.0)]
+    pub delay: Prop<f64>,
+    /// Delay after the pointer leaves the trigger and popup, in milliseconds.
+    #[prop(default = 200.0)]
+    pub hide_delay: Prop<f64>,
     /// Dim the row and prevent opening it.
     #[prop(default)]
     pub disabled: Prop<bool>,
     /// Actions in the nested menu.
-    #[prop(lazy)]
-    pub children: Prop<Children>,
+    pub children: Prop<NodeContent>,
 }
 
 /// A submenu that opens beside its row on desktop.
 #[component]
-pub fn DropdownMenuSubMenu(props: DropdownMenuSubMenuProps) -> impl IntoElement {
-    let row = view()
+pub fn DropdownMenuSubMenu(
+    props: DropdownMenuSubMenuProps,
+    cx: Scope<DropdownMenuSubMenuEvent>,
+) -> impl IntoElement {
+    let (label, label_content) = menu_text(props.label, cx.__host(), "label");
+    let (description, description_content) =
+        menu_text(props.description, cx.__host(), "description");
+    let disabled = move || {
+        props
+            .is_disabled
+            .get()
+            .unwrap_or_else(|| props.disabled.get())
+    };
+    let opening = use_context::<MenuOpening>();
+    let drill_in = move || match props.presentation.get() {
+        DropdownMenuSubMenuPresentation::Flyout => false,
+        DropdownMenuSubMenuPresentation::DrillIn => true,
+        DropdownMenuSubMenuPresentation::Adaptive => {
+            opening.is_some_and(|opening| opening.compact_touch.get())
+        }
+    };
+    let opened = signal(false);
+    let generation = stored(0_u64);
+    let hover_context = stored(None::<MenuSurfaceContext>);
+    let hover_opened = stored(false);
+    let over_row = signal(false);
+    let over_panel = signal(false);
+    let focus_inside = signal(false);
+    let change = move |next| {
+        if opened.get_untracked() != next {
+            opened.set(next);
+            cx.emit(DropdownMenuSubMenuEvent::OpenChange(next));
+        }
+    };
+    let schedule = move |next: bool, delayed: bool| {
+        // Drill-in is an explicit view-stack transition. A hidden parent row's
+        // mouseleave must not schedule dismissal of the pushed level.
+        if delayed && untracked(drill_in) {
+            return;
+        }
+        let ticket = generation.get().wrapping_add(1);
+        generation.replace(ticket);
+        if delayed
+            && !next
+            && focus_inside.get_untracked()
+            && (props.header.get_untracked().is_some() || props.footer.get_untracked().is_some())
+        {
+            return;
+        }
+        let milliseconds = if delayed {
+            if next {
+                props.delay.get_untracked()
+            } else {
+                props.hide_delay.get_untracked()
+            }
+        } else {
+            0.
+        };
+        let apply = move || {
+            if generation.get() == ticket && (!next || !untracked(disabled)) {
+                if next && !opened.get_untracked() {
+                    hover_opened.replace(delayed);
+                    if delayed {
+                        hover_context.with(|context| {
+                            if let Some(context) = context {
+                                context.open_hover();
+                            }
+                        });
+                    }
+                }
+                change(next);
+            }
+        };
+        if milliseconds > 0. && milliseconds.is_finite() {
+            drop(nsh_core::element::set_timeout(
+                std::time::Duration::from_secs_f64((milliseconds / 1000.).min(86400.)),
+                apply,
+            ));
+        } else {
+            apply();
+        }
+    };
+    effect(move || {
+        if disabled() {
+            schedule(false, false);
+        }
+    });
+    let parent = use_context::<MenuSurfaceContext>();
+    let anchor = element_ref();
+    let child = MenuSurfaceContext::new(
+        computed(move || opened.get()),
+        Rc::new(move |_| change(false)),
+        parent.clone(),
+    );
+    provide_context(child.clone());
+    hover_context.replace(Some(child.clone()));
+    let child_panel = child.panel();
+    child_panel.on_focus_in(move || {
+        focus_inside.set(true);
+        generation.replace(generation.get().wrapping_add(1));
+    });
+    child_panel.on_focus_out(move || {
+        focus_inside.set(false);
+        if !over_row.get_untracked() && !over_panel.get_untracked() {
+            schedule(false, true);
+        }
+    });
+    child.set_leave(Rc::new(move |reason| {
+        schedule(false, false);
+        if reason != OpenChangeReason::Focus {
+            anchor.focus_back(child_panel);
+        }
+    }));
+    if let Some(parent) = &parent {
+        parent.set_close_child(Rc::new(move |reason| {
+            schedule(false, reason == OpenChangeReason::Hover)
+        }));
+    }
+    let keyed = child.clone();
+    let enter: Rc<dyn Fn()> = Rc::new(move || {
+        if !untracked(disabled) {
+            schedule(true, false);
+            keyed.focus_first();
+        }
+    });
+    let registration = parent.as_ref().map(|parent| {
+        parent.register(
+            anchor,
+            Rc::new(move || label.get()),
+            Rc::new(disabled),
+            enter.clone(),
+            Some(enter.clone()),
+        )
+    });
+    let tab = registration.clone();
+    let pressed = registration.clone();
+    let hovered = registration;
+    let click_child = child.clone();
+    let row = menu_row_visibility(view(), parent.clone())
+        .element_ref(&anchor)
+        .role(AccessibilityRole::Menuitem)
+        .focusable(move || tab.as_ref().is_none_or(|row| row.is_tab_stop()))
+        .accessibility_controls(Some(child_panel))
+        .accessibility_state(move || AccessibilityState {
+            expanded: Some(opened.get()),
+            has_popup: true,
+            ..Default::default()
+        })
+        .on_press(move |event: &PressEvent| {
+            if let Some(row) = &pressed {
+                row.pressed();
+            }
+            if drill_in() {
+                schedule(true, false);
+                if event.clicks == 0 {
+                    click_child.focus_first();
+                } else {
+                    click_child.focus_menu();
+                }
+            } else if opened.get_untracked() && !hover_opened.get() {
+                schedule(false, false);
+                anchor.focus_back(child_panel);
+            } else {
+                schedule(true, false);
+                click_child.focus_first();
+            }
+            hover_opened.replace(false);
+        })
         .inline_style(Style::from(row_style(StyleRefinement::default())))
         .justify_between()
-        .disabled(props.disabled)
-        .label(props.label)
+        .disabled(disabled)
+        .on_mouse_enter(move |_: &MouseEvent| {
+            if let Some(row) = &hovered {
+                row.hover();
+            }
+            over_row.set(true);
+            schedule(true, true);
+        })
+        .on_mouse_leave(move |_: &MouseEvent| {
+            over_row.set(false);
+            if !over_panel.get_untracked() {
+                schedule(false, true);
+            }
+        })
+        .optional_label(label)
         .hover(|style| style.bg(theme::neutral))
         .focus(|style| style.bg(theme::neutral))
         .focus_visible(|style| style.outline(px(2.0)).outline_color(theme::focus))
         .disabled_style(|style| style.text_color(theme::text_disabled))
-        .child(text(props.label))
-        .child(text("›").accessibility_elements_hidden(true));
-    submenu()
-        .disabled(props.disabled)
-        .offset(px(4.0))
-        .trigger(row)
-        .child(props.children)
+        .child(menu_icon(props.icon, cx.__host()))
+        .child(
+            view()
+                .min_w(px(0.))
+                .child(label_content)
+                .child(description_content),
+        )
+        .child(menu_content(props.end_content, cx.__host(), "end"))
+        .child(when(move || props.has_spinner.get(), || text("◌")))
+        .child(when(
+            move || !props.has_spinner.get(),
+            || text("›").accessibility_elements_hidden(true),
+        ));
+    view().child(row).child(when(
+        move || opened.get(),
+        move || {
+            let child = child.clone();
+            let parent = parent.clone();
+            dynamic(move || {
+                render_menu_surface(
+                    child.clone(),
+                    MenuSurfaceOptions {
+                        anchor,
+                        parent_panel: parent.as_ref().map(|parent| parent.panel()),
+                        sheet: false,
+                        drill_in: drill_in(),
+                        placement: LayerPlacement::End.physical(layout_rtl()),
+                        align: Align::Start,
+                        offset: px(4.),
+                        margin: px(8.),
+                        width: Some(props.menu_width.get().unwrap_or(px(160.).into())),
+                        max_height: px(window().height.0 * 0.85),
+                        has_regions: props.header.get().is_some() || props.footer.get().is_some(),
+                        label: label.get(),
+                        on_hover: Some(Rc::new(move |over| {
+                            over_panel.set(over);
+                            if over {
+                                generation.replace(generation.get().wrapping_add(1));
+                            } else if !over_row.get_untracked() {
+                                schedule(false, true);
+                            }
+                        })),
+                        popup_style: menu_surface_style(),
+                        backdrop_style: Style::default(),
+                    },
+                    Rc::new(move || menu_content(props.header, cx.__host(), "header")),
+                    Rc::new(move || menu_children(props.children, cx.__host(), "children")),
+                    Rc::new(move || menu_content(props.footer, cx.__host(), "footer")),
+                )
+            })
+        },
+    ))
+}
+
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum DropdownMenuSubMenuEvent {
+    /// The submenu became open or closed.
+    #[args(event)]
+    OpenChange(bool),
+}
+
+/// Standard trigger configuration, including rich decorative content.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct DropdownMenuButtonProps {
+    /// Accessible name and default visible trigger text.
+    pub label: SharedString,
+    /// Visual priority of the action.
+    #[prop(default)]
+    pub variant: ButtonVariant,
+    /// Trigger button size.
+    #[prop(default)]
+    pub size: ButtonSize,
+    /// Resting shadow of the trigger button.
+    #[prop(default)]
+    pub elevation: ButtonElevation,
+    /// Prevent activation while exposing the disabled state.
+    #[prop(default)]
+    pub is_disabled: bool,
+    /// Show the trigger loading indicator and block repeat activation.
+    #[prop(default)]
+    pub is_loading: bool,
+    /// Allow another trigger action while a previous action is pending.
+    #[prop(default)]
+    pub is_interruptible: bool,
+    /// Action run by the trigger button after its menu click handler.
+    pub click_action: Option<CallbackProp<ButtonClickEvent, Settles>>,
+    /// Draw a square icon trigger while keeping its accessible label.
+    #[prop(default)]
+    pub is_icon_only: bool,
+    /// Explicit trigger width in points or a percentage.
+    pub width: Option<DefiniteLength>,
+    /// Helpful text shown for the trigger.
+    pub tooltip: Option<SharedString>,
+    /// Destination opened when the action is selected.
+    pub href: Option<SharedString>,
+    /// Decorative content before the label.
+    pub icon: Option<NodeContent>,
+    /// Content after the primary text.
+    pub end_content: Option<NodeContent>,
+    /// The rows or content of this component.
+    pub children: Option<NodeContent>,
+}
+
+/// State supplied to a custom trigger; menu wiring is native, not DOM handlers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DropdownMenuTriggerProps {
+    /// Stable identifier of this trigger across openings.
+    pub id: SharedString,
+    /// Stable identifier of the controlled menu panel.
+    pub aria_controls: SharedString,
+    /// Forward this as ref to the actual custom control for native focus return.
+    pub trigger_ref: DropdownMenuTriggerRef,
+    /// Controlled menu visibility; takes precedence over the open alias.
+    pub is_menu_open: bool,
+    /// Whether the associated menu is open.
+    pub aria_expanded: bool,
+    /// Semantic kind of the associated popup.
+    pub aria_haspopup: SharedString,
+    /// Handler the custom trigger forwards to open or close its menu.
+    pub on_click: DropdownMenuTriggerAction,
+}
+impl JsValue for DropdownMenuTriggerProps {
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("DropdownMenuTriggerProps", |types| format!(
+            "export interface DropdownMenuTriggerProps {{ id: string; isMenuOpen: boolean; 'aria-expanded': boolean; 'aria-haspopup': string; 'aria-controls': string; ref: (node: ViewRef | null) => void; onClick: {}; }}",
+            <DropdownMenuTriggerAction as JsValue>::ts_type(types),
+        ))
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        Ok(Self {
+            id: SharedString::from_js(value.field("id")?.get())?,
+            aria_controls: SharedString::from_js(value.field("aria-controls")?.get())?,
+            trigger_ref: DropdownMenuTriggerRef::from_js(value.field("ref")?.get())?,
+            is_menu_open: bool::from_js(value.field("isMenuOpen")?.get())?,
+            aria_expanded: bool::from_js(value.field("aria-expanded")?.get())?,
+            aria_haspopup: SharedString::from_js(value.field("aria-haspopup")?.get())?,
+            on_click: DropdownMenuTriggerAction::from_js(value.field("onClick")?.get())?,
+        })
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        let object = JsOwned::new(host, host.new_object()?);
+        for (key, value) in [
+            ("id", self.id.to_js(host)?),
+            ("ref", self.trigger_ref.to_js(host)?),
+            ("isMenuOpen", self.is_menu_open.to_js(host)?),
+            ("aria-expanded", self.aria_expanded.to_js(host)?),
+            ("aria-haspopup", self.aria_haspopup.to_js(host)?),
+            ("aria-controls", self.aria_controls.to_js(host)?),
+            ("onClick", self.on_click.to_js(host)?),
+        ] {
+            host.set_field(object.get().raw(), key, value.into_raw())?;
+        }
+        Ok(object)
+    }
+}
+
+/// A reference callback for the actual control returned by renderTrigger.
+#[derive(Clone)]
+pub struct DropdownMenuTriggerRef(Rc<TriggerFocus>);
+#[derive(Default)]
+struct TriggerFocus {
+    current: std::cell::RefCell<Option<CallbackProp>>,
+    native: std::cell::Cell<Option<ElementRef>>,
+    host: std::cell::Cell<Option<NodeId>>,
+    closed: std::cell::Cell<bool>,
+}
+impl DropdownMenuTriggerRef {
+    pub(crate) fn new() -> Self {
+        let value = Rc::new(TriggerFocus::default());
+        let disposed = value.clone();
+        cleanup(move || {
+            disposed.closed.set(true);
+            disposed.current.borrow_mut().take();
+            disposed.native.set(None);
+            disposed.host.set(None);
+        });
+        Self(value)
+    }
+    /// Attach the same native ElementRef placed on a Rust-rendered control.
+    pub fn attach(&self, target: ElementRef) {
+        if !self.0.closed.get() {
+            self.0.native.set(Some(target));
+            self.0.host.set(None);
+            self.0.current.borrow_mut().take();
+        }
+    }
+    /// Forget a custom control that is no longer mounted.
+    pub fn clear(&self) {
+        self.0.native.set(None);
+        self.0.host.set(None);
+        self.0.current.borrow_mut().take();
+    }
+    pub(crate) fn node_id(&self) -> Option<NodeId> {
+        self.0.host.get()
+    }
+    pub(crate) fn restore(&self, from: ElementRef) {
+        if self.0.closed.get() {
+            return;
+        }
+        let target = self.clone();
+        // A closed renderer can replace its control. Read the most recent ref
+        // after that render, rather than retaining the opening control.
+        after_answer(move || {
+            if target.0.closed.get() {
+                return;
+            }
+            if let Some(native) = target.0.native.get() {
+                native.focus_back(from);
+                return;
+            }
+            let focus = target.0.current.borrow().clone();
+            if let Some(focus) = focus {
+                spawn(async move {
+                    let _ = focus.call(()).await;
+                });
+            }
+        });
+    }
+}
+impl fmt::Debug for DropdownMenuTriggerRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("DropdownMenuTriggerRef")
+    }
+}
+impl PartialEq for DropdownMenuTriggerRef {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl JsValue for DropdownMenuTriggerRef {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "(node: ViewRef | null) => void".into()
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        Err(value.expected("the reference callback provided to renderTrigger"))
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        let instance = Instance::new(NativeMenuTriggerRefBridge {
+            target: self.clone(),
+        })
+        .into_js(host)?;
+        let method = instance.get().field("attach")?;
+        match method.get().invoke("bind", &[instance.get()]) {
+            Ok(bound) => Ok(bound),
+            Err(error) if error.0 == "`bind` cannot be called here" => {
+                // The fixed Web host cannot capture the argument of an
+                // exported native closure. Keep the standard ref shape there.
+                Ok(JsOwned::new(host, host.new_function(Box::new(|| {}))?))
+            }
+            Err(error) => Err(error),
+        }
+    }
+}
+
+#[doc(hidden)]
+pub struct NativeMenuTriggerTarget(CallbackProp, Option<NodeId>);
+impl JsValue for NativeMenuTriggerTarget {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "ViewRef".into()
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        let method = value.field("focus")?;
+        let focus = method.get().invoke("bind", &[value])?;
+        Ok(Self(
+            CallbackProp::from_js(focus.get())?,
+            value.host().node(value.raw()),
+        ))
+    }
+    fn to_js<'a>(&self, _: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        Err(PropError(
+            "A trigger target is only accepted from its ref callback".into(),
+        ))
+    }
+}
+
+/// Internal reference bridge for the actual native custom trigger.
+#[class]
+#[doc(hidden)]
+pub struct NativeMenuTriggerRefBridge {
+    target: DropdownMenuTriggerRef,
+}
+#[class]
+impl NativeMenuTriggerRefBridge {
+    /// Keep the focus method of the latest mounted control.
+    pub fn attach(&self, target: Option<NativeMenuTriggerTarget>) {
+        if !self.target.0.closed.get() {
+            self.target.0.native.set(None);
+            self.target
+                .0
+                .host
+                .set(target.as_ref().and_then(|target| target.1));
+            self.target.0.current.replace(target.map(|target| target.0));
+        }
+    }
+}
+
+/// The part of a forwarded click used by the native menu trigger.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct DropdownMenuTriggerEvent {
+    /// Cancellation requested before forwarding the click.
+    #[prop(default)]
+    pub default_prevented: bool,
+    /// Zero identifies keyboard activation; pointer clicks have positive detail.
+    pub detail: Option<f64>,
+}
+
+/// A native handler that accepts a forwarded click or a no-argument invocation.
+#[derive(Clone)]
+pub struct DropdownMenuTriggerAction(Rc<dyn Fn(Option<DropdownMenuTriggerEvent>)>);
+impl DropdownMenuTriggerAction {
+    pub(crate) fn new(f: impl Fn(Option<DropdownMenuTriggerEvent>) + 'static) -> Self {
+        // Exported class methods and Web functions run outside the UI graph.
+        // Their only synchronous work is queueing a snapshot and waking this
+        // owner-bound task; retained JS functions become inert on cleanup.
+        let dispatch = Rc::new(TriggerDispatch::default());
+        let disposed = dispatch.clone();
+        cleanup(move || {
+            disposed.closed.set(true);
+            disposed.pending.borrow_mut().clear();
+            disposed.waker.borrow_mut().take();
+        });
+        let receiver = dispatch.clone();
+        spawn(async move {
+            loop {
+                let event = std::future::poll_fn(|cx| {
+                    if let Some(event) = receiver.pending.borrow_mut().pop_front() {
+                        std::task::Poll::Ready(event)
+                    } else {
+                        receiver.waker.replace(Some(cx.waker().clone()));
+                        std::task::Poll::Pending
+                    }
+                })
+                .await;
+                f(event);
+            }
+        });
+        Self(Rc::new(move |event| {
+            if dispatch.closed.get() {
+                return;
+            }
+            dispatch.pending.borrow_mut().push_back(event);
+            let waker = dispatch.waker.borrow_mut().take();
+            if let Some(waker) = waker {
+                waker.wake();
+            }
+        }))
+    }
+    /// Toggle the menu without a forwarded native event.
+    pub fn call(&self) {
+        self.call_event(None);
+    }
+    /// Toggle unless the forwarded click has already been cancelled.
+    pub fn call_event(&self, event: Option<DropdownMenuTriggerEvent>) {
+        if !event.as_ref().is_some_and(|event| event.default_prevented) {
+            (self.0)(event);
+        }
+    }
+}
+#[derive(Default)]
+struct TriggerDispatch {
+    pending: std::cell::RefCell<std::collections::VecDeque<Option<DropdownMenuTriggerEvent>>>,
+    waker: std::cell::RefCell<Option<std::task::Waker>>,
+    closed: std::cell::Cell<bool>,
+}
+
+impl fmt::Debug for DropdownMenuTriggerAction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("DropdownMenuTriggerAction")
+    }
+}
+impl PartialEq for DropdownMenuTriggerAction {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl JsValue for DropdownMenuTriggerAction {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "(event?: { readonly defaultPrevented?: boolean; readonly detail?: number }) => void".into()
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        let callback: CallbackProp = CallbackProp::from_js(value)?;
+        Ok(Self(Rc::new(move |_| {
+            let callback = callback.clone();
+            spawn(async move {
+                let _ = callback.call(()).await;
+            });
+        })))
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        let instance = Instance::new(NativeMenuTriggerBridge {
+            action: self.clone(),
+        })
+        .into_js(host)?;
+        let method = instance.get().field("activate")?;
+        match method.get().invoke("bind", &[instance.get()]) {
+            Ok(bound) => Ok(bound),
+            Err(error) if error.0 == "`bind` cannot be called here" => {
+                // Fixed Web hosts can export captured no-argument functions but
+                // discard their arguments. Native hosts bind the class method
+                // above, preserving the forwarded click and cancellation.
+                let action = self.clone();
+                Ok(JsOwned::new(
+                    host,
+                    host.new_function(Box::new(move || action.call()))?,
+                ))
+            }
+            Err(error) => Err(error),
+        }
+    }
+}
+
+/// Internal stateful bridge for native custom menu trigger callbacks.
+#[class]
+#[doc(hidden)]
+pub struct NativeMenuTriggerBridge {
+    action: DropdownMenuTriggerAction,
+}
+#[class]
+impl NativeMenuTriggerBridge {
+    /// Forward a click after the custom trigger's own synchronous processing.
+    pub fn activate(&self, event: Option<DropdownMenuTriggerEvent>) {
+        self.action.call_event(event);
+    }
+}
+
+pub(crate) fn register_menu_types(registry: &mut Registry) {
+    registry
+        .class::<NativeMenuTriggerBridge>()
+        .class::<NativeMenuTriggerRefBridge>();
+}
+
+/// A data row, divider (`type="divider"`), or section (`type="section"`).
+/// Rich node values are mounted as UI through NodeContent, never serialized as JSON.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct DropdownMenuOption {
+    /// Entry kind: action, divider or a section containing nested entries.
+    #[prop(rename = "type")]
+    pub kind: Option<SharedString>,
+    /// Stable identity of this entry.
+    pub id: Option<SharedString>,
+    /// Visible primary content and the source of the accessible name.
+    #[prop(default)]
+    pub label: NodeContent,
+    /// Heading naming this group of related actions.
+    pub title: Option<SharedString>,
+    /// Decorative content before the label.
+    pub icon: Option<NodeContent>,
+    /// Content after the primary text.
+    pub end_content: Option<NodeContent>,
+    /// Supporting content below the primary label.
+    pub description: Option<NodeContent>,
+    /// Prevent activation while exposing the disabled state.
+    #[prop(default)]
+    pub is_disabled: bool,
+    /// Visual priority of the action.
+    #[prop(default)]
+    pub variant: DropdownMenuItemVariant,
+    /// Whether selecting this row closes its menu.
+    pub has_close_on_select: Option<bool>,
+    /// Destination opened when the action is selected.
+    pub href: Option<SharedString>,
+    /// Receives the same cancellable click event as a compound DropdownMenuItem.
+    pub on_click: Option<crate::ButtonClickHandler>,
+    /// Nested entries in a menu section.
+    pub items: Option<Vec<DropdownMenuOption>>,
+}
+
+fn option_content(
+    data: Memo<DropdownMenuOption>,
+    field: fn(&DropdownMenuOption) -> NodeContent,
+    host: NodeId,
+    key: String,
+) -> Memo<Option<NodeContent>> {
+    let content = computed(move || data.with(field));
+    computed(move || {
+        let content = content.get();
+        let key = key.clone();
+        Some(NodeContent::new(move || content.render(host, key.clone())))
+    })
+}
+
+// A data row is a Rust-created component and has no JavaScript host of its
+// own. Keep the parent menu's host and each row's unique key for rich icons.
+fn option_icon(
+    data: Memo<DropdownMenuOption>,
+    host: NodeId,
+    key: String,
+) -> Memo<Option<NodeContent>> {
+    let content = computed(move || data.get().icon);
+    computed(move || {
+        content.get().map(|content| {
+            let key = key.clone();
+            NodeContent::new(move || {
+                super::icon_content::render_icon(&content, host, key.clone(), px(16.))
+            })
+        })
+    })
+}
+
+fn render_options(
+    items: Rc<dyn Fn() -> Vec<DropdownMenuOption>>,
+    cx: Scope<DropdownMenuEvent>,
+    path: String,
+) -> AnyElement {
+    each(
+        move || items().into_iter().enumerate().collect::<Vec<_>>(),
+        |(index, entry)| match &entry.id {
+            Some(id) => format!("id:{}:{id}", id.len()),
+            None => format!("index:{index}"),
+        },
+        move |entry, _| {
+            // Each retains the component owner, registration and focus by id.
+            // Memoizing the entry excludes its index, so a move does not remount
+            // unchanged rich content or rebind its event handlers.
+            let identity = entry.with_untracked(|(index, entry)| {
+                entry.id.as_ref().map_or_else(
+                    || format!("index:{index}"),
+                    |id| format!("id:{}:{id}", id.len()),
+                )
+            });
+            let path = format!("{path}/{identity}");
+            let data = computed(move || entry.get().1);
+            let kind = computed(move || {
+                data.with(|entry| {
+                    if entry.kind.as_deref() == Some("divider") {
+                        0
+                    } else if entry.kind.as_deref() == Some("section") {
+                        1
+                    } else if entry.items.is_some() {
+                        2
+                    } else {
+                        3
+                    }
+                })
+            });
+            dynamic(move || {
+                let path = path.clone();
+                let content = |field, suffix| {
+                    option_content(data, field, cx.__host(), format!("{path}:{suffix}"))
+                };
+                match kind.get() {
+                    0 => dropdown_menu_divider().into_element(),
+                    1 => dropdown_menu_group()
+                        .title(content(
+                            |entry| {
+                                entry
+                                    .title
+                                    .clone()
+                                    .map(NodeContent::from)
+                                    .unwrap_or_default()
+                            },
+                            "title",
+                        ))
+                        .child(render_options(
+                            Rc::new(move || data.get().items.unwrap_or_default()),
+                            cx,
+                            path,
+                        ))
+                        .into_element(),
+                    2 => dropdown_menu_sub_menu()
+                        .label(content(|entry| entry.label.clone(), "label"))
+                        .description(content(
+                            |entry| entry.description.clone().unwrap_or_default(),
+                            "description",
+                        ))
+                        .icon(option_icon(data, cx.__host(), format!("{path}:icon")))
+                        .end_content(content(
+                            |entry| entry.end_content.clone().unwrap_or_default(),
+                            "end",
+                        ))
+                        .is_disabled(move || data.get().is_disabled)
+                        .child(render_options(
+                            Rc::new(move || data.get().items.unwrap_or_default()),
+                            cx,
+                            path,
+                        ))
+                        .into_element(),
+                    _ => dropdown_menu_item()
+                        .label(content(|entry| entry.label.clone(), "label"))
+                        .description(content(
+                            |entry| entry.description.clone().unwrap_or_default(),
+                            "description",
+                        ))
+                        .icon(option_icon(data, cx.__host(), format!("{path}:icon")))
+                        .end_content(content(
+                            |entry| entry.end_content.clone().unwrap_or_default(),
+                            "end",
+                        ))
+                        .is_disabled(move || data.get().is_disabled)
+                        .variant(move || data.get().variant)
+                        .has_close_on_select(move || data.get().has_close_on_select.unwrap_or(true))
+                        .href(move || data.get().href)
+                        .click_handler(move || data.get().on_click)
+                        .into_element(),
+                }
+            })
+        },
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct DropdownMenuCheckboxItemProps {
+    /// Visible primary content and the source of the accessible name.
+    pub label: Prop<Option<NodeContent>>,
+    /// Controlled value identifying the current choice.
+    pub value: Prop<bool>,
+    /// Supporting content below the primary label.
+    pub description: Prop<Option<NodeContent>>,
+    /// Decorative content before the label.
+    pub icon: Prop<Option<NodeContent>>,
+    /// Content after the primary text.
+    pub end_content: Prop<Option<NodeContent>>,
+    /// Prevent activation while exposing the disabled state.
+    #[prop(default)]
+    pub is_disabled: Prop<bool>,
+    /// Checkbox menus stay open by default, allowing multiple choices.
+    #[prop(default)]
+    pub has_close_on_select: Prop<bool>,
+}
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum DropdownMenuCheckboxItemEvent {
+    /// The selected value requested by the user.
+    #[args(event)]
+    Change(bool),
+}
+/// A controlled checkable menu row that stays open by default.
+#[component]
+pub fn DropdownMenuCheckboxItem(
+    props: DropdownMenuCheckboxItemProps,
+    cx: Scope<DropdownMenuCheckboxItemEvent>,
+) -> impl IntoElement {
+    let (label, label_content) = menu_text(props.label, cx.__host(), "label");
+    let (description, description_content) =
+        menu_text(props.description, cx.__host(), "description");
+    let context = use_context::<MenuSurfaceContext>();
+    let chosen = context.clone();
+    let activate = move |_| {
+        if props.is_disabled.get_untracked() {
+            return;
+        }
+        let close = props.has_close_on_select.get_untracked();
+        cx.emit(DropdownMenuCheckboxItemEvent::Change(
+            !props.value.get_untracked(),
+        ));
+        if close && let Some(context) = &chosen {
+            context.close(OpenChangeReason::Select);
+        }
+    };
+    MenuRow::selectable_view(context, label, move || props.is_disabled.get(), activate)
+        .role(AccessibilityRole::MenuItemCheckbox)
+        .optional_accessibility_description(description)
+        .accessibility_state(move || AccessibilityState {
+            checked: Some(if props.value.get() {
+                Checked::True
+            } else {
+                Checked::False
+            }),
+            ..Default::default()
+        })
+        .inline_style(Style::from(row_style(StyleRefinement::default())))
+        .hover(|s| s.bg(theme::neutral))
+        .focus(|s| s.bg(theme::neutral))
+        .disabled_style(|s| s.text_color(theme::text_disabled))
+        .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
+        .child(
+            text(move || if props.value.get() { "✓" } else { "" })
+                .w(px(16.))
+                .accessibility_elements_hidden(true),
+        )
+        .child(menu_icon(props.icon, cx.__host()))
+        .child(
+            view()
+                .min_w(px(0.))
+                .child(label_content)
+                .child(description_content),
+        )
+        .child(menu_content(props.end_content, cx.__host(), "end"))
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct DropdownMenuGroupProps {
+    /// Heading naming this group of related actions.
+    pub title: Prop<Option<NodeContent>>,
+    /// The rows or content of this component.
+    #[prop(default)]
+    pub children: Prop<NodeContent>,
+}
+/// A titled group of related menu rows.
+#[component]
+pub fn DropdownMenuGroup(props: DropdownMenuGroupProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let (title, title_content) = menu_text(props.title, cx.__host(), "title");
+    view()
+        .role(AccessibilityRole::Group)
+        .optional_label(title)
+        .child(
+            menu_row_visibility(view(), use_context::<MenuSurfaceContext>())
+                .px(px(8.))
+                .py(move || {
+                    if props.title.get().is_some() {
+                        px(4.)
+                    } else {
+                        px(0.)
+                    }
+                })
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(12.))
+                .child(title_content),
+        )
+        .child(menu_children(props.children, cx.__host(), "children"))
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct DropdownMenuRadioGroupProps {
+    /// Controlled value identifying the current choice.
+    pub value: Prop<Option<SharedString>>,
+    /// Visible primary content and the source of the accessible name.
+    pub label: Prop<SharedString>,
+    /// Whether selecting this row closes its menu.
+    #[prop(default = true)]
+    pub has_close_on_select: Prop<bool>,
+    /// The rows or content of this component.
+    pub children: Prop<NodeContent>,
+}
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum DropdownMenuRadioGroupEvent {
+    /// The selected value requested by the user.
+    #[args(event)]
+    Change(SharedString),
+}
+#[derive(Clone, Copy)]
+struct RadioContext {
+    value: Prop<Option<SharedString>>,
+    close: Prop<bool>,
+    cx: Scope<DropdownMenuRadioGroupEvent>,
+}
+/// A controlled set of mutually exclusive menu choices.
+#[component]
+pub fn DropdownMenuRadioGroup(
+    props: DropdownMenuRadioGroupProps,
+    cx: Scope<DropdownMenuRadioGroupEvent>,
+) -> impl IntoElement {
+    provide_context(RadioContext {
+        value: props.value,
+        close: props.has_close_on_select,
+        cx,
+    });
+    view()
+        .role(AccessibilityRole::Group)
+        .label(props.label)
+        .child(menu_children(props.children, cx.__host(), "children"))
+}
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct DropdownMenuRadioItemProps {
+    /// Controlled value identifying the current choice.
+    pub value: Prop<SharedString>,
+    /// Visible primary content and the source of the accessible name.
+    pub label: Prop<Option<NodeContent>>,
+    /// Supporting content below the primary label.
+    pub description: Prop<Option<NodeContent>>,
+    /// Decorative content before the label.
+    pub icon: Prop<Option<NodeContent>>,
+    /// Content after the primary text.
+    pub end_content: Prop<Option<NodeContent>>,
+    /// Prevent activation while exposing the disabled state.
+    #[prop(default)]
+    pub is_disabled: Prop<bool>,
+}
+/// One mutually exclusive choice in a DropdownMenuRadioGroup.
+#[component]
+pub fn DropdownMenuRadioItem(
+    props: DropdownMenuRadioItemProps,
+    cx: Scope<NoEvent>,
+) -> impl IntoElement {
+    let (label, label_content) = menu_text(props.label, cx.__host(), "label");
+    let (description, description_content) =
+        menu_text(props.description, cx.__host(), "description");
+    let group = use_context::<RadioContext>();
+    let context = use_context::<MenuSurfaceContext>();
+    let chosen = context.clone();
+    let activate = move |_| {
+        if props.is_disabled.get_untracked() {
+            return;
+        }
+        let close = group.is_none_or(|group| group.close.get_untracked());
+        if let Some(group) = group {
+            let value = props.value.get_untracked();
+            if group.value.get_untracked().as_ref() != Some(&value) {
+                group.cx.emit(DropdownMenuRadioGroupEvent::Change(value));
+            }
+        }
+        if close && let Some(context) = &chosen {
+            context.close(OpenChangeReason::Select);
+        }
+    };
+    let selected =
+        move || group.is_some_and(|group| group.value.get().as_ref() == Some(&props.value.get()));
+    MenuRow::selectable_view(context, label, move || props.is_disabled.get(), activate)
+        .role(AccessibilityRole::MenuItemRadio)
+        .optional_accessibility_description(description)
+        .accessibility_state(move || AccessibilityState {
+            checked: Some(if selected() {
+                Checked::True
+            } else {
+                Checked::False
+            }),
+            ..Default::default()
+        })
+        .inline_style(Style::from(row_style(StyleRefinement::default())))
+        .hover(|s| s.bg(theme::neutral))
+        .focus(|s| s.bg(theme::neutral))
+        .disabled_style(|s| s.text_color(theme::text_disabled))
+        .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
+        .child(
+            text(move || if selected() { "●" } else { "" })
+                .w(px(16.))
+                .accessibility_elements_hidden(true),
+        )
+        .child(menu_icon(props.icon, cx.__host()))
+        .child(
+            view()
+                .min_w(px(0.))
+                .child(label_content)
+                .child(description_content),
+        )
+        .child(menu_content(props.end_content, cx.__host(), "end"))
+}
+
+/// Slot content remains real UI; its text supplies menu typeahead and the accessible name.
+fn menu_content(content: Prop<Option<NodeContent>>, host: NodeId, key: &'static str) -> AnyElement {
+    dynamic(move || content.get().map(|content| content.render(host, key)))
+}
+
+fn menu_text(
+    slot: Prop<Option<NodeContent>>,
+    host: NodeId,
+    key: &'static str,
+) -> (Signal<Option<SharedString>>, impl IntoElement) {
+    let content = element_ref();
+    let name = signal(None::<SharedString>);
+    let sync = move || {
+        spawn(async move {
+            let text = content.text_content().await;
+            name.set((!text.is_empty()).then(|| text.into()));
+        });
+    };
+    after_answer(sync);
+    (
+        name,
+        view()
+            .element_ref(&content)
+            .on_layout(move |_: &Bounds<Points>| sync())
+            .child(menu_content(slot, host, key)),
+    )
 }

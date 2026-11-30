@@ -1,5 +1,10 @@
+use super::callback::{CallbackProp, SyncCallbackProp};
+use super::node_content::NodeContent;
 use crate::theme;
 use nsh_base::{OpenChangeReason, TooltipEvent, tooltip};
+use nsh_core::element::{
+    Arg, Class, Instance, JsHost, JsIn, JsOwned, PropError, Ret, Settles, TsTypes,
+};
 use nsh_core::{
     AccessibilityState, BoxShadow, Color, LineHeight,
     element::{
@@ -10,6 +15,7 @@ use nsh_core::{
     platform::Os,
     prelude::*,
 };
+use std::cell::Cell;
 
 /// The visual priority of a Button.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
@@ -55,6 +61,134 @@ pub enum ButtonElevation {
     Low,
     Med,
     High,
+}
+
+mod click_events {
+    use super::*;
+    /// A cancellable native click; this is not a DOM MouseEvent.
+    #[class]
+    pub struct ButtonClickEvent {
+        pub press: PressEvent,
+        pub prevented: Cell<bool>,
+        pub action_prevented: Cell<Option<bool>>,
+    }
+    #[class]
+    impl ButtonClickEvent {
+        /// Skip the action following onClick when called synchronously.
+        pub fn prevent_default(&self) {
+            self.prevented.set(true);
+        }
+        /// Whether preventDefault has been called on this event.
+        pub fn is_default_prevented(&self) -> bool {
+            self.prevented.get()
+        }
+        /// Live cancellation state, including calls after dispatch.
+        #[getter]
+        pub fn default_prevented(&self) -> bool {
+            self.prevented.get()
+        }
+        /// Consecutive pointer clicks; zero for keyboard activation.
+        #[getter]
+        pub fn detail(&self) -> u32 {
+            self.press.clicks
+        }
+        /// Whether Alt or Option was held at activation.
+        #[getter]
+        pub fn alt_key(&self) -> bool {
+            self.press.modifiers.alt
+        }
+        /// Whether Control was held at activation.
+        #[getter]
+        pub fn ctrl_key(&self) -> bool {
+            self.press.modifiers.ctrl
+        }
+        /// Whether Command or Super was held at activation.
+        #[getter]
+        pub fn meta_key(&self) -> bool {
+            self.press.modifiers.cmd
+        }
+        /// Whether Shift was held at activation.
+        #[getter]
+        pub fn shift_key(&self) -> bool {
+            self.press.modifiers.shift
+        }
+        /// Horizontal activation position in the native root's points.
+        #[getter]
+        pub fn page_x(&self) -> f32 {
+            self.press.page_position.x.0
+        }
+        /// Vertical activation position in the native root's points.
+        #[getter]
+        pub fn page_y(&self) -> f32 {
+            self.press.page_position.y.0
+        }
+    }
+}
+
+/// The same native event is supplied to onClick and clickAction.
+#[derive(Clone, Debug)]
+pub struct ButtonClickEvent(Instance<click_events::ButtonClickEvent>);
+impl ButtonClickEvent {
+    pub(crate) fn new(press: PressEvent) -> Self {
+        Self(Instance::new(click_events::ButtonClickEvent {
+            press,
+            prevented: Cell::new(false),
+            action_prevented: Cell::new(None),
+        }))
+    }
+    /// Cancel the action when called synchronously by onClick.
+    pub fn prevent_default(&self) {
+        self.0.with(|event| event.prevented.set(true));
+    }
+    /// Whether cancellation has been requested on this event.
+    pub fn default_prevented(&self) -> bool {
+        self.0.with(|event| event.prevented.get())
+    }
+    /// The immutable native pointer or keyboard activation snapshot.
+    pub fn press(&self) -> PressEvent {
+        self.0.with(|event| event.press)
+    }
+    pub(crate) fn dispatch_to(
+        &self,
+        handler: &ButtonClickHandler,
+    ) -> impl std::future::Future<Output = Result<(), String>> + use<> {
+        let decision = self.clone();
+        handler.call_with_after(self.clone(), Some(Box::new(move || decision.seal_action())))
+    }
+    fn seal_action(&self) {
+        self.0
+            .with(|event| event.action_prevented.set(Some(event.prevented.get())));
+    }
+    pub(crate) fn action_prevented(&self) -> bool {
+        self.0.with(|event| {
+            event
+                .action_prevented
+                .get()
+                .unwrap_or_else(|| event.prevented.get())
+        })
+    }
+}
+impl PartialEq for ButtonClickEvent {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
+impl JsValue for ButtonClickEvent {
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.class(click_events::ButtonClickEvent::DEF)
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        <Instance<click_events::ButtonClickEvent> as Arg>::from_js(value).map(Self)
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        self.0.clone().into_js(host)
+    }
+}
+/// A synchronous click handler; its returned JS Promise is ignored.
+pub type ButtonClickHandler = SyncCallbackProp<ButtonClickEvent>;
+
+pub(crate) fn register_button_types(registry: &mut Registry) {
+    registry.class::<click_events::ButtonClickEvent>();
 }
 
 impl ButtonElevation {
@@ -106,18 +240,23 @@ pub struct ButtonProps {
     /// Show a spinner and keep the current focus. Prevent repeat activation by default.
     #[prop(default)]
     pub is_loading: Prop<bool>,
+    /// Receives the native click event; preventDefault skips clickAction.
+    #[prop(rename = "onClick")]
+    pub click_handler: Prop<Option<ButtonClickHandler>>,
+    /// Run an action after onClick with the same event until its promise settles.
+    pub click_action: Prop<Option<CallbackProp<ButtonClickEvent, Settles>>>,
     /// Allow another activation while loading. The caller owns the in-flight action.
     #[prop(default)]
     pub is_interruptible: Prop<bool>,
-    /// Show just the icon in a square button. Falls back to the label when no icon is passed.
+    /// Show just the icon in a square button; label remains its accessible name.
     #[prop(default)]
     pub is_icon_only: Prop<bool>,
     /// A decorative leading icon.
-    pub icon: Prop<Option<Slot>>,
+    pub icon: Prop<Option<NodeContent>>,
     /// Decorative content after the label.
-    pub end_content: Prop<Option<Slot>>,
+    pub end_content: Prop<Option<NodeContent>>,
     /// Replaces the visible label while preserving the accessible name.
-    pub children: Prop<Children>,
+    pub children: Prop<Option<NodeContent>>,
     /// Width in points or a percentage of the parent. Omit for content width.
     pub width: Prop<Option<DefiniteLength>>,
     /// A hint shown on hover or keyboard focus.
@@ -129,16 +268,21 @@ pub struct ButtonProps {
 /// Events emitted by a Button.
 #[derive(Debug, Clone, PartialEq, Event)]
 pub enum ButtonEvent {
-    /// Activated by a pointer, touch or the keyboard.
-    Click,
+    /// An asynchronous click action failed; pending state has been cleared.
+    #[args(event)]
+    ActionError(SharedString),
 }
 
 /// An Astryx Neutral action or link with a caller-controlled loading state.
 #[component]
 pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
-    let icon_only = computed(move || props.is_icon_only.get() && props.icon.get().is_some());
+    let pending = signal(0_u32);
+    let dispatching = signal(0_u32);
+    let loading = computed(move || props.is_loading.get() || pending.get() > 0);
+    let icon_only = computed(move || props.is_icon_only.get());
     let enabled = move || {
-        !props.is_disabled.get() && (!props.is_loading.get() || props.is_interruptible.get())
+        !props.is_disabled.get()
+            && ((!loading.get() && dispatching.get() == 0) || props.is_interruptible.get())
     };
     let fill = move || props.variant.get().fill();
     let foreground = move || props.variant.get().foreground();
@@ -152,7 +296,7 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
     let has_href = computed(move || enabled() && destination.get().is_some());
 
     effect(move || {
-        if props.is_loading.get() {
+        if loading.get() {
             let message = match untracked(locale).language() {
                 "zh" => "正在加载",
                 _ => "Loading",
@@ -162,6 +306,14 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
     });
 
     let handle = element_ref();
+    let popover_trigger = use_context::<Option<super::popover::PopoverButtonContext>>()
+        .flatten()
+        .filter(|context| (context.claim)(cx.__host(), handle));
+    // Content inside a button cannot claim the surrounding popover's trigger.
+    provide_context(None::<super::popover::PopoverButtonContext>);
+    let popover_activate = popover_trigger
+        .as_ref()
+        .and_then(|context| context.activate.clone());
     let focused = signal(false);
     // Web retags the anchor when href changes. Restore focus in the same
     // commit, yielding to an explicit focus move made by the caller.
@@ -175,7 +327,7 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
     let label_width = signal(None::<Points>);
     let cut_label = move || {
         !icon_only.get()
-            && props.children.get().is_empty()
+            && props.children.get().is_none()
             && label_width.get().is_some_and(|width| {
                 measure_text("500 14px system-ui", &props.label.get()).0 > width.0 + 0.5
             })
@@ -195,13 +347,13 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
         .min_w(px(0.0))
         .max_w(relative(1.0))
         .gap(px(8.0))
-        .opacity(move || if props.is_loading.get() { 0.0_f32 } else { 1.0 })
+        .opacity(move || if loading.get() { 0.0_f32 } else { 1.0 })
         .pointer_events(PointerEvents::None)
         .accessibility_elements_hidden(true)
         .child(when(
-            move || props.icon.get().is_some(),
+            move || props.icon.get().is_some_and(is_renderable),
             move || {
-                view().slot(props.icon.get(), |slot| {
+                NodeContent::place(props.icon, cx.__host(), "icon", move |slot| {
                     slot.size(move || props.size.get().icon_size())
                         .flex_shrink_0()
                         .items_center()
@@ -219,7 +371,7 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
                     .flex_shrink(1.0_f32)
                     .gap(px(8.0))
                     .child(when(
-                        move || props.children.get().is_empty(),
+                        move || props.children.get().is_none(),
                         move || {
                             text(props.label)
                                 .min_w(px(0.0))
@@ -231,21 +383,29 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
                         },
                     ))
                     .child(when(
-                        move || !props.children.get().is_empty(),
+                        move || props.children.get().is_some(),
                         move || {
                             view()
                                 .min_w(px(0.0))
                                 .flex_shrink(1.0_f32)
                                 .overflow_hidden()
-                                .child(props.children)
+                                .child(dynamic(move || {
+                                    props
+                                        .children
+                                        .get()
+                                        .map(|content| content.render(cx.__host(), "children"))
+                                }))
                         },
                     ))
                     .child(when(
-                        move || props.end_content.get().is_some(),
+                        move || props.end_content.get().is_some_and(is_renderable),
                         move || {
-                            view().slot(props.end_content.get(), |slot| {
-                                slot.flex_shrink_0().items_center().justify_center()
-                            })
+                            NodeContent::place(
+                                props.end_content,
+                                cx.__host(),
+                                "endContent",
+                                |slot| slot.flex_shrink_0().items_center().justify_center(),
+                            )
                         },
                     ))
             },
@@ -265,8 +425,17 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
             explicit_tooltip().filter(|tip| tip.trim() != props.label.get().trim())
         })
         .accessibility_state(move || AccessibilityState {
-            busy: props.is_loading.get(),
+            busy: loading.get(),
             ..AccessibilityState::default()
+        })
+        .when_some(popover_trigger, |view, context| {
+            view.accessibility_controls(Some(context.panel))
+                .accessibility_state(move || AccessibilityState {
+                    busy: loading.get(),
+                    expanded: Some(context.open.get()),
+                    has_popup: true,
+                    ..Default::default()
+                })
         })
         .__link_href(move || {
             if has_href.get() {
@@ -340,14 +509,53 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
         .disabled_style(|s| s.opacity(0.5))
         .on_focus(move || focused.set(true))
         .on_blur(move || focused.set(false))
-        .on_press(move || {
+        .on_press(move |press: &PressEvent| {
             if enabled() {
-                if let Some(href) = destination.get_untracked()
-                    && check_url(&href).is_ok()
-                {
-                    drop(open_url(href.to_string()));
+                let event = ButtonClickEvent::new(*press);
+                let action = props.click_action.get_untracked();
+                let guards_action = action.is_some();
+                if guards_action {
+                    dispatching.update(|count| *count += 1);
                 }
-                cx.emit(ButtonEvent::Click);
+                let handler = props.click_handler.get_untracked();
+                let href = destination.get_untracked();
+                let popover_activate = popover_activate.clone();
+                let handled = handler.map(|handler| event.dispatch_to(&handler));
+                if handled.is_none() {
+                    event.seal_action();
+                }
+                spawn(async move {
+                    let result = match handled {
+                        Some(handled) => handled.await,
+                        None => Ok(()),
+                    };
+                    if guards_action {
+                        dispatching.update(|count| *count = count.saturating_sub(1));
+                    }
+                    if let Err(error) = result {
+                        cx.emit(ButtonEvent::ActionError(error.into()));
+                        return;
+                    }
+                    if event.action_prevented() {
+                        return;
+                    }
+                    if let Some(activate) = popover_activate {
+                        activate();
+                    }
+                    if let Some(href) = href
+                        && check_url(&href).is_ok()
+                    {
+                        drop(open_url(href.to_string()));
+                    }
+                    if let Some(action) = action {
+                        pending.update(|count| *count += 1);
+                        let result = action.call(event).await;
+                        pending.update(|count| *count = count.saturating_sub(1));
+                        if let Err(error) = result {
+                            cx.emit(ButtonEvent::ActionError(error.into()));
+                        }
+                    }
+                });
             }
         })
         .tooltip(
@@ -373,7 +581,38 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
                 .child(text(tooltip_text)),
         )
         .child(content)
-        .child(when(props.is_loading, move || spinner(foreground)))
+        .child(when(loading, move || spinner(foreground)))
+}
+
+fn is_renderable(content: NodeContent) -> bool {
+    match content {
+        NodeContent::Empty | NodeContent::Bool(_) => false,
+        NodeContent::Text(value) => !value.is_empty(),
+        _ => true,
+    }
+}
+
+impl ButtonElement {
+    /// Append native visible content while retaining label as the accessible name.
+    pub fn child(mut self, content: impl IntoElement) -> Self {
+        let previous = self.0.__props_mut().children;
+        let content = NodeContent::element(content);
+        self.children(move || {
+            Some(match previous.get() {
+                Some(previous) => NodeContent::List(vec![previous, content.clone()]),
+                None => content.clone(),
+            })
+        })
+    }
+
+    /// Convenience for a Rust click handler that does not inspect the event.
+    pub fn on_click(self, handler: impl Fn() + 'static) -> Self {
+        self.click_handler(ButtonClickHandler::new(move |_| handler()))
+    }
+    /// Receives the shared cancellable native event before clickAction.
+    pub fn on_click_event(self, handler: impl Fn(ButtonClickEvent) + 'static) -> Self {
+        self.click_handler(ButtonClickHandler::new(handler))
+    }
 }
 
 impl ButtonVariant {

@@ -1,6 +1,6 @@
 mod change;
 
-use super::checkbox_types::*;
+use super::{checkbox_types::*, icon_content::render_icon, node_content::NodeContent};
 use crate::theme;
 use change::ChangeLifecycle;
 use nsh_core::prelude::*;
@@ -96,8 +96,8 @@ pub struct CheckboxInputProps {
     pub on_focus: Prop<Option<CheckboxFocusHandler>>,
     /// Receives a native input snapshot when the platform removes the control's focus.
     pub on_blur: Prop<Option<CheckboxFocusHandler>>,
-    /// Decorative native content before the label.
-    pub label_icon: Prop<Option<Slot>>,
+    /// A semantic icon name or decorative native content before the label.
+    pub label_icon: Prop<Option<NodeContent>>,
     /// Validation type and optional message; only error marks the control invalid.
     pub status: Prop<Option<InputStatus>>,
 }
@@ -136,6 +136,22 @@ pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<NoEvent>) -> impl Into
     let value = move || change.value();
     let busy = move || change.busy();
     let focused = signal(false);
+    effect(move || {
+        if focused.get() {
+            // Desktop hosts can translate Return directly into a semantic
+            // press. A checkbox only toggles from Space.
+            for key in ["return", "shift+return"] {
+                on_key_with(
+                    key,
+                    KeyOptions {
+                        for_focus: true,
+                        ..Default::default()
+                    },
+                    |_| {},
+                );
+            }
+        }
+    });
     let hovered = signal(false);
     let pressed = signal(false);
     let armed = signal(false);
@@ -463,9 +479,11 @@ pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<NoEvent>) -> impl Into
                             .child(when(
                                 move || props.label_icon.get().is_some(),
                                 move || {
-                                    view().child(
-                                        props.label_icon.place(|s| s.size(px(16.)).flex_shrink_0()),
-                                    )
+                                    view().child(dynamic(move || {
+                                        props.label_icon.get().map(|icon| {
+                                            render_icon(&icon, cx.__host(), "labelIcon", px(16.))
+                                        })
+                                    }))
                                 },
                             ))
                             .child(

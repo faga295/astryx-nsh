@@ -1,4 +1,4 @@
-use astryx_nsh::{MarkdownDensity, button, markdown};
+use astryx_nsh::{MarkdownDensity, MarkdownLinkDecision, SyncCallbackProp, button, markdown};
 use nsh_core::prelude::*;
 
 const SOURCE: &str = r#"# Workspace notes
@@ -28,7 +28,12 @@ pub fn scene() -> impl IntoElement {
             })
             .density(MarkdownDensity::Compact)
             .is_streaming(streaming)
-            .on_link_press(move |destination: &SharedString| href.set(destination.clone())),
+            .on_link_click(SyncCallbackProp::sync(
+                move |destination: SharedString| {
+                    href.set(destination);
+                    MarkdownLinkDecision::Prevent
+                },
+            )),
         )
         .child(text(move || {
             let href = href.get();

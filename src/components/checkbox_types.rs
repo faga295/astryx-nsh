@@ -1,5 +1,6 @@
 //! Values and callback bridges shared by Rust and TSX CheckboxInput callers.
 
+use super::callback::CallbackGuard;
 use nsh_core::{
     element::{
         Arg, CallbackArgs, CallbackHandle, Class, Instance, JsHost, JsIn, JsOwned, JsValue,
@@ -305,7 +306,7 @@ pub(crate) fn register_checkbox_types(registry: &mut Registry) {
 
 type Completion = Rc<RefCell<Option<Result<(), String>>>>;
 type AfterCallback = Option<Box<dyn FnOnce()>>;
-type SyncQueue<A> = Rc<RefCell<VecDeque<(A, Completion, AfterCallback)>>>;
+type SyncQueue<A> = Rc<RefCell<VecDeque<(A, Completion, AfterCallback, Rc<Cell<bool>>)>>>;
 
 /// Dispatches a void callback in a JS turn, ignoring any returned Promise as
 /// React does for onChange/onFocus/onBlur. call_async on the original callback
@@ -327,7 +328,10 @@ impl<A: CallbackArgs + 'static> JsSync<A> {
         let pending = queue.clone();
         let invoke: Box<dyn Fn()> = Box::new(move || {
             let item = pending.borrow_mut().pop_front();
-            if let Some((args, result, after)) = item {
+            if let Some((args, result, after, cancelled)) = item {
+                if cancelled.get() {
+                    return;
+                }
                 let called = callback.call(args);
                 if let Some(after) = after {
                     after();
@@ -362,10 +366,11 @@ impl<A: CallbackArgs + 'static> JsSync<A> {
         self.call_with_after(args, None).await
     }
     async fn call_with_after(&self, args: A, after: AfterCallback) -> Result<(), String> {
+        let guard = CallbackGuard::new();
         let result = Rc::new(RefCell::new(None));
         self.queue
             .borrow_mut()
-            .push_back((args, result.clone(), after));
+            .push_back((args, result.clone(), after, guard.cancelled()));
         // NSH drains JS microtasks before delivering this completion to Rust
         // (nsh-js/src/host.rs:986-1000, run_posted -> run_jobs). Cancellation is sealed
         // above before that drain. The following changeAction still begins in

@@ -93,14 +93,14 @@ function App() {
   const requested = signal(false);
   return <View class="p-2 gap-2">
     <Banner
-      status="error" title="Connection lost" description="Reconnect immediately."
-      urgent open={open()} onOpenChange={({ open }) => requested.set(open)}
+      status="error" title={<Text>Connection lost</Text>} description={<Text>Reconnect immediately.</Text>}
+      urgent collapsible={{isOpen: open(), onOpenChange: (next) => requested.set(next)}}
       endContent={<Button label="Apply request" onClick={() => open.set(requested())} />}
     >
       <Text>Check the workspace connection.</Text>
       <Button label="Close details" onClick={() => open.set(false)} />
     </Banner>
-    <Banner status="warning" title="Storage warning" defaultOpen>
+    <Banner status="warning" title="Storage warning" collapsible={{defaultIsOpen: true}}>
       <Text>Free disk space.</Text>
     </Banner>
   </View>;

@@ -48,12 +48,6 @@ astryx-nsh = { path = "/path/to/astryx-nsh" }
 ./scripts/nsh run examples/resize-handle/rust
 ```
 
-## CheckboxInput
-
-TSX 使用 `CheckboxInput`，Rust 使用 `checkbox_input`。公开契约以固定的 Astryx Core/Neutral 0.7.18 源码为准：`value` 接收布尔值或 `"indeterminate"`，先调用 `onChange(checked, event)`，再调用可选的异步 `changeAction`；`event.preventDefault()` 可取消后者。禁用输入保留真实 disabled 无障碍语义。固定 NSH 会将它们排除在键盘焦点之外，这与上游不同；禁用原因仍可通过悬停及无障碍描述获取，见[附源码依据的平台限制](docs/checkbox-parity.md)。
-
-[TSX 示例](examples/checkbox/App.tsx)与 [Rust 示例](examples/checkbox/rust/example.rs)覆盖混合值、焦点、只读和加载状态、取消、乐观保存及失败恢复。双语[组件文档](web/site/src/catalog/checkbox.json)说明默认值和组合规则。`Checkbox` 保留为兼容适配层，新代码应迁移到 `CheckboxInput`。运行 `cargo run --locked --example declarations` 可生成 TypeScript 声明。 原生回调目标是状态快照而非 DOM 输入；React DOM ref/CSS 与原生无障碍状态的平台映射见组件文档。
-
 ## Roadmap
 
 计划、优先级和实现进展统一在 [Roadmap issue](https://github.com/faga295/astryx-nsh/issues/1) 中跟踪。
@@ -70,8 +64,6 @@ cargo test --locked -p astryx-nsh
 ./scripts/nsh check examples
 ./scripts/nsh check tests
 ./scripts/nsh test tests/checkbox-bridge.test.ts
-./scripts/test-native tests/native/checkbox/App.test.ts --target macos
-./scripts/test-native tests/native/checkbox/rust/example.test.ts --target macos
 ./scripts/test-native tests/native/resize-handle/App.test.ts --target macos
 ./scripts/test-native tests/native/resize-handle/rust/example.test.ts --target macos
 ./scripts/test-native --target macos

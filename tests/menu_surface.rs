@@ -1,0 +1,269 @@
+#![cfg(not(target_arch = "wasm32"))]
+use nsh_core::platform::{Idiom, Os};
+use nsh_engine::{Bundle, EngineConfig};
+use nsh_testing::Headless;
+use std::time::Duration;
+
+fn start(source: &str, phone: bool) -> Result<Headless, String> {
+    let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
+    config.environment.os = if phone { Os::Android } else { Os::MacOs };
+    config.environment.idiom = if phone { Idiom::Phone } else { Idiom::Desktop };
+    config.ui_sets = vec![astryx_nsh::registry()];
+    config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+    Headless::start(config).map_err(|error| error.to_string())
+}
+
+#[test]
+fn keyboard_navigation_skips_disabled_rows_and_preserves_typeahead_and_reopening()
+-> Result<(), String> {
+    let mut app = start(
+        r#"
+import {mount, View, Text, signal} from 'nsh';
+import {DropdownMenu} from 'astryx-nsh';
+mount(()=>{
+  const chosen=signal('none'), actions=signal(0), opened=signal(false), requests=signal(0), cancelled=signal(0), pointer=signal(false), removed=signal(false), reordered=signal(false), reorderedPick=signal('none');
+  const choose=name=>{chosen.set(name);actions.set(actions()+1);};
+  const reorderRows=[{id:'blue',label:'Blue',hasCloseOnSelect:false,onClick:()=>reorderedPick.set('Blue')},{id:'green',label:'Green',hasCloseOnSelect:false,onClick:()=>reorderedPick.set('Green')},{id:'reorder',label:'Reorder rows',hasCloseOnSelect:false,onClick:()=>reordered.set(true)}];
+  return View({children:[
+    DropdownMenu({button:{label:'Choose action'},get isMenuOpen(){return opened();},onOpenChange:next=>{if(next){opened.set(true);}else{requests.set(requests()+1);if(requests()>=4)opened.set(false);}},items:[
+      {label:'Apple',hasCloseOnSelect:false,onClick:()=>choose('Apple')},
+      {label:'Banana',isDisabled:true,onClick:()=>choose('Banana')},
+      {label:'Cherry',hasCloseOnSelect:false,onClick:()=>choose('Cherry')},
+      {label:'Close action',onClick:()=>choose('Close')},
+      {label:'Zebra',hasCloseOnSelect:false,onClick:()=>choose('Zebra')}
+    ]}),
+    Text({get children(){return `Chosen ${chosen()}`;}}),
+    Text({get children(){return `Actions ${actions()}`;}}),
+    Text({get children(){return `Requests ${requests()}`;}}),
+    DropdownMenu({button:{label:'Cancelable actions'},items:[{label:'Conditional action',onClick:e=>{cancelled.set(cancelled()+1);pointer.set(e.detail>0);if(cancelled()===1)e.preventDefault();}}]}),
+    Text({get children(){return `Cancel calls ${cancelled()} pointer ${pointer()}`;}}),
+    DropdownMenu({button:{label:'Removing actions'},get items(){return [...(removed()?[]:[{id:'remove',label:'Remove this row',onClick:()=>removed.set(true)}]),{id:'survivor',label:'Surviving action'}];}}),
+    DropdownMenu({button:{label:'Reordering actions'},get items(){return reordered()?[reorderRows[2],reorderRows[1],reorderRows[0]]:reorderRows;}}),
+    Text({get children(){return `Reordered choice ${reorderedPick()}`;}})
+  ]});
+});
+"#,
+        false,
+    )?;
+    app.wait_for("Choose action")?;
+    app.press_key("tab")?;
+    app.press_key("return")?;
+    app.wait_for("Apple")?;
+    app.press_key("return")?;
+    app.wait_for("Chosen Apple")?;
+    app.press_key("down")?;
+    app.press_key("return")?;
+    app.wait_for("Chosen Cherry")?;
+    app.press_key("end")?;
+    app.press_key("return")?;
+    app.wait_for("Chosen Zebra")?;
+    app.press_key("home")?;
+    app.press_key("z")?;
+    app.press_key("return")?;
+    app.wait_for("Chosen Zebra")?;
+    app.press_key("tab")?;
+    app.wait_for("Requests 1")?;
+    assert!(
+        app.screen().shows("Apple"),
+        "rejecting Tab requests closure only once and keeps the controlled menu"
+    );
+    app.press("Zebra")?;
+    app.wait_for("Actions 5")?;
+    app.press_key("escape")?;
+    app.wait_for("Requests 2")?;
+    assert!(
+        app.screen().shows("Apple"),
+        "a controlled owner may reject Escape"
+    );
+    app.press_key("return")?;
+    app.wait_for("Actions 6")?;
+    app.press_key("home")?;
+    app.press_key("down")?;
+    app.press_key("down")?;
+    app.press_key("return")?;
+    app.wait_for("Chosen Close")?;
+    app.wait_for("Requests 3")?;
+    assert!(
+        app.screen().shows("Apple"),
+        "a controlled owner may reject selection dismissal"
+    );
+    app.press_key("return")?;
+    app.wait_for("Requests 4")?;
+    app.wait_for_gone("Apple", Duration::from_secs(2))?;
+    app.press_key("return")?;
+    app.wait_for("Apple")?;
+    app.press_key("tab")?;
+    app.wait_for_gone("Apple", Duration::from_secs(2))?;
+    app.press("Cancelable actions")?;
+    app.wait_for("Conditional action")?;
+    app.press("Conditional action")?;
+    app.wait_for("Cancel calls 1 pointer true")?;
+    assert!(app.screen().shows("Conditional action"));
+    app.press("Conditional action")?;
+    app.wait_for("Cancel calls 2 pointer true")?;
+    app.wait_for_gone("Conditional action", Duration::from_secs(2))?;
+    app.press("Removing actions")?;
+    app.wait_for("Remove this row")?;
+    app.press("Remove this row")?;
+    app.wait_for_gone("Surviving action", Duration::from_secs(2))?;
+    app.press("Reordering actions")?;
+    app.wait_for("Reorder rows")?;
+    app.press("Reorder rows")?;
+    app.press_key("down")?;
+    app.press_key("return")?;
+    app.wait_for("Reordered choice Green")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("Reorder rows", Duration::from_secs(2))
+}
+
+#[test]
+fn forced_presentations_override_idiom_and_regions_stay_outside_menu_scroll() -> Result<(), String>
+{
+    let source = |presentation: &str| {
+        format!(
+            r#"
+import {{mount, View, Text, signal}} from 'nsh';
+import {{DropdownMenu, Button}} from 'astryx-nsh';
+mount(()=>{{
+  const header=signal(0), footer=signal(0), item=signal(0);
+  return View({{style:{{padding:40}},children:[DropdownMenu({{
+    button:{{label:'Open regions'}},presentation:'{presentation}',menuMaxHeight:160,
+    header:Button({{label:'Header action',onClick:()=>header.set(header()+1)}}),
+    footer:View({{children:[Button({{label:'Footer action',onClick:()=>footer.set(footer()+1)}}),Text({{get children(){{return `Region results ${{header()>0}} ${{item()>0}} ${{footer()>0}}`;}}}})]}}),
+    items:[{{label:'Menu action',hasCloseOnSelect:false,onClick:()=>item.set(item()+1)}}]
+  }})]}});
+}});
+"#
+        )
+    };
+    for (presentation, phone) in [("popover", true), ("bottom-sheet", false)] {
+        let mut app = start(&source(presentation), phone)?;
+        app.wait_for("Open regions")?;
+        let trigger = app
+            .screen()
+            .layout("role:button[Open regions]")?
+            .unwrap()
+            .bounds;
+        app.press("Open regions")?;
+        app.wait_for("Menu action")?;
+        let menu = app.screen().layout("role:menu")?.unwrap().bounds;
+        let header = app
+            .screen()
+            .layout("role:button[Header action]")?
+            .unwrap()
+            .bounds;
+        let footer = app
+            .screen()
+            .layout("role:button[Footer action]")?
+            .unwrap()
+            .bounds;
+        assert!(
+            header.origin.y < menu.origin.y,
+            "the header stays outside the menu viewport"
+        );
+        assert!(
+            footer.origin.y >= menu.origin.y + menu.size.height,
+            "the footer stays outside the menu viewport"
+        );
+        if presentation == "popover" {
+            assert!(
+                header.origin.y
+                    < trigger.origin.y + trigger.size.height + nsh_core::geometry::px(50.)
+            );
+        } else {
+            assert!(
+                header.origin.y
+                    > trigger.origin.y + trigger.size.height + nsh_core::geometry::px(50.)
+            );
+            app.press("Menu action")?;
+            for _ in 0..8 {
+                app.press_key("tab")?;
+                app.press_key("return")?;
+            }
+            app.wait_for("Region results true true true")?;
+            assert!(
+                app.screen().shows("Menu action"),
+                "Tab through regions retains the menu"
+            );
+        }
+        app.press_key("escape")?;
+        app.wait_for_gone("Menu action", Duration::from_secs(2))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn submenu_flyout_and_drill_in_preserve_keyboard_return_and_hover_delay() -> Result<(), String> {
+    let source = |presentation: &str| {
+        format!(
+            r#"
+import {{mount, View, Text, signal}} from 'nsh';
+import {{Button, DropdownMenu, DropdownMenuItem, DropdownMenuSubMenu}} from 'astryx-nsh';
+mount(()=>{{
+  const selected=signal(false), header=signal(0);
+  return View({{children:[
+    DropdownMenu({{button:{{label:'Open hierarchy'}},header:Button({{label:'Hierarchy header',onClick:()=>header.set(header()+1)}}),footer:Text({{get children(){{return `Header activations ${{header()}}`;}}}}),children:[
+      DropdownMenuSubMenu({{label:Text({{children:'More actions'}}),presentation:'{presentation}',delay:120,hideDelay:80,children:[
+        DropdownMenuItem({{label:Text({{children:'Nested action'}}),hasCloseOnSelect:false,onClick:()=>selected.set(true)}})
+      ]}}),
+      DropdownMenuItem({{label:Text({{children:'Other action'}})}})
+    ]}}),
+    Text({{get children(){{return selected()?'Nested selected':'Nested waiting';}}}})
+  ]}});
+}});
+"#
+        )
+    };
+    for presentation in ["flyout", "drill-in"] {
+        let mut app = start(&source(presentation), false)?;
+        app.wait_for("Open hierarchy")?;
+        app.press("Open hierarchy")?;
+        app.wait_for("More actions")?;
+        if presentation == "flyout" {
+            app.hover("More actions")?;
+            app.wait(Duration::from_millis(60))?;
+            assert!(!app.screen().shows("Nested action"));
+            app.wait(Duration::from_millis(80))?;
+        } else {
+            app.press_key("down")?;
+            app.press_key("right")?;
+        }
+        app.wait_for("Nested action")?;
+        if presentation == "drill-in" {
+            app.wait_for("Back")?;
+            app.wait(Duration::from_millis(300))?;
+            assert!(app.screen().shows("Nested action"));
+        }
+        app.press("Nested action")?;
+        app.wait_for("Nested selected")?;
+        if presentation == "flyout" {
+            app.press_key("shift+tab")?;
+            app.wait_for_gone("Nested action", Duration::from_secs(2))?;
+            assert!(app.screen().shows("More actions"));
+            app.press_key("return")?;
+            app.wait_for("Header activations 1")?;
+            app.press("More actions")?;
+            app.wait_for("Nested action")?;
+            app.press("Nested action")?;
+        }
+        app.press_key("left")?;
+        app.wait_for_gone("Nested action", Duration::from_secs(2))?;
+        assert!(
+            app.screen().shows("More actions"),
+            "{presentation}: Left returns to the parent: {:?}",
+            app.screen().texts()
+        );
+        app.press_key("right")?;
+        app.wait_for("Nested action")?;
+        app.press_key("escape")?;
+        app.wait_for_gone("Nested action", Duration::from_secs(2))?;
+        assert!(
+            app.screen().shows("More actions"),
+            "{presentation}: Escape returns to the parent: {:?}",
+            app.screen().texts()
+        );
+        app.press_key("escape")?;
+        app.wait_for_gone("More actions", Duration::from_secs(2))?;
+    }
+    Ok(())
+}

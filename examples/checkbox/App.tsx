@@ -40,7 +40,7 @@ function App() {
         changeAction={() => { cancelledActions.set(cancelledActions() + 1); }} />
       <Text>{`Cancelled: ${cancelled()}; actions: ${cancelledActions()}`}</Text>
       <CheckboxInput label="Save preference" htmlName="preference" value={saved()}
-        width="100%" labelIcon={<Text>✓</Text>}
+        width="100%" labelIcon="check"
         description="The optimistic value is shown until saving finishes."
         onChange={(checked, event) => {
           actionState.set(`Requested ${checked}; field ${event.target.name}`);

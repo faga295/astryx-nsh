@@ -7,20 +7,20 @@
   "copy": {
     "en": {
       "description": "Stack arranges children in a column by default. Set direction to horizontal for a row. Use StackItem to control an individual child's alignment or let it grow with size set to fill.",
-      "keyboard": "Tab to Change layout and press Return. Focus stays on the button while the layout changes. Tab again to reach Save layout.",
+      "keyboard": "Tab to Change layout and press Return. The example reuses its TSX action nodes so the focused button survives the direction change. Tab again to reach Save layout.",
       "notes": [
         "Use spacing steps 0, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8 or 10. Edge padding overrides axis padding, which overrides all-side padding.",
         "Sizes accept points and percentages. On the web, as selects div or an NSH-supported HTML tag.",
-        "With isScrollable, Stack scrolls on its initial layout axis and StackItem scrolls vertically. Constrain the viewport and name it with accessibilityLabel. It enters the Tab order when content overflows. Set a new key to change scroll mode or scroll axis."
+        "isScrollable and direction update reactively without changing keys. Stack scrolls along its current layout axis and StackItem scrolls vertically. Constrain the viewport and name it with accessibilityLabel. NSH exposes one scroll axis per viewport, so upstream two-axis overflow is unavailable."
       ]
     },
     "zh": {
       "description": "Stack 默认纵向排列子项。将 direction 设为 horizontal 可横向排列。使用 StackItem 可单独调整子项的对齐方式，或将 size 设为 fill 以占用剩余空间。",
-      "keyboard": "用 Tab 移到 Change layout，按回车切换方向。切换时焦点留在原按钮上。再按一次 Tab 可移到 Save layout。",
+      "keyboard": "用 Tab 移到 Change layout，按回车切换方向。示例在方向变化时复用同一组 TSX 操作节点，焦点会留在原按钮上。再按一次 Tab 可移到 Save layout。",
       "notes": [
         "间距可用 0、0.5、1、1.5、2、3、4、5、6、8 或 10。单边内边距优先于轴向内边距，轴向内边距优先于四边内边距。",
         "尺寸支持点数和百分比。在网页上，as 可选择 div 或 NSH 支持的 HTML 标签。",
-        "启用 isScrollable 后，Stack 沿初始布局轴滚动，StackItem 纵向滚动。请限制视口尺寸，并用 accessibilityLabel 命名。内容溢出时，视口进入 Tab 顺序。切换滚动模式或滚动轴时，请更换 key。"
+        "isScrollable 和 direction 可响应式更新，无需更换 key。Stack 沿当前布局轴滚动，StackItem 纵向滚动。请限制视口尺寸，并用 accessibilityLabel 命名。NSH 每个视口只暴露一个滚动轴，因此不能提供上游的双轴溢出滚动。"
       ]
     }
   }

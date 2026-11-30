@@ -59,7 +59,7 @@ with sync_playwright() as pw:
     expect(stage).to_contain_text("Sidebar: 105")
 
     example = source.input_value()
-    disabled_example = example.replace('label="Sidebar width"', 'label="Sidebar width" disabled')
+    disabled_example = example.replace('label="Sidebar width"', 'label="Sidebar width" isDisabled')
     assert disabled_example != example
     source.fill(disabled_example)
     run.click()

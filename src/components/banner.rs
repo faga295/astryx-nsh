@@ -1,5 +1,8 @@
 use super::button::ButtonElevation;
+use super::callback::CallbackProp;
+use super::node_content::NodeContent;
 use crate::theme;
+use nsh_core::element::{IntoProp, JsHost, JsIn, JsOwned, PropError, TsTypes};
 use nsh_core::{AccessibilityState, LineHeight, prelude::*};
 
 /// The visual severity of a Banner.
@@ -60,19 +63,86 @@ pub enum BannerContainer {
     Section,
 }
 
+/// Initial or controlled disclosure state, matching Astryx CollapsibleConfig.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct CollapsibleConfig {
+    pub default_is_open: Option<bool>,
+    pub is_open: Option<bool>,
+    pub on_open_change: Option<CallbackProp<bool>>,
+}
+
+/// Whether details collapse, optionally with application-owned state.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BannerCollapsible {
+    Enabled(bool),
+    Config(CollapsibleConfig),
+}
+
+impl Default for BannerCollapsible {
+    fn default() -> Self {
+        Self::Enabled(true)
+    }
+}
+
+impl BannerCollapsible {
+    fn enabled(&self) -> bool {
+        !matches!(self, Self::Enabled(false))
+    }
+    fn config(&self) -> Option<&CollapsibleConfig> {
+        match self {
+            Self::Config(config) => Some(config),
+            _ => None,
+        }
+    }
+}
+
+impl JsValue for BannerCollapsible {
+    fn ts_type(types: &mut TsTypes) -> String {
+        format!("boolean | {}", CollapsibleConfig::ts_type(types))
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        match value.as_bool() {
+            Some(enabled) => Ok(Self::Enabled(enabled)),
+            None => CollapsibleConfig::from_js(value).map(Self::Config),
+        }
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self {
+            Self::Enabled(value) => value.to_js(host),
+            Self::Config(config) => config.to_js(host),
+        }
+    }
+}
+
+#[doc(hidden)]
+pub struct CollapsibleBool;
+impl IntoProp<BannerCollapsible, CollapsibleBool> for bool {
+    fn into_prop(self) -> Reactive<BannerCollapsible> {
+        Reactive::Static(BannerCollapsible::Enabled(self))
+    }
+}
+
+#[doc(hidden)]
+pub struct CollapsibleOptions;
+impl IntoProp<BannerCollapsible, CollapsibleOptions> for CollapsibleConfig {
+    fn into_prop(self) -> Reactive<BannerCollapsible> {
+        Reactive::Static(BannerCollapsible::Config(self))
+    }
+}
+
 /// Properties shared by Rust and TSX Banner instances.
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct BannerProps {
     /// Main message. Include the meaning of the status in the text.
-    pub title: Prop<SharedString>,
+    pub title: Prop<Option<NodeContent>>,
     /// Selects a color pair and a decorative icon.
     pub status: Prop<BannerStatus>,
     /// An optional second line under the title.
-    pub description: Prop<Option<SharedString>>,
+    pub description: Prop<Option<NodeContent>>,
     /// Replaces the decorative status glyph.
-    pub icon: Prop<Option<Slot>>,
+    pub icon: Prop<Option<NodeContent>>,
     /// Actions at the end of the header, before the built-in controls.
-    pub end_content: Prop<Option<Slot>>,
+    pub end_content: Prop<Option<NodeContent>>,
     /// Card by default. Use section for a square, full-width strip.
     #[prop(default)]
     pub container: Prop<BannerContainer>,
@@ -85,8 +155,8 @@ pub struct BannerProps {
     /// Translated accessible name for the close button. Defaults to Dismiss plus the title.
     pub dismiss_label: Prop<Option<SharedString>>,
     /// Set false to keep children visible without a disclosure button. Defaults to true.
-    #[prop(default = true)]
-    pub collapsible: Prop<bool>,
+    #[prop(default)]
+    pub collapsible: Prop<BannerCollapsible>,
     /// Starting disclosure state for an uncontrolled Banner. Defaults to closed.
     #[prop(default)]
     pub default_open: Prop<bool>,
@@ -100,7 +170,7 @@ pub struct BannerProps {
     #[prop(default)]
     pub urgent: Prop<bool>,
     /// Supplemental content below the header.
-    pub children: Prop<Children>,
+    pub children: Prop<Option<NodeContent>>,
 }
 
 /// Events emitted by a Banner.
@@ -109,19 +179,39 @@ pub enum BannerEvent {
     /// The close button was activated. Use this to move focus to a surviving control.
     Dismiss,
     /// The disclosure button requested the next open state.
-    #[args(open)]
+    #[args(event)]
     OpenChange(bool),
+    /// A supplied disclosure callback threw an error.
+    #[args(event)]
+    CallbackError(SharedString),
 }
 
 /// A persistent status message with optional actions, disclosure and dismissal.
 #[component]
 pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
     let dismissed = signal(false);
-    let local_open = signal(props.default_open.get_untracked());
-    let has_details = move || !props.children.get().is_empty();
-    let has_toggle = move || has_details() && props.collapsible.get();
-    let expanded = move || props.open.get().unwrap_or_else(|| local_open.get());
-    let show_details = move || has_details() && (!props.collapsible.get() || expanded());
+    let title_ref = element_ref();
+    let title_text = signal(SharedString::default());
+    let initial = props.collapsible.get_untracked();
+    let local_open = signal(
+        initial
+            .config()
+            .and_then(|config| config.default_is_open)
+            .unwrap_or_else(|| props.default_open.get_untracked()),
+    );
+    let has_details = move || props.children.get().is_some_and(is_renderable);
+    let has_end_content = move || props.end_content.get().is_some_and(is_renderable);
+    let has_toggle = move || has_details() && props.collapsible.get().enabled();
+    let controlled = move || {
+        props
+            .collapsible
+            .get()
+            .config()
+            .and_then(|config| config.is_open)
+            .or_else(|| props.open.get())
+    };
+    let expanded = move || controlled().unwrap_or_else(|| local_open.get());
+    let show_details = move || has_details() && (!props.collapsible.get().enabled() || expanded());
     let foreground = move || props.status.get().foreground();
     let card = move || props.container.get() == BannerContainer::Card;
     let details = element_ref();
@@ -152,17 +242,33 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                         AccessibilityRole::None
                     }
                 })
-                .child(
-                    text(props.title)
-                        .text_size(px(14.0))
-                        .line_height(LineHeight::Points(px(20.0)))
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(when(
-                    move || props.description.get().is_some(),
-                    move || {
-                        text(move || props.description.get().unwrap_or_default())
-                            .text_size(px(12.0))
+                .child(NodeContent::place(
+                    props.title,
+                    cx.__host(),
+                    "title",
+                    move |slot| {
+                        slot.element_ref(&title_ref)
+                            .text_size(px(14.0))
+                            .line_height(LineHeight::Points(px(20.0)))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .on_layout(move |_: &Bounds<Points>| {
+                                spawn(async move {
+                                    title_text.set(title_ref.text_content().await.into());
+                                });
+                            })
+                    },
+                ))
+                .child(NodeContent::place(
+                    Prop::bind(move || {
+                        props
+                            .description
+                            .get()
+                            .filter(|content| is_renderable(content.clone()))
+                    }),
+                    cx.__host(),
+                    "description",
+                    |slot| {
+                        slot.text_size(px(12.0))
                             .line_height(LineHeight::Points(px(16.0)))
                     },
                 ));
@@ -175,8 +281,8 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                 .accessibility_elements_hidden(true)
                 .child(
                     when(
-                        move || props.icon.get().is_some(),
-                        move || props.icon.place(|icon| icon),
+                        move || props.icon.get().is_some_and(is_renderable),
+                        move || NodeContent::place(props.icon, cx.__host(), "icon", |icon| icon),
                     )
                     .otherwise(move || {
                         view()
@@ -196,9 +302,7 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                 );
 
             let actions = when(
-                move || {
-                    props.end_content.get().is_some() || has_toggle() || props.is_dismissable.get()
-                },
+                move || has_end_content() || has_toggle() || props.is_dismissable.get(),
                 move || {
                     view()
                         .flex_row()
@@ -208,13 +312,23 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                         .ms(Length::Auto)
                         .max_w(relative(1.0))
                         .gap(px(4.0))
-                        .child(props.end_content.place(|actions| {
-                            actions
-                                .flex_row()
-                                .flex_wrap()
-                                .gap(px(8.0))
-                                .text_color(theme::foreground)
-                        }))
+                        .child(NodeContent::place(
+                            Prop::bind(move || {
+                                props
+                                    .end_content
+                                    .get()
+                                    .filter(|content| is_renderable(content.clone()))
+                            }),
+                            cx.__host(),
+                            "endContent",
+                            |actions| {
+                                actions
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .gap(px(8.0))
+                                    .text_color(theme::foreground)
+                            },
+                        ))
                         .child(when(has_toggle, move || {
                             control()
                                 .element_ref(&toggle)
@@ -226,7 +340,7 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                                         props.expand_label
                                     };
                                     label.get().unwrap_or_else(|| {
-                                        default_details_label(&props.title.get(), expanded)
+                                        default_details_label(&title_text.get(), expanded)
                                     })
                                 })
                                 .accessibility_state(move || AccessibilityState {
@@ -238,8 +352,20 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                                 .child(glyph(move || if expanded() { "⌃" } else { "⌄" }))
                                 .on_press(move || {
                                     let next = !expanded();
-                                    if props.open.get_untracked().is_none() {
+                                    if controlled().is_none() {
                                         local_open.set(next);
+                                    }
+                                    if let Some(callback) = props
+                                        .collapsible
+                                        .get_untracked()
+                                        .config()
+                                        .and_then(|config| config.on_open_change.clone())
+                                    {
+                                        spawn(async move {
+                                            if let Err(error) = callback.call(next).await {
+                                                cx.emit(BannerEvent::CallbackError(error.into()));
+                                            }
+                                        });
                                     }
                                     cx.emit(BannerEvent::OpenChange(next));
                                 })
@@ -248,7 +374,7 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                             control()
                                 .label(move || {
                                     props.dismiss_label.get().unwrap_or_else(|| {
-                                        let title = props.title.get();
+                                        let title = title_text.get();
                                         if locale().language() == "zh" {
                                             format!("关闭{title}").into()
                                         } else {
@@ -256,6 +382,16 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                                         }
                                     })
                                 })
+                                .tooltip(nsh_base::tooltip().child(text(move || {
+                                    props.dismiss_label.get().unwrap_or_else(|| {
+                                        let title = title_text.get();
+                                        if locale().language() == "zh" {
+                                            format!("关闭{title}").into()
+                                        } else {
+                                            format!("Dismiss {title}").into()
+                                        }
+                                    })
+                                })))
                                 .text_color(foreground)
                                 .child(glyph(|| "×"))
                                 .on_press(move || {
@@ -303,13 +439,7 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                                 .flex_grow(1.0)
                                 .min_w(px(0.0))
                                 .gap(px(8.0))
-                                .basis(move || {
-                                    px(if props.end_content.get().is_some() {
-                                        156.0
-                                    } else {
-                                        0.0
-                                    })
-                                })
+                                .basis(move || px(if has_end_content() { 156.0 } else { 0.0 }))
                                 .child(icon)
                                 .child(message),
                         )
@@ -326,10 +456,37 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                         .text_color(theme::foreground)
                         .px(px(16.0))
                         .py(px(12.0))
-                        .child(props.children)
+                        .child(dynamic(move || {
+                            props
+                                .children
+                                .get()
+                                .map(|content| content.render(cx.__host(), "children"))
+                        }))
                 }))
         },
     )
+}
+
+fn is_renderable(content: NodeContent) -> bool {
+    match content {
+        NodeContent::Empty | NodeContent::Bool(_) => false,
+        NodeContent::Text(value) => !value.is_empty(),
+        _ => true,
+    }
+}
+
+impl BannerElement {
+    /// Append native supplemental content while preserving the ReactNode children prop.
+    pub fn child(mut self, content: impl IntoElement) -> Self {
+        let previous = self.0.__props_mut().children;
+        let content = NodeContent::element(content);
+        self.children(move || {
+            Some(match previous.get() {
+                Some(previous) => NodeContent::List(vec![previous, content.clone()]),
+                None => content.clone(),
+            })
+        })
+    }
 }
 
 fn control() -> View {

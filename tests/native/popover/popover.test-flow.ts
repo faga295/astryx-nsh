@@ -38,13 +38,13 @@ export async function verifyPopover(app: App, triggerTabs: number) {
 export async function verifyEdgeFlip(app: App) {
   const trigger = "role:button[Details]";
   const panel = "role:dialog[View details]";
+  const anchor = app.layout(trigger);
   await app.press(trigger);
   await app.waitFor(panel);
-  const anchor = app.layout(trigger);
   const popup = app.layout(panel);
   if (!anchor || !popup) throw new Error("Expected both the trigger and panel to be laid out");
   expect(Math.abs(popup.y + popup.height + 6 - anchor.y)).toBeLessThan(2);
   expect(Math.abs(popup.x + popup.width - anchor.x - anchor.width)).toBeLessThan(2);
-  await app.press(trigger);
+  await app.keyboard.press("escape");
   expect(app.shows(panel)).toBe(false);
 }

@@ -6,21 +6,26 @@ function App() {
   const includeArchived = signal(false);
   const refreshed = signal(0);
 
+  const filtersButton = <Button label="Filters" />;
+
   return (
     <View class="flex-1 gap-4 p-6">
       <View class="flex-row gap-4">
         <Popover
           label="Project filters"
-          trigger={<Button label="Filters" />}
-          open={open()}
-          onOpenChange={({ open: next }) => open.set(next)}
+          isModal={false}
+          isOpen={open()}
+          onOpenChange={(next) => open.set(next)}
+          content={<View class="gap-2">
+            <CheckboxInput
+              label="Include archived"
+              value={includeArchived()}
+              onChange={(checked) => includeArchived.set(checked)}
+            />
+            <Button label="Done" variant="primary" onClick={() => open.set(false)} />
+          </View>}
         >
-          <CheckboxInput
-            label="Include archived"
-            value={includeArchived()}
-            onChange={(checked) => includeArchived.set(checked)}
-          />
-          <Button label="Done" variant="primary" onClick={() => open.set(false)} />
+          {filtersButton}
         </Popover>
         <Button label="Refresh" onClick={() => refreshed.set(refreshed() + 1)} />
       </View>
@@ -28,8 +33,8 @@ function App() {
       <Text>{`Refreshes: ${refreshed()}`}</Text>
       <View class="flex-1" />
       <View class="w-full flex-row justify-end">
-        <Popover label="View details" align="end" trigger={<Button label="Details" />}>
-          <Text>Projects are listed by last activity.</Text>
+        <Popover label="View details" alignment="end" content={<Text>Projects are listed by last activity.</Text>}>
+          {(triggerProps) => <Button {...triggerProps} label="Details" />}
         </Popover>
       </View>
     </View>

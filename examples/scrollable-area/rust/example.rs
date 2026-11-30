@@ -17,8 +17,8 @@ pub fn scene() -> impl IntoElement {
         .child(
             scrollable_area("Workspace activity")
                 .role(ScrollableAreaRole::Region)
-                .height(Some(px(120.)))
-                .padding(px(8.))
+                .height(Some(DefiniteLength::from(px(120.))))
+                .padding(astryx_nsh::SpacingStep::from(2.))
                 .child(row("Workspace opened"))
                 .child(when(show_history, || {
                     [
@@ -32,9 +32,9 @@ pub fn scene() -> impl IntoElement {
         .child(
             scrollable_area("Open files")
                 .axis(ScrollableAreaAxis::Inline)
-                .max_width(Some(px(256.)))
-                .height(Some(px(48.)))
-                .padding(px(8.))
+                .max_width(Some(DefiniteLength::from(px(256.))))
+                .height(Some(DefiniteLength::from(px(48.))))
+                .padding(astryx_nsh::SpacingStep::from(2.))
                 .child(
                     view()
                         .flex_row()

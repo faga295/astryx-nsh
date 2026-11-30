@@ -6,12 +6,22 @@
   "tsxExample": "examples/scrollable-area/App.tsx",
   "copy": {
     "en": {
-      "description": "A named native viewport for content that exceeds its available space. Give it a bounded height for the default block axis or a bounded width for the inline axis. Padding moves with the content and is measured in points. Each viewport scrolls along one axis, with scrollbars and nested scroll behavior provided by NSH.",
-      "keyboard": "Tab reaches the viewport when its content overflows. Use Up and Down for the block axis or Left and Right for the inline axis. If the content shrinks while the viewport has keyboard focus, it stays focused until you move on. Choose role=\"region\" for important landmarks and give every viewport a descriptive label."
+      "description": "A named native viewport for content that exceeds its available space. Bound its height for the default block axis or its width for the inline axis. Padding uses the Astryx spacing scale: one step is four points. Logical edge padding overrides axis padding, which overrides padding; insets move with content. Width and height also accept percentages.",
+      "keyboard": "Tab reaches the viewport when its content overflows. Use Up and Down for the block axis or Left and Right for the inline axis. If the content shrinks while the viewport has keyboard focus, it stays focused until you move on. Choose role=\"region\" for important landmarks and give every viewport a descriptive label.",
+      "notes": [
+        "paddingInline, paddingBlock and the four logical edge props match the upstream spacing API. Descendant lists can use edge=\"outset\" or edge=\"bleed\" with these insets. isFullBleed escapes inherited container padding, including the first and last block edges.",
+        "The pinned NSH Scroll has a single horizontal flag, so a true axis=\"both\" viewport is unavailable. It has no scroll-chain policy for overscroll. Scroll already forms a sticky boundary, but exposes no switch to remove that boundary when content fits while preserving the viewport; the upstream stickyContainment modes therefore remain unavailable.",
+        "children accepts text, numbers, arrays or JSX inside the viewport. Rust .child(...) appends native content, and .children(...) accepts NodeContent; custom content keeps its events and scrolls with the viewport."
+      ]
     },
     "zh": {
-      "description": "为超出可用空间的内容提供带名称的原生滚动区域。默认沿纵向滚动，需要限定高度。设为 inline 时沿横向滚动，需要限定宽度。内边距以点为单位，随内容一起滚动。每个区域沿单轴滚动，滚动条和嵌套滚动行为由 NSH 提供。",
-      "keyboard": "内容溢出时，Tab 会移到滚动区域。用上下方向键纵向滚动，或用左右方向键横向滚动。用键盘聚焦后，即使内容缩短，焦点也会保留到你移走为止。为每个区域提供描述性 label，仅对重要地标设置 role=\"region\"。"
+      "description": "为超出可用空间的内容提供带名称的原生滚动区域。默认 block 轴需要限定高度，inline 轴需要限定宽度。内边距使用 Astryx 间距档位，每档 4 点；逻辑边属性优先于轴属性，轴属性优先于 padding，内边距随内容滚动。宽高也可使用百分比。",
+      "keyboard": "内容溢出时，Tab 会移到滚动区域。用上下方向键纵向滚动，或用左右方向键横向滚动。用键盘聚焦后，即使内容缩短，焦点也会保留到你移走为止。为每个区域提供描述性 label，仅对重要地标设置 role=\"region\"。",
+      "notes": [
+        "paddingInline、paddingBlock 和四个逻辑边属性与上游间距 API 一致。后代 List 可通过 edge=\"outset\" 或 edge=\"bleed\" 使用这些内边距。 isFullBleed 可越过继承的容器内边距，首尾子元素同时补偿对应纵向边距。",
+        "固定版本的 NSH Scroll 只有单个 horizontal 开关，无法提供真正的 axis=\"both\" 视口；也没有用于 overscroll 的滚动链策略。Scroll 已形成 sticky 边界，但缺少在内容未溢出时保留视口、仅取消该边界的开关，因此不提供上游 stickyContainment 模式。",
+        "视口中的 children 支持文字、数字、数组或 JSX。Rust .child(...) 追加原生内容，.children(...) 接收 NodeContent；自定义内容保留事件并随视口滚动。"
+      ]
     }
   }
 }

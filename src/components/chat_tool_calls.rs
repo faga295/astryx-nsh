@@ -1,11 +1,74 @@
-use std::cell::Cell;
+use super::content_renderer::ContentRenderer;
+use super::node_content::{NodeContent, RetainedJsValue, retain_js_value};
+use std::{cell::Cell, fmt};
 
 use crate::theme;
 use nsh_core::{
     JsonValue,
-    element::{Renderer, View, locale},
+    element::{JsHost, JsIn, JsOwned, PropError, TsTypes, View, locale},
     prelude::*,
 };
+
+/// Opaque application data. JavaScript values retain identity, including
+/// functions, class instances and cyclic objects, when returned to renderers.
+#[derive(Clone)]
+pub enum ChatToolCallData {
+    Undefined,
+    Json(JsonValue),
+    #[doc(hidden)]
+    Script(RetainedJsValue),
+}
+impl fmt::Debug for ChatToolCallData {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Undefined => f.write_str("undefined"),
+            Self::Json(value) => value.fmt(f),
+            Self::Script(_) => f.write_str("ChatToolCallData(<JS value>)"),
+        }
+    }
+}
+impl PartialEq for ChatToolCallData {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Undefined, Self::Undefined) => true,
+            (Self::Json(a), Self::Json(b)) => a == b,
+            (Self::Script(a), Self::Script(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+impl Default for ChatToolCallData {
+    fn default() -> Self {
+        Self::Undefined
+    }
+}
+impl From<JsonValue> for ChatToolCallData {
+    fn from(value: JsonValue) -> Self {
+        Self::Json(value)
+    }
+}
+impl JsValue for ChatToolCallData {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "unknown".into()
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        if value.kind() == nsh_core::element::JsKind::Undefined {
+            return Ok(Self::Undefined);
+        }
+        if value.host().retain(value.raw()).is_some() {
+            retain_js_value(value).map(Self::Script)
+        } else {
+            JsonValue::from_js(value).map(Self::Json)
+        }
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self {
+            Self::Undefined => Ok(JsOwned::new(host, host.undefined())),
+            Self::Json(value) => value.to_js(host),
+            Self::Script(handle) => handle.to_js(host),
+        }
+    }
+}
 
 /// The execution state supplied by the application.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
@@ -17,12 +80,14 @@ pub enum ChatToolCallStatus {
     Error,
 }
 
+/// Content supplied in a tool call's stats or result detail.
+pub type ChatToolCallContent = NodeContent;
+
 /// A tool invocation in an assistant message.
-#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+#[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct ChatToolCallItem {
     pub name: SharedString,
-    #[prop(default)]
     pub status: ChatToolCallStatus,
     pub target: Option<SharedString>,
     pub node: Option<SharedString>,
@@ -30,14 +95,67 @@ pub struct ChatToolCallItem {
     pub duration: Option<SharedString>,
     pub additions: Option<f64>,
     pub deletions: Option<f64>,
-    pub stats: Option<SharedString>,
+    pub stats: Option<ChatToolCallContent>,
     pub error_message: Option<SharedString>,
     /// Detail text, or a fallback for the application's detail renderer.
-    pub result_detail: Option<SharedString>,
+    pub result_detail: Option<ChatToolCallContent>,
     /// Use a stable, unique key when calls can be inserted or reordered.
     pub key: Option<SharedString>,
-    /// JSON-compatible application data made available to custom renderers.
-    pub data: Option<JsonValue>,
+    /// Application data made available unchanged to custom renderers.
+    pub data: ChatToolCallData,
+}
+
+impl JsValue for ChatToolCallItem {
+    fn ts_type(types: &mut TsTypes) -> String {
+        let status = ChatToolCallStatus::ts_type(types);
+        types.declare("ChatToolCallItem",move |_|format!("export interface ChatToolCallItem {{ name:string; status?:{status}; target?:string; node?:string; duration?:string; additions?:number; deletions?:number; stats?:JSX.Element; errorMessage?:string; resultDetail?:JSX.Element; key?:string; data?:unknown; }}"))
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        macro_rules! field {
+            ($name:literal,$ty:ty) => {
+                <$ty>::from_js(value.field($name)?.get())?
+            };
+        }
+        let status = value.field("status")?;
+        Ok(Self {
+            name: field!("name", SharedString),
+            status: if status.get().is_nullish() {
+                ChatToolCallStatus::default()
+            } else {
+                ChatToolCallStatus::from_js(status.get())?
+            },
+            target: field!("target", Option<SharedString>),
+            node: field!("node", Option<SharedString>),
+            duration: field!("duration", Option<SharedString>),
+            additions: field!("additions", Option<f64>),
+            deletions: field!("deletions", Option<f64>),
+            stats: field!("stats", Option<NodeContent>),
+            error_message: field!("errorMessage", Option<SharedString>),
+            result_detail: field!("resultDetail", Option<NodeContent>),
+            key: field!("key", Option<SharedString>),
+            data: field!("data", ChatToolCallData),
+        })
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        let object = JsOwned::new(host, host.new_object()?);
+        for (name, value) in [
+            ("name", self.name.to_js(host)?),
+            ("status", self.status.to_js(host)?),
+            ("target", self.target.to_js(host)?),
+            ("node", self.node.to_js(host)?),
+            ("duration", self.duration.to_js(host)?),
+            ("additions", self.additions.to_js(host)?),
+            ("deletions", self.deletions.to_js(host)?),
+            ("stats", self.stats.to_js(host)?),
+            ("errorMessage", self.error_message.to_js(host)?),
+            ("resultDetail", self.result_detail.to_js(host)?),
+            ("key", self.key.to_js(host)?),
+            ("data", self.data.to_js(host)?),
+        ] {
+            host.set_field(object.get().raw(), name, value.into_raw())?;
+        }
+        Ok(object)
+    }
 }
 
 impl ChatToolCallItem {
@@ -64,9 +182,9 @@ pub struct ChatToolCallsProps {
     /// Defaults to the surface locale.
     pub language: Prop<Option<SharedString>>,
     /// Renders extra statistics next to a call.
-    pub render_stats: Prop<Option<Renderer<ChatToolCallItem>>>,
+    pub render_stats: Prop<Option<ContentRenderer<ChatToolCallItem>>>,
     /// Replaces the text in calls that supply a result detail.
-    pub render_result_detail: Prop<Option<Renderer<ChatToolCallItem>>>,
+    pub render_result_detail: Prop<Option<ContentRenderer<ChatToolCallItem>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Event)]
@@ -199,6 +317,7 @@ pub fn ChatToolCalls(props: ChatToolCallsProps, cx: Scope<ChatToolCallsEvent>) -
                                         render_key.clone(),
                                         props.render_stats,
                                         props.render_result_detail,
+                                        cx.__host(),
                                     )
                                 })
                             },
@@ -233,8 +352,9 @@ fn call_row(
     open: Signal<bool>,
     chinese: Memo<bool>,
     render_key: SharedString,
-    stats: Prop<Option<Renderer<ChatToolCallItem>>>,
-    detail: Prop<Option<Renderer<ChatToolCallItem>>>,
+    stats: Prop<Option<ContentRenderer<ChatToolCallItem>>>,
+    detail: Prop<Option<ContentRenderer<ChatToolCallItem>>>,
+    host: nsh_core::NodeId,
 ) -> impl IntoElement {
     let has_detail = computed(move || call.with(|call| call.result_detail.is_some()));
     let accessible_name = move || -> SharedString {
@@ -242,7 +362,7 @@ fn call_row(
             let mut parts = vec![call_title(call), call_status(call, chinese.get())];
             parts.extend(call.additions.map(|count| format!("+{count}").into()));
             parts.extend(call.deletions.map(|count| format!("-{count}").into()));
-            let metadata = metadata(call);
+            let metadata = metadata(call, true);
             if !metadata.is_empty() {
                 parts.push(metadata);
             }
@@ -263,11 +383,17 @@ fn call_row(
                     .label(accessible_name)
                     .accessibility_controls(move || open.get().then_some(panel))
                     .on_press(move || open.update(|open| *open = !*open))
-                    .child(call_summary(call, chinese, stats_key.clone(), stats))
+                    .child(call_summary(call, chinese, stats_key.clone(), stats, host))
                     .child(chevron(computed(move || open.get())))
             })
             .otherwise(move || {
-                row_layout().child(call_summary(call, chinese, static_stats_key.clone(), stats))
+                row_layout().child(call_summary(
+                    call,
+                    chinese,
+                    static_stats_key.clone(),
+                    stats,
+                    host,
+                ))
             }),
         )
         .child(when(
@@ -295,15 +421,16 @@ fn call_row(
                             .bg(theme::neutral)
                             .p(px(8.))
                             .child(dynamic(move || match detail.get() {
-                                Some(render) => {
-                                    render.render(key.clone(), call.get()).into_element()
-                                }
-                                None => text(move || {
-                                    call.with(|call| call.result_detail.clone().unwrap_or_default())
-                                })
-                                .text_color(theme::foreground)
-                                .text_size(px(13.))
-                                .into_element(),
+                                Some(render) => render
+                                    .render(host, key.to_string(), call.get())
+                                    .into_element(),
+                                None => view()
+                                    .text_color(theme::foreground)
+                                    .text_size(px(13.))
+                                    .children(call.get().result_detail.map(|content| {
+                                        content.render(host, format!("detail:{key}"))
+                                    }))
+                                    .into_element(),
                             }))
                     },
                 )),
@@ -314,7 +441,8 @@ fn call_summary(
     call: Memo<ChatToolCallItem>,
     chinese: Memo<bool>,
     stats_key: SharedString,
-    stats: Prop<Option<Renderer<ChatToolCallItem>>>,
+    stats: Prop<Option<ContentRenderer<ChatToolCallItem>>>,
+    host: nsh_core::NodeId,
 ) -> impl IntoElement {
     view()
         .flex_1()
@@ -354,16 +482,22 @@ fn call_summary(
                     },
                 ))
                 .child(
-                    text(move || call.with(metadata))
+                    text(move || call.with(|call| metadata(call, false)))
                         .text_size(px(12.))
                         .text_color(secondary)
                         .min_w(px(0.))
                         .truncate(),
                 )
                 .child(dynamic(move || {
-                    stats
-                        .get()
-                        .map(|render| render.render(stats_key.clone(), call.get()))
+                    if let Some(render) = stats.get() {
+                        return render
+                            .render(host, stats_key.to_string(), call.get())
+                            .into_element();
+                    }
+                    call.get()
+                        .stats
+                        .map(|content| content.render(host, format!("stats:{stats_key}")))
+                        .unwrap_or_else(|| dynamic(|| ()).into_element())
                 })),
         )
 }
@@ -498,12 +632,17 @@ fn status_label(status: ChatToolCallStatus, chinese: bool) -> &'static str {
     }
 }
 
-fn metadata(call: &ChatToolCallItem) -> SharedString {
+fn metadata(call: &ChatToolCallItem, include_stats: bool) -> SharedString {
     let duration = call
         .duration
         .as_deref()
         .filter(|_| call.status == ChatToolCallStatus::Complete);
-    [call.node.as_deref(), duration, call.stats.as_deref()]
+    let stats = call
+        .stats
+        .as_ref()
+        .map(ChatToolCallContent::plain_text)
+        .filter(|value| include_stats && !value.is_empty());
+    [call.node.as_deref(), duration, stats.as_deref()]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
