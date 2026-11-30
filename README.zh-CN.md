@@ -6,7 +6,7 @@
 
 基于 [Meta Astryx](https://github.com/meta/astryx) 设计体系，为 [Native Shell](https://github.com/longbridge/nsh) 打造的 UI 组件库。使用 Rust 或 TSX 构建界面，共享同一份 Rust 实现，并通过中英文文档和在线编辑器探索用法。
 
-[English](README.md) · [快速开始](#快速开始) · [API 对齐记录](API_PARITY.md) · [Roadmap](https://github.com/faga295/astryx-nsh/issues/1) · [参与贡献](#参与贡献)
+[English](README.md) · [快速开始](#快速开始) · [Roadmap](https://github.com/faga295/astryx-nsh/issues/1) · [参与贡献](#参与贡献)
 
 ## 快速开始
 

@@ -13,7 +13,7 @@
         "Set isStreaming while chunks arrive, then clear it after the final chunk. Use compact density for smaller surfaces and copyLabel to localize code copy buttons. Code copies retain original line breaks; HTML is displayed as text.",
         "Set headingLevelStart from 1 to 6. contentWidth defaults to 680 points; 0 removes that limit. contentAlign=\"center\" centers prose. Tables and code can use the available width. Set autolink=\"gfm\" for bare URLs and email addresses.",
         "sources maps IDs to title/url/src/icon metadata. Matching [id] and 【id】 markers become citations, numbered by first appearance; citationStyle chooses label or number. icon accepts an image URL or nested JSX content.",
-        "components supports code, inlineCode, math, citation, image and hr renderers. Supplying math enables math parsing. plugins supports upstream branded transforms, syntax extensions and renderers, including sourceLines and headingLinks. inlinePlugins and codeLanguages use the upstream match/tokenizer contracts. Native-to-JavaScript rich children for link/heading/paragraph/blockquote renderers and Web regular-expression receiver calls remain host limitations; see API_PARITY.md for the exact scope."
+        "components supports code, inlineCode, math, citation, image and hr renderers. Supplying math enables math parsing. plugins supports upstream branded transforms, syntax extensions and renderers, including sourceLines and headingLinks. inlinePlugins and codeLanguages use the upstream match/tokenizer contracts. Native-to-JavaScript rich children for link/heading/paragraph/blockquote renderers and Web regular-expression receiver calls remain host limitations."
       ]
     },
     "zh": {
@@ -24,7 +24,7 @@
         "接收内容时开启 isStreaming，最后一段到达后关闭。空间较紧时使用 compact 密度，通过 copyLabel 设置代码复制按钮名称。围栏代码复制时保留源码换行；HTML 按文本显示。",
         "headingLevelStart 接收 1 到 6。contentWidth 默认 680 点，设为 0 可取消上限。contentAlign=\"center\" 将正文居中，表格和代码可使用可用宽度。autolink=\"gfm\" 可将裸网址和邮箱转换为链接。",
         "sources 按 ID 提供 title/url/src/icon 元数据，匹配的 [id] 和 【id】 显示为引用，按首次出现顺序编号。citationStyle 选择 label 或 number。icon 支持图片 URL 和嵌套 JSX 内容。",
-        "components 支持 code、inlineCode、math、citation、image 和 hr 自定义渲染器，传入 math 会开启数学语法。plugins 支持上游带品牌标记的 AST 变换、语法扩展与渲染器，以及 sourceLines、headingLinks。inlinePlugins 和 codeLanguages 使用上游匹配和分词契约。link/heading/paragraph/blockquote 渲染器所需的原生富 children 到 JavaScript 桥接，以及 Web 正则表达式的 receiver 调用仍受宿主限制，精确范围见 API_PARITY.md。"
+        "components 支持 code、inlineCode、math、citation、image 和 hr 自定义渲染器，传入 math 会开启数学语法。plugins 支持上游带品牌标记的 AST 变换、语法扩展与渲染器，以及 sourceLines、headingLinks。inlinePlugins 和 codeLanguages 使用上游匹配和分词契约。link/heading/paragraph/blockquote 渲染器所需的原生富 children 到 JavaScript 桥接，以及 Web 正则表达式的 receiver 调用仍受宿主限制。"
       ]
     }
   }

@@ -6,7 +6,7 @@
 
 A UI component library for [Native Shell](https://github.com/longbridge/nsh), based on [Meta's Astryx](https://github.com/meta/astryx) design system. Build interfaces in Rust or TSX with the same Rust implementation, and explore them in a bilingual documentation site with a live playground.
 
-[简体中文](README.zh-CN.md) · [Getting started](#getting-started) · [API parity](API_PARITY.md) · [Roadmap](https://github.com/faga295/astryx-nsh/issues/1) · [Contributing](#contributing)
+[简体中文](README.zh-CN.md) · [Getting started](#getting-started) · [Roadmap](https://github.com/faga295/astryx-nsh/issues/1) · [Contributing](#contributing)
 
 ## Getting started
 
