@@ -716,6 +716,25 @@ impl MenuSurfaceContext {
     }
 }
 
+pub(crate) fn menu_row_visibility(view: View, context: Option<MenuSurfaceContext>) -> View {
+    let visible = context.clone();
+    let pointer = context.clone();
+    view.style_when(
+        move || context.as_ref().is_some_and(|context| context.is_covered()),
+        |style| style.invisible(),
+    )
+    .accessibility_elements_hidden(move || {
+        visible.as_ref().is_some_and(|context| context.is_covered())
+    })
+    .pointer_events(move || {
+        if pointer.as_ref().is_some_and(|context| context.is_covered()) {
+            PointerEvents::None
+        } else {
+            PointerEvents::Auto
+        }
+    })
+}
+
 /// An item's registration; binding focusability makes one row a Tab stop.
 #[derive(Clone)]
 pub(crate) struct MenuRow {
@@ -723,6 +742,45 @@ pub(crate) struct MenuRow {
     id: u64,
 }
 impl MenuRow {
+    /// Register a selectable item and bind keyboard and pointer activation to its view.
+    pub(crate) fn selectable_view(
+        context: Option<MenuSurfaceContext>,
+        label: Signal<Option<SharedString>>,
+        disabled: impl Fn() -> bool + Copy + 'static,
+        activate: impl Fn(PressEvent) + 'static,
+    ) -> View {
+        let node = element_ref();
+        let activate = Rc::new(activate);
+        let row = context.as_ref().map(|context| {
+            let activate = activate.clone();
+            context.register(
+                node,
+                Rc::new(move || label.get()),
+                Rc::new(disabled),
+                Rc::new(move || activate(PressEvent::default())),
+                None,
+            )
+        });
+        let tab = row.clone();
+        let hover = row.clone();
+        menu_row_visibility(view(), context)
+            .element_ref(&node)
+            .optional_label(label)
+            .disabled(disabled)
+            .focusable(move || tab.as_ref().is_none_or(|row| row.is_tab_stop()))
+            .on_mouse_enter(move |_: &MouseEvent| {
+                if let Some(row) = &hover {
+                    row.hover();
+                }
+            })
+            .on_press(move |event: &PressEvent| {
+                if let Some(row) = &row {
+                    row.pressed();
+                }
+                activate(*event);
+            })
+    }
+
     pub(crate) fn is_tab_stop(&self) -> bool {
         if self.context.is_covered() {
             return false;

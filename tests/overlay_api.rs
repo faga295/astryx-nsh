@@ -119,6 +119,16 @@ fn menu_checkbox_default_stays_open_and_radio_choice_closes() -> Result<(), Stri
     );
     app.press("Second")?;
     app.wait_for("text:choice:two")?;
+    app.wait_for_gone("Keep open", Duration::from_secs(2))?;
+
+    app.press("Options")?;
+    app.wait_for("Keep open")?;
+    app.press_key("home")?;
+    app.press_key("return")?;
+    app.wait_for("text:checked:false")?;
+    app.press_key("down")?;
+    app.press_key("return")?;
+    app.wait_for("text:choice:one")?;
     app.wait_for_gone("Keep open", Duration::from_secs(2))
 }
 

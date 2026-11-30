@@ -1,6 +1,8 @@
 use super::{
     callback::{CallbackProp, SyncCallbackProp},
-    menu_surface::{MenuSurfaceContext, MenuSurfaceOptions, render_menu_surface},
+    menu_surface::{
+        MenuRow, MenuSurfaceContext, MenuSurfaceOptions, menu_row_visibility, render_menu_surface,
+    },
     node_content::NodeContent,
     popover::LayerPlacement,
 };
@@ -401,25 +403,6 @@ fn MenuTriggerAccessibility(props: MenuTriggerAccessibilityProps) -> impl IntoEl
     })
 }
 
-fn menu_row_visibility(view: View, context: Option<MenuSurfaceContext>) -> View {
-    let visible = context.clone();
-    let pointer = context.clone();
-    view.style_when(
-        move || context.as_ref().is_some_and(|context| context.is_covered()),
-        |style| style.invisible(),
-    )
-    .accessibility_elements_hidden(move || {
-        visible.as_ref().is_some_and(|context| context.is_covered())
-    })
-    .pointer_events(move || {
-        if pointer.as_ref().is_some_and(|context| context.is_covered()) {
-            PointerEvents::None
-        } else {
-            PointerEvents::Auto
-        }
-    })
-}
-
 fn menu_icon(content: Prop<Option<NodeContent>>, host: NodeId) -> AnyElement {
     dynamic(move || {
         content
@@ -550,7 +533,7 @@ pub fn DropdownMenuItem(
     let context = use_context::<MenuSurfaceContext>();
     let chosen = context.clone();
     let dispatching = signal(false);
-    let activate: Rc<dyn Fn(PressEvent)> = Rc::new(move |press| {
+    let activate = move |press| {
         if untracked(disabled) || dispatching.get_untracked() {
             return;
         }
@@ -603,24 +586,8 @@ pub fn DropdownMenuItem(
         } else {
             dispatch();
         }
-    });
-    let node = element_ref();
-    let visibility = context.clone();
-    let row = context.map(|context| {
-        let activate = activate.clone();
-        context.register(
-            node,
-            Rc::new(move || label.get()),
-            Rc::new(disabled),
-            Rc::new(move || activate(PressEvent::default())),
-            None,
-        )
-    });
-    let tab = row.clone();
-    let pressed = row.clone();
-    let hover = row.clone();
-    menu_row_visibility(view(), visibility)
-        .element_ref(&node)
+    };
+    MenuRow::selectable_view(context, label, disabled, activate)
         .role(move || {
             if props.checked.get().is_some() {
                 AccessibilityRole::MenuItemCheckbox
@@ -628,7 +595,6 @@ pub fn DropdownMenuItem(
                 AccessibilityRole::Menuitem
             }
         })
-        .optional_label(label)
         .optional_accessibility_description(description)
         .accessibility_state(move || AccessibilityState {
             checked: props.checked.get().map(|checked| {
@@ -640,8 +606,6 @@ pub fn DropdownMenuItem(
             }),
             ..Default::default()
         })
-        .focusable(move || tab.as_ref().is_none_or(|row| row.is_tab_stop()))
-        .disabled(disabled)
         .inline_style(move || {
             Style::from(
                 row_style(StyleRefinement::default()).text_color(if disabled() {
@@ -656,17 +620,6 @@ pub fn DropdownMenuItem(
         .hover(|style| style.bg(theme::neutral))
         .focus(|style| style.bg(theme::neutral))
         .focus_visible(|style| style.outline(px(2.)).outline_color(theme::focus))
-        .on_mouse_enter(move |_: &MouseEvent| {
-            if let Some(row) = &hover {
-                row.hover();
-            }
-        })
-        .on_press(move |event: &PressEvent| {
-            if let Some(row) = &pressed {
-                row.pressed();
-            }
-            activate(*event);
-        })
         .child(when(
             move || props.checked.get().is_some(),
             move || {
@@ -1578,7 +1531,7 @@ pub fn DropdownMenuCheckboxItem(
         menu_text(props.description, cx.__host(), "description");
     let context = use_context::<MenuSurfaceContext>();
     let chosen = context.clone();
-    let activate: Rc<dyn Fn()> = Rc::new(move || {
+    let activate = move |_| {
         if props.is_disabled.get_untracked() {
             return;
         }
@@ -1589,25 +1542,9 @@ pub fn DropdownMenuCheckboxItem(
         if close && let Some(context) = &chosen {
             context.close(OpenChangeReason::Select);
         }
-    });
-    let node = element_ref();
-    let visibility = context.clone();
-    let row = context.map(|context| {
-        context.register(
-            node,
-            Rc::new(move || label.get()),
-            Rc::new(move || props.is_disabled.get()),
-            activate.clone(),
-            None,
-        )
-    });
-    let tab = row.clone();
-    let pressed = row.clone();
-    let hover = row;
-    menu_row_visibility(view(), visibility)
-        .element_ref(&node)
+    };
+    MenuRow::selectable_view(context, label, move || props.is_disabled.get(), activate)
         .role(AccessibilityRole::MenuItemCheckbox)
-        .optional_label(label)
         .optional_accessibility_description(description)
         .accessibility_state(move || AccessibilityState {
             checked: Some(if props.value.get() {
@@ -1617,24 +1554,11 @@ pub fn DropdownMenuCheckboxItem(
             }),
             ..Default::default()
         })
-        .focusable(move || tab.as_ref().is_none_or(|row| row.is_tab_stop()))
-        .disabled(props.is_disabled)
         .inline_style(Style::from(row_style(StyleRefinement::default())))
         .hover(|s| s.bg(theme::neutral))
         .focus(|s| s.bg(theme::neutral))
         .disabled_style(|s| s.text_color(theme::text_disabled))
         .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
-        .on_mouse_enter(move |_: &MouseEvent| {
-            if let Some(row) = &hover {
-                row.hover();
-            }
-        })
-        .on_press(move || {
-            if let Some(row) = &pressed {
-                row.pressed();
-            }
-            activate();
-        })
         .child(
             text(move || if props.value.get() { "✓" } else { "" })
                 .w(px(16.))
@@ -1750,7 +1674,7 @@ pub fn DropdownMenuRadioItem(
     let group = use_context::<RadioContext>();
     let context = use_context::<MenuSurfaceContext>();
     let chosen = context.clone();
-    let activate: Rc<dyn Fn()> = Rc::new(move || {
+    let activate = move |_| {
         if props.is_disabled.get_untracked() {
             return;
         }
@@ -1764,27 +1688,11 @@ pub fn DropdownMenuRadioItem(
         if close && let Some(context) = &chosen {
             context.close(OpenChangeReason::Select);
         }
-    });
+    };
     let selected =
         move || group.is_some_and(|group| group.value.get().as_ref() == Some(&props.value.get()));
-    let node = element_ref();
-    let visibility = context.clone();
-    let row = context.map(|context| {
-        context.register(
-            node,
-            Rc::new(move || label.get()),
-            Rc::new(move || props.is_disabled.get()),
-            activate.clone(),
-            None,
-        )
-    });
-    let tab = row.clone();
-    let pressed = row.clone();
-    let hover = row;
-    menu_row_visibility(view(), visibility)
-        .element_ref(&node)
+    MenuRow::selectable_view(context, label, move || props.is_disabled.get(), activate)
         .role(AccessibilityRole::MenuItemRadio)
-        .optional_label(label)
         .optional_accessibility_description(description)
         .accessibility_state(move || AccessibilityState {
             checked: Some(if selected() {
@@ -1794,24 +1702,11 @@ pub fn DropdownMenuRadioItem(
             }),
             ..Default::default()
         })
-        .focusable(move || tab.as_ref().is_none_or(|row| row.is_tab_stop()))
-        .disabled(props.is_disabled)
         .inline_style(Style::from(row_style(StyleRefinement::default())))
         .hover(|s| s.bg(theme::neutral))
         .focus(|s| s.bg(theme::neutral))
         .disabled_style(|s| s.text_color(theme::text_disabled))
         .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
-        .on_mouse_enter(move |_: &MouseEvent| {
-            if let Some(row) = &hover {
-                row.hover();
-            }
-        })
-        .on_press(move || {
-            if let Some(row) = &pressed {
-                row.pressed();
-            }
-            activate();
-        })
         .child(
             text(move || if selected() { "●" } else { "" })
                 .w(px(16.))
