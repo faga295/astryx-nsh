@@ -1,7 +1,7 @@
 use super::button::ButtonElevation;
 use super::callback::CallbackProp;
 use super::node_content::NodeContent;
-use crate::theme;
+use crate::{IconSize, icon as named_icon, theme};
 use nsh_core::element::{IntoProp, JsHost, JsIn, JsOwned, PropError, TsTypes};
 use nsh_core::{AccessibilityState, LineHeight, prelude::*};
 
@@ -43,12 +43,12 @@ impl BannerStatus {
         theme::adaptive(token, AdaptiveColor::rgb(light, dark))
     }
 
-    fn glyph(self) -> &'static str {
+    fn icon_name(self) -> &'static str {
         match self {
-            Self::Info => "i",
-            Self::Warning => "!",
-            Self::Error => "×",
-            Self::Success => "✓",
+            Self::Info => "info",
+            Self::Warning => "warning",
+            Self::Error => "error",
+            Self::Success => "success",
         }
     }
 }
@@ -284,21 +284,7 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                         move || props.icon.get().is_some_and(is_renderable),
                         move || NodeContent::place(props.icon, cx.__host(), "icon", |icon| icon),
                     )
-                    .otherwise(move || {
-                        view()
-                            .size(px(16.0))
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .border_1()
-                            .border_color(foreground)
-                            .child(
-                                text(move || props.status.get().glyph())
-                                    .text_size(px(12.0))
-                                    .line_height(LineHeight::Points(px(14.0)))
-                                    .font_weight(FontWeight::SEMIBOLD),
-                            )
-                    }),
+                    .otherwise(move || named_icon(move || props.status.get().icon_name())),
                 );
 
             let actions = when(
@@ -349,7 +335,11 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                                 })
                                 .accessibility_controls(move || show_details().then_some(details))
                                 .text_color(foreground)
-                                .child(glyph(move || if expanded() { "⌃" } else { "⌄" }))
+                                .child(
+                                    view()
+                                        .rotate(move || deg(if expanded() { 180. } else { 0. }))
+                                        .child(named_icon("chevronDown").size(IconSize::Sm)),
+                                )
                                 .on_press(move || {
                                     let next = !expanded();
                                     if controlled().is_none() {
@@ -393,7 +383,7 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                                     })
                                 })))
                                 .text_color(foreground)
-                                .child(glyph(|| "×"))
+                                .child(named_icon("close").size(IconSize::Sm))
                                 .on_press(move || {
                                     dismissed.set(true);
                                     cx.emit(BannerEvent::Dismiss);
@@ -501,13 +491,6 @@ fn control() -> View {
         .cursor_pointer()
         .hover(|s| s.bg(theme::neutral))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(theme::focus))
-}
-
-fn glyph(text_value: impl Fn() -> &'static str + 'static) -> impl IntoElement {
-    text(text_value)
-        .text_size(px(18.0))
-        .line_height(LineHeight::Points(px(20.0)))
-        .accessibility_elements_hidden(true)
 }
 
 fn default_details_label(title: &str, expanded: bool) -> SharedString {

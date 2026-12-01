@@ -1,6 +1,6 @@
 mod change;
 
-use super::{checkbox_types::*, icon_content::render_icon, node_content::NodeContent};
+use super::{checkbox_types::*, icon::render_icon, node_content::NodeContent};
 use crate::theme;
 use change::ChangeLifecycle;
 use nsh_core::prelude::*;
