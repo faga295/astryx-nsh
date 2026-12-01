@@ -4,10 +4,12 @@ pub mod callback;
 pub mod chat_tool_calls;
 pub mod checkbox;
 pub mod checkbox_types;
+pub mod code;
 pub mod content_renderer;
 pub mod dialog;
 pub mod dropdown_menu;
 pub mod empty_state;
+pub mod heading;
 pub mod icon;
 pub mod list;
 pub mod list_swipe;
@@ -21,6 +23,7 @@ pub mod resize_handle;
 pub mod scrollable_area;
 pub mod stack;
 pub mod text;
+pub mod visually_hidden;
 
 fn valid_destination(href: &str) -> bool {
     if href.is_empty() || href.chars().any(|c| c.is_whitespace() || c.is_control()) {

@@ -20,6 +20,7 @@ pub use components::checkbox::{
     CheckboxInputElement, CheckboxInputProps, CheckboxProps, CheckboxSize,
 };
 pub use components::checkbox_types::*;
+pub use components::code::{Code, CodeColor, CodeDirection, CodeElement, CodeProps, CodeSize};
 pub use components::content_renderer::ContentRenderer;
 pub use components::dialog::{
     Dialog, DialogElement, DialogEvent, DialogHeader, DialogHeaderEdgeCompensation,
@@ -43,6 +44,9 @@ pub use components::dropdown_menu::{
 };
 pub use components::empty_state::{
     EmptyState, EmptyStateElement, EmptyStateHeadingLevel, EmptyStateProps,
+};
+pub use components::heading::{
+    Heading, HeadingColor, HeadingElement, HeadingLevel, HeadingProps, HeadingType,
 };
 pub use components::icon::{Icon, IconColor, IconElement, IconProps, IconSize};
 pub use components::list::{
@@ -86,6 +90,10 @@ pub use components::text::{
     Text, TextAs, TextColor, TextDisplay, TextElement, TextJustify, TextProps, TextSize,
     TextTruncateTooltip, TextType, TextWeight, TextWrap,
 };
+pub use components::visually_hidden::{
+    IgnoredHiddenStyle, ReservedHiddenStyle, VisuallyHidden, VisuallyHiddenElement,
+    VisuallyHiddenProps, VisuallyHiddenTag,
+};
 /// The Rust name used before the item type adopted the upstream name.
 pub type ChatToolCall = ChatToolCallItem;
 
@@ -98,6 +106,26 @@ pub fn banner<M>(title: impl IntoProp<SharedString, M>, status: BannerStatus) ->
             title.into_prop(),
         )))
         .status(status)
+}
+
+/// A heading at the requested outline level.
+pub fn heading<M>(
+    level: impl Into<HeadingLevel>,
+    children: impl IntoProp<NodeContent, M>,
+) -> HeadingElement {
+    components::heading::heading()
+        .level(level.into())
+        .children(children)
+}
+
+/// Content for assistive technology outside normal layout.
+pub fn visually_hidden<M>(children: impl IntoProp<NodeContent, M>) -> VisuallyHiddenElement {
+    components::visually_hidden::visually_hidden().children(children)
+}
+
+/// Inline source code with rich or plain children.
+pub fn code<M>(children: impl IntoProp<NodeContent, M>) -> CodeElement {
+    components::code::code().children(children)
 }
 
 /// A labeled button, secondary and medium by default.
@@ -176,6 +204,9 @@ fn native(registry: &mut Registry) {
         .class::<components::node_content::NativeContentBridge>()
         .class::<components::content_renderer::NativeRendererBridge>()
         .class::<components::markdown_plugins::MarkdownDiagnostics>()
+        .register::<Heading>()
+        .register::<VisuallyHidden>()
+        .register::<Code>()
         .register::<Banner>()
         .register::<Button>()
         .register::<ChatToolCalls>()

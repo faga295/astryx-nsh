@@ -1,0 +1,6 @@
+{
+  "name": "Astryx VisuallyHidden",
+  "id": "dev.astryx.nsh.visually-hidden",
+  "rust": "../../settings",
+  "root": "VisuallyHiddenExample"
+}

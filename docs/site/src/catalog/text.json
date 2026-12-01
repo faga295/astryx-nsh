@@ -9,7 +9,7 @@
       "keyboard": "Text stays out of the tab order. The adjacent buttons in the example change its line limit and weight.",
       "notes": [
         "Pass strings or numbers as children. For styled spans in a single TSX paragraph, compose them inside one native NSH Text child as shown in the example. A nested Astryx JSX component is mounted as an inline attachment. as accepts span, p, div, h1, h2 and h3; heading values set the accessible level. NSH does not expose a label HTML element. In NSH columns, display=inline sizes to content and display=block stretches. Clamp and capsize force block sizing.",
-        "With hasCapsize, NSH trims the paragraph using its font metrics and removes a multiline clamp. A one-line clamp still applies. textWrap supports wrap, nowrap and pretty. NSH controls word breaking and does not expose balance or wordBreak.",
+        "With hasCapsize, NSH trims the paragraph using its font metrics and removes a multiline clamp. A one-line clamp still applies. textWrap accepts wrap, nowrap, pretty and balance. NSH currently renders balance using normal wrapping and controls word breaking internally.",
         "Plain content shows a truncation hint on hover, above by default. Pass false to disable it or pass above, below, start or end. The native hint uses NSH focus behavior. Rich children use the same paragraph clamp, with the original child instances retained. A rich-content tooltip needs the unclamped attributed paragraph or a retained copy of its children; neither is exposed by the current NSH component API."
       ]
     },
@@ -18,7 +18,7 @@
       "keyboard": "文字不会进入 Tab 顺序。示例中的按钮可调整行数上限和字重。",
       "notes": [
         "children 可直接接收字符串和数字。要在同一 TSX 段落内混排不同字重或颜色，可像示例一样用一个 NSH 原生 Text 包住各个 span。嵌套的 Astryx JSX 组件会作为行内附件挂载。as 支持 span、p、div、h1、h2、h3，标题值会提供可访问的层级。NSH 没有 label HTML 元素接口。在 NSH 列布局中，display=inline 按内容确定宽度，display=block 则拉伸。截断和 hasCapsize 会强制采用块式尺寸。",
-        "hasCapsize 根据字体度量裁剪段落边缘并解除多行截断，单行截断仍然生效。textWrap 支持 wrap、nowrap 和 pretty。词内断行由 NSH 控制，当前没有 balance 和 wordBreak 接口。",
+        "hasCapsize 根据字体度量裁剪段落边缘并解除多行截断，单行截断仍然生效。textWrap 接受 wrap、nowrap、pretty 和 balance。NSH 当前将 balance 显示为普通换行，词内断行由底层引擎控制。",
         "纯文本 content 截断后，悬停默认会在上方显示提示。传 false 关闭提示，或传 above、below、start、end 指定位置。键盘焦点遵循 NSH 原生提示行为。富文本子节点共用段落的截断规则，并保留原有实例。富内容截断提示需要未截断的带样式段落度量，或保留一份子节点副本，当前 NSH 组件接口均未暴露。"
       ]
     }

@@ -1,0 +1,24 @@
+{
+  "id": "VisuallyHidden",
+  "slug": "visually-hidden/",
+  "rustExample": "examples/visually-hidden/rust/example.rs",
+  "tsxExample": "examples/visually-hidden/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Supply supplementary text for screen readers without taking space next to the visible label.",
+      "keyboard": "The wrapper does not receive pointer events or add a tab stop.",
+      "notes": [
+        "NSH mounts its children inside an absolutely positioned clip. xstyle is ignored.",
+        "Use accessibilityLiveRegion=\"polite\" for updates and accessibilityLabel for an explicit name. NSH exposes native refs and semantic tags through WebElement. React component constructors and arbitrary DOM attributes have no native equivalent."
+      ]
+    },
+    "zh": {
+      "description": "给读屏软件提供补充说明，同时保持可见标签原有的布局。",
+      "keyboard": "容器不接收指针事件，也不占用 Tab 焦点。",
+      "notes": [
+        "NSH 在绝对定位的裁剪区域中挂载内容。xstyle 会被忽略。",
+        "更新时可用 accessibilityLiveRegion=\"polite\" 提供礼貌播报，用 accessibilityLabel 指定名称。NSH 提供原生元素引用和 WebElement 语义标签，宿主未提供 React 组件构造器和任意 DOM 属性透传。"
+      ]
+    }
+  }
+}
