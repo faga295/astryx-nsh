@@ -1,0 +1,27 @@
+{
+  "id": "ChatLayout",
+  "slug": "chat-layout/",
+  "rustExample": "examples/chat-layout/rust/example.rs",
+  "rustSample": "chat-layout.rs",
+  "tsxExample": "examples/chat-layout/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Keep the composer at the bottom while the conversation scrolls. The example sends a request, renders a reply and lets the reader inspect its tool result.",
+      "keyboard": "Tab to the message list or editor. Enter submits the draft. Scroll up to read earlier turns, then activate the scroll button to return to the latest message.",
+      "notes": [
+        "ChatLayout accepts composer, emptyState, scrollButton, scrollRef and density. Omitting scrollButton enables the built-in button. Passing null hides it.",
+        "ChatMessageList provides density, gap, top or bottom alignment, emptyState, isStreaming and scrollToTopAction. The action is guarded while its promise is pending.",
+        "NSH b729299 exposes native scroll metrics and keyboard height. scrollRef takes an NSH scroll node or a Rust ScrollbarTarget. Native scroll commands follow the conversation. The list exposes a polite live region with busy state and a keyboard focus ring."
+      ]
+    },
+    "zh": {
+      "description": "输入框停靠在底部，聊天内容可独立滚动。示例发送一条请求，显示助手回复，并可展开工具结果。",
+      "keyboard": "按 Tab 移到消息列表或输入框，回车发送草稿。向上滚动阅读旧消息，再用滚动按钮回到最新消息。",
+      "notes": [
+        "ChatLayout 支持 composer、emptyState、scrollButton、scrollRef 和 density。省略 scrollButton 时显示内置滚动按钮，传入 null 时隐藏。",
+        "ChatMessageList 支持密度、间距、顶部或底部对齐、空状态、流式更新和 scrollToTopAction。异步加载完成前不会重复触发。",
+        "NSH b729299 提供原生滚动尺寸和软件键盘高度。scrollRef 接收 NSH 滚动节点或 Rust 的 ScrollbarTarget。消息列表支持礼貌播报、忙碌状态和键盘焦点环。"
+      ]
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ChatSystemMessage",
+  "id": "dev.astryx.nsh.chatsystemmessage",
+  "rust": "../../settings",
+  "root": "ChatSystemMessageExample"
+}

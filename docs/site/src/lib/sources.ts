@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import { publicDir } from "astro:config/server";
 
 const relatedProps = new Map([
+  ["ChatComposer", ["ChatComposerInput", "ChatComposerDrawer", "ChatSendButton", "ChatComposerTokenElement", "ChatTokenizedText"]],
+  ["ChatLayout", ["ChatLayoutScrollButton", "ChatMessageList"]],
+  ["ChatMessage", ["ChatMessageBubble", "ChatMessageMetadata"]],
   ["DropdownMenu", ["DropdownMenuItem", "DropdownMenuSubMenu"]],
   ["Field", ["FieldLabel"]],
   ["Selector", ["SelectorOption"]],

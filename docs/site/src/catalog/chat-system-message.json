@@ -1,0 +1,23 @@
+{
+  "id": "ChatSystemMessage",
+  "slug": "chat-system-message/",
+  "rustExample": "examples/chat-system-message/rust/example.rs",
+  "rustSample": "chat-system-message.rs",
+  "tsxExample": "examples/chat-system-message/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show a centered conversation event or place a date label between divider lines. Use children for the message and icon for an optional leading element in the default variant.",
+      "keyboard": "The message and divider add no tab stops. Interactive children keep their own keyboard behavior.",
+      "notes": [
+        "variant defaults to default. The divider variant renders only its label and two decorative rules. Both variants accept native nodes, text and arrays as children."
+      ]
+    },
+    "zh": {
+      "description": "居中显示会话事件，或在两条分隔线之间显示日期。children 提供正文，默认样式可用 icon 放置前置图标。",
+      "keyboard": "消息和分隔线不会新增 Tab 停靠点。可交互的子元素保留自身键盘行为。",
+      "notes": [
+        "variant 默认为 default。divider 样式只显示标签和两条装饰线。两种样式都接受原生节点、文字或数组作为子内容。"
+      ]
+    }
+  }
+}

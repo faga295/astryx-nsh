@@ -1,0 +1,27 @@
+{
+  "id": "ChatComposer",
+  "slug": "chat-composer/",
+  "rustExample": "examples/chat-composer/rust/example.rs",
+  "rustSample": "chat-composer.rs",
+  "tsxExample": "examples/chat-composer/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Compose a message, submit a trimmed draft and stop an in-flight reply. Supply value and onChange to own the draft, or leave value unset to use local state.",
+      "keyboard": "Enter sends and Shift+Enter inserts a line break. Tab reaches the drawer disclosure and the Send or Stop button. History recall uses Up at the start and Down at the end of the draft.",
+      "notes": [
+        "ChatComposerDrawer, ChatComposerInput, ChatComposerTokenElement, ChatTokenizedText and ChatSendButton are available separately. Drawer contents stay mounted when collapsed. Stop remains available during a disabled stream.",
+        "Place custom content in drawer, headerActions, headerContext, input, footerActions, sendActions or sendButton. status accepts an error or warning at the top or bottom. density and elevation adjust the shell.",
+        "NSH b729299 stores an Input as plain text. Tokens keep their serialized value at the caret and show their badge below the editor. The component ref exposes focus, getValue, insertText, insertToken and expandToken. Trigger providers may return results asynchronously."
+      ]
+    },
+    "zh": {
+      "description": "输入消息后可发送去除首尾空白的草稿，也可停止正在生成的回复。传入 value 和 onChange 可由调用方管理草稿，省略 value 时使用组件内部状态。",
+      "keyboard": "回车发送，Shift+回车换行。Tab 可移动到抽屉开关和发送或停止按钮。在草稿开头按上方向键回看历史，末尾按下方向键前进。",
+      "notes": [
+        "可单独使用 ChatComposerDrawer、ChatComposerInput、ChatComposerTokenElement、ChatTokenizedText 和 ChatSendButton。抽屉折叠后保留内容状态，生成期间禁用输入时仍可停止回复。",
+        "drawer、headerActions、headerContext、input、footerActions、sendActions 和 sendButton 均接受自定义内容。status 可在顶部或底部显示错误和警告。density 和 elevation 控制间距和阴影。",
+        "NSH b729299 的 Input 保存纯文字。令牌在光标处插入序列化文本，徽标显示在输入框下方。组件 ref 提供 focus、getValue、insertText、insertToken 和 expandToken。触发菜单支持异步数据源。"
+      ]
+    }
+  }
+}

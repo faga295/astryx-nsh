@@ -12,6 +12,13 @@ pub use components::button::{
     ButtonProps, ButtonSize, ButtonVariant,
 };
 pub use components::callback::{CallbackProp, SyncCallbackProp};
+pub use components::chat::{ChatDensity, ChatRequiredHandler};
+pub use components::chat_composer::*;
+pub use components::chat_composer_input::*;
+pub use components::chat_input_ref::{ChatEditorControl, ChatInputHandleRef};
+pub use components::chat_layout::*;
+pub use components::chat_message::*;
+pub use components::chat_tokens::*;
 pub use components::chat_tool_calls::{
     ChatToolCallContent, ChatToolCallData, ChatToolCallItem, ChatToolCallStatus, ChatToolCalls,
     ChatToolCallsElement, ChatToolCallsEvent, ChatToolCallsProps,
@@ -278,6 +285,20 @@ fn native(registry: &mut Registry) {
         .register::<Code>()
         .register::<Banner>()
         .register::<Button>()
+        .class::<ChatEditorControl>()
+        .register::<ChatComposer>()
+        .register::<ChatComposerInput>()
+        .register::<ChatComposerDrawer>()
+        .register::<ChatSendButton>()
+        .register::<ChatComposerTokenElement>()
+        .register::<ChatTokenizedText>()
+        .register::<ChatLayout>()
+        .register::<ChatLayoutScrollButton>()
+        .register::<ChatMessageList>()
+        .register::<ChatMessage>()
+        .register::<ChatMessageBubble>()
+        .register::<ChatMessageMetadata>()
+        .register::<ChatSystemMessage>()
         .register::<ChatToolCalls>()
         .register::<Checkbox>()
         .register::<CheckboxInput>()

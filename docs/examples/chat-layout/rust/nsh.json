@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ChatLayout",
+  "id": "dev.astryx.nsh.chatlayout",
+  "rust": "../../settings",
+  "root": "ChatLayoutExample"
+}
