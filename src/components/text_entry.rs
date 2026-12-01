@@ -34,16 +34,31 @@ pub enum EntryInputMode {
     Decimal,
     Search,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum)]
-pub enum EntryEnterKeyHint {
+/// Labels accepted by HTML enterkeyhint, translated to the NSH return key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
+pub enum EnterKeyHint {
     Enter,
     Done,
     Go,
     Next,
     Previous,
     Search,
+    #[default]
     Send,
 }
+impl EnterKeyHint {
+    pub(super) fn native(self) -> ReturnKeyType {
+        match self {
+            Self::Enter | Self::Previous => ReturnKeyType::Default,
+            Self::Done => ReturnKeyType::Done,
+            Self::Go => ReturnKeyType::Go,
+            Self::Next => ReturnKeyType::Next,
+            Self::Search => ReturnKeyType::Search,
+            Self::Send => ReturnKeyType::Send,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum)]
 pub enum EntryCapitalize {
     None,
@@ -306,7 +321,7 @@ macro_rules! entry_props {
             #[prop(default)]
             pub has_auto_focus: Prop<bool>,
             /// Configure the return key on supported software keyboards.
-            pub enter_key_hint: Prop<Option<EntryEnterKeyHint>>,
+            pub enter_key_hint: Prop<Option<EnterKeyHint>>,
             /// Hint for the native software keyboard layout.
             pub input_mode: Prop<Option<EntryInputMode>>,
             /// Configure native text capitalization.
@@ -377,7 +392,7 @@ struct Entry {
     readonly: Prop<bool>,
     loading: Prop<bool>,
     autofocus: Prop<bool>,
-    hint: Prop<Option<EntryEnterKeyHint>>,
+    hint: Prop<Option<EnterKeyHint>>,
     mode: Prop<Option<EntryInputMode>>,
     capitals: Prop<Option<EntryCapitalize>>,
     spell: Prop<Option<bool>>,
@@ -701,13 +716,11 @@ fn edit(
                 _ => KeyboardType::Default,
             },
         })
-        .return_key_type(move || match props.hint.get() {
-            Some(EntryEnterKeyHint::Done) => ReturnKeyType::Done,
-            Some(EntryEnterKeyHint::Go) => ReturnKeyType::Go,
-            Some(EntryEnterKeyHint::Next) => ReturnKeyType::Next,
-            Some(EntryEnterKeyHint::Search) => ReturnKeyType::Search,
-            Some(EntryEnterKeyHint::Send) => ReturnKeyType::Send,
-            _ => ReturnKeyType::Default,
+        .return_key_type(move || {
+            props
+                .hint
+                .get()
+                .map_or(ReturnKeyType::Default, EnterKeyHint::native)
         })
         .auto_capitalize(move || match props.capitals.get() {
             Some(EntryCapitalize::None | EntryCapitalize::Off) => AutoCapitalize::None,

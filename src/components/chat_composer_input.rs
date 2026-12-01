@@ -1,7 +1,7 @@
 use super::{chat::words, chat_composer::ComposerContext, chat_tokens::*};
-use crate::{CallbackProp, theme};
+use crate::{CallbackProp, EnterKeyHint, theme};
 use nsh_core::{
-    PasteBehavior, PasteEvent, ReturnKeyType, SubmitBehavior,
+    PasteBehavior, PasteEvent, SubmitBehavior,
     element::{JsHost, JsIn, JsOwned, PropError, Selection, TsTypes, input},
     keymap::When,
     prelude::*,
@@ -88,31 +88,6 @@ pub struct ChatInputPaste {
     pub html: SharedString,
     pub files: Vec<ChatInputFile>,
 }
-/// Labels accepted by HTML enterkeyhint, translated to the NSH return key.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum EnterKeyHint {
-    Enter,
-    Done,
-    Go,
-    Next,
-    Previous,
-    Search,
-    #[default]
-    Send,
-}
-impl EnterKeyHint {
-    fn native(self) -> ReturnKeyType {
-        match self {
-            Self::Enter | Self::Previous => ReturnKeyType::Default,
-            Self::Done => ReturnKeyType::Done,
-            Self::Go => ReturnKeyType::Go,
-            Self::Next => ReturnKeyType::Next,
-            Self::Search => ReturnKeyType::Search,
-            Self::Send => ReturnKeyType::Send,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct ChatComposerInputProps {
     /// Receives the mounted editor control and null on detach.

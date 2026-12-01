@@ -47,7 +47,7 @@ macro_rules! form_type_aliases {
 form_type_aliases! {
     FieldStatusType = InputStatusType,
     InputSize = FieldSize,
-    EnterKeyHint = EntryEnterKeyHint,
+    EntryEnterKeyHint = EnterKeyHint,
     InputMode = EntryInputMode,
     AutoCapitalize = EntryCapitalize,
     SelectorPresentation = PopoverPresentation,
