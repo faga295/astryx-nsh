@@ -1,6 +1,7 @@
 //! Adapters for Astryx Markdown's data and callback extension protocols.
 //! Parsing stays native; JavaScript callbacks run between commits.
 use super::callback::CallbackProp;
+use super::code_block::tokenizer::{Grammar, sticky_regex, tokenize_line};
 use super::markdown_renderers::MarkdownRenderer;
 use super::node_content::{RetainedJsValue, retain_js_value};
 use nsh_base::text_view::{CustomNode, Document};
@@ -1309,24 +1310,32 @@ pub struct MarkdownCodeToken {
     pub end: usize,
 }
 #[derive(Clone, Debug, PartialEq)]
-struct GrammarRule {
-    kind: SharedString,
-    regex: KeptJs,
-    exec: CallbackProp<RegexInput, Option<MarkdownMatch>>,
-}
-#[derive(Clone, Debug, PartialEq)]
 enum CodePainter {
     Tokenize(CallbackProp<(SharedString, SharedString), Vec<MarkdownCodeToken>>),
-    Grammar {
-        rules: Vec<GrammarRule>,
-        default_type: SharedString,
-    },
+    Grammar(Rc<Grammar>),
+}
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct CodeLanguagePainter {
+    kind: SharedString,
+    tokenize: crate::CodeLanguageTokenize,
+}
+/// Carries the upstream language painter with its original tokenizer function.
+#[class(interface)]
+pub(crate) struct LanguageBridge(CodeLanguagePainter);
+#[class]
+impl LanguageBridge {
+    /// Return the language's tokenizer descriptor.
+    pub fn painter(&self) -> CodeLanguagePainter {
+        self.0.clone()
+    }
 }
 /// A language from createCodeLanguage or an Astryx language module.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MarkdownCodeLanguage {
     pub name: SharedString,
     pub identifiers: Vec<SharedString>,
+    pub file_extensions: Vec<SharedString>,
+    pub file_names: Vec<SharedString>,
     painter: CodePainter,
     origin: Option<KeptJs>,
 }
@@ -1339,9 +1348,49 @@ impl MarkdownCodeLanguage {
         Self {
             name: name.into(),
             identifiers,
+            file_extensions: Vec::new(),
+            file_names: Vec::new(),
             painter: CodePainter::Tokenize(tokenize),
             origin: None,
         }
+    }
+    pub(crate) fn with_grammar(
+        name: &str,
+        identifiers: Vec<SharedString>,
+        file_extensions: Vec<SharedString>,
+        file_names: Vec<SharedString>,
+        grammar: Rc<Grammar>,
+    ) -> Self {
+        Self {
+            name: name.to_owned().into(),
+            identifiers,
+            file_extensions,
+            file_names,
+            painter: CodePainter::Grammar(grammar),
+            origin: None,
+        }
+    }
+    pub(crate) fn grammar(&self) -> Option<&Rc<Grammar>> {
+        if let CodePainter::Grammar(grammar) = &self.painter {
+            Some(grammar)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) async fn tokens(
+        &self,
+        code: &str,
+        immediate: bool,
+    ) -> Result<Vec<MarkdownCodeToken>, String> {
+        Ok(match &self.painter {
+            CodePainter::Tokenize(callback) => {
+                callback
+                    .call_in_frame(immediate, (code.to_owned().into(), self.name.clone()))
+                    .await?
+            }
+            CodePainter::Grammar(grammar) => tokenize_line(code, 0, code.len(), grammar),
+        })
     }
 }
 impl JsValue for MarkdownCodeLanguage {
@@ -1351,6 +1400,23 @@ impl JsValue for MarkdownCodeLanguage {
     fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
         let name = SharedString::from_js(value.field("name")?.get())?;
         let identifiers = Vec::from_js(value.field("identifiers")?.get())?;
+        let file_extensions =
+            Option::<Vec<_>>::from_js(value.field("fileExtensions")?.get())?.unwrap_or_default();
+        let file_names =
+            Option::<Vec<_>>::from_js(value.field("fileNames")?.get())?.unwrap_or_default();
+        // Native factories carry the callback as an ordinary function property.
+        if value.field("tokenize")?.get().kind() == nsh_core::element::JsKind::Function {
+            return Ok(Self {
+                name,
+                identifiers,
+                file_extensions,
+                file_names,
+                painter: CodePainter::Tokenize(CallbackProp::from_js(
+                    value.field("tokenize")?.get(),
+                )?),
+                origin: Some(KeptJs::from_js(value)?),
+            });
+        }
         let painter = invoke_static(value, "painter", &[])?;
         let painter = match painter.get().field("kind")?.get().as_string().as_deref() {
             Some("tokenize") => CodePainter::Tokenize(CallbackProp::from_js(
@@ -1367,57 +1433,82 @@ impl JsValue for MarkdownCodeLanguage {
                 {
                     let rule = patterns.get().index(at)?;
                     let pattern = rule.get().field("regex")?;
-                    let constructor = pattern.get().field("constructor")?;
-                    let source = pattern.get().field("source")?;
-                    let flags = pattern
-                        .get()
-                        .field("flags")?
-                        .get()
-                        .as_string()
-                        .unwrap_or_default()
-                        .replace(['g', 'y'], "")
-                        + "y";
-                    let flags = flags.to_js(value.host())?;
-                    // Clone with sticky matching without changing the caller's
-                    // RegExp. Native props decode outside callback depth.
-                    let regex = match value.host().invoke(constructor.get().raw(), "call", &[value.host().undefined(), source.get().raw(), flags.get().raw()]) {
-                        Ok(raw) => JsOwned::new(value.host(), raw),
-                        Err(error) if error.0 == "`call` cannot be called here" => return Err(PropError("RegExp codeLanguages grammars require receiver calls, which the NSH Web host does not expose; tokenizer-based languages remain supported".into())),
-                        Err(error) => return Err(error),
-                    };
-                    let exec = regex.get().field("exec")?;
-                    let bound = JsOwned::new(
-                        value.host(),
-                        value
-                            .host()
-                            .invoke(exec.get().raw(), "bind", &[regex.get().raw()])
-                            .map_err(|error| if error.0 == "`bind` cannot be called here" { PropError("RegExp codeLanguages grammars require receiver calls, which the NSH Web host does not expose; tokenizer-based languages remain supported".into()) } else { error })?,
-                    );
-                    rules.push(GrammarRule {
-                        kind: SharedString::from_js(rule.get().field("type")?.get())?,
-                        regex: KeptJs::from_js(regex.get())?,
-                        exec: CallbackProp::from_js(bound.get())?,
-                    });
+                    let source = String::from_js(pattern.get().field("source")?.get())?;
+                    let flags = String::from_js(pattern.get().field("flags")?.get())?;
+                    let regex = sticky_regex(&source, &flags).map_err(|error| {
+                        PropError(format!("Invalid code language pattern: {error}"))
+                    })?;
+                    rules.push((
+                        SharedString::from_js(rule.get().field("type")?.get())?,
+                        regex,
+                    ));
                 }
-                CodePainter::Grammar {
+                CodePainter::Grammar(Rc::new(Grammar {
                     rules,
                     default_type: SharedString::from_js(grammar.get().field("defaultType")?.get())?,
-                }
+                }))
             }
             _ => return Err(value.expected("a CodeLanguage painter")),
         };
         Ok(Self {
             name,
             identifiers,
+            file_extensions,
+            file_names,
             painter,
             origin: Some(KeptJs::from_js(value)?),
         })
     }
     fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        self.origin
-            .as_ref()
-            .ok_or_else(|| PropError("Native code languages cannot be exported".into()))?
-            .to_js(host)
+        if let Some(origin) = &self.origin {
+            return origin.to_js(host);
+        }
+        let CodePainter::Tokenize(tokenize) = &self.painter else {
+            return Err(PropError("Cannot export a native grammar".into()));
+        };
+        use nsh_core::element::Ret;
+        let object = Instance::new(LanguageBridge(CodeLanguagePainter {
+            kind: "tokenize".into(),
+            tokenize: tokenize.clone(),
+        }))
+        .into_js(host)?;
+        // Obtain Symbol.for from an existing well-known symbol without eval or
+        // assuming that symbols are enumerable as string properties.
+        let array = JsOwned::new(host, host.new_array(Vec::new())?);
+        let array_proto = array.get().field("constructor")?.get().field("prototype")?;
+        let plain = JsOwned::new(host, host.new_object()?);
+        let object_ctor = plain.get().field("constructor")?;
+        let symbols = invoke_static(
+            object_ctor.get(),
+            "getOwnPropertySymbols",
+            &[array_proto.get()],
+        )?;
+        let symbol_ctor = symbols.get().index(0)?.get().field("constructor")?;
+        let brand = "@astryxdesign/core/code-language/v1"
+            .to_string()
+            .to_js(host)?;
+        let key = invoke_static(symbol_ctor.get(), "for", &[brand.get()])?;
+        let descriptor = JsOwned::new(host, host.new_object()?);
+        host.set_field(
+            descriptor.get().raw(),
+            "value",
+            true.to_js(host)?.into_raw(),
+        )?;
+        invoke_static(
+            object_ctor.get(),
+            "defineProperty",
+            &[object.get(), key.get(), descriptor.get()],
+        )?;
+        for (key, value) in [
+            ("name", self.name.to_js(host)?),
+            ("identifiers", self.identifiers.to_js(host)?),
+            ("fileExtensions", self.file_extensions.to_js(host)?),
+            ("fileNames", self.file_names.to_js(host)?),
+            ("tokenize", tokenize.to_js(host)?),
+        ] {
+            host.set_field(object.get().raw(), key, value.into_raw())?;
+        }
+        Ok(object)
     }
 }
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1460,58 +1551,7 @@ fn apply_languages<'a>(
                 return Ok(());
             };
             let code = node["code"].as_str().unwrap_or("");
-            let mut tokens = match &language.painter {
-                CodePainter::Tokenize(callback) => {
-                    callback
-                        .call((code.to_owned().into(), language.name.clone()))
-                        .await?
-                }
-                CodePainter::Grammar {
-                    rules,
-                    default_type,
-                } => {
-                    let mut at = 0;
-                    let mut tokens = Vec::new();
-                    let len = code.encode_utf16().count();
-                    while at < len {
-                        let mut consumed = false;
-                        for rule in rules {
-                            if let Some(matched) = rule
-                                .exec
-                                .call(RegexInput {
-                                    source: code.to_owned().into(),
-                                    offset: at,
-                                    regex: rule.regex.clone(),
-                                })
-                                .await?
-                            {
-                                let end = at + matched.text().encode_utf16().count();
-                                if matched.index == at && end > at {
-                                    if rule.kind != *default_type {
-                                        tokens.push(MarkdownCodeToken {
-                                            r#type: rule.kind.clone(),
-                                            start: at,
-                                            end,
-                                        });
-                                    }
-                                    at = end;
-                                    consumed = true;
-                                    break;
-                                }
-                            }
-                        }
-                        if !consumed {
-                            let byte = byte_offset(code, at).ok_or("Invalid grammar boundary")?;
-                            at += code[byte..]
-                                .chars()
-                                .next()
-                                .map(char::len_utf16)
-                                .unwrap_or(1);
-                        }
-                    }
-                    tokens
-                }
-            };
+            let mut tokens = language.tokens(code, false).await?;
             tokens.sort_by_key(|t| t.start);
             let mut content = Vec::new();
             let mut at = 0;

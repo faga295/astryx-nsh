@@ -21,6 +21,12 @@ pub use components::checkbox::{
 };
 pub use components::checkbox_types::*;
 pub use components::code::{Code, CodeColor, CodeDirection, CodeElement, CodeProps, CodeSize};
+pub use components::code_block::languages as code_languages;
+pub use components::code_block::tokenizer::*;
+pub use components::code_block::{
+    CodeBlock, CodeBlockContainer, CodeBlockElement, CodeBlockEvent, CodeBlockLength,
+    CodeBlockProps, CodeBlockSize, HighlightMode, SyntaxThemeDefinition,
+};
 pub use components::content_renderer::ContentRenderer;
 pub use components::dialog::{
     Dialog, DialogElement, DialogEvent, DialogHeader, DialogHeaderEdgeCompensation,
@@ -143,6 +149,11 @@ pub fn checkbox_input<M>(label: impl IntoProp<SharedString, M>) -> CheckboxInput
     components::checkbox::checkbox_input().label(label)
 }
 
+/// A read-only code block with an exact-source copy action.
+pub fn code_block<M>(code: impl IntoProp<SharedString, M>) -> CodeBlockElement {
+    components::code_block::code_block().code(code)
+}
+
 /// A modal dialog. Set open and handle dismiss in the owner.
 pub fn dialog<M>(title: impl IntoProp<SharedString, M>) -> DialogElement {
     components::dialog::dialog().title(title)
@@ -200,6 +211,9 @@ fn native(registry: &mut Registry) {
     components::button::register_button_types(registry);
     components::dropdown_menu::register_menu_types(registry);
     registry
+        .module::<components::code_block::tokenizer::TokenizerFunctions>()
+        .class::<components::code_block::tokenizer::AbortProbeBridge>()
+        .class::<components::markdown_plugins::LanguageBridge>()
         .module::<components::list_swipe::SwipeFunctions>()
         .class::<components::node_content::NativeContentBridge>()
         .class::<components::content_renderer::NativeRendererBridge>()
@@ -212,6 +226,7 @@ fn native(registry: &mut Registry) {
         .register::<ChatToolCalls>()
         .register::<Checkbox>()
         .register::<CheckboxInput>()
+        .register::<CodeBlock>()
         .register::<Dialog>()
         .register::<DialogHeader>()
         .register::<DropdownMenu>()

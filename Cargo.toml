@@ -15,6 +15,7 @@ name = "declarations"
 path = "docs/site/declarations.rs"
 
 [dependencies]
+regress = { version = "0.12", default-features = false, features = ["std"] }
 markdown = { version = "1", features = ["serde"] }
 serde_json = "1"
 unicode-normalization = "0.1"

@@ -144,7 +144,7 @@ pub struct MarkdownProps {
     #[prop(default)]
     pub inline_plugins: Prop<MarkdownInlinePlugins>,
     /// Additional code tokenizers or grammars; the last matching language wins.
-    /// The Web host supports tokenizer-based languages.
+    /// Grammar rules and custom tokenizers use the shared CodeBlock language bridge.
     #[prop(default)]
     pub code_languages: Prop<MarkdownCodeLanguages>,
     /// Enable GFM bare URLs and email addresses. Explicit links work by default.

@@ -1,0 +1,670 @@
+//! Read-only source display with file coordinates, syntax colors and copy feedback.
+mod grammars;
+pub mod languages;
+mod palette;
+pub mod tokenizer;
+use super::{node_content::NodeContent, scrollable_area::overflow_viewport};
+use crate::{ButtonSize, ButtonVariant, IconSize, ScrollableAreaAxis, button, icon, theme};
+use nsh_core::{
+    AccessibilityState,
+    element::{ClipboardWrite, JsHost, JsIn, JsOwned, PropError, TsTypes, layout_rtl},
+    prelude::*,
+};
+pub use palette::SyntaxThemeDefinition;
+use palette::color;
+use std::{rc::Rc, time::Duration};
+use tokenizer::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Default, PropEnum)]
+pub enum CodeBlockSize {
+    Sm,
+    #[default]
+    Md,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Default, PropEnum)]
+pub enum CodeBlockContainer {
+    #[default]
+    Card,
+    Section,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Default, PropEnum)]
+pub enum HighlightMode {
+    #[default]
+    Auto,
+    Ranges,
+    Spans,
+}
+
+/// NSH points, fractions, rems and viewport-relative units.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CodeBlockLength {
+    Points(f32),
+    Css(SharedString),
+}
+impl JsValue for CodeBlockLength {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "number | string".into()
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        if let Some(n) = value.as_number() {
+            Ok(Self::Points(n as f32))
+        } else {
+            SharedString::from_js(value).map(Self::Css)
+        }
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self {
+            Self::Points(n) => n.to_js(host),
+            Self::Css(s) => s.to_js(host),
+        }
+    }
+}
+impl CodeBlockLength {
+    fn length(&self) -> Option<DefiniteLength> {
+        let s = match self {
+            Self::Points(n) => return Some(px(*n).into()),
+            Self::Css(s) => s,
+        };
+        let s = s.trim();
+        if s == "0" {
+            return Some(px(0.).into());
+        }
+        for unit in ["rem", "px", "%", "vw", "vh", "vmin", "vmax"] {
+            if let Some(n) = s
+                .strip_suffix(unit)
+                .and_then(|s| s.parse::<f32>().ok())
+                .filter(|n| n.is_finite())
+            {
+                return Some(match unit {
+                    "rem" => rems(n).into(),
+                    "%" => relative(n / 100.).into(),
+                    "vw" => (window().width * n / 100.).into(),
+                    "vh" => (window().height * n / 100.).into(),
+                    "vmin" => (window().width.min(window().height) * n / 100.).into(),
+                    "vmax" => (window().width.max(window().height) * n / 100.).into(),
+                    _ => px(n).into(),
+                });
+            }
+        }
+        None
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Props)]
+pub struct CodeBlockProps {
+    /// Source to display and copy verbatim, including its final newline.
+    pub code: Prop<SharedString>,
+    /// Built-in identifier or a language from createCodeLanguage. Defaults to plaintext.
+    #[prop(default)]
+    pub language: Prop<CodeLanguageInput>,
+    /// Optional file name or description in the header.
+    pub title: Prop<Option<SharedString>>,
+    /// Show the language alongside the title. Defaults to true.
+    #[prop(default = true)]
+    pub has_language_label: Prop<bool>,
+    /// Show a gutter with source line numbers.
+    #[prop(default)]
+    pub has_line_numbers: Prop<bool>,
+    /// File coordinate of the first row. Fractions round down and values below one clamp to one.
+    #[prop(default = 1.)]
+    pub start_line_number: Prop<f64>,
+    /// File line numbers to highlight, including when the gutter is hidden.
+    #[prop(default)]
+    pub highlight_lines: Prop<Vec<f64>>,
+    /// Separate unified diff markers and color added, removed and header rows.
+    #[prop(default)]
+    pub is_diff: Prop<bool>,
+    /// Show the exact-source copy button. Defaults to true.
+    #[prop(default = true)]
+    pub has_copy_button: Prop<bool>,
+    /// Caller-owned controls immediately before Copy.
+    pub end_content: Prop<Option<NodeContent>>,
+    /// Wrap long lines inside the viewport.
+    #[prop(default)]
+    pub is_wrapped: Prop<bool>,
+    /// Maximum height of the scrolling code area.
+    pub max_height: Prop<Option<CodeBlockLength>>,
+    /// Allow the header to toggle the body at the line threshold.
+    #[prop(default)]
+    pub is_collapsible: Prop<bool>,
+    /// Minimum displayed line count for disclosure. Defaults to ten.
+    #[prop(default = 10.)]
+    pub collapsible_threshold: Prop<f64>,
+    /// Use medium code text by default or small supporting text.
+    #[prop(default)]
+    pub size: Prop<CodeBlockSize>,
+    /// Defaults to fit-content.
+    pub width: Prop<Option<SharedString>>,
+    /// A bordered card by default or a transparent embedded section.
+    #[prop(default)]
+    pub container: Prop<CodeBlockContainer>,
+    /// Deprecated flat tokenizer; takes precedence over the language.
+    pub tokenizer: Prop<Option<CodeLanguageTokenize>>,
+    /// NSH paints all three modes with styled native text runs.
+    #[prop(default)]
+    pub highlight_mode: Prop<HighlightMode>,
+    /// Optional per-block syntax palette, including diff tints and marker colors.
+    pub syntax_theme: Prop<Option<SyntaxThemeDefinition>>,
+}
+#[derive(Clone, Debug, PartialEq, Event)]
+pub enum CodeBlockEvent {
+    /// The clipboard accepted the exact source.
+    Copy,
+    /// The host refused the clipboard write.
+    #[args(event)]
+    CopyError(SharedString),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum RowKind {
+    Plain,
+    Added,
+    Removed,
+    Header,
+    Context,
+}
+#[derive(Debug, Clone, PartialEq)]
+struct Row {
+    kind: RowKind,
+    marker: &'static str,
+    text: String,
+}
+fn rows(source: &str, diff: bool) -> Vec<Row> {
+    let mut lines: Vec<_> = source.split('\n').collect();
+    if lines.len() > 1 && lines.last() == Some(&"") {
+        lines.pop();
+    }
+    let mut file_headers_until = 0;
+    lines
+        .iter()
+        .enumerate()
+        .map(|(i, &line)| {
+            let (kind, marker) = if !diff {
+                (RowKind::Plain, "")
+            } else {
+                if line.starts_with("--- ")
+                    && lines.get(i + 1).is_some_and(|l| l.starts_with("+++ "))
+                    && lines.get(i + 2).is_some_and(|l| l.starts_with("@@"))
+                {
+                    file_headers_until = i + 2;
+                }
+                if i < file_headers_until || line.starts_with("@@") {
+                    (RowKind::Header, "")
+                } else if line.starts_with('+') {
+                    (RowKind::Added, "+")
+                } else if line.starts_with('-') {
+                    (RowKind::Removed, "-")
+                } else if line.starts_with(' ') {
+                    (RowKind::Context, " ")
+                } else {
+                    (RowKind::Context, "")
+                }
+            };
+            Row {
+                kind,
+                marker,
+                text: line[marker.len()..].to_owned(),
+            }
+        })
+        .collect()
+}
+fn label(props: &CodeBlockProps) -> Option<String> {
+    if !props.has_language_label.get() {
+        return None;
+    }
+    let lang = props.language.get();
+    let word = lang.label().as_ref();
+    match (word, props.is_diff.get()) {
+        ("plaintext", false) => None,
+        ("plaintext", true) => Some("diff".into()),
+        (_, true) => Some(format!("{word} diff")),
+        (_, false) => Some(word.into()),
+    }
+}
+fn header(props: &CodeBlockProps) -> Option<SharedString> {
+    let title = props.title.get();
+    match (title, label(props)) {
+        (Some(title), Some(lang)) if !title.is_empty() => Some(format!("{title} — {lang}").into()),
+        (_, Some(lang)) => Some(lang.into()),
+        (title, None) => title,
+    }
+}
+
+/// Read-only source with syntax colors, a file gutter and an optional disclosure header.
+#[component]
+pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoElement {
+    let lines = computed(move || Rc::new(rows(&props.code.get(), props.is_diff.get())));
+    let title = computed(move || header(&props));
+    let collapsible = computed(move || {
+        title.get().is_some()
+            && props.is_collapsible.get()
+            && lines.get().len() as f64 >= props.collapsible_threshold.get()
+    });
+    let collapsed = signal(false);
+    effect(move || {
+        if !collapsible.get() {
+            collapsed.set(false);
+        }
+    });
+    let painted = signal(Rc::new(Vec::<TokenLine>::new()));
+    effect(move || {
+        let source = if props.is_diff.get() {
+            lines
+                .get()
+                .iter()
+                .map(|row| {
+                    if row.kind == RowKind::Header {
+                        ""
+                    } else {
+                        &row.text
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+                .into()
+        } else {
+            props.code.get()
+        };
+        let language = props.language.get();
+        let custom = props.tokenizer.get();
+        if custom.is_none()
+            && matches!(language, CodeLanguageInput::Identifier(_))
+            && source.encode_utf16().count() < SYNC_TOKENIZE_THRESHOLD
+        {
+            painted.set(Rc::new(tokenize(&source, &language).unwrap_or_default()));
+            return;
+        }
+        painted.set(Rc::default());
+        let task = spawn(async move {
+            let result = if let Some(tokenizer) = custom {
+                tokenizer
+                    .call((source.clone(), language.label().clone()))
+                    .await
+                    .map(|tokens| flat_tokens_to_lines(tokens, &source))
+            } else {
+                tokenize_async(&source, &language, || false).await
+            };
+            match result {
+                Ok(tokens) => painted.set(Rc::new(tokens)),
+                Err(err) => eprintln!("CodeBlock tokenizer: {err}"),
+            }
+        });
+        cleanup(move || task.cancel());
+    });
+    let details = element_ref();
+    let controls = move || controls(&props, cx);
+    view()
+        .min_w(px(0.))
+        .overflow_hidden()
+        .style_with(move |style| {
+            let mut style = style;
+            if let Some(length) = props
+                .width
+                .get()
+                .and_then(|s| CodeBlockLength::Css(s).length())
+            {
+                style = style.w(length);
+            } else {
+                style = style.self_start().max_w(relative(1.));
+            }
+            if props.container.get() == CodeBlockContainer::Card {
+                style = style
+                    .border_1()
+                    .rounded(px(10.))
+                    .border_color(theme::border())
+                    .bg(color(props.syntax_theme.get().as_ref(), "background"));
+            }
+            style
+        })
+        // The intrinsic floor contributes to the preferred width. Applying a
+        // minimum to the root would override its 100% maximum in narrow parents.
+        .child(when(
+            move || {
+                props
+                    .width
+                    .get()
+                    .is_none_or(|w| w.as_ref() == "fit-content")
+            },
+            || view().w(px(400.)).h(px(0.)),
+        ))
+        .child(when(
+            move || title.get().is_some(),
+            move || {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .px(px(16.))
+                    .py(px(8.))
+                    .gap(px(4.))
+                    .border_b(move || px(if props.has_line_numbers.get() { 1. } else { 0. }))
+                    .border_color(theme::border)
+                    .child(dynamic(move || {
+                        let title_text = move || title.get().unwrap_or_default();
+                        let title_node = text(title_text)
+                            .min_w(px(0.))
+                            .flex_shrink(1.)
+                            .whitespace_normal()
+                            .font_weight(FontWeight::MEDIUM)
+                            .font_family("monospace")
+                            .text_size(px(12.))
+                            .text_color(move || {
+                                color(props.syntax_theme.get().as_ref(), "comment")
+                            });
+                        if !collapsible.get() {
+                            return view().flex_1().min_w(px(0.)).child(title_node);
+                        }
+                        view()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .flex_row()
+                            .items_center()
+                            .gap(px(4.))
+                            .cursor_pointer()
+                            .role(AccessibilityRole::Button)
+                            .focusable(true)
+                            .label(move || {
+                                let title = title_text();
+                                if title.trim().is_empty() {
+                                    code_label().into()
+                                } else {
+                                    title
+                                }
+                            })
+                            .accessibility_state(move || AccessibilityState {
+                                expanded: Some(!collapsed.get()),
+                                ..Default::default()
+                            })
+                            .accessibility_controls(move || Some(details))
+                            .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
+                            .on_press(move || collapsed.update(|v| *v = !*v))
+                            .child(
+                                icon(move || {
+                                    if !collapsed.get() {
+                                        "chevronDown"
+                                    } else if layout_rtl() {
+                                        "chevronLeft"
+                                    } else {
+                                        "chevronRight"
+                                    }
+                                })
+                                .size(IconSize::Xsm),
+                            )
+                            .child(title_node)
+                    }))
+                    .child(controls())
+            },
+        ))
+        .child(
+            view()
+                .flex_row()
+                .min_h(px(0.))
+                .child(
+                    view()
+                        .element_ref(&details)
+                        .min_w(px(0.))
+                        .flex_grow(1.)
+                        .flex_shrink(1.)
+                        .child(when(
+                            move || !collapsed.get(),
+                            move || {
+                                let name =
+                                    move || label(&props).unwrap_or_else(|| code_label().into());
+                                let content = view().child(dynamic(move || {
+                                    let code = view().child(dynamic(move || {
+                                        body(&props, &lines.get(), &painted.get())
+                                    }));
+                                    if props.is_wrapped.get() {
+                                        return code;
+                                    }
+                                    view().child(
+                                        overflow_viewport(ScrollableAreaAxis::Inline, code)
+                                            .role(AccessibilityRole::Group)
+                                            .label(name),
+                                    )
+                                }));
+                                overflow_viewport(ScrollableAreaAxis::Block, content)
+                                    .role(AccessibilityRole::Group)
+                                    .label(name)
+                                    .style_with(move |s| {
+                                        match props.max_height.get().and_then(|h| h.length()) {
+                                            Some(h) => s.max_h(h),
+                                            None => s,
+                                        }
+                                    })
+                            },
+                        )),
+                )
+                .child(when(move || title.get().is_none(), move || controls())),
+        )
+}
+
+fn code_label() -> &'static str {
+    if locale().language() == "zh" {
+        "代码"
+    } else {
+        "Code"
+    }
+}
+#[derive(Clone, Copy, PartialEq)]
+enum CopyState {
+    Idle,
+    Copied,
+    Failed,
+}
+fn copy_label(state: CopyState) -> &'static str {
+    match (locale().language() == "zh", state) {
+        (false, CopyState::Idle) => "Copy code",
+        (false, CopyState::Copied) => "Copied",
+        (false, CopyState::Failed) => "Failed to copy value to clipboard.",
+        (true, CopyState::Idle) => "复制代码",
+        (true, CopyState::Copied) => "已复制",
+        (true, CopyState::Failed) => "未能复制到剪贴板。",
+    }
+}
+fn controls(props: &CodeBlockProps, cx: Scope<CodeBlockEvent>) -> View {
+    let (end_content, has_copy, code) = (props.end_content, props.has_copy_button, props.code);
+    view()
+        .flex_row()
+        .self_start()
+        .items_center()
+        .gap(px(4.))
+        .child(dynamic(move || {
+            end_content
+                .get()
+                .map(|slot| slot.render(cx.__host(), "endContent"))
+        }))
+        .child(when(
+            move || has_copy.get(),
+            move || {
+                let state = signal(CopyState::Idle);
+                let generation = signal(0u64);
+                button(move || copy_label(state.get()))
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Sm)
+                    .tooltip(move || {
+                        Some(
+                            copy_label(if state.get() == CopyState::Failed {
+                                CopyState::Failed
+                            } else {
+                                CopyState::Idle
+                            })
+                            .into(),
+                        )
+                    })
+                    .icon(NodeContent::element(
+                        icon(move || match state.get() {
+                            CopyState::Idle => "copy",
+                            CopyState::Copied => "check",
+                            CopyState::Failed => "close",
+                        })
+                        .size(IconSize::Sm),
+                    ))
+                    .is_icon_only(true)
+                    .on_click(move || {
+                        let result = set_clipboard(code.get_untracked().to_string());
+                        let next = generation.get_untracked().wrapping_add(1);
+                        generation.set(next);
+                        spawn(async move {
+                            let next_state = if result.await == ClipboardWrite::Failed {
+                                cx.emit(CodeBlockEvent::CopyError("Clipboard write failed".into()));
+                                CopyState::Failed
+                            } else {
+                                cx.emit(CodeBlockEvent::Copy);
+                                CopyState::Copied
+                            };
+                            if generation.get_untracked() == next {
+                                state.set(next_state);
+                                announce_for_accessibility(copy_label(next_state));
+                                timer(Duration::from_secs(2)).await;
+                                if generation.get_untracked() == next {
+                                    state.set(CopyState::Idle);
+                                }
+                            }
+                        });
+                    })
+            },
+        ))
+}
+fn body(props: &CodeBlockProps, rows: &[Row], tokens: &[TokenLine]) -> View {
+    let theme = props.syntax_theme.get();
+    let theme = theme.as_ref();
+    let size = if props.size.get() == CodeBlockSize::Sm {
+        12.
+    } else {
+        14.
+    };
+    let start = props.start_line_number.get();
+    let start = if start.is_finite() && start > 1. {
+        start.floor() as u64
+    } else {
+        1
+    };
+    let last = start.saturating_add(rows.len().saturating_sub(1) as u64);
+    let gutter = measure_text(
+        &format!("{size}px monospace"),
+        &"0".repeat(last.to_string().len()),
+    );
+    let highlight = props.highlight_lines.get();
+    let numbers = props.has_line_numbers.get();
+    let wrapped = props.is_wrapped.get();
+    let compact = !numbers && header(props).is_some();
+    let mut block = view()
+        .pt(px(if compact { 4. } else { 12. }))
+        .pb(px(12.))
+        .selectable(true);
+    for (index, row) in rows.iter().enumerate() {
+        let number = start.saturating_add(index as u64);
+        let marker_color = match row.kind {
+            RowKind::Added => "added-marker",
+            RowKind::Removed => "removed-marker",
+            _ => "punctuation",
+        };
+        let mut line = view()
+            .flex_row()
+            .items_start()
+            .px(px(16.))
+            .min_h(px(size * 1.45));
+        if highlight.contains(&(number as f64)) {
+            line = line.bg(theme::adaptive(
+                "astryx-accent-muted",
+                AdaptiveColor::rgb(0xd4d4d4, 0x474747),
+            ));
+        } else if let Some(key) = match row.kind {
+            RowKind::Added => Some("added"),
+            RowKind::Removed => Some("removed"),
+            RowKind::Header => Some("diff-header"),
+            _ => None,
+        } {
+            line = line.bg(color(theme, key));
+        }
+        if numbers {
+            line = line.child(
+                view().pe(px(13.)).me(px(16.)).child(
+                    text(number.to_string())
+                        .w(gutter)
+                        .font_family("monospace")
+                        .text_size(px(size))
+                        .style_with(|style| {
+                            if layout_rtl() {
+                                style.text_left()
+                            } else {
+                                style.text_right()
+                            }
+                        })
+                        .text_color(color(theme, marker_color))
+                        .selectable(false),
+                ),
+            );
+        }
+        if row.kind != RowKind::Plain {
+            line = line.child(
+                text(row.marker)
+                    .w(px(size * 0.65))
+                    .me(px(8.))
+                    .font_family("monospace")
+                    .text_size(px(size))
+                    .text_color(color(theme, marker_color))
+                    .selectable(false),
+            );
+        }
+        let mut content = text("")
+            .font_family("monospace")
+            .text_size(px(size))
+            .text_color(color(
+                theme,
+                if row.kind == RowKind::Header {
+                    "punctuation"
+                } else {
+                    "variable"
+                },
+            ));
+        if wrapped {
+            content = content.flex_1().min_w(px(0.)).whitespace_normal();
+        } else {
+            content = content.whitespace_nowrap().flex_shrink_0();
+        }
+        let mut chars = row.text.char_indices().peekable();
+        let mut offset = 0;
+        let mut previous = 0;
+        for token in tokens.get(index).into_iter().flatten() {
+            if token.start < offset || token.start >= token.end {
+                continue;
+            }
+            let mut boundary = |target| {
+                while offset < target {
+                    let Some((_, ch)) = chars.next() else { break };
+                    offset += ch.len_utf16();
+                }
+                (offset == target).then(|| chars.peek().map_or(row.text.len(), |(i, _)| *i))
+            };
+            let Some(start) = boundary(token.start) else {
+                continue;
+            };
+            let end = boundary(token.end)
+                .unwrap_or_else(|| chars.peek().map_or(row.text.len(), |(i, _)| *i));
+            if start > previous {
+                content = content.child(text(row.text[previous..start].to_owned()));
+            }
+            content = content.child(
+                text(row.text[start..end].to_owned()).text_color(color(theme, &token.r#type)),
+            );
+            previous = end;
+        }
+        if previous < row.text.len() {
+            content = content.child(text(row.text[previous..].to_owned()));
+        }
+        block = block.child(line.child(content));
+    }
+    if numbers {
+        block = block.child(
+            view()
+                .absolute()
+                .top(px(0.))
+                .bottom(px(0.))
+                .left(gutter + px(28.))
+                .w(px(1.))
+                .bg(theme::border),
+        );
+    }
+    block
+}

@@ -1,0 +1,31 @@
+{
+  "id": "CodeBlock",
+  "slug": "code-block/",
+  "rustExample": "examples/code-block/rust/example.rs",
+  "rustSample": "code-block.rs",
+  "tsxExample": "examples/code-block/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Display read-only source or a unified diff with syntax highlighting, file line numbers and a copy action.",
+      "keyboard": "Tab to the disclosure, caller actions or Copy. Enter or Space activates the focused button. An overflowing scroll axis also enters the tab order.",
+      "notes": [
+        "Pass the exact source in code. Copy includes diff markers and the final newline. onCopy runs after a successful write. onCopyError receives the host failure message. Platforms that only acknowledge submission report it as a copy.",
+        "The title and visible language label form the header. Collapsing is available once a header exists and the line count reaches collapsibleThreshold (10 by default). endContent precedes Copy even without a header.",
+        "startLineNumber and highlightLines use file coordinates. isDiff reserves the first column for markers and applies the chosen language to the remaining code. createCodeLanguage accepts absolute UTF-16 token offsets. The legacy tokenizer callback takes precedence.",
+        "Set isWrapped to wrap lines and maxHeight to limit the viewport. The native layout supports points, percentages, rems and viewport units. card is bordered and section has a transparent surface. syntaxTheme accepts a resolved token map. All highlightMode values use styled NSH text runs.",
+        "Use tokenize for short input, tokenizeAsync for a complete result, or tokenizeStreaming for incremental batches. The latter two take an optional AbortSignal. Use tokenTypes() in TSX or TOKEN_TYPES in Rust. Nine opt-in grammars are available through the upstream language modules in TSX and code_languages in Rust. DOM range and stylesheet helpers belong to the browser's CSS Highlight API. NSH renders the same token colors directly."
+      ]
+    },
+    "zh": {
+      "description": "展示只读源码或统一 diff，支持语法高亮、文件行号和复制。",
+      "keyboard": "用 Tab 移到折叠按钮、自定义操作或复制按钮，按回车或空格激活。内容溢出时，对应方向的滚动区域也可以获得焦点。",
+      "notes": [
+        "通过 code 传入源码。复制会保留 diff 标记及末尾换行。写入成功后触发 onCopy，失败时 onCopyError 收到宿主错误说明。只能确认请求已提交的平台将其作为复制处理。",
+        "标题和可见的语言名组成表头。有表头且行数达到 collapsibleThreshold（默认 10 行）时可以折叠。endContent 始终位于复制按钮前，无表头时两个操作并排放在代码旁。",
+        "startLineNumber 和 highlightLines 都使用文件行号。isDiff 将标记单独占一列，剩余源码按所选语言高亮。createCodeLanguage 的分词回调使用 UTF-16 绝对偏移；旧版 tokenizer 回调优先。",
+        "isWrapped 开启换行，maxHeight 限制滚动高度。原生布局支持点数、百分比、rem 和视口单位。card 带边框，section 使用透明背景。syntaxTheme 接收解析后的颜色表。所有 highlightMode 均使用 NSH 富文本着色。",
+        "短文本用 tokenize 同步分词；tokenizeAsync 返回全部结果，tokenizeStreaming 分批回调，两者均可传 AbortSignal。TSX 用 tokenTypes() 读取标记类型，Rust 用 TOKEN_TYPES。九种扩展语法可以按需使用，TSX 传上游语言模块，Rust 用 code_languages。DOM Range 与样式表辅助函数依赖浏览器 CSS Highlight API；NSH 直接把颜色应用到文本。"
+      ]
+    }
+  }
+}

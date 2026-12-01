@@ -65,6 +65,15 @@ impl<A: 'static, R: 'static> CallbackProp<A, R> {
 }
 
 impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> CallbackProp<A, R> {
+    /// Module calls have an active JS frame. Component effects post to the engine.
+    pub(crate) fn call_in_frame(&self, immediate: bool, args: A) -> Reply<R> {
+        if immediate && let Callable::Script(callback, _) = &*self.0 {
+            let result = callback.call(args);
+            return Box::pin(async move { result });
+        }
+        self.call(args)
+    }
+
     /// Invoke the current callback, waiting for any returned JavaScript promise.
     pub fn call(&self, args: A) -> Reply<R> {
         match &*self.0 {

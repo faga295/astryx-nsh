@@ -5,6 +5,7 @@ pub mod chat_tool_calls;
 pub mod checkbox;
 pub mod checkbox_types;
 pub mod code;
+pub mod code_block;
 pub mod content_renderer;
 pub mod dialog;
 pub mod dropdown_menu;
