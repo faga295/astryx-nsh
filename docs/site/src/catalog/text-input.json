@@ -1,0 +1,29 @@
+{
+  "id": "TextInput",
+  "slug": "text-input/",
+  "rustExample": "examples/text-input/rust/example.rs",
+  "rustSample": "text-input.rs",
+  "tsxExample": "examples/text-input/App.tsx",
+  "copy": {
+    "en": {
+      "description": "A controlled, single-line native editor. Write the first argument of onChange back to value. The ref supports focus(), blur() and setSelectionRange(start, end) in UTF-16 units.",
+      "keyboard": "Tab focuses the editor. Enter submits without blurring. IME marked text stays with the native editor until commit. A clear button uses the same change path and returns focus to the editor.",
+      "notes": [
+        "Types are text, search, email, tel, url and password. search has a search accessibility role, password masks the value and email, tel and url request their native keyboards. inputMode overrides the type’s keyboard. enterKeyHint, autoCapitalize, hasAutoCorrect, hasSpellCheck and autoComplete configure the native input.",
+        "onChange(value, event) precedes changeAction(value, event). Synchronous event.preventDefault() skips the action. Its optimistic value is shown until all pending actions settle, including rejection. isLoading adds a busy indicator. isReadOnly preserves ordinary colors; isDisabled prevents editing and dims the field. disabledMessage is attached to the accessibility description and native tooltip.",
+        "size is sm, md or lg. startIcon, hasClear, hasAutoFocus, labelTooltip, status, statusVariant and width configure the field. Use containerStyle/containerClassName on the field and controlStyle/controlClassName on its border.",
+        "NSH b729299 InputConfig has one correction flag for spelling and autocorrection. hasAutoCorrect wins when both hints are set. KeyboardType has no separate none or web-search layout; ReturnKeyType has no previous key. These hints use the default keyboard/key. AutoFill.parse recognizes the platform autofill categories. htmlName names native event snapshots; NSH has no browser form submission. onKeyDown supplies the native key and composition snapshot; key defaults must be decided before dispatch. Native accessibility has disabled, busy and invalid state; required and read-only are spoken through the name/description. Disabled nodes can be skipped by NSH focus traversal."
+      ]
+    },
+    "zh": {
+      "description": "受控单行原生输入框。将 onChange 的第一个参数写回 value。ref 提供 focus()、blur() 和按 UTF-16 单位定位的 setSelectionRange(start, end)。",
+      "keyboard": "Tab 聚焦输入框，回车提交并保留焦点。IME 标记文本在候选提交前由原生编辑器管理。清除按钮沿用输入的变更回调，并将焦点还给输入框。",
+      "notes": [
+        "type 支持 text、search、email、tel、url 和 password。search 使用搜索角色，password 遮盖内容，email、tel、url 请求对应键盘。inputMode 优先于类型推断。enterKeyHint、autoCapitalize、hasAutoCorrect、hasSpellCheck 和 autoComplete 映射到原生输入配置。",
+        "先调用 onChange(value, event)，同步调用 event.preventDefault() 可跳过 changeAction(value, event)。异步动作执行期间显示乐观值，所有动作结束（包括失败）后恢复受控值。isLoading 显示忙碌状态，只读保留正常颜色，禁用会变暗且无法编辑。disabledMessage 同时用作原生提示和无障碍说明。",
+        "size 可选 sm、md、lg。支持 startIcon、hasClear、hasAutoFocus、labelTooltip、status、statusVariant、width。containerStyle/containerClassName 设置整个字段，controlStyle/controlClassName 设置控件外框。",
+        "NSH b729299 的 InputConfig 用同一标记控制拼写与自动纠正，同时指定时优先 hasAutoCorrect。KeyboardType 没有独立的 none 或网页搜索布局，ReturnKeyType 没有 previous 键，这些提示回退到默认键盘或按键。AutoFill.parse 只识别平台自动填充类别。htmlName 写入原生事件快照，NSH 不提供 HTML 表单提交。onKeyDown 提供原生按键和组合状态快照，按键默认行为由平台在事件派发前决定。无障碍状态支持禁用、忙碌和无效；必填、只读借助名称或说明表达。NSH 焦点遍历可能跳过禁用节点。"
+      ]
+    }
+  }
+}

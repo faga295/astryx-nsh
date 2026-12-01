@@ -1,0 +1,6 @@
+{
+  "name": "Astryx TextArea",
+  "id": "dev.astryx.nsh.textarea",
+  "rust": "../../settings",
+  "root": "TextAreaExample"
+}

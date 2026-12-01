@@ -51,6 +51,7 @@ pub use components::dropdown_menu::{
 pub use components::empty_state::{
     EmptyState, EmptyStateElement, EmptyStateHeadingLevel, EmptyStateProps,
 };
+pub use components::field::*;
 pub use components::heading::{
     Heading, HeadingColor, HeadingElement, HeadingLevel, HeadingProps, HeadingType,
 };
@@ -86,6 +87,7 @@ pub use components::scrollable_area::{
     ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaProps,
     ScrollableAreaRole,
 };
+pub use components::selector::*;
 pub use components::stack::{
     HStack, HStackElement, HStackProps, SpacingStep, Stack, StackAlignment, StackCrossAlignment,
     StackDirection, StackElement, StackItem, StackItemElement, StackItemProps, StackItemSize,
@@ -96,6 +98,7 @@ pub use components::text::{
     Text, TextAs, TextColor, TextDisplay, TextElement, TextJustify, TextProps, TextSize,
     TextTruncateTooltip, TextType, TextWeight, TextWrap,
 };
+pub use components::text_entry::*;
 pub use components::visually_hidden::{
     IgnoredHiddenStyle, ReservedHiddenStyle, VisuallyHidden, VisuallyHiddenElement,
     VisuallyHiddenProps, VisuallyHiddenTag,
@@ -104,6 +107,26 @@ pub use components::visually_hidden::{
 pub type ChatToolCall = ChatToolCallItem;
 
 use nsh_core::{element::IntoProp, prelude::*};
+
+/// Build a labeled Field using the native Field implementation.
+pub fn field<M>(label: impl IntoProp<SharedString, M>) -> FieldElement {
+    components::field::field().label(label)
+}
+
+/// Build a labeled TextInput using the native TextInput implementation.
+pub fn text_input<M>(label: impl IntoProp<SharedString, M>) -> TextInputElement {
+    components::text_entry::text_input().label(label)
+}
+
+/// Build a labeled TextArea using the native TextArea implementation.
+pub fn text_area<M>(label: impl IntoProp<SharedString, M>) -> TextAreaElement {
+    components::text_entry::text_area().label(label)
+}
+
+/// Build a labeled Selector using the native Selector implementation.
+pub fn selector<M>(label: impl IntoProp<SharedString, M>) -> SelectorElement {
+    components::selector::selector().label(label)
+}
 
 /// A persistent notice with a required title and status.
 pub fn banner<M>(title: impl IntoProp<SharedString, M>, status: BannerStatus) -> BannerElement {
@@ -208,6 +231,7 @@ pub fn text<M>(content: impl IntoProp<SharedString, M>) -> TextElement {
 #[native_module("astryx-nsh")]
 fn native(registry: &mut Registry) {
     register_checkbox_types(registry);
+    components::text_entry::register_entry_types(registry);
     components::button::register_button_types(registry);
     components::dropdown_menu::register_menu_types(registry);
     registry
@@ -238,6 +262,12 @@ fn native(registry: &mut Registry) {
         .register::<DropdownMenuRadioGroup>()
         .register::<DropdownMenuRadioItem>()
         .register::<EmptyState>()
+        .register::<Field>()
+        .register::<FieldLabel>()
+        .register::<TextInput>()
+        .register::<TextArea>()
+        .register::<Selector>()
+        .register::<SelectorOption>()
         .register::<Icon>()
         .register::<List>()
         .register::<ListItem>()

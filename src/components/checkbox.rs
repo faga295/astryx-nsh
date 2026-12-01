@@ -629,7 +629,7 @@ fn status_icon(status: InputStatusType) -> nsh_core::element::ImageSrc {
     ))
 }
 
-fn status_colors(status: InputStatusType) -> (AdaptiveColor, AdaptiveColor) {
+pub(super) fn status_colors(status: InputStatusType) -> (AdaptiveColor, AdaptiveColor) {
     match status {
         InputStatusType::Error => (theme::danger_muted(), theme::on_danger_muted()),
         InputStatusType::Warning => (

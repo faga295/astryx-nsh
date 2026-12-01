@@ -1,0 +1,27 @@
+{
+  "id": "Field",
+  "slug": "field/",
+  "rustExample": "examples/field/rust/example.rs",
+  "rustSample": "field.rs",
+  "tsxExample": "examples/field/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Combine a control with a label, help text and validation feedback. FieldLabel exposes the label and description on their own.",
+      "keyboard": "Press the label or description to focus the input. For a custom child, use onLabelPress to focus its native ref. A group label names the collection and leaves focus where it is.",
+      "notes": [
+        "label and description supply the field name and supporting text. isOptional takes precedence over isRequired. isLabelHidden hides the visible label block. Give an arbitrary child its accessibilityLabel and accessibilityDescription; TextInput, TextArea and Selector do this themselves.",
+        "labelIcon accepts an Astryx icon name or native content. labelTooltip adds an About button. status takes type (error, warning or success), message and an optional messageID. attached and detached draw a feedback box; tooltip leaves the message for the wrapped control’s status affordance. width accepts points or percentages.",
+        "NSH b729299 has native IDs and ElementRef.focus(), with no DOM document.getElementById or label.htmlFor. Field forwards the inputID to onLabelPress. Place the same nativeID on the input and use its ref for custom controls. labelID, descriptionID and messageID identify the native text elements. CSS selectors, arbitrary CSS widths and StyleX objects have no NSH equivalent; containerStyle and containerClassName take NSH styles and utility classes."
+      ]
+    },
+    "zh": {
+      "description": "给控件添加标签、说明和校验反馈，也可以单独使用 FieldLabel。",
+      "keyboard": "点击标签或说明可聚焦输入。自定义子控件可用 onLabelPress 调用其原生 ref 的 focus()。组标签只给一组控件命名。",
+      "notes": [
+        "label 和 description 分别提供名称和说明。isOptional 优先于 isRequired。isLabelHidden 隐藏可见的标签区域。任意子控件需要自己设置 accessibilityLabel 和 accessibilityDescription，TextInput、TextArea、Selector 会自动设置。",
+        "labelIcon 可传 Astryx 图标名或原生节点。labelTooltip 提供说明按钮。status 包含类型（error、warning、success）、消息和可选的 messageID。attached 和 detached 分别显示相连或分开的反馈框，tooltip 由内部控件的状态按钮展示。width 支持点数和百分比。",
+        "NSH b729299 提供 nativeID 和 ElementRef.focus()，没有 DOM 的 document.getElementById 和 label.htmlFor。Field 会将 inputID 传给 onLabelPress。自定义控件在输入上设置对应 nativeID，并通过原生 ref 聚焦。labelID、descriptionID 和 messageID 标记对应的原生文字。containerStyle 和 containerClassName 接受 NSH 样式与工具类；任意 CSS 宽度、CSS 选择器和 StyleX 对象属于浏览器接口。"
+      ]
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Selector",
+  "id": "dev.astryx.nsh.selector",
+  "rust": "../../settings",
+  "root": "SelectorExample"
+}

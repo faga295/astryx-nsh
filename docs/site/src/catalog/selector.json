@@ -1,0 +1,29 @@
+{
+  "id": "Selector",
+  "slug": "selector/",
+  "rustExample": "examples/selector/rust/example.rs",
+  "rustSample": "selector.rs",
+  "tsxExample": "examples/selector/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Choose one controlled value from strings, option objects or sections. Use hasSearch to filter the list and hasClear to accept null on clearing.",
+      "keyboard": "Open with the trigger or arrow keys. Up and Down skip disabled options. Home/End jump to the ends; in the search field they move the caret and PageUp/PageDown jump between options. Return selects an active option; Escape dismisses. Changing the query clears its previous highlight. Type ahead on the closed nonsearch trigger to select without opening. Backspace/Delete clears a clearable, closed nonsearch trigger.",
+      "notes": [
+        "options accepts string, {value, label?, description?, disabled?, icon?, action?}, {type: 'divider'} and {type: 'section', title?, options}. A single Selector does not render secondary option actions in the locked upstream. renderOption and renderValue can return native content. SelectorOption provides a reusable icon, label, description and endContent layout. indicatorPosition selects the checkmark side.",
+        "placement controls the anchored surface. Without an explicit side, an unfiltered popover can overlay the selected row on the trigger. presentation supports popover, bottom-sheet and adaptive. isDefaultOpen opens once when editing is allowed. Outside press and Escape close the surface. The trigger and listbox expose expanded, selected and disabled state and the active option. Read-only leaves the trigger focusable and prevents opening.",
+        "isLoading, changeAction, status/statusVariant, disabledMessage, startIcon, placeholder, searchPlaceholder, emptyText, emptySearchText, isLabelHidden, labelTooltip, optionality, the three sizes, input/secondary/ghost variants and NSH field/control styles are supported. onChange receives the value directly and changeAction may return a Promise.",
+        "NSH b729299 exposes element relations and accessibility state through refs. hasPopup is boolean, and required/read-only do not have dedicated native state fields. The search input uses the combobox role and names its list and current option. htmlName is available in native focus/key snapshots. A hidden HTML form field, React DOM refs, StyleX and CSS selectors have no cross-platform NSH representation. The generated callback type accepts string | null; null is emitted only by clearing."
+      ]
+    },
+    "zh": {
+      "description": "从字符串、选项对象或分组中选择一个受控值。hasSearch 启用筛选，hasClear 启用清除并在清除时回调 null。",
+      "keyboard": "点击触发器或按方向键打开。上下键跳过禁用项；Home/End 跳转到首尾。搜索框内 Home/End 移动光标，PageUp/PageDown 跳转选项。回车选择高亮项，Escape 关闭。查询变化会清除旧高亮。无搜索的关闭状态下输入前缀可直接选择，启用清除时 Delete/Backspace 可清空。",
+      "notes": [
+        "options 接受字符串、{value, label?, description?, disabled?, icon?, action?}、{type: 'divider'} 和 {type: 'section', title?, options}。固定上游的单选器不渲染选项次级操作。renderOption 和 renderValue 可返回原生节点。SelectorOption 提供图标、标签、说明和尾部插槽，indicatorPosition 决定选中标记的位置。",
+        "placement 指定浮层方向。未指定方向且无搜索时，可将选中行覆盖在触发器上。presentation 支持 popover、bottom-sheet 和 adaptive。isDefaultOpen 在允许编辑时初次打开。点外部或按 Escape 可关闭。触发器和列表公开展开状态、当前活动项、选中和禁用状态。只读保留触发器焦点并阻止打开。",
+        "支持 isLoading、changeAction、status/statusVariant、disabledMessage、startIcon、触发器和搜索框占位文案、两种空态、隐藏标签、帮助、必填与可选、三种尺寸、input/secondary/ghost 外观，以及 NSH 容器和控件样式。onChange 直接传入选中值，changeAction 可返回 Promise。",
+        "NSH b729299 通过 ref 建立无障碍关系。hasPopup 只能表达布尔值，required/read-only 没有独立的原生状态字段。搜索框使用 combobox 角色并关联列表和当前项。htmlName 用于原生焦点和按键快照。隐藏 HTML 表单字段、DOM ref、StyleX 和 CSS 选择器没有跨端 NSH 接口。生成的回调类型为 string | null，只有清除操作传入 null。"
+      ]
+    }
+  }
+}

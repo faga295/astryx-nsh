@@ -10,6 +10,7 @@ pub mod content_renderer;
 pub mod dialog;
 pub mod dropdown_menu;
 pub mod empty_state;
+pub mod field;
 pub mod heading;
 pub mod icon;
 pub mod list;
@@ -22,8 +23,10 @@ pub mod node_content;
 pub mod popover;
 pub mod resize_handle;
 pub mod scrollable_area;
+pub mod selector;
 pub mod stack;
 pub mod text;
+pub mod text_entry;
 pub mod visually_hidden;
 
 fn valid_destination(href: &str) -> bool {

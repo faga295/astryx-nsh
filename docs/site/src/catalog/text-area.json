@@ -1,0 +1,27 @@
+{
+  "id": "TextArea",
+  "slug": "text-area/",
+  "rustExample": "examples/text-area/rust/example.rs",
+  "rustSample": "text-area.rs",
+  "tsxExample": "examples/text-area/App.tsx",
+  "copy": {
+    "en": {
+      "description": "A controlled multiline native editor. rows sets its initial height (three by default). Drag the lower grip to resize it.",
+      "keyboard": "Return inserts a line break. Selection, composition and clipboard editing are handled by the native multiline input. onFocus and onBlur receive the value and name of the input that changed focus.",
+      "notes": [
+        "maxLength shows a counter of user-perceived characters and permits editing beyond the limit. Flag sequences, combining marks and joined emoji each count as one grapheme. Crossing 80% or exceeding the limit announces the new zone. htmlMaxLength separately limits edited text in UTF-16 code units. Owner-supplied values can exceed either limit.",
+        "onChange and changeAction share the same cancellable event. A pending action can display an optimistic draft. onPaste receives the text and HTML supplied by the host. Calling preventDefault() synchronously suppresses insertion. isReadOnly, isDisabled, disabledMessage, isLoading, startIcon, sizes, field status and label help also apply.",
+        "NSH b729299 counts native maxLength in Unicode scalars. TextArea reconciles an edit against htmlMaxLength to preserve UTF-16 behavior. PasteBehavior::Report permits a synchronous application decision followed by native insertText; clipboardData.getData() reads plain text, HTML and URI lists. Native file snapshots expose name, type, size and bytes (Uint8Array), with oversized entries listed separately in tooLarge. NSH does not expose a mutable browser DataTransfer. Keyboard traits, spellchecking, autofill, field accessibility and NSH styling have the same mapping as TextInput."
+      ]
+    },
+    "zh": {
+      "description": "受控多行原生编辑器。rows 设置初始行数，默认三行；拖动底部手柄可调整高度。",
+      "keyboard": "回车插入换行，选区、组合输入和剪贴板编辑由原生多行输入框处理。onFocus 和 onBlur 提供焦点变化时的字段名和值。",
+      "notes": [
+        "maxLength 是可超出的字数提示。计数按用户看到的字符计算，旗帜、带组合附加符的字符和连接 emoji 各算一个。跨过 80% 或超额时播报。htmlMaxLength 单独按 UTF-16 单元限制编辑；应用直接设置的 value 可以超过两种上限。",
+        "onChange 与 changeAction 使用同一可取消事件，异步操作可显示乐观草稿。onPaste 提供宿主传入的 text 和 html，同步 preventDefault() 可取消粘贴。支持只读、禁用、禁用原因、加载、起始图标、尺寸、校验及标签帮助。",
+        "NSH b729299 的原生 maxLength 按 Unicode 标量计算，因此 TextArea 在编辑回调内按 htmlMaxLength 校正。PasteBehavior::Report 允许应用同步决定后通过 insertText 插入，clipboardData.getData() 支持纯文本、HTML 和 URI 列表。files 提供文件名、类型、大小和 Uint8Array 字节，tooLarge 单列超出宿主读取上限的文件。NSH 没有可写的浏览器 DataTransfer。键盘提示、拼写检查、自动填充、字段无障碍和原生样式的映射与 TextInput 一致。"
+      ]
+    }
+  }
+}
