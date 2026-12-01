@@ -8,7 +8,7 @@ site = os.environ.get("SITE_URL", "http://127.0.0.1:4173/").rstrip("/") + "/"
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path=os.environ.get("CHROMIUM") or None)
-    page = browser.new_page()
+    page = browser.new_page(color_scheme="light")
     page.goto(urljoin(site, "en/icon/"))
     stage = page.locator("#stage")
     expect(stage.locator("img")).to_have_count(3, timeout=30000)
@@ -16,6 +16,17 @@ with sync_playwright() as playwright:
     expect(stage.get_by_role("img", name="Schedule")).to_have_css("width", "20px")
     expect(stage.get_by_role("img", name="Saved")).to_have_css("width", "24px")
 
+    def stroke_color(image):
+        return image.evaluate("""async img => {
+          await img.decode();
+          const markup = await (await fetch(img.currentSrc)).text();
+          const svg = new DOMParser().parseFromString(markup, 'image/svg+xml');
+          const context = document.createElement('canvas').getContext('2d');
+          context.strokeStyle = svg.documentElement.getAttribute('stroke');
+          return context.strokeStyle;
+        }""")
+
+    assert stroke_color(stage.get_by_role("img", name="Saved").locator("img")) == "#2f7d33"
     page.goto(urljoin(site, "en/playground/?sample=Icon"))
     expect(stage.get_by_role("img", name="Schedule")).to_be_visible(timeout=30000)
     page.locator("#source").fill("""import { mount, signal, View } from "nsh";
@@ -23,7 +34,7 @@ import { Button, Icon } from "astryx-nsh";
 function App() {
   const active = signal(false);
   return <View>
-    <Icon icon={active() ? "check" : "clock"} size={active() ? "lg" : "xsm"}
+    <Icon icon={active() ? "check" : "clock"} size={active() ? "lg" : "xsm"} color={active() ? "success" : "warning"}
       label={active() ? "Complete" : "Pending"} />
     <Icon icon="unknownIcon" label="Unknown" />
     <Button label="Complete task" onClick={() => active.set(true)} />
@@ -34,12 +45,14 @@ mount(App);
     page.locator("#run").click()
     expect(stage.get_by_role("img", name="Pending")).to_have_css("width", "12px")
     expect(stage.locator("img")).to_have_count(1)
+    assert stroke_color(stage.locator("img")) == "#836700"
     first = stage.locator("img").evaluate("(img) => img.decode().then(() => img.currentSrc)")
     stage.get_by_role("button", name="Complete task").click()
     expect(stage.get_by_role("img", name="Complete", exact=True)).to_have_css("width", "24px")
     expect(stage.get_by_role("img", name="Pending")).to_have_count(0)
     last = stage.locator("img").evaluate("(img) => img.decode().then(() => img.currentSrc)")
     assert last != first
+    assert stroke_color(stage.locator("img")) == "#2f7d33"
     page.goto(urljoin(site, "en/banner/"))
     show = stage.get_by_role("button", name="Show details for Scheduled maintenance")
     hide = stage.get_by_role("button", name="Hide details for Scheduled maintenance")

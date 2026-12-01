@@ -44,7 +44,7 @@ pub use components::dropdown_menu::{
 pub use components::empty_state::{
     EmptyState, EmptyStateElement, EmptyStateHeadingLevel, EmptyStateProps,
 };
-pub use components::icon::{Icon, IconElement, IconProps, IconSize};
+pub use components::icon::{Icon, IconColor, IconElement, IconProps, IconSize};
 pub use components::list::{
     List, ListDensity, ListEdge, ListEdgeCompensation, ListElement, ListItem, ListItemAlign,
     ListItemElement, ListItemEvent, ListItemProps, ListProps, ListStyle,
@@ -77,9 +77,10 @@ pub use components::scrollable_area::{
     ScrollableAreaRole,
 };
 pub use components::stack::{
-    SpacingStep, Stack, StackAlignment, StackCrossAlignment, StackDirection, StackElement,
-    StackItem, StackItemElement, StackItemProps, StackItemSize, StackMainAlignment, StackProps,
-    StackTag, StackWrap, stack, stack_item,
+    HStack, HStackElement, HStackProps, SpacingStep, Stack, StackAlignment, StackCrossAlignment,
+    StackDirection, StackElement, StackItem, StackItemElement, StackItemProps, StackItemSize,
+    StackMainAlignment, StackProps, StackTag, StackWrap, VStack, VStackElement, VStackProps,
+    h_stack, stack, stack_item, v_stack,
 };
 pub use components::text::{
     Text, TextAs, TextColor, TextDisplay, TextElement, TextJustify, TextProps, TextSize,
@@ -199,6 +200,8 @@ fn native(registry: &mut Registry) {
         .register::<ResizeHandle>()
         .register::<ScrollableArea>()
         .register::<Stack>()
+        .register::<HStack>()
+        .register::<VStack>()
         .register::<StackItem>()
         .register::<Text>();
 }

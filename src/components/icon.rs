@@ -52,6 +52,62 @@ impl IconSize {
     }
 }
 
+/// Astryx Neutral icon foregrounds. Inherit follows the surrounding text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
+pub enum IconColor {
+    Primary,
+    Secondary,
+    Tertiary,
+    Disabled,
+    Accent,
+    Info,
+    Success,
+    Error,
+    Warning,
+    #[default]
+    Inherit,
+    Blue,
+    Red,
+    Green,
+    Gray,
+    Cyan,
+    Teal,
+    Yellow,
+    Orange,
+    Pink,
+    Purple,
+}
+
+impl IconColor {
+    fn resolve(self) -> Option<AdaptiveColor> {
+        let (token, light, dark) = match self {
+            Self::Primary => ("astryx-icon-primary", 0x000000, 0xffffff),
+            Self::Secondary | Self::Tertiary => ("astryx-icon-secondary", 0x6a6a6a, 0x9e9e9e),
+            Self::Disabled => ("astryx-icon-disabled", 0x919191, 0x525252),
+            Self::Accent => return Some(crate::theme::accent()),
+            Self::Info => ("astryx-icon-info", 0x0067ce, 0xa1caff),
+            Self::Success => ("astryx-icon-success", 0x2f7d33, 0x90ca90),
+            Self::Error => ("astryx-icon-error", 0xc0262c, 0xffaea7),
+            Self::Warning => ("astryx-icon-warning", 0x836700, 0xeec448),
+            Self::Inherit => return None,
+            Self::Blue => ("astryx-icon-blue", 0x003978, 0x88bcff),
+            Self::Red => ("astryx-icon-red", 0x76000c, 0xff9890),
+            Self::Green => ("astryx-icon-green", 0x00490b, 0x90ca90),
+            Self::Gray => ("astryx-icon-gray", 0x474747, 0x9e9e9e),
+            Self::Cyan => ("astryx-icon-cyan", 0x004351, 0x71c7dd),
+            Self::Teal => ("astryx-icon-teal", 0x00463d, 0x81c9bb),
+            Self::Yellow => ("astryx-icon-yellow", 0x4b3900, 0xe2b623),
+            Self::Orange => ("astryx-icon-orange", 0x622700, 0xff9e55),
+            Self::Pink => ("astryx-icon-pink", 0x70003f, 0xfd92bd),
+            Self::Purple => ("astryx-icon-purple", 0x5c0e6c, 0xe496f6),
+        };
+        Some(crate::theme::adaptive(
+            token,
+            AdaptiveColor::rgb(light, dark),
+        ))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct IconProps {
     /// Neutral icon name, for example `chevronDown`, `info` or `close`.
@@ -59,6 +115,9 @@ pub struct IconProps {
     /// Defaults to medium (20 points).
     #[prop(default)]
     pub size: Prop<IconSize>,
+    /// Defaults to the surrounding text color.
+    #[prop(default)]
+    pub color: Prop<IconColor>,
     /// Accessible name. Omit for decorative icons.
     pub label: Prop<Option<SharedString>>,
 }
@@ -72,6 +131,10 @@ pub fn Icon(props: IconProps) -> impl IntoElement {
             view()
                 .size(move || props.size.get().points())
                 .flex_shrink_0()
+                .style_with(move |style| match props.color.get().resolve() {
+                    Some(color) => style.text_color(color),
+                    None => style,
+                })
                 .accessibility_elements_hidden(move || label().is_empty())
                 .role(move || {
                     if label().is_empty() {

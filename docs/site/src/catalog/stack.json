@@ -11,7 +11,8 @@
       "notes": [
         "Use spacing steps 0, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8 or 10. Edge padding overrides axis padding, which overrides all-side padding.",
         "Sizes accept points and percentages. On the web, as selects div or an NSH-supported HTML tag.",
-        "isScrollable and direction update reactively without changing keys. Stack scrolls along its current layout axis and StackItem scrolls vertically. Constrain the viewport and name it with accessibilityLabel. NSH exposes one scroll axis per viewport, so upstream two-axis overflow is unavailable."
+        "isScrollable and direction update reactively without changing keys. Stack scrolls along its current layout axis and StackItem scrolls vertically. Constrain the viewport and name it with accessibilityLabel. NSH exposes one scroll axis per viewport, so upstream two-axis overflow is unavailable.",
+        "HStack fixes the direction to horizontal and VStack to vertical. hAlign and vAlign take precedence over justify and align on their respective axes."
       ]
     },
     "zh": {
@@ -20,7 +21,8 @@
       "notes": [
         "间距可用 0、0.5、1、1.5、2、3、4、5、6、8 或 10。单边内边距优先于轴向内边距，轴向内边距优先于四边内边距。",
         "尺寸支持点数和百分比。在网页上，as 可选择 div 或 NSH 支持的 HTML 标签。",
-        "isScrollable 和 direction 可响应式更新，无需更换 key。Stack 沿当前布局轴滚动，StackItem 纵向滚动。请限制视口尺寸，并用 accessibilityLabel 命名。NSH 每个视口只暴露一个滚动轴，因此不能提供上游的双轴溢出滚动。"
+        "isScrollable 和 direction 可响应式更新，无需更换 key。Stack 沿当前布局轴滚动，StackItem 纵向滚动。请限制视口尺寸，并用 accessibilityLabel 命名。NSH 每个视口只暴露一个滚动轴，因此不能提供上游的双轴溢出滚动。",
+        "HStack 固定为横向，VStack 固定为纵向。hAlign、vAlign 优先于相应轴上的 justify、align。"
       ]
     }
   }

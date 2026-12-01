@@ -203,7 +203,7 @@ mount(()=>{{
   const selected=signal(false), header=signal(0);
   return View({{children:[
     DropdownMenu({{button:{{label:'Open hierarchy'}},header:Button({{label:'Hierarchy header',onClick:()=>header.set(header()+1)}}),footer:Text({{get children(){{return `Header activations ${{header()}}`;}}}}),children:[
-      DropdownMenuSubMenu({{label:Text({{children:'More actions'}}),presentation:'{presentation}',delay:120,hideDelay:80,children:[
+      DropdownMenuSubMenu({{label:Text({{children:'More actions'}}),menuDataTestId:'nested-panel',presentation:'{presentation}',delay:120,hideDelay:80,children:[
         DropdownMenuItem({{label:Text({{children:'Nested action'}}),hasCloseOnSelect:false,onClick:()=>selected.set(true)}})
       ]}}),
       DropdownMenuItem({{label:Text({{children:'Other action'}})}})
@@ -219,6 +219,7 @@ mount(()=>{{
         app.wait_for("Open hierarchy")?;
         app.press("Open hierarchy")?;
         app.wait_for("More actions")?;
+        assert!(!app.screen().shows("id:nested-panel"));
         if presentation == "flyout" {
             app.hover("More actions")?;
             app.wait(Duration::from_millis(60))?;
@@ -229,6 +230,14 @@ mount(()=>{{
             app.press_key("right")?;
         }
         app.wait_for("Nested action")?;
+        app.wait_for("id:nested-panel >> text:Nested action")?;
+        assert_eq!(
+            app.screen()
+                .accessibility(Some("id:nested-panel"))?
+                .unwrap()
+                .role,
+            Some(nsh_core::AccessibilityRole::Menu)
+        );
         if presentation == "drill-in" {
             app.wait_for("Back")?;
             app.wait(Duration::from_millis(300))?;
@@ -247,6 +256,7 @@ mount(()=>{{
             app.press("Nested action")?;
         }
         app.press_key("left")?;
+        app.wait_for_gone("id:nested-panel", Duration::from_secs(2))?;
         app.wait_for_gone("Nested action", Duration::from_secs(2))?;
         assert!(
             app.screen().shows("More actions"),

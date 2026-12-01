@@ -800,6 +800,7 @@ impl MenuRow {
 /// Placement of one mounted level. Header and footer are outside the scroll area.
 #[derive(Clone)]
 pub(crate) struct MenuSurfaceOptions {
+    pub test_id: Option<SharedString>,
     pub anchor: ElementRef,
     pub parent_panel: Option<ElementRef>,
     pub sheet: bool,
@@ -847,6 +848,7 @@ pub(crate) fn render_menu_surface(
     let panel_id = context.panel_id();
     let typing = context.clone();
     let menu = scroll()
+        .when_some(options.test_id.as_deref(), |menu, id| menu.test_id(id))
         .element_ref(&context.0.viewport)
         .role(AccessibilityRole::Menu)
         .label(menu_label.clone())

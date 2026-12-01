@@ -1,6 +1,6 @@
 use astryx_nsh::{
     ButtonSize, ButtonVariant, StackCrossAlignment, StackDirection, StackItemSize, StackWrap,
-    button, stack, stack_item,
+    button, h_stack, stack, stack_item, v_stack,
 };
 use nsh_core::prelude::*;
 
@@ -9,7 +9,7 @@ pub fn scene() -> impl IntoElement {
     let saved = signal(false);
     let scrolling = signal(true);
 
-    stack()
+    v_stack()
         .tag(nsh_core::WebElement::Section)
         .gap(3.0)
         .child(
@@ -99,8 +99,7 @@ pub fn scene() -> impl IntoElement {
             ),
         )
         .child(
-            stack()
-                .direction(StackDirection::Horizontal)
+            h_stack()
                 .width(DefiniteLength::from(px(120.)))
                 .is_scrollable(scrolling)
                 .accessibility_label("Horizontal viewport")

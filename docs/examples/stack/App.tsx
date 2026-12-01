@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import { Button, Stack, StackItem } from "astryx-nsh";
+import { Button, HStack, Stack, StackItem, VStack } from "astryx-nsh";
 
 function App() {
   const vertical = signal(false);
@@ -28,7 +28,7 @@ function App() {
   );
   return (
     <View class="flex-1 p-6">
-      <Stack as="section" gap={3}>
+      <VStack as="section" gap={3}>
         <Stack
           direction={vertical() ? "vertical" : "horizontal"}
           align="center"
@@ -48,7 +48,7 @@ function App() {
           <Text>Fits</Text>
         </Stack>
         <ScrollExamples enabled={scrolling()} />
-      </Stack>
+      </VStack>
     </View>
   );
 }
@@ -70,12 +70,12 @@ function ScrollExamples(props: { enabled: boolean }) {
           <Button label="Item viewport end" />
         </StackItem>
       </Stack>
-      <Stack direction="horizontal" width={120} isScrollable={props.enabled} accessibilityLabel="Horizontal viewport">
+      <HStack width={120} isScrollable={props.enabled} accessibilityLabel="Horizontal viewport">
         <View style={{ width: 160, flexShrink: 0 }}>
           <Text>Horizontal start</Text>
         </View>
         <Button label="Horizontal end" />
-      </Stack>
+      </HStack>
     </View>
   );
 }

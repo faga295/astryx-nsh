@@ -44,6 +44,7 @@ pub fn scene() -> impl IntoElement {
                         )
                         .child(
                             dropdown_menu_sub_menu()
+                                .menu_data_test_id("share-menu")
                                 .label(NodeContent::from("Share"))
                                 .child(
                                     dropdown_menu_item()
