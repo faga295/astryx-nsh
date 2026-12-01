@@ -8,7 +8,7 @@ pub mod content_renderer;
 pub mod dialog;
 pub mod dropdown_menu;
 pub mod empty_state;
-pub(crate) mod icon_content;
+pub mod icon;
 pub mod list;
 pub mod list_swipe;
 pub mod markdown;

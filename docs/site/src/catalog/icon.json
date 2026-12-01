@@ -1,0 +1,26 @@
+{
+  "id": "Icon",
+  "slug": "icon/",
+  "rustExample": "examples/icon/rust/example.rs",
+  "tsxExample": "examples/icon/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Use Astryx Neutral names such as chevronDown, calendar, close or success to draw Lucide icons in the surrounding text color. The sizes xsm, sm, md and lg are 12, 16, 20 and 24 points. The default is md.",
+      "keyboard": "Icons are decorative by default and skip keyboard focus. Give a standalone icon a label to announce it as an image. For an icon inside a button, label the button.",
+      "notes": [
+        "Navigation · chevronDown, chevronLeft, chevronRight, chevronsLeft, chevronsRight, arrowUp, arrowDown, arrowsUpDown, externalLink",
+        "Status · info, success, warning, error, check, checkDouble",
+        "Actions and tools · close, calendar, clock, menu, moreHorizontal, search, upload, funnel, eyeSlash, viewColumns, copy, wrench, stop, microphone"
+      ]
+    },
+    "zh": {
+      "description": "用 Astryx Neutral 的名字选择 Lucide 图标，例如 chevronDown、calendar、close 或 success。图标继承文字颜色，xsm、sm、md、lg 分别为 12、16、20、24 点，默认 md。",
+      "keyboard": "图标默认用于装饰，键盘焦点会跳过它。独立表达含义时，用 label 提供读屏名称。放在按钮内时，给按钮设置名称。",
+      "notes": [
+        "导航 · chevronDown, chevronLeft, chevronRight, chevronsLeft, chevronsRight, arrowUp, arrowDown, arrowsUpDown, externalLink",
+        "状态 · info, success, warning, error, check, checkDouble",
+        "操作和工具 · close, calendar, clock, menu, moreHorizontal, search, upload, funnel, eyeSlash, viewColumns, copy, wrench, stop, microphone"
+      ]
+    }
+  }
+}

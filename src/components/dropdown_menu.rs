@@ -407,7 +407,7 @@ fn menu_icon(content: Prop<Option<NodeContent>>, host: NodeId) -> AnyElement {
     dynamic(move || {
         content
             .get()
-            .map(|content| super::icon_content::render_icon(&content, host, "menu:icon", px(16.)))
+            .map(|content| super::icon::render_icon(&content, host, "menu:icon", px(16.)))
     })
 }
 
@@ -1388,7 +1388,7 @@ fn option_icon(
         content.get().map(|content| {
             let key = key.clone();
             NodeContent::new(move || {
-                super::icon_content::render_icon(&content, host, key.clone(), px(16.))
+                super::icon::render_icon(&content, host, key.clone(), px(16.))
             })
         })
     })

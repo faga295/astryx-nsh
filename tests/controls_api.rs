@@ -355,7 +355,14 @@ mount(() => {
             "an explicit child must replace the visible label while retaining its accessible name"
         );
     }
-    app.wait_for("text:i")?;
+    assert!(
+        app.screen()
+            .layout_nodes()
+            .iter()
+            .any(|node| node.kind == nsh_core::ViewKind::Canvas
+                && node.bounds.size == size(px(20.), px(20.))),
+        "an empty Banner icon slot renders the default status SVG"
+    );
     let baseline = app
         .screen()
         .layout("role:button[No adornments]")?

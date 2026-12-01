@@ -44,6 +44,7 @@ pub use components::dropdown_menu::{
 pub use components::empty_state::{
     EmptyState, EmptyStateElement, EmptyStateHeadingLevel, EmptyStateProps,
 };
+pub use components::icon::{Icon, IconElement, IconProps, IconSize};
 pub use components::list::{
     List, ListDensity, ListEdge, ListEdgeCompensation, ListElement, ListItem, ListItemAlign,
     ListItemElement, ListItemEvent, ListItemProps, ListProps, ListStyle,
@@ -128,6 +129,11 @@ pub fn empty_state<M>(title: impl IntoProp<SharedString, M>) -> EmptyStateElemen
     components::empty_state::empty_state().title(title)
 }
 
+/// A Lucide icon selected by its Astryx Neutral name.
+pub fn icon<M>(name: impl IntoProp<SharedString, M>) -> IconElement {
+    components::icon::icon().icon(name)
+}
+
 /// A vertical collection of ListItems.
 pub fn list() -> ListElement {
     components::list::list()
@@ -185,6 +191,7 @@ fn native(registry: &mut Registry) {
         .register::<DropdownMenuRadioGroup>()
         .register::<DropdownMenuRadioItem>()
         .register::<EmptyState>()
+        .register::<Icon>()
         .register::<List>()
         .register::<ListItem>()
         .register::<Markdown>()
