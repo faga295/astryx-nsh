@@ -6,7 +6,15 @@ const relatedProps = new Map([
   ["Field", ["FieldLabel"]],
   ["Selector", ["SelectorOption"]],
   ["List", ["ListItem"]],
+  ["AppShell", ["AppShellMobileContext"]],
+  ["TabList", ["Tab", "TabMenu", "TabPanel", "TabListContext"]],
   ["Stack", ["HStack", "VStack", "StackItem"]],
+]);
+
+const relatedTypes = new Map([
+  ["AppShell", ["MobileNavConfig", "AppShellMobileContextValue"]],
+  ["TabList", ["TabMenuOption", "TabListState"]],
+  ["TreeList", ["TreeListItemData"]],
 ]);
 
 export function readSample(name: string) {
@@ -15,10 +23,13 @@ export function readSample(name: string) {
 
 export function readComponentApi(component: string) {
   const api = readSample("api.d.ts");
-  const names = [component, ...(relatedProps.get(component) ?? [])];
+  const names = [
+    ...[component, ...(relatedProps.get(component) ?? [])].map((name) => name + "Props"),
+    ...(relatedTypes.get(component) ?? []),
+  ];
   const props = names.flatMap((name) => {
     const declaration = api.match(
-      new RegExp("export interface " + name + "Props[^{}]*\\{[\\s\\S]*?\\n\\}"),
+      new RegExp("export interface " + name + "\\b[^{}]*\\{[\\s\\S]*?\\n\\}"),
     );
     return declaration ? [declaration[0]] : [];
   });

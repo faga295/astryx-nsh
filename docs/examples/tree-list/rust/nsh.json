@@ -1,0 +1,6 @@
+{
+  "name": "Astryx TreeList",
+  "id": "dev.astryx.nsh.treelist",
+  "rust": "../../settings",
+  "root": "TreeListExample"
+}

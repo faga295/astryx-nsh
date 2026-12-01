@@ -1,0 +1,6 @@
+{
+  "name": "Astryx AppShell",
+  "id": "dev.astryx.nsh.appshell",
+  "rust": "../../settings",
+  "root": "AppShellExample"
+}

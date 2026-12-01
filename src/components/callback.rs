@@ -275,3 +275,62 @@ impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> JsValue for SyncCallba
         }
     }
 }
+
+/// Routes a call from a JavaScript class method back to the component owner.
+/// Disposing the owner cancels both queued work and future calls.
+pub(crate) struct UiCommand<T>(Rc<dyn Fn(T)>);
+impl<T> Clone for UiCommand<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+impl<T> PartialEq for UiCommand<T> {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl<T> fmt::Debug for UiCommand<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("UiCommand")
+    }
+}
+impl<T: 'static> UiCommand<T> {
+    pub(crate) fn new(run: impl Fn(T) + 'static) -> Self {
+        use std::task::{Poll, Waker};
+        let queue = Rc::new(RefCell::new(Some((VecDeque::<T>::new(), None::<Waker>))));
+        let pending = queue.clone();
+        nsh_core::element::cleanup(move || {
+            pending.borrow_mut().take();
+        });
+        let receiver = queue.clone();
+        nsh_core::element::spawn(async move {
+            while let Some(value) = std::future::poll_fn(|cx| {
+                let mut state = receiver.borrow_mut();
+                let Some((items, waker)) = state.as_mut() else {
+                    return Poll::Ready(None);
+                };
+                if let Some(value) = items.pop_front() {
+                    return Poll::Ready(Some(value));
+                }
+                *waker = Some(cx.waker().clone());
+                Poll::Pending
+            })
+            .await
+            {
+                run(value);
+            }
+        });
+        Self(Rc::new(move |value| {
+            let wake = queue.borrow_mut().as_mut().and_then(|(items, waker)| {
+                items.push_back(value);
+                waker.take()
+            });
+            if let Some(waker) = wake {
+                waker.wake();
+            }
+        }))
+    }
+    pub(crate) fn send(&self, value: T) {
+        (self.0)(value);
+    }
+}

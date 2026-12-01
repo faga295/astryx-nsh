@@ -2,6 +2,7 @@
 mod components;
 pub mod theme;
 
+pub use components::app_shell::*;
 pub use components::banner::{
     Banner, BannerCollapsible, BannerContainer, BannerElement, BannerEvent, BannerProps,
     BannerStatus, CollapsibleConfig,
@@ -74,6 +75,7 @@ pub use components::markdown_plugins::{
     MarkdownPlugins, MarkdownTokenizerInput, MarkdownTransformContext,
 };
 pub use components::markdown_renderers::*;
+pub use components::navigation_context::*;
 pub use components::node_content::NodeContent;
 pub use components::popover::{
     LayerPlacement, Popover, PopoverChildren, PopoverElement, PopoverEvent, PopoverPresentation,
@@ -94,11 +96,14 @@ pub use components::stack::{
     StackMainAlignment, StackProps, StackTag, StackWrap, VStack, VStackElement, VStackProps,
     h_stack, stack, stack_item, v_stack,
 };
+pub use components::tab_list::*;
+pub use components::tab_panel::*;
 pub use components::text::{
     Text, TextAs, TextColor, TextDisplay, TextElement, TextJustify, TextProps, TextSize,
     TextTruncateTooltip, TextType, TextWeight, TextWrap,
 };
 pub use components::text_entry::*;
+pub use components::tree_list::*;
 pub use components::visually_hidden::{
     IgnoredHiddenStyle, ReservedHiddenStyle, VisuallyHidden, VisuallyHiddenElement,
     VisuallyHiddenProps, VisuallyHiddenTag,
@@ -279,5 +284,15 @@ fn native(registry: &mut Registry) {
         .register::<HStack>()
         .register::<VStack>()
         .register::<StackItem>()
+        .class::<AppShellMobileContextValue>()
+        .class::<TabListState>()
+        .register::<AppShellMobileContext>()
+        .register::<TabListContext>()
+        .register::<TabPanel>()
+        .register::<TreeList>()
+        .register::<AppShell>()
+        .register::<TabList>()
+        .register::<Tab>()
+        .register::<TabMenu>()
         .register::<Text>();
 }

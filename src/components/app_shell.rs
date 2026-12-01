@@ -1,0 +1,519 @@
+//! Page shell with responsive navigation and a named main scroll region.
+use crate::{CallbackProp, NodeContent, SpacingStep, theme};
+use nsh_core::{
+    WebElement,
+    element::{JsHost, JsIn, JsKind, JsOwned, PropEnum, PropError, TsTypes, layout_rtl, window},
+    prelude::*,
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, PropEnum)]
+pub enum AppShellVariant {
+    Wash,
+    Surface,
+    Section,
+    #[default]
+    Elevated,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, PropEnum)]
+pub enum AppShellHeight {
+    #[default]
+    Fill,
+    Auto,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, PropEnum)]
+pub enum AppShellBreakpoint {
+    Sm,
+    #[default]
+    Md,
+    Lg,
+    Xl,
+    #[prop(rename = "2xl")]
+    TwoXl,
+    None,
+}
+impl AppShellBreakpoint {
+    fn below(self, width: f32) -> bool {
+        width
+            < match self {
+                Self::Sm => 640.,
+                Self::Md => 768.,
+                Self::Lg => 1024.,
+                Self::Xl => 1280.,
+                Self::TwoXl => 1536.,
+                Self::None => 0.,
+            }
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub struct MobileNavConfig {
+    pub has_toggle: Option<bool>,
+    pub is_open: Option<bool>,
+    pub on_open_change: Option<CallbackProp<bool>>,
+    pub content: Option<NodeContent>,
+    #[prop(default)]
+    pub breakpoint: AppShellBreakpoint,
+    #[prop(default)]
+    pub default_is_mobile: bool,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum MobileNav {
+    Disabled,
+    Config(MobileNavConfig),
+    Content(NodeContent),
+}
+impl JsValue for MobileNav {
+    fn ts_type(types: &mut TsTypes) -> String {
+        format!("false | {} | JSX.Element", MobileNavConfig::ts_type(types))
+    }
+    fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
+        match v.kind() {
+            JsKind::Bool if !bool::from_js(v)? => Ok(Self::Disabled),
+            JsKind::Object if v.host().node(v.raw()).is_none() => {
+                MobileNavConfig::from_js(v).map(Self::Config)
+            }
+            _ => NodeContent::from_js(v).map(Self::Content),
+        }
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self {
+            Self::Disabled => false.to_js(host),
+            Self::Config(c) => c.to_js(host),
+            Self::Content(c) => c.to_js(host),
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Props)]
+pub struct AppShellProps {
+    /// Surface treatment for the navigation and main area. Defaults to elevated.
+    #[prop(default)]
+    pub variant: Prop<AppShellVariant>,
+    /// Announcement displayed above the top navigation.
+    pub banner: Prop<Option<NodeContent>>,
+    /// Content of the top navigation bar.
+    pub top_nav: Prop<Option<NodeContent>>,
+    /// Inline navigation on wide screens and drawer content on narrow screens.
+    pub side_nav: Prop<Option<NodeContent>>,
+    /// Disable mobile navigation, configure it or supply your own content.
+    pub mobile_nav: Prop<Option<MobileNav>>,
+    /// Main content inset, in Astryx spacing steps.
+    #[prop(default)]
+    pub content_padding: Prop<SpacingStep>,
+    /// Fill the available height or grow with the page.
+    #[prop(default)]
+    pub height: Prop<AppShellHeight>,
+    /// Content of the main region.
+    pub children: Prop<NodeContent>,
+}
+#[derive(Clone, Copy)]
+pub struct MobileShellScope {
+    pub is_mobile: Memo<bool>,
+    pub is_mobile_nav_open: Memo<bool>,
+    pub is_mobile_nav_enabled: Memo<bool>,
+    pub has_auto_toggle: Memo<bool>,
+    pub mobile_nav_id: Stored<SharedString>,
+    config: Memo<MobileNavConfig>,
+    local: Signal<bool>,
+}
+impl MobileShellScope {
+    fn request(self, open: bool) {
+        if open && !self.is_mobile_nav_enabled.get_untracked() {
+            return;
+        }
+        let config = self.config.get_untracked();
+        if config.is_open.is_none() {
+            self.local.set(open);
+        }
+        if let Some(cb) = config.on_open_change {
+            spawn(async move {
+                let _ = cb.call(open).await;
+            });
+        }
+    }
+    pub fn toggle_mobile_nav(self) {
+        self.request(!self.is_mobile_nav_open.get_untracked());
+    }
+    pub fn open_mobile_nav(self) {
+        self.request(true);
+    }
+    pub fn close_mobile_nav(self) {
+        self.request(false);
+    }
+}
+pub fn use_app_shell_mobile() -> MobileShellScope {
+    use_context().unwrap_or_else(|| MobileShellScope {
+        is_mobile: computed(|| false),
+        is_mobile_nav_open: computed(|| false),
+        is_mobile_nav_enabled: computed(|| false),
+        has_auto_toggle: computed(|| true),
+        mobile_nav_id: stored(SharedString::default()),
+        config: computed(MobileNavConfig::default),
+        local: signal(false),
+    })
+}
+
+/// Arrange navigation and page content around a responsive main region.
+#[component]
+pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let config = computed(move || match props.mobile_nav.get() {
+        Some(MobileNav::Config(c)) => c,
+        _ => MobileNavConfig::default(),
+    });
+    let mobile = computed(move || {
+        let config = config.get();
+        let width = window().width.0;
+        if width > 0. {
+            config.breakpoint.below(width)
+        } else {
+            config.breakpoint != AppShellBreakpoint::None && config.default_is_mobile
+        }
+    });
+    let local = signal(false);
+    let open = computed(move || config.get().is_open.unwrap_or_else(|| local.get()));
+    let enabled = computed(move || {
+        !matches!(
+            props.mobile_nav.get(),
+            Some(MobileNav::Disabled | MobileNav::Content(_))
+        ) && (props.side_nav.get().is_some() || props.top_nav.get().is_some())
+    });
+    let auto_toggle = computed(move || config.get().has_toggle.unwrap_or(true));
+    let ctx = MobileShellScope {
+        is_mobile: mobile,
+        is_mobile_nav_open: open,
+        is_mobile_nav_enabled: enabled,
+        has_auto_toggle: auto_toggle,
+        mobile_nav_id: stored(format!("astryx-drawer-{}", cx.__host()).into()),
+        config,
+        local,
+    };
+    provide_context(ctx);
+    super::list::provide_list_padding(|| px(0.), || px(0.));
+    let fill = move || props.height.get() == AppShellHeight::Fill;
+    let section = move || props.variant.get() == AppShellVariant::Section;
+    let nav_bg = move || match props.variant.get() {
+        AppShellVariant::Elevated | AppShellVariant::Wash => theme::neutral(),
+        _ => theme::surface(),
+    };
+    let has_header = move || {
+        props.top_nav.get().is_some()
+            || props.banner.get().is_some()
+            || (mobile.get() && enabled.get() && auto_toggle.get())
+    };
+    let header_height = signal(px(0.));
+    let has_side = move || !mobile.get() && props.side_nav.get().is_some();
+    let toggle = element_ref();
+    let drawer = element_ref();
+    let main = element_ref();
+    let skip_focus = signal(false);
+    let main_focused = signal(false);
+    let room = signal(px(0.));
+    let content_height = signal(px(0.));
+    let padding = props.content_padding;
+    let skip = view()
+        .absolute()
+        .top(px(0.))
+        .left(px(0.))
+        .w(px(1.))
+        .h(px(1.))
+        .overflow_hidden()
+        .role(AccessibilityRole::Link)
+        .label("Skip to main content")
+        .focus_visible(|s| {
+            s.w(px(170.))
+                .h(px(36.))
+                .p(px(8.))
+                .bg(theme::surface)
+                .z_index(10)
+        })
+        .on_press(move || {
+            skip_focus.set(true);
+            main.focus();
+        })
+        .child(text("Skip to main content"));
+    let body = move || {
+        shell_content()
+            .padding(padding)
+            .child(dynamic(move || {
+                props.children.get().render(cx.__host(), "main")
+            }))
+            .on_layout(move |bounds: &Bounds<Points>| content_height.set(bounds.size.height))
+    };
+    let main_content = dynamic(move || {
+        if fill() {
+            scroll()
+                .flex_1()
+                .child(body())
+                .element_ref(&main)
+                .web_element(WebElement::Main)
+                .label("Main content")
+                .focusable(move || {
+                    skip_focus.get()
+                        || main_focused.get()
+                        || content_height.get() > room.get() + px(1.)
+                })
+                .on_focus(move || main_focused.set(true))
+                .on_blur(move || {
+                    main_focused.set(false);
+                    skip_focus.set(false);
+                })
+                .on_layout(move |bounds: &Bounds<Points>| room.set(bounds.size.height))
+                .focus_visible(|s| {
+                    s.outline(px(2.))
+                        .outline_offset(px(-2.))
+                        .outline_color(theme::focus)
+                })
+                .into_element()
+        } else {
+            view()
+                .web_element(WebElement::Main)
+                .label("Main content")
+                .element_ref(&main)
+                .focusable(move || skip_focus.get())
+                .on_blur(move || skip_focus.set(false))
+                .child(body())
+                .into_element()
+        }
+    });
+    // A script slot owns one native node. A top-only shell moves it between
+    // the header and the sheet instead of mounting that node in two parents.
+    let top_in_drawer = move || {
+        mobile.get()
+            && enabled.get()
+            && config.get().content.is_none()
+            && props.side_nav.get().is_none()
+            && open.get()
+    };
+    let drawer_node = move || matches!(props.mobile_nav.get(), Some(MobileNav::Content(_)));
+    view()
+        .w_full()
+        .style_when(fill, |s| s.flex_1().min_h(px(0.)))
+        .style_when(move || !fill(), |s| s.min_h(move || window().height))
+        .bg(nav_bg)
+        .text_color(theme::foreground)
+        .child(skip)
+        .child(when(has_header, move || {
+            view()
+                .web_element(WebElement::Header)
+                .on_layout(move |b: &Bounds<Points>| header_height.set(b.size.height))
+                .style_when(
+                    move || !fill(),
+                    |s| s.sticky().top(px(0.)).z_index(1).bg(nav_bg),
+                )
+                .pt(move || cx.insets().top)
+                .pl(move || cx.insets().left)
+                .pr(move || cx.insets().right)
+                .border_b(move || px(if section() { 1. } else { 0. }))
+                .border_color(theme::border)
+                .child(NodeContent::place(
+                    props.banner,
+                    cx.__host(),
+                    "banner",
+                    |v| v,
+                ))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .child(when(
+                            move || mobile.get() && enabled.get() && auto_toggle.get(),
+                            move || {
+                                view()
+                                    .role(AccessibilityRole::Button)
+                                    .label("Navigation menu")
+                                    .element_ref(&toggle)
+                                    .accessibility_controls(Some(drawer))
+                                    .accessibility_state(move || AccessibilityState {
+                                        expanded: Some(open.get()),
+                                        ..Default::default()
+                                    })
+                                    .p(px(8.))
+                                    .focus_visible(|s| {
+                                        s.outline(px(2.)).outline_color(theme::focus)
+                                    })
+                                    .on_press(move || ctx.toggle_mobile_nav())
+                                    .child(text("☰"))
+                            },
+                        ))
+                        .child(when(
+                            move || !top_in_drawer(),
+                            move || {
+                                NodeContent::place(props.top_nav, cx.__host(), "top-nav", |v| {
+                                    v.flex_1()
+                                })
+                            },
+                        )),
+                )
+        }))
+        .child(
+            view()
+                .flex_1()
+                .min_h(px(0.))
+                .flex_row()
+                .child(when(has_side, move || {
+                    view()
+                        .web_element(WebElement::Aside)
+                        .flex_shrink_0()
+                        .style_when(
+                            move || !fill(),
+                            |s| {
+                                s.sticky()
+                                    .top(move || {
+                                        if has_header() {
+                                            header_height.get()
+                                        } else {
+                                            px(0.)
+                                        }
+                                    })
+                                    .h(move || {
+                                        window().height
+                                            - if has_header() {
+                                                header_height.get()
+                                            } else {
+                                                px(0.)
+                                            }
+                                    })
+                            },
+                        )
+                        .ps(move || {
+                            if layout_rtl() {
+                                cx.insets().right
+                            } else {
+                                cx.insets().left
+                            }
+                        })
+                        .border_e(move || px(if section() { 1. } else { 0. }))
+                        .border_color(theme::border)
+                        .child(dynamic(move || {
+                            props
+                                .side_nav
+                                .get()
+                                .map(|c| c.render(cx.__host(), "side-nav"))
+                        }))
+                }))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .min_h(px(0.))
+                        .overflow_hidden()
+                        .style_when(
+                            move || {
+                                props.variant.get() == AppShellVariant::Elevated
+                                    && has_side()
+                                    && props.top_nav.get().is_some()
+                            },
+                            |s| s.rounded_ss(px(12.)),
+                        )
+                        .bg(move || {
+                            if props.variant.get() == AppShellVariant::Wash {
+                                theme::neutral()
+                            } else {
+                                theme::surface()
+                            }
+                        })
+                        .pt(move || {
+                            if has_header() {
+                                px(0.)
+                            } else {
+                                cx.insets().top
+                            }
+                        })
+                        .pl(move || {
+                            if has_side() && !layout_rtl() {
+                                px(0.)
+                            } else {
+                                cx.insets().left
+                            }
+                        })
+                        .pr(move || {
+                            if has_side() && layout_rtl() {
+                                px(0.)
+                            } else {
+                                cx.insets().right
+                            }
+                        })
+                        .pb(move || cx.insets().bottom)
+                        .child(main_content),
+                ),
+        )
+        .child(when(drawer_node, move || {
+            dynamic(move || match props.mobile_nav.get() {
+                Some(MobileNav::Content(c)) => Some(c.render(cx.__host(), "custom-mobile")),
+                _ => None,
+            })
+        }))
+        .child(when(
+            move || mobile.get() && enabled.get() && config.get().content.is_some(),
+            move || {
+                dynamic(move || {
+                    config
+                        .get()
+                        .content
+                        .map(|c| c.render(cx.__host(), "configured-mobile"))
+                })
+            },
+        ))
+        .child(when(
+            move || mobile.get() && enabled.get() && config.get().content.is_none(),
+            move || {
+                nsh_base::sheet()
+                    .open(move || Some(open.get()))
+                    .side(move || {
+                        if layout_rtl() {
+                            Placement::Right
+                        } else {
+                            Placement::Left
+                        }
+                    })
+                    .accessibility_label("Navigation menu")
+                    .popup_style(|s| s.w(px(280.)).max_w(relative(0.9)).bg(theme::surface))
+                    .backdrop_style(|s| s.bg(AdaptiveColor::rgb(0, 0).opacity(0.45)))
+                    .on_open_change(move |ev: &nsh_base::SheetEvent| {
+                        if let nsh_base::SheetEvent::OpenChange(next, _) = ev {
+                            ctx.request(*next);
+                        }
+                    })
+                    .child(
+                        view()
+                            .native_id(&ctx.mobile_nav_id.get())
+                            .element_ref(&drawer)
+                            .p(px(12.))
+                            .child(
+                                crate::button("Close menu")
+                                    .on_click(move || ctx.close_mobile_nav()),
+                            )
+                            .child(dynamic(move || {
+                                props
+                                    .side_nav
+                                    .get()
+                                    .or_else(|| {
+                                        top_in_drawer().then(|| props.top_nav.get()).flatten()
+                                    })
+                                    .map(|c| c.render(cx.__host(), "drawer"))
+                            })),
+                    )
+            },
+        ))
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+struct ShellContentProps {
+    padding: Prop<SpacingStep>,
+    children: Prop<Children>,
+}
+#[component]
+fn ShellContent(props: ShellContentProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    super::list::provide_list_padding(
+        move || props.padding.get().points(),
+        move || props.padding.get().points(),
+    );
+    view()
+        .p(move || props.padding.get().points())
+        .child(props.children)
+}
+impl AppShellElement {
+    pub fn child(mut self, child: impl IntoElement) -> Self {
+        let previous = self.__element().__props_mut().children;
+        let child = NodeContent::element(child);
+        self.children(move || NodeContent::List(vec![previous.get(), child.clone()]))
+    }
+}

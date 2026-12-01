@@ -1,0 +1,6 @@
+{
+  "name": "Astryx TabList",
+  "id": "dev.astryx.nsh.tablist",
+  "rust": "../../settings",
+  "root": "TabListExample"
+}

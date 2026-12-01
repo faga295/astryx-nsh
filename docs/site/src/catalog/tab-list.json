@@ -1,0 +1,31 @@
+{
+  "id": "TabList",
+  "slug": "tab-list/",
+  "rustExample": "examples/tab-list/rust/example.rs",
+  "rustSample": "tab-list.rs",
+  "tsxExample": "examples/tab-list/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Use a controlled value and onChange(value) to select a Tab or TabMenu option. Tab labels remain accessible when isLabelHidden is set. A selectedIcon replaces the icon on selection. endContent can hold a badge.",
+      "keyboard": "Tab enters the strip once. Left, Right, Home and End move focus. Navigation strips also accept Up and Down. Enter or Space activates the focused item. TabMenu opens a menu of radio choices with arrow navigation and Escape dismissal.",
+      "notes": [
+        "The default navigation pattern marks the current destination. Set role=\"tablist\" to select panels in place and suppress href navigation. A tab with isDisabled is skipped. A synchronous onClick(event).preventDefault() cancels both change and navigation.",
+        "Choose sm, md or lg and hug or fill. hasDivider adds an underline. isFullBleed uses the inset of the nearest participating container. auto and scroll keep the selected item visible. visible leaves overflow to the parent.",
+        "Give the matching native TabPanel the same id as Tab.panelId. The adapter registers its ElementRef for the controls relation. NSH b729299 accepts node references in element/builder.rs and has no document id lookup. Native open_url handles allowed external URLs. The HTML anchor and React router override (as) have no host equivalent.",
+        "Read the nearest strip with use_tab_list_context() in Rust or TabListContext render children in TSX. NSH keeps native and JS component owners in separate graphs (nsh-core element/reactive.rs, nsh-js reactive.rs). Native props use isDisabled for ARIA disabled state. The b729299 declaration emitter writes unquoted prop identifiers.",
+        "NSH component hosts expose ref, testID, class and style. The web backend carries the tab link destination. A native host opens an allowed external URL through open_url."
+      ]
+    },
+    "zh": {
+      "description": "使用受控的 value 和 onChange(value) 选择 Tab 或 TabMenu 选项。isLabelHidden 隐藏可见文字，仍保留无障碍名称。选中时 selectedIcon 替换 icon，endContent 可以放徽标。",
+      "keyboard": "Tab 键进入标签条一次。左右方向键、Home 和 End 移动焦点。默认导航模式也接受上下方向键。Enter 或空格激活当前项。TabMenu 的单选菜单支持方向键和 Escape。",
+      "notes": [
+        "默认导航模式标记当前目的地。设置 role=\"tablist\" 会切换面板并忽略 href。isDisabled 项会被跳过。在 onClick 内同步调用 event.preventDefault() 会同时取消切换和导航。",
+        "尺寸支持 sm、md、lg，布局支持 hug、fill。hasDivider 显示底部分隔线，isFullBleed 使用最近参与容器的内边距。auto 和 scroll 会把选中项滚入视口，visible 由外层处理溢出。",
+        "为原生 TabPanel 的 id 和 Tab.panelId 指定相同值，适配组件会用 ElementRef 建立控制关系。NSH b729299 的 element/builder.rs 接受节点引用，没有文档 ID 查找能力。原生 open_url 处理允许的外部地址。HTML 锚点和 React 路由替换属性 as 在此宿主上没有对应接口。",
+        "Rust 通过 use_tab_list_context() 获取最近的标签条状态，TSX 使用 TabListContext 的渲染函数子项。NSH 在 nsh-core 的 element/reactive.rs 和 nsh-js 的 reactive.rs 中分别维护两端上下文。原生属性 isDisabled 表达 ARIA 禁用状态；b729299 的声明生成器会直接输出不带引号的属性名。",
+        "NSH 组件宿主提供 ref、testID、class 和 style。Web 宿主保留标签链接地址，原生端通过 open_url 打开允许的外部地址。"
+      ]
+    }
+  }
+}
