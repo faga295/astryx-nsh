@@ -52,7 +52,7 @@ pub use components::dropdown_menu::{
 pub use components::empty_state::{
     EmptyState, EmptyStateElement, EmptyStateHeadingLevel, EmptyStateProps,
 };
-pub use components::field::*;
+pub use components::field::{AutoCapitalize, *};
 pub use components::heading::{
     Heading, HeadingColor, HeadingElement, HeadingLevel, HeadingProps, HeadingType,
 };

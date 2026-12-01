@@ -1,9 +1,9 @@
 //! Controlled navigation strips and panel tabs.
 use super::collection_focus::{CollectionFocus, bind, reveal};
-use crate::{ButtonClickEvent, ButtonClickHandler, NodeContent, theme};
+use crate::{ButtonClickEvent, ButtonClickHandler, NodeContent, SyncCallbackProp, theme};
 use nsh_core::{
     AccessibilityCurrent,
-    element::{PropEnum, layout_rtl},
+    element::{JsHost, JsIn, JsOwned, PropEnum, PropError, TsTypes, layout_rtl},
     prelude::*,
 };
 
@@ -56,15 +56,41 @@ pub struct TabListProps {
     pub overflow: Prop<TabListOverflow>,
     /// Accessible name of the strip.
     pub accessibility_label: Prop<Option<SharedString>>,
+    /// Request a new controlled value after activation.
+    #[prop(rename = "onChange")]
+    pub change_handler: Prop<TabChangeHandler>,
     /// Tab and TabMenu elements.
-    #[prop(default)]
     pub children: Prop<NodeContent>,
 }
-#[derive(Debug, Clone, PartialEq, Event)]
-pub enum TabListEvent {
-    /// Request a new controlled value after activation.
-    #[args(event)]
-    Change(SharedString),
+/// Callback for the controlled tab value. Native builders may attach it after construction.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TabChangeHandler(SyncCallbackProp<SharedString>);
+
+impl Default for TabChangeHandler {
+    fn default() -> Self {
+        Self(SyncCallbackProp::new(|_| ()))
+    }
+}
+impl JsValue for TabChangeHandler {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "(value: string) => void".into()
+    }
+    fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
+        SyncCallbackProp::from_js(v).map(Self)
+    }
+    fn to_js<'a>(&self, h: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        self.0.to_js(h)
+    }
+}
+impl TabChangeHandler {
+    fn notify(&self, value: SharedString) {
+        let reply = self.0.call(value);
+        spawn(async move {
+            if let Err(err) = reply.await {
+                eprintln!("TabList onChange: {err}");
+            }
+        });
+    }
 }
 
 #[derive(Clone)]
@@ -73,13 +99,13 @@ pub struct TabListContextValue {
     pub size: Prop<TabListSize>,
     pub layout: Prop<TabListLayout>,
     pub pattern: Memo<TabListPattern>,
-    cx: Scope<TabListEvent>,
+    change: Prop<TabChangeHandler>,
     focus: CollectionFocus,
     scrolling: Memo<bool>,
 }
 impl TabListContextValue {
     pub fn on_change(&self, value: impl Into<SharedString>) {
-        self.cx.emit(TabListEvent::Change(value.into()));
+        self.change.get_untracked().notify(value.into());
     }
 
     fn stop(&self, selected: Memo<bool>, disabled: Memo<bool>) -> ElementRef {
@@ -130,7 +156,7 @@ pub fn use_tab_list_context() -> TabListContextValue {
 
 /// A controlled strip of navigation items or panel tabs.
 #[component]
-pub fn TabList(props: TabListProps, cx: Scope<TabListEvent>) -> impl IntoElement {
+pub fn TabList(props: TabListProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let focus = CollectionFocus::new();
     let pattern = computed(move || {
         if props.role.get() == Some(AccessibilityRole::Tablist) {
@@ -145,7 +171,7 @@ pub fn TabList(props: TabListProps, cx: Scope<TabListEvent>) -> impl IntoElement
         size: props.size,
         layout: props.layout,
         pattern,
-        cx,
+        change: props.change_handler,
         focus: focus.clone(),
         scrolling,
     });
@@ -292,6 +318,12 @@ pub fn TabList(props: TabListProps, cx: Scope<TabListEvent>) -> impl IntoElement
         .child(arrow(true))
 }
 impl TabListElement {
+    pub fn on_change(self, handler: impl Fn(&SharedString) + 'static) -> Self {
+        self.change_handler(TabChangeHandler(SyncCallbackProp::new(move |value| {
+            handler(&value)
+        })))
+    }
+
     pub fn child(mut self, child: impl IntoElement) -> Self {
         let previous = self.__element().__props_mut().children;
         let child = NodeContent::element(child);
@@ -366,11 +398,11 @@ pub fn Tab(props: TabProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 return;
             }
             ctx.focus.take(node);
-            let select = ctx.cx;
+            let select = ctx.change;
             let value = props.value.get_untracked();
             let href = href.get_untracked();
             let activate = move || {
-                select.emit(TabListEvent::Change(value));
+                select.get_untracked().notify(value);
                 if let Some(url) = href
                     && nsh_core::open_url::check_url(&url).is_ok()
                 {
@@ -447,7 +479,7 @@ pub fn TabMenu(props: TabMenuProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     let selected = computed(move || choice.get().is_some());
     let node = ctx.stop(selected, computed(|| false));
     let value = ctx.value;
-    let events = ctx.cx;
+    let change = ctx.change;
     let render = move |trigger: &DropdownMenuTriggerProps| {
         trigger.trigger_ref.attach(node);
         let toggle = trigger.on_click.clone();
@@ -483,7 +515,7 @@ pub fn TabMenu(props: TabMenuProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                     .px(px(8.))
                     .py(px(4.)),
             )
-            .on_change(move |v: &SharedString| events.emit(TabListEvent::Change(v.clone())))
+            .on_change(move |v: &SharedString| change.get_untracked().notify(v.clone()))
             .child(each(
                 move || props.options.get(),
                 |o| o.value.clone(),
