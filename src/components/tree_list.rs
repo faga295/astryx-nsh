@@ -17,12 +17,13 @@ pub enum TreeListDensity {
     Balanced,
     Spacious,
 }
-#[derive(Debug, Clone, Copy, Default, PartialEq, PropEnum)]
-pub enum TreeListVariant {
-    #[default]
+super::theme_variant::theme_variant!(
+    TreeListVariant,
+    TreeListVariantMap,
     LineGuides,
-    NoGuides,
-}
+    LineGuides = "lineGuides",
+    NoGuides = "noGuides",
+);
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct TreeListItemData {
     pub id: SharedString,
@@ -503,7 +504,7 @@ fn row(
         .app_class(move || data.with(|i| i.class_name.clone()))
         .inline_style(move || data.with(|i| i.style.clone()))
         .child(when(
-            move || tree.props.variant.get() == TreeListVariant::LineGuides,
+            move || tree.props.variant.get() != TreeListVariant::NoGuides,
             move || guides(&ancestors, last),
         ))
         .child(toggle_button)

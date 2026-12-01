@@ -6,14 +6,15 @@ use nsh_core::{
     prelude::*,
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, PropEnum)]
-pub enum AppShellVariant {
-    Wash,
-    Surface,
-    Section,
-    #[default]
+super::theme_variant::theme_variant!(
+    AppShellVariant,
+    AppShellVariantMap,
     Elevated,
-}
+    Wash = "wash",
+    Surface = "surface",
+    Section = "section",
+    Elevated = "elevated",
+);
 #[derive(Clone, Copy, Debug, Default, PartialEq, PropEnum)]
 pub enum AppShellHeight {
     #[default]

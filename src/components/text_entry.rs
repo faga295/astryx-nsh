@@ -253,6 +253,7 @@ impl PartialEq for TextEntryEvent {
 }
 impl JsValue for TextEntryEvent {
     fn ts_type(types: &mut TsTypes) -> String {
+        super::field::declare_form_aliases(types);
         types.class(events::TextEntryEvent::DEF)
     }
     fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {

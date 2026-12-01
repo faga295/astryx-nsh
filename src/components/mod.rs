@@ -32,6 +32,7 @@ pub mod tab_list;
 pub mod tab_panel;
 pub mod text;
 pub mod text_entry;
+mod theme_variant;
 pub mod tree_list;
 pub mod visually_hidden;
 

@@ -32,6 +32,36 @@ impl FieldSize {
     }
 }
 
+// Rust and TSX consumers may import either the common input types or the
+// upstream component-specific names, which share their representation.
+macro_rules! form_type_aliases {
+    ($( $name:ident = $target:ident ),+ $(,)?) => {
+        $( pub type $name = crate::$target; )+
+        pub(super) fn declare_form_aliases(types: &mut nsh_core::element::TsTypes) {
+            $( types.declare(stringify!($name), |_| concat!(
+                "export type ", stringify!($name), " = ", stringify!($target), ";"
+            ).into()); )+
+        }
+    };
+}
+form_type_aliases! {
+    FieldStatusType = InputStatusType,
+    InputSize = FieldSize,
+    EnterKeyHint = EntryEnterKeyHint,
+    InputMode = EntryInputMode,
+    AutoCapitalize = EntryCapitalize,
+    SelectorPresentation = PopoverPresentation,
+    TextInputSize = FieldSize,
+    TextInputStatus = InputStatus,
+    TextInputStatusType = InputStatusType,
+    TextAreaSize = FieldSize,
+    TextAreaStatus = InputStatus,
+    TextAreaStatusType = InputStatusType,
+    SelectorSize = FieldSize,
+    SelectorStatus = InputStatus,
+    SelectorStatusType = InputStatusType,
+}
+
 // Keep the flat TSX props of the entire input family in sync.
 macro_rules! field_props {
     ($name:ident { $($extra:tt)* }) => { field_props!($name, crate::InputStatus { $($extra)* }); };

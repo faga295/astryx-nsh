@@ -12,7 +12,7 @@
         "Use isExpanded to seed expansion. User toggles are remembered by id. A chevron toggles the branch independently of its row action. isSelected belongs to the caller. isDisabled prevents row activation and keyboard entry.",
         "Combine compact, balanced or spacious density with lineGuides or noGuides. Use className and native style for row styling. NSH b729299 supports native Style and utility classes (nsh-core/src/element/style.rs), while CSSProperties and compiled StyleX xstyle are DOM-specific.",
         "animatedLayout opts into ElementRef::animate_layout. NSH animates affected frames and has no retained exit copy for an arbitrary removed subtree (website/docs/animation.md). Native open_url accepts a URL without a browser target. AccessibilityRole::TreeItem supports levels, selection and expansion. The locked role API has no posinset or setsize.",
-        "Use the NSH host prop testID for a test selector and ref for a native element reference. The native PropEnum fixes the available tree variants at build time. A linked label opens its destination independently of its folder chevron."
+        "Use the NSH host prop testID for a test selector and ref for a native element reference. Extend TreeListVariantMap to accept a theme-specific variant. A linked label opens its destination independently of its folder chevron."
       ]
     },
     "zh": {
@@ -22,7 +22,7 @@
         "isExpanded 提供初始展开状态，手动开合按 id 保留。展开按钮独立于行操作。isSelected 由调用方维护，isDisabled 禁止操作并跳过键盘焦点。",
         "compact、balanced、spacious 密度可与 lineGuides、noGuides 任意组合。用 className 和原生 style 设置行样式。NSH b729299 支持原生 Style 和工具类（nsh-core/src/element/style.rs），浏览器 CSSProperties 与编译后的 StyleX xstyle 依赖 DOM。",
         "animatedLayout 开启 ElementRef::animate_layout。NSH 可对受影响的布局帧做动画，但不能为任意已移除子树保留退场副本（website/docs/animation.md）。原生 open_url 只接收 URL。TreeItem 支持层级、选中与展开状态，锁定版本没有 posinset 和 setsize。",
-        "使用 NSH 宿主属性 testID 设置测试选择器，使用 ref 获取原生节点引用。原生 PropEnum 在编译期确定可用的树样式。点击带链接的标签打开目标地址，点击文件夹箭头单独控制展开。"
+        "使用 NSH 宿主属性 testID 设置测试选择器，使用 ref 获取原生节点引用。扩展 TreeListVariantMap 可传入主题自定义样式名。点击带链接的标签打开目标地址，点击文件夹箭头单独控制展开。"
       ]
     }
   }

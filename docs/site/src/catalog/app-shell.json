@@ -13,7 +13,7 @@
         "The mobileNav object accepts hasToggle, isOpen, onOpenChange, content, breakpoint and defaultIsMobile. Supply isOpen and update it in onOpenChange for controlled navigation. Pass false to disable the drawer or pass a node to supply your own. The sm, md, lg, xl and 2xl boundaries are 640, 768, 1024, 1280 and 1536 points. Equality keeps the wide layout. none disables automatic mobile layout.",
         "NSH b729299 reads live window dimensions and safe-area insets in element/ambient.rs. There is no server hydration pass or Astryx Theme width-breakpoint map. The defaultIsMobile hint applies only until a window width is available. Web uses the main element, while the native role set in nsh-core/src/props.rs has no main landmark.",
         "For a custom toggle, call use_app_shell_mobile() in Rust or render AppShellMobileContext with a function child in TSX. It receives isMobile, isMobileNavOpen, mobileNavId, isMobileNavEnabled, hasAutoToggle and the open, close and toggle methods. The consumer bridges NSH’s separate JS and native context graphs.",
-        "NSH b729299 exposes ref, testID, class and style through ComponentHostProps. Its native PropEnum fixes the supported surface variants at build time. The standard sheet owns focus and dismissal. When only topNav is present, the shell moves its node into the open sheet and back into the header on close. NSH projects each JSX node into one native parent (nsh-js renderer)."
+        "NSH b729299 exposes ref, testID, class and style through ComponentHostProps. Extend AppShellVariantMap to accept a theme-specific variant. The standard sheet owns focus and dismissal. When only topNav is present, the shell moves its node into the open sheet and back into the header on close. NSH projects each JSX node into one native parent (nsh-js renderer)."
       ]
     },
     "zh": {
@@ -24,7 +24,7 @@
         "mobileNav 配置支持 hasToggle、isOpen、onOpenChange、content、breakpoint 和 defaultIsMobile。传入 isOpen 并在 onOpenChange 中更新即可受控。传 false 关闭抽屉，传节点可自行提供导航。sm、md、lg、xl、2xl 的阈值分别为 640、768、1024、1280、1536 点，等于阈值时保持宽屏布局。none 关闭自动切换。",
         "NSH b729299 从 element/ambient.rs 读取实时窗口尺寸和安全区，不经历服务端水合，也没有 Astryx Theme 的断点表。defaultIsMobile 仅在窗口宽度未知时生效。Web 使用 main 元素，原生角色表 nsh-core/src/props.rs 尚无 main 地标。",
         "自定义开关在 Rust 中调用 use_app_shell_mobile()，在 TSX 中给 AppShellMobileContext 传入渲染函数。可读取 isMobile、isMobileNavOpen、mobileNavId、isMobileNavEnabled、hasAutoToggle，并调用打开、关闭、切换方法。该组件连接 NSH 独立维护的 JS 和原生上下文。",
-        "NSH b729299 的 ComponentHostProps 提供 ref、testID、class 和 style。原生 PropEnum 在编译期确定可用的表面样式。标准抽屉负责焦点与关闭行为，仅提供 topNav 时，打开抽屉会将节点移入其中，关闭后放回顶栏。NSH 的 JSX 渲染器（nsh-js renderer）为一个节点绑定一个原生父节点。"
+        "NSH b729299 的 ComponentHostProps 提供 ref、testID、class 和 style。扩展 AppShellVariantMap 可传入主题自定义样式名。标准抽屉负责焦点与关闭行为，仅提供 topNav 时，打开抽屉会将节点移入其中，关闭后放回顶栏。NSH 的 JSX 渲染器（nsh-js renderer）为一个节点绑定一个原生父节点。"
       ]
     }
   }

@@ -11,6 +11,27 @@ use nsh_core::{
 };
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
+/// The trigger's logical side, following the surrounding layout direction.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
+pub enum SelectorPlacement {
+    Above,
+    #[default]
+    Below,
+    Start,
+    End,
+}
+
+impl From<SelectorPlacement> for LayerPlacement {
+    fn from(value: SelectorPlacement) -> Self {
+        match value {
+            SelectorPlacement::Above => Self::Above,
+            SelectorPlacement::Below => Self::Below,
+            SelectorPlacement::Start => Self::Start,
+            SelectorPlacement::End => Self::End,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
 pub enum SelectorVariant {
     #[default]
@@ -59,7 +80,15 @@ impl From<&str> for SelectorItem {
 }
 impl JsValue for SelectorItem {
     fn ts_type(types: &mut TsTypes) -> String {
-        types.declare("SelectorItem",|types|format!("export type SelectorItem = string | {0} | {{ type: 'divider' }} | {{ type: 'section'; title?: string; options: {0}[] }};",SelectorOptionData::ts_type(types)))
+        SelectorOptionData::ts_type(types);
+        types.declare("SelectorDivider", |_| {
+            "export interface SelectorDivider { type: 'divider'; }".into()
+        });
+        types.declare("SelectorSection", |_| "export interface SelectorSection { type: 'section'; title?: string; options: SelectorOptionData[]; }".into());
+        types.declare("SelectorOptionType", |_| "export type SelectorOptionType = string | SelectorOptionData | SelectorDivider | SelectorSection;".into());
+        types.declare("SelectorItem", |_| {
+            "export type SelectorItem = SelectorOptionType;".into()
+        })
     }
     fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
         if let Some(s) = v.as_string() {
@@ -218,7 +247,7 @@ field_props!(SelectorProps {
     /// Content shown when no options match the query.
     pub empty_search_text: Prop<Option<NodeContent>>,
     /// Anchor side for a popover; omitting it permits selected-row alignment.
-    pub placement: Prop<Option<LayerPlacement>>,
+    pub placement: Prop<Option<SelectorPlacement>>,
     /// Choose an anchored popover, bottom sheet or adaptive presentation.
     #[prop(default)]
     pub presentation: Prop<PopoverPresentation>,
@@ -1102,10 +1131,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .anchor(&anchor)
                         .align(Align::Start)
                         .placement(move || {
-                            props
-                                .placement
-                                .get()
-                                .unwrap_or_default()
+                            LayerPlacement::from(props.placement.get().unwrap_or_default())
                                 .physical(layout_rtl())
                         })
                         .cover(&cover_ref, move || {

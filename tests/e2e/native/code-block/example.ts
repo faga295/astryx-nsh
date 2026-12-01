@@ -2,7 +2,12 @@ import { expect, test } from "nsh/test";
 import { openExample } from "../open-example";
 
 test("diff disclosure, independent end action and exact source copy", async () => {
-  const app = await openExample({ platform: "macos", clock: {} });
+  const app = await openExample({
+    platform: "macos",
+    locale: "en-US",
+    localeSettings: { languages: ["en-US"] },
+    clock: {},
+  });
   const header = "role:button[labels.rs — rust diff]";
   await app.waitFor(header);
   await app.keyboard.press("tab");

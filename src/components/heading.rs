@@ -66,14 +66,14 @@ impl JsValue for HeadingLevel {
     }
 }
 
-/// A theme may extend HeadingTypeMap with additional visual roles.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HeadingType {
+super::theme_variant::theme_variant!(
+    HeadingType,
+    HeadingTypeMap,
     Display1,
-    Display2,
-    Display3,
-    Custom(SharedString),
-}
+    Display1 = "display-1",
+    Display2 = "display-2",
+    Display3 = "display-3",
+);
 
 impl HeadingType {
     pub(super) fn display_type(&self) -> Option<TextType> {
@@ -83,33 +83,6 @@ impl HeadingType {
             Self::Display3 => Some(TextType::Display3),
             Self::Custom(_) => None,
         }
-    }
-}
-
-impl JsValue for HeadingType {
-    fn ts_type(types: &mut TsTypes) -> String {
-        types.declare("HeadingTypeMap", |_| "export interface HeadingTypeMap { 'display-1': true; 'display-2': true; 'display-3': true; }".into());
-        types.declare("HeadingType", |_| {
-            "export type HeadingType = keyof HeadingTypeMap;".into()
-        })
-    }
-    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
-        let value = SharedString::from_js(value)?;
-        Ok(match value.as_ref() {
-            "display-1" => Self::Display1,
-            "display-2" => Self::Display2,
-            "display-3" => Self::Display3,
-            _ => Self::Custom(value),
-        })
-    }
-    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        let value = match self {
-            Self::Display1 => "display-1",
-            Self::Display2 => "display-2",
-            Self::Display3 => "display-3",
-            Self::Custom(value) => value.as_ref(),
-        };
-        Ok(JsOwned::new(host, host.new_string(value)?))
     }
 }
 

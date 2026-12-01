@@ -77,6 +77,19 @@ fn js(source: &str) -> Result<Headless, String> {
 }
 
 #[test]
+fn custom_theme_variants_keep_shell_content_and_tree_navigation() -> Result<(), String> {
+    let mut app = js(r#"
+import {mount} from 'nsh';
+import {AppShell, TreeList} from 'astryx-nsh';
+mount(() => AppShell({variant:'panel', children:TreeList({
+    variant:'dotted', header:'Files', items:[{id:'x',label:'Report'}]
+})}));
+"#)?;
+    app.wait_for("role:treeitem[Report]")?;
+    Ok(())
+}
+
+#[test]
 fn js_navigation_and_menu_select_controlled_values() -> Result<(), String> {
     let mut app = js(r#"
 import {mount,signal,View,Text} from 'nsh';
