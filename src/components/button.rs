@@ -17,15 +17,15 @@ use nsh_core::{
 };
 use std::cell::Cell;
 
-/// The visual priority of a Button.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum ButtonVariant {
-    #[default]
+super::theme_variant::theme_variant!(
+    ButtonVariant,
+    ButtonVariantMap,
     Secondary,
-    Primary,
-    Ghost,
-    Destructive,
-}
+    Secondary = "secondary",
+    Primary = "primary",
+    Ghost = "ghost",
+    Destructive = "destructive",
+);
 
 /// The height of a Button and the default size of its icon slot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
@@ -779,6 +779,9 @@ impl ButtonVariant {
             Self::Primary => theme::accent(),
             Self::Ghost => AdaptiveColor::TRANSPARENT,
             Self::Destructive => theme::danger_muted(),
+            Self::Custom(name) => nsh_core::element::tokens()
+                .color(&format!("astryx-button-{name}-background"))
+                .unwrap_or(AdaptiveColor::TRANSPARENT),
         }
     }
 
@@ -787,6 +790,9 @@ impl ButtonVariant {
             Self::Primary => theme::on_accent(),
             Self::Destructive => theme::on_danger_muted(),
             Self::Secondary | Self::Ghost => theme::foreground(),
+            Self::Custom(name) => nsh_core::element::tokens()
+                .color(&format!("astryx-button-{name}-foreground"))
+                .unwrap_or_else(theme::foreground),
         }
     }
 }

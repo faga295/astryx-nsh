@@ -25,7 +25,7 @@ macro_rules! theme_variant {
             }
 
             fn from_js(value: nsh_core::element::JsIn<'_>) -> Result<Self, nsh_core::element::PropError> {
-                let value = nsh_core::prelude::SharedString::from_js(value)?;
+                let value = <nsh_core::prelude::SharedString as nsh_core::element::JsValue>::from_js(value)?;
                 Ok(match value.as_ref() {
                     $( $key => Self::$variant, )+
                     _ => Self::Custom(value),
