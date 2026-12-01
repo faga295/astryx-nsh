@@ -12,7 +12,8 @@
         "Configure the trigger with button={{label: \"Project actions\"}} or renderTrigger. The renderer receives a stable id for the trigger and aria-controls for the panel. Use isMenuOpen with onOpenChange(next) for controlled visibility. isMenuOpen and alignment take precedence over the compatibility open and align props. menuWidth is the minimum width and defaults to the trigger width; menuMaxHeight defaults to 300.",
         "Use compound children or the items data API. Item onClick handles actions; isDisabled and hasCloseOnSelect configure selection. DropdownMenuCheckboxItem uses value/onChange(next) and stays open by default. DropdownMenuRadioGroup and DropdownMenuRadioItem provide mutually exclusive choices. Group, header and footer organize content.",
         "Compound and data items both accept UI content in label, description, icon and endContent. Row icons also resolve the 29 upstream core names and numberInput:stepperDown to their default SVGs; unknown names render nothing, while custom nodes remain intact. The button configuration accepts icon, endContent and children as ordinary node content. Use a stable item id when data entries can reorder. Disabled rows are announced as disabled and NSH skips them during keyboard navigation.",
-        "Data menus support presentation=\"popover\", \"bottom-sheet\", and \"adaptive\". Submenus support \"flyout\", \"drill-in\", and \"adaptive\", with hover delay=150 and hideDelay=200 milliseconds. Hover opening keeps focus on the parent row. Item onClick(event) can synchronously preventDefault() to keep the menu open and cancel navigation."
+        "Data menus support presentation=\"popover\", \"bottom-sheet\", and \"adaptive\". Submenus support \"flyout\", \"drill-in\", and \"adaptive\", with hover delay=150 and hideDelay=200 milliseconds. Hover opening keeps focus on the parent row. Item onClick(event) can synchronously preventDefault() to keep the menu open and cancel navigation.",
+        "Use DropdownMenuItemData, DropdownMenuDividerData and DropdownMenuSection to type data entries. Set menuDataTestId on a submenu to find its open panel in a UI test."
       ]
     },
     "zh": {
@@ -22,7 +23,8 @@
         "通过 button={{label: \"Project actions\"}} 或 renderTrigger 配置触发器。渲染函数收到的 id 标识触发器，aria-controls 标识菜单面板。通过 isMenuOpen 和 onOpenChange(next) 控制开关；isMenuOpen、alignment 分别优先于兼容属性 open、align。menuWidth 为最小宽度，默认取触发器宽度，menuMaxHeight 默认 300。",
         "可使用复合 children 或 items 数据接口。条目用 onClick 执行操作，用 isDisabled 和 hasCloseOnSelect 配置选择行为。DropdownMenuCheckboxItem 使用 value/onChange(next)，默认选择后不关闭；DropdownMenuRadioGroup 和 DropdownMenuRadioItem 提供单选项，Group、header、footer 用于组织内容。",
         "复合条目与数据条目的 label、description、icon、endContent 都接受 UI 内容，条目 icon 还会将 29 个上游核心名称及 numberInput:stepperDown 渲染为默认 SVG；未知名称不渲染，自定义节点保留。button 配置的 icon、endContent 和 children 仍为普通节点内容。数据条目会重排时请提供稳定的 id。辅助技术会读出禁用状态，NSH 键盘导航会跳过禁用项。",
-        "数据菜单支持 presentation=\"popover\"、\"bottom-sheet\" 和 \"adaptive\"；子菜单支持 \"flyout\"、\"drill-in\" 和 \"adaptive\"，悬停打开延时 delay 默认 150 毫秒，hideDelay 默认 200 毫秒。悬停打开保留父项焦点。条目 onClick(event) 可同步调用 preventDefault()，保留菜单并取消跳转。"
+        "数据菜单支持 presentation=\"popover\"、\"bottom-sheet\" 和 \"adaptive\"；子菜单支持 \"flyout\"、\"drill-in\" 和 \"adaptive\"，悬停打开延时 delay 默认 150 毫秒，hideDelay 默认 200 毫秒。悬停打开保留父项焦点。条目 onClick(event) 可同步调用 preventDefault()，保留菜单并取消跳转。",
+        "可用 DropdownMenuItemData、DropdownMenuDividerData 和 DropdownMenuSection 标注数据项类型。用子菜单的 menuDataTestId 定位已打开的面板。"
       ]
     }
   }

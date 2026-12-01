@@ -92,3 +92,42 @@ fn scroll_mode_and_axis_update_without_remounting_children() -> Result<(), Strin
     );
     Ok(())
 }
+
+#[test]
+fn directed_stacks_apply_axis_overrides_and_react_to_alignment_changes() -> Result<(), String> {
+    use nsh_engine::Bundle;
+
+    let source = r#"
+import {mount, signal, View} from 'nsh';
+import {Button, HStack, VStack} from 'astryx-nsh';
+mount(() => {
+  const end = signal(false);
+  const cell = id => View({testID:id, style:{width:10, height:10}});
+  return View({children:[
+    HStack({width:100, height:80, justify:'center', align:'center', gap:1,
+      get hAlign(){return end() ? 'end' : 'start'},
+      get vAlign(){return end() ? 'end' : 'start'}, children:[cell('h1'),cell('h2')]}),
+    VStack({width:100, height:80, justify:'center', align:'center', gap:1,
+      get hAlign(){return end() ? 'end' : 'start'},
+      get vAlign(){return end() ? 'end' : 'start'}, children:[cell('v1'),cell('v2')]}),
+    Button({label:'Move', onClick:()=>end.set(true)})
+  ]});
+});
+"#;
+    let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
+    config.ui_sets = vec![astryx_nsh::registry()];
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+    app.wait_for("Move")?;
+    let position = |app: &Headless, id: &str| {
+        let bounds = app.screen().layout(id).unwrap().unwrap().bounds;
+        (bounds.origin.x.0, bounds.origin.y.0)
+    };
+    let h = position(&app, "id:h1");
+    let v = position(&app, "id:v1");
+    assert_eq!(position(&app, "id:h2"), (h.0 + 14., h.1));
+    assert_eq!(position(&app, "id:v2"), (v.0, v.1 + 14.));
+    app.press("Move")?;
+    assert_eq!(position(&app, "id:h1"), (h.0 + 76., h.1 + 70.));
+    assert_eq!(position(&app, "id:v1"), (v.0 + 90., v.1 + 56.));
+    Ok(())
+}

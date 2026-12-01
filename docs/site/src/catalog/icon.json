@@ -10,7 +10,8 @@
       "notes": [
         "Navigation · chevronDown, chevronLeft, chevronRight, chevronsLeft, chevronsRight, arrowUp, arrowDown, arrowsUpDown, externalLink",
         "Status · info, success, warning, error, check, checkDouble",
-        "Actions and tools · close, calendar, clock, menu, moreHorizontal, search, upload, funnel, eyeSlash, viewColumns, copy, wrench, stop, microphone"
+        "Actions and tools · close, calendar, clock, menu, moreHorizontal, search, upload, funnel, eyeSlash, viewColumns, copy, wrench, stop, microphone",
+        "Set color to a Neutral foreground such as warning, success or blue. The default inherit follows the surrounding text."
       ]
     },
     "zh": {
@@ -19,7 +20,8 @@
       "notes": [
         "导航 · chevronDown, chevronLeft, chevronRight, chevronsLeft, chevronsRight, arrowUp, arrowDown, arrowsUpDown, externalLink",
         "状态 · info, success, warning, error, check, checkDouble",
-        "操作和工具 · close, calendar, clock, menu, moreHorizontal, search, upload, funnel, eyeSlash, viewColumns, copy, wrench, stop, microphone"
+        "操作和工具 · close, calendar, clock, menu, moreHorizontal, search, upload, funnel, eyeSlash, viewColumns, copy, wrench, stop, microphone",
+        "color 可选 warning、success、blue 等 Neutral 前景色，默认 inherit 跟随周围文字。"
       ]
     }
   }

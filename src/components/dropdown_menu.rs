@@ -326,6 +326,7 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
                     render_menu_surface(
                         context.clone(),
                         MenuSurfaceOptions {
+                            test_id: None,
                             anchor,
                             parent_panel: None,
                             sheet,
@@ -669,6 +670,8 @@ pub fn DropdownMenuDivider() -> impl IntoElement {
 /// Props for a row that opens a nested menu.
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct DropdownMenuSubMenuProps {
+    /// UI test identifier of the open submenu panel.
+    pub menu_data_test_id: Prop<Option<SharedString>>,
     /// Visible label and accessible name of the row.
     pub label: Prop<Option<NodeContent>>,
     /// Supporting content below the primary label.
@@ -917,6 +920,7 @@ pub fn DropdownMenuSubMenu(
                 render_menu_surface(
                     child.clone(),
                     MenuSurfaceOptions {
+                        test_id: props.menu_data_test_id.get(),
                         anchor,
                         parent_panel: parent.as_ref().map(|parent| parent.panel()),
                         sheet: false,
@@ -1328,15 +1332,13 @@ pub(crate) fn register_menu_types(registry: &mut Registry) {
 
 /// A data row, divider (`type="divider"`), or section (`type="section"`).
 /// Rich node values are mounted as UI through NodeContent, never serialized as JSON.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct DropdownMenuOption {
     /// Entry kind: action, divider or a section containing nested entries.
-    #[prop(rename = "type")]
     pub kind: Option<SharedString>,
     /// Stable identity of this entry.
     pub id: Option<SharedString>,
     /// Visible primary content and the source of the accessible name.
-    #[prop(default)]
     pub label: NodeContent,
     /// Heading naming this group of related actions.
     pub title: Option<SharedString>,
@@ -1347,10 +1349,8 @@ pub struct DropdownMenuOption {
     /// Supporting content below the primary label.
     pub description: Option<NodeContent>,
     /// Prevent activation while exposing the disabled state.
-    #[prop(default)]
     pub is_disabled: bool,
     /// Visual priority of the action.
-    #[prop(default)]
     pub variant: DropdownMenuItemVariant,
     /// Whether selecting this row closes its menu.
     pub has_close_on_select: Option<bool>,
@@ -1360,6 +1360,64 @@ pub struct DropdownMenuOption {
     pub on_click: Option<crate::ButtonClickHandler>,
     /// Nested entries in a menu section.
     pub items: Option<Vec<DropdownMenuOption>>,
+}
+
+impl JsValue for DropdownMenuOption {
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("DropdownMenuOption", |_| {
+            include_str!("dropdown_menu_data.d.ts").into()
+        })
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        if value.kind() != nsh_core::element::JsKind::Object {
+            return Err(value.expected("a menu option"));
+        }
+        fn field<T: JsValue + Default>(value: JsIn<'_>, key: &str) -> Result<T, PropError> {
+            let field = value.field(key)?;
+            if field.get().is_nullish() {
+                return Ok(T::default());
+            }
+            T::from_js(field.get()).map_err(|error| PropError(format!("`{key}`: {error}")))
+        }
+        Ok(Self {
+            kind: field(value, "type")?,
+            id: field(value, "id")?,
+            label: field(value, "label")?,
+            title: field(value, "title")?,
+            icon: field(value, "icon")?,
+            end_content: field(value, "endContent")?,
+            description: field(value, "description")?,
+            is_disabled: field(value, "isDisabled")?,
+            variant: field(value, "variant")?,
+            has_close_on_select: field(value, "hasCloseOnSelect")?,
+            href: field(value, "href")?,
+            on_click: field(value, "onClick")?,
+            items: field(value, "items")?,
+        })
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        let object = JsOwned::new(host, host.new_object()?);
+        for (name, value) in [
+            ("type", self.kind.to_js(host)?),
+            ("id", self.id.to_js(host)?),
+            ("label", self.label.to_js(host)?),
+            ("title", self.title.to_js(host)?),
+            ("icon", self.icon.to_js(host)?),
+            ("endContent", self.end_content.to_js(host)?),
+            ("description", self.description.to_js(host)?),
+            ("isDisabled", self.is_disabled.to_js(host)?),
+            ("variant", self.variant.to_js(host)?),
+            ("hasCloseOnSelect", self.has_close_on_select.to_js(host)?),
+            ("href", self.href.to_js(host)?),
+            ("onClick", self.on_click.to_js(host)?),
+            ("items", self.items.to_js(host)?),
+        ] {
+            host.set_field(object.get().raw(), name, value.into_raw())?;
+        }
+        Ok(object)
+    }
 }
 
 fn option_content(
@@ -1387,9 +1445,7 @@ fn option_icon(
     computed(move || {
         content.get().map(|content| {
             let key = key.clone();
-            NodeContent::new(move || {
-                super::icon::render_icon(&content, host, key.clone(), px(16.))
-            })
+            NodeContent::new(move || super::icon::render_icon(&content, host, key.clone(), px(16.)))
         })
     })
 }

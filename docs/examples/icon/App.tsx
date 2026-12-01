@@ -6,7 +6,7 @@ function App() {
     <View class="flex-row items-center gap-3">
       <Icon icon="chevronDown" size="sm" />
       <Icon icon="calendar" label="Schedule" />
-      <Icon icon="success" size="lg" label="Saved" />
+      <Icon icon="success" color="success" size="lg" label="Saved" />
     </View>
   );
 }

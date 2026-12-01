@@ -22,7 +22,7 @@ function App() {
     <>
       <DropdownMenuItem label="Rename" onClick={() => select("Rename")} />
       <DropdownMenuItem label="Duplicate" isDisabled onClick={() => select("Duplicate")} />
-      <DropdownMenuSubMenu label="Share">
+      <DropdownMenuSubMenu label="Share" menuDataTestId="share-menu">
         <DropdownMenuItem label="Copy link" onClick={() => select("Copy link")} />
       </DropdownMenuSubMenu>
       <DropdownMenuDivider />

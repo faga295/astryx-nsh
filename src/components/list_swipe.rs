@@ -218,13 +218,29 @@ fn static_builtin<'a>(
 pub fn create_swipe(options: CreateSwipeOptions) -> Swipe {
     Swipe(options)
 }
+// NSH emits a non-generic signature for module functions. Publish the literal-ID
+// overload before it while decoding through the same Rust options as other callers.
+pub struct SwipeArguments(CreateSwipeOptions);
+
+impl nsh_core::element::Arg for SwipeArguments {
+    fn ts_type(types: &mut TsTypes) -> String {
+        <ItemSwipeBehavior as JsValue>::ts_type(types);
+        <ItemSwipeActionVariant as JsValue>::ts_type(types);
+        types.declare("CreateSwipeOptions", |_| include_str!("swipe.d.ts").into())
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        <CreateSwipeOptions as JsValue>::from_js(value).map(Self)
+    }
+}
+
 #[module]
 pub struct SwipeFunctions;
 #[module(flat)]
 impl SwipeFunctions {
     /// Create reusable swipe actions for ListItem.swipe.
-    pub fn create_swipe(options: CreateSwipeOptions) -> Swipe {
-        create_swipe(options)
+    pub fn create_swipe(options: SwipeArguments) -> Swipe {
+        create_swipe(options.0)
     }
 }
 

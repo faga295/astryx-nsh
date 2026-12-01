@@ -4,6 +4,7 @@ import { publicDir } from "astro:config/server";
 const relatedProps = new Map([
   ["DropdownMenu", ["DropdownMenuItem", "DropdownMenuSubMenu"]],
   ["List", ["ListItem"]],
+  ["Stack", ["HStack", "VStack", "StackItem"]],
 ]);
 
 export function readSample(name: string) {

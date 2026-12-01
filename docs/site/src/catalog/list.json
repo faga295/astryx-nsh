@@ -13,7 +13,8 @@
         "The older interactive, disabled, selected and onPress names remain compatible. Explicit isDisabled and isSelected values take precedence over their aliases, including false. Native disabled controls are removed from Tab order by NSH.",
         "String labels and descriptions use automatic single-line truncation with the full-text hint. Rich nodes control their own wrapping and retain their event handlers and state.",
         "Use createSwipe({leading, trailing}) with itemKey to reveal actions. onActivate receives {id, itemKey}; reveal is the default, while commit activates a single action after a confirming drag. Leading and trailing follow the reading direction. Link and disabled rows do not activate swipe actions. An explicit swipe definition takes precedence over the deprecated swipeActions/swipeBehavior props.",
-        "DOM link target/rel and interactiveRef delegation require bridges NSH does not expose. Full animatedLayout and reorderable contracts also need retained copies of arbitrary child subtrees for exit and drag presentation."
+        "DOM link target/rel and interactiveRef delegation require bridges NSH does not expose. Full animatedLayout and reorderable contracts also need retained copies of arbitrary child subtrees for exit and drag presentation.",
+        "createSwipe accepts readonly action arrays. Literal IDs are preserved in onActivate and in the returned Swipe type."
       ]
     },
     "zh": {
@@ -24,7 +25,8 @@
         "旧 interactive、disabled、selected 和 onPress 仍可使用。isDisabled 和 isSelected 的显式值优先于旧别名，false 也会覆盖。NSH 会从 Tab 顺序中排除原生禁用控件。",
         "字符串标签和描述自动单行截断，并提供完整文本提示。富节点自行控制换行，保留其事件处理和状态。",
         "通过 createSwipe({leading, trailing}) 和 itemKey 定义滑动操作。onActivate 接收 {id, itemKey}；默认 reveal 展开操作，commit 在达到确认距离后触发单个操作。leading 和 trailing 遵循阅读方向。链接行和禁用行不启用滑动操作。显式 swipe 优先于旧 swipeActions/swipeBehavior。",
-        "DOM 链接 target/rel 和 interactiveRef 委托需要 NSH 尚未提供的桥接。完整 animatedLayout 和 reorderable 约定还需要保留任意子树副本，用于退出和拖动显示。"
+        "DOM 链接 target/rel 和 interactiveRef 委托需要 NSH 尚未提供的桥接。完整 animatedLayout 和 reorderable 约定还需要保留任意子树副本，用于退出和拖动显示。",
+        "createSwipe 接受只读动作数组，onActivate 的 id 与返回的 Swipe 类型会保留动作 ID 的字面量。"
       ]
     }
   }

@@ -165,65 +165,113 @@ fn stack_tag<T: Interactive>(element: T, tag: StackTag) -> T {
     }
 }
 
-/// Layout and content shared by both Stack entry points.
-#[derive(Debug, Clone, Copy, PartialEq, Props)]
-pub struct StackProps {
-    /// Layout direction. Defaults to vertical.
-    #[prop(default)]
-    pub direction: Prop<StackDirection>,
+// All three entry points expose the same reactive sizing, spacing and content props.
+macro_rules! stack_props {
+    ($($(#[$attr:meta])* pub $field:ident: $ty:ident $(<$inner:ident>)?,)*) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Props)]
+        pub struct StackProps {
+            /// Layout direction. Defaults to vertical.
+            #[prop(default)]
+            pub direction: Prop<StackDirection>,
+            /// Horizontal alignment. Overrides the corresponding axis alias.
+            pub h_align: Prop<Option<StackAlignment>>,
+            /// Vertical alignment. Overrides the corresponding axis alias.
+            pub v_align: Prop<Option<StackAlignment>>,
+            /// Align children on the cross axis (default stretch).
+            pub align: Prop<Option<StackCrossAlignment>>,
+            /// Align children on the main axis (default start).
+            pub justify: Prop<Option<StackMainAlignment>>,
+            $($(#[$attr])* pub $field: Prop<$ty $(<$inner>)?>,)*
+        }
+
+        directed_stack!(HStack, HStackProps, Horizontal, h_align, v_align, "Arrange children horizontally.";
+            $($(#[$attr])* pub $field: $ty $(<$inner>)?,)*);
+        directed_stack!(VStack, VStackProps, Vertical, v_align, h_align, "Arrange children vertically.";
+            $($(#[$attr])* pub $field: $ty $(<$inner>)?,)*);
+    };
+}
+
+macro_rules! directed_stack {
+    ($name:ident, $props:ident, $direction:ident, $main:ident, $cross:ident, $doc:literal;
+        $($(#[$attr:meta])* pub $field:ident: $ty:ident $(<$inner:ident>)?,)*) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Props)]
+        pub struct $props {
+            /// Main-axis alignment. Takes precedence over justify.
+            pub $main: Prop<Option<StackMainAlignment>>,
+            /// Cross-axis alignment. Takes precedence over align.
+            pub $cross: Prop<Option<StackCrossAlignment>>,
+            /// Align children on the main axis (default start).
+            pub justify: Prop<Option<StackMainAlignment>>,
+            /// Align children on the cross axis (default stretch).
+            pub align: Prop<Option<StackCrossAlignment>>,
+            $($(#[$attr])* pub $field: Prop<$ty $(<$inner>)?>,)*
+        }
+
+        #[doc = $doc]
+        #[component]
+        pub fn $name(props: $props, cx: Scope<NoEvent>) -> impl IntoElement {
+            render_stack(StackProps {
+                direction: Prop::new(StackDirection::$direction),
+                justify: Prop::bind(move || props.$main.get().or_else(|| props.justify.get())),
+                align: Prop::bind(move || props.$cross.get().or_else(|| props.align.get())),
+                h_align: Prop::default(),
+                v_align: Prop::default(),
+                $($field: props.$field,)*
+            }, cx)
+        }
+    };
+}
+
+stack_props! {
     /// Space between children and lines. One spacing step is four points.
     #[prop(default)]
-    pub gap: Prop<SpacingStep>,
-    /// Cross-axis alignment: start, center, end or stretch (default).
-    pub align: Prop<Option<StackCrossAlignment>>,
-    /// Main-axis alignment: start (default), center, end, between, around or evenly.
-    pub justify: Prop<Option<StackMainAlignment>>,
-    /// Inline-axis alignment. Overrides align or justify on that axis.
-    pub h_align: Prop<Option<StackAlignment>>,
-    /// Block-axis alignment. Overrides align or justify on that axis.
-    pub v_align: Prop<Option<StackAlignment>>,
+    pub gap: SpacingStep,
     /// Line wrapping. Defaults to nowrap.
     #[prop(default)]
-    pub wrap: Prop<StackWrap>,
+    pub wrap: StackWrap,
     /// Inner spacing on all sides, in spacing steps.
-    pub padding: Prop<Option<SpacingStep>>,
+    pub padding: Option<SpacingStep>,
     /// Inner spacing on the inline axis, overriding padding.
-    pub padding_inline: Prop<Option<SpacingStep>>,
+    pub padding_inline: Option<SpacingStep>,
     /// Inner spacing on the block axis, overriding padding.
-    pub padding_block: Prop<Option<SpacingStep>>,
+    pub padding_block: Option<SpacingStep>,
     /// Inner spacing at the leading edge, overriding paddingInline.
-    pub padding_inline_start: Prop<Option<SpacingStep>>,
+    pub padding_inline_start: Option<SpacingStep>,
     /// Inner spacing at the trailing edge, overriding paddingInline.
-    pub padding_inline_end: Prop<Option<SpacingStep>>,
+    pub padding_inline_end: Option<SpacingStep>,
     /// Inner spacing at the top edge, overriding paddingBlock.
-    pub padding_block_start: Prop<Option<SpacingStep>>,
+    pub padding_block_start: Option<SpacingStep>,
     /// Inner spacing at the bottom edge, overriding paddingBlock.
-    pub padding_block_end: Prop<Option<SpacingStep>>,
+    pub padding_block_end: Option<SpacingStep>,
     /// Container width in points or as a percentage of the parent.
-    pub width: Prop<Option<DefiniteLength>>,
+    pub width: Option<DefiniteLength>,
     /// Container height in points or as a percentage of the parent.
-    pub height: Prop<Option<DefiniteLength>>,
+    pub height: Option<DefiniteLength>,
     /// Upper bound on the container width.
-    pub max_width: Prop<Option<DefiniteLength>>,
+    pub max_width: Option<DefiniteLength>,
     /// Lower bound on the container height.
-    pub min_height: Prop<Option<DefiniteLength>>,
+    pub min_height: Option<DefiniteLength>,
     /// Scroll overflowing content along the stack direction. Off by default. Changes update the viewport.
     #[prop(default)]
-    pub is_scrollable: Prop<bool>,
+    pub is_scrollable: bool,
     /// Native accessible name. Scrollable views default to Content.
-    pub accessibility_label: Prop<Option<SharedString>>,
+    pub accessibility_label: Option<SharedString>,
     /// HTML root tag on the web. Defaults to div.
     #[prop(default, rename = "as")]
-    pub tag: Prop<StackTag>,
+    pub tag: StackTag,
     /// Content arranged in source order.
     #[prop(default)]
-    pub children: Prop<NodeContent>,
+    pub children: NodeContent,
 }
 
 /// Arrange children in a row or column while keeping their focus order and semantics.
 #[component]
 pub fn Stack(props: StackProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    provide_context(props.clone());
+    render_stack(props, cx)
+}
+
+fn render_stack(props: StackProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    provide_context(props);
     stack_projection().child(dynamic(move || {
         props.children.get().render(cx.__host(), "children")
     }))
@@ -523,23 +571,20 @@ fn StackItemProjection(projection: StackProjectionProps) -> impl IntoElement {
         }))
 }
 
-impl StackElement {
-    /// Append native content without replacing earlier children.
-    pub fn child(mut self, content: impl IntoElement) -> Self {
-        let previous = self.__element().__props_mut().children;
-        let content = NodeContent::element(content);
-        self.children(move || NodeContent::List(vec![previous.get(), content.clone()]))
-    }
+macro_rules! stack_children {
+    ($($element:ty),*) => {$(
+        impl $element {
+            /// Append native content without replacing earlier children.
+            pub fn child(mut self, content: impl IntoElement) -> Self {
+                let previous = self.__element().__props_mut().children;
+                let content = NodeContent::element(content);
+                self.children(move || NodeContent::List(vec![previous.get(), content.clone()]))
+            }
+        }
+    )*};
 }
 
-impl StackItemElement {
-    /// Append native content without replacing earlier children.
-    pub fn child(mut self, content: impl IntoElement) -> Self {
-        let previous = self.__element().__props_mut().children;
-        let content = NodeContent::element(content);
-        self.children(move || NodeContent::List(vec![previous.get(), content.clone()]))
-    }
-}
+stack_children!(StackElement, HStackElement, VStackElement, StackItemElement);
 
 fn item_layout(style: StyleRefinement, props: &StackItemProps) -> StyleRefinement {
     let style = style.min_w(px(0.)).min_h(px(0.));

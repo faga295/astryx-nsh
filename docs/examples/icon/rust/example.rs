@@ -1,4 +1,4 @@
-use astryx_nsh::{IconSize, icon};
+use astryx_nsh::{IconColor, IconSize, icon};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
@@ -8,5 +8,10 @@ pub fn scene() -> impl IntoElement {
         .gap(px(12.))
         .child(icon("chevronDown").size(IconSize::Sm))
         .child(icon("calendar").label("Schedule"))
-        .child(icon("success").size(IconSize::Lg).label("Saved"))
+        .child(
+            icon("success")
+                .color(IconColor::Success)
+                .size(IconSize::Lg)
+                .label("Saved"),
+        )
 }
