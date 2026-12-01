@@ -1213,38 +1213,8 @@ impl DropdownMenuTriggerAction {
         // Exported class methods and Web functions run outside the UI graph.
         // Their only synchronous work is queueing a snapshot and waking this
         // owner-bound task; retained JS functions become inert on cleanup.
-        let dispatch = Rc::new(TriggerDispatch::default());
-        let disposed = dispatch.clone();
-        cleanup(move || {
-            disposed.closed.set(true);
-            disposed.pending.borrow_mut().clear();
-            disposed.waker.borrow_mut().take();
-        });
-        let receiver = dispatch.clone();
-        spawn(async move {
-            loop {
-                let event = std::future::poll_fn(|cx| {
-                    if let Some(event) = receiver.pending.borrow_mut().pop_front() {
-                        std::task::Poll::Ready(event)
-                    } else {
-                        receiver.waker.replace(Some(cx.waker().clone()));
-                        std::task::Poll::Pending
-                    }
-                })
-                .await;
-                f(event);
-            }
-        });
-        Self(Rc::new(move |event| {
-            if dispatch.closed.get() {
-                return;
-            }
-            dispatch.pending.borrow_mut().push_back(event);
-            let waker = dispatch.waker.borrow_mut().take();
-            if let Some(waker) = waker {
-                waker.wake();
-            }
-        }))
+        let command = super::callback::UiCommand::new(f);
+        Self(Rc::new(move |event| command.send(event)))
     }
     /// Toggle the menu without a forwarded native event.
     pub fn call(&self) {
@@ -1257,13 +1227,6 @@ impl DropdownMenuTriggerAction {
         }
     }
 }
-#[derive(Default)]
-struct TriggerDispatch {
-    pending: std::cell::RefCell<std::collections::VecDeque<Option<DropdownMenuTriggerEvent>>>,
-    waker: std::cell::RefCell<Option<std::task::Waker>>,
-    closed: std::cell::Cell<bool>,
-}
-
 impl fmt::Debug for DropdownMenuTriggerAction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("DropdownMenuTriggerAction")
@@ -1681,7 +1644,10 @@ pub enum DropdownMenuRadioGroupEvent {
     Change(SharedString),
 }
 #[derive(Clone, Copy)]
+pub(super) struct NotifyOnReselect;
+#[derive(Clone, Copy)]
 struct RadioContext {
+    notify_on_reselect: bool,
     value: Prop<Option<SharedString>>,
     close: Prop<bool>,
     cx: Scope<DropdownMenuRadioGroupEvent>,
@@ -1693,6 +1659,7 @@ pub fn DropdownMenuRadioGroup(
     cx: Scope<DropdownMenuRadioGroupEvent>,
 ) -> impl IntoElement {
     provide_context(RadioContext {
+        notify_on_reselect: use_context::<NotifyOnReselect>().is_some(),
         value: props.value,
         close: props.has_close_on_select,
         cx,
@@ -1737,7 +1704,7 @@ pub fn DropdownMenuRadioItem(
         let close = group.is_none_or(|group| group.close.get_untracked());
         if let Some(group) = group {
             let value = props.value.get_untracked();
-            if group.value.get_untracked().as_ref() != Some(&value) {
+            if group.notify_on_reselect || group.value.get_untracked().as_ref() != Some(&value) {
                 group.cx.emit(DropdownMenuRadioGroupEvent::Change(value));
             }
         }

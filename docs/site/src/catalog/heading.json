@@ -1,0 +1,24 @@
+{
+  "id": "Heading",
+  "slug": "heading/",
+  "rustExample": "examples/heading/rust/example.rs",
+  "tsxExample": "examples/heading/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Use level 1 through 6 to identify a heading in the document outline.",
+      "keyboard": "Screen readers can navigate by heading level. Headings do not add a tab stop.",
+      "notes": [
+        "Use type to choose a display scale and accessibilityLevel to override the announced level. The text engine controls word breaks.",
+        "NSH provides the heading role and level and a native element ref. The host controls word breaking and treats balanced wrapping as normal wrapping. Custom display roles use the semantic level’s scale until styled."
+      ]
+    },
+    "zh": {
+      "description": "用 1 至 6 级标题构建文档大纲。",
+      "keyboard": "读屏软件可按标题级别导航。标题不占用 Tab 焦点。",
+      "notes": [
+        "type 控制显示样式，accessibilityLevel 可覆盖朗读的级别。单词断行由文字引擎处理。",
+        "NSH 提供标题角色、层级和原生元素引用。词内断行由宿主控制，balance 使用普通换行。自定义显示类型沿用当前级别的默认字号。"
+      ]
+    }
+  }
+}

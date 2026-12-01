@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Spinner",
+  "id": "dev.astryx.nsh.spinner",
+  "rust": "../../settings",
+  "root": "SpinnerExample"
+}

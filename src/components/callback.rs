@@ -65,6 +65,15 @@ impl<A: 'static, R: 'static> CallbackProp<A, R> {
 }
 
 impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> CallbackProp<A, R> {
+    /// Module calls have an active JS frame. Component effects post to the engine.
+    pub(crate) fn call_in_frame(&self, immediate: bool, args: A) -> Reply<R> {
+        if immediate && let Callable::Script(callback, _) = &*self.0 {
+            let result = callback.call(args);
+            return Box::pin(async move { result });
+        }
+        self.call(args)
+    }
+
     /// Invoke the current callback, waiting for any returned JavaScript promise.
     pub fn call(&self, args: A) -> Reply<R> {
         match &*self.0 {
@@ -137,6 +146,7 @@ impl CallbackDispatch {
 enum Synchronous<A, R> {
     Native(Box<dyn Fn(A) -> R>),
     Script {
+        callback: Callback<A, R>,
         dispatch: Callback<()>,
         queue: SyncQueue<A, R>,
         original: Rc<dyn CallbackHandle>,
@@ -174,6 +184,13 @@ impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> SyncCallbackProp<A, R>
     /// Run the handler and decode its immediate return value, without awaiting it.
     pub fn call(&self, args: A) -> Reply<R> {
         self.call_with_after(args, None)
+    }
+    /// Dispatch while already inside the script caller's synchronous frame.
+    pub(crate) fn call_script_now(&self, args: A) -> Option<Result<R, String>> {
+        match &*self.0 {
+            Synchronous::Script { callback, .. } => Some(callback.call(args)),
+            Synchronous::Native(_) => None,
+        }
     }
     pub(crate) fn call_with_after(&self, args: A, after: AfterCallback) -> Reply<R> {
         match &*self.0 {
@@ -220,13 +237,14 @@ impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> JsValue for SyncCallba
         let callback = <Callback<A, R> as Arg>::from_js(value)?;
         let queue: SyncQueue<A, R> = Rc::default();
         let pending = queue.clone();
+        let queued_callback = callback.clone();
         let invoke: Box<dyn Fn()> = Box::new(move || {
             let item = pending.borrow_mut().pop_front();
             if let Some((args, result, after, cancelled)) = item {
                 if cancelled.get() {
                     return;
                 }
-                let called = callback.call(args);
+                let called = queued_callback.call(args);
                 // Run while still in the native call frame: a Promise
                 // microtask must not change the already-made decision.
                 if let Some(after) = after {
@@ -249,6 +267,7 @@ impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> JsValue for SyncCallba
         let bound = JsOwned::new(value.host(), value.host().new_function(invoke)?);
         let dispatch = <Callback<()> as Arg>::from_js(bound.get())?;
         Ok(Self(Rc::new(Synchronous::Script {
+            callback,
             dispatch,
             queue,
             original,
@@ -264,5 +283,64 @@ impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> JsValue for SyncCallba
                 "Rust callback cannot be exported as a JavaScript function".into(),
             )),
         }
+    }
+}
+
+/// Routes a call from a JavaScript class method back to the component owner.
+/// Disposing the owner cancels both queued work and future calls.
+pub(crate) struct UiCommand<T>(Rc<dyn Fn(T)>);
+impl<T> Clone for UiCommand<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+impl<T> PartialEq for UiCommand<T> {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl<T> fmt::Debug for UiCommand<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("UiCommand")
+    }
+}
+impl<T: 'static> UiCommand<T> {
+    pub(crate) fn new(run: impl Fn(T) + 'static) -> Self {
+        use std::task::{Poll, Waker};
+        let queue = Rc::new(RefCell::new(Some((VecDeque::<T>::new(), None::<Waker>))));
+        let pending = queue.clone();
+        nsh_core::element::cleanup(move || {
+            pending.borrow_mut().take();
+        });
+        let receiver = queue.clone();
+        nsh_core::element::spawn(async move {
+            while let Some(value) = std::future::poll_fn(|cx| {
+                let mut state = receiver.borrow_mut();
+                let Some((items, waker)) = state.as_mut() else {
+                    return Poll::Ready(None);
+                };
+                if let Some(value) = items.pop_front() {
+                    return Poll::Ready(Some(value));
+                }
+                *waker = Some(cx.waker().clone());
+                Poll::Pending
+            })
+            .await
+            {
+                run(value);
+            }
+        });
+        Self(Rc::new(move |value| {
+            let wake = queue.borrow_mut().as_mut().and_then(|(items, waker)| {
+                items.push_back(value);
+                waker.take()
+            });
+            if let Some(waker) = wake {
+                waker.wake();
+            }
+        }))
+    }
+    pub(crate) fn send(&self, value: T) {
+        (self.0)(value);
     }
 }

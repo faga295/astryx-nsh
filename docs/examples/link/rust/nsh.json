@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Link",
+  "id": "dev.astryx.nsh.link",
+  "rust": "../../settings",
+  "root": "LinkExample"
+}

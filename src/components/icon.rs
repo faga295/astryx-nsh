@@ -112,9 +112,8 @@ impl IconColor {
 pub struct IconProps {
     /// Neutral icon name, for example `chevronDown`, `info` or `close`.
     pub icon: Prop<SharedString>,
-    /// Defaults to medium (20 points).
-    #[prop(default)]
-    pub size: Prop<IconSize>,
+    /// Defaults to the icon slot size or medium (20 points) outside a button.
+    pub size: Prop<Option<IconSize>>,
     /// Defaults to the surrounding text color.
     #[prop(default)]
     pub color: Prop<IconColor>,
@@ -122,14 +121,25 @@ pub struct IconProps {
     pub label: Prop<Option<SharedString>>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct IconSlotSize(pub Memo<IconSize>);
+
 /// A named Neutral icon painted with the inherited text color.
 #[component]
 pub fn Icon(props: IconProps) -> impl IntoElement {
+    let slot_size = use_context::<IconSlotSize>();
+    let size = move || {
+        props
+            .size
+            .get()
+            .or_else(|| slot_size.map(|slot| slot.0.get()))
+            .unwrap_or_default()
+    };
     let label = move || props.label.get().unwrap_or_default();
     dynamic(move || {
         named_svg(&props.icon.get()).map(|svg| {
             view()
-                .size(move || props.size.get().points())
+                .size(move || size().points())
                 .flex_shrink_0()
                 .style_with(move |style| match props.color.get().resolve() {
                     Some(color) => style.text_color(color),

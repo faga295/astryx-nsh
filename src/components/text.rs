@@ -1,3 +1,4 @@
+use super::heading::HeadingProps;
 use super::node_content::NodeContent;
 use crate::theme;
 use nsh_base::tooltip;
@@ -9,6 +10,51 @@ use nsh_core::{
     platform::Os,
     prelude::*,
 };
+
+/// A built-in text color or a color supplied by the active theme.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ThemedTextColor {
+    Builtin(TextColor),
+    Custom(SharedString),
+}
+
+impl From<TextColor> for ThemedTextColor {
+    fn from(color: TextColor) -> Self {
+        Self::Builtin(color)
+    }
+}
+
+impl JsValue for ThemedTextColor {
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("TextColorMap", |_| "export interface TextColorMap { primary: true; secondary: true; disabled: true; placeholder: true; accent: true; inherit: true; }".into());
+        "keyof TextColorMap".into()
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        match TextColor::from_js(value) {
+            Ok(color) => Ok(Self::Builtin(color)),
+            Err(_) => SharedString::from_js(value).map(Self::Custom),
+        }
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self {
+            Self::Builtin(color) => color.to_js(host),
+            Self::Custom(color) => color.to_js(host),
+        }
+    }
+}
+
+impl ThemedTextColor {
+    pub(super) fn resolve(self) -> Option<AdaptiveColor> {
+        match self {
+            Self::Builtin(color) => color.resolve(),
+            Self::Custom(name) => Some(
+                nsh_core::element::tokens()
+                    .color(&format!("color-text-{name}"))
+                    .unwrap_or_else(crate::theme::foreground),
+            ),
+        }
+    }
+}
 
 /// A semantic role in the Astryx Neutral type scale.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PropEnum)]
@@ -29,7 +75,7 @@ pub enum TextType {
 }
 
 impl TextType {
-    fn typography(self) -> Option<(f32, f32, FontWeight)> {
+    pub(super) fn typography(self) -> Option<(f32, f32, FontWeight)> {
         let (size, line_height, weight) = match self {
             Self::Body | Self::Code => (14.0, 20.0, TextWeight::Normal),
             Self::Large => (17.0, 24.0, TextWeight::Semibold),
@@ -108,7 +154,7 @@ pub enum TextColor {
 }
 
 impl TextColor {
-    fn resolve(self) -> Option<AdaptiveColor> {
+    pub(super) fn resolve(self) -> Option<AdaptiveColor> {
         Some(match self {
             Self::Primary => theme::foreground(),
             Self::Secondary | Self::Placeholder => theme::secondary_foreground(),
@@ -161,6 +207,8 @@ pub enum TextDisplay {
 pub enum TextWrap {
     Wrap,
     Nowrap,
+    /// NSH resolves its text-balance utility to normal wrapping.
+    Balance,
     Pretty,
 }
 
@@ -292,7 +340,15 @@ struct TextParagraph;
 
 /// Themed text with native rich spans and paragraph wrapping.
 #[component]
-pub fn Text(mut props: TextProps, cx: Scope<NoEvent>) -> impl IntoElement {
+pub fn Text(props: TextProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    render_paragraph(props, cx, None)
+}
+
+pub(super) fn render_paragraph(
+    mut props: TextProps,
+    cx: Scope<NoEvent>,
+    heading: Option<HeadingProps>,
+) -> AnyElement {
     let lines = move || effective_lines(props.max_lines.get(), props.has_capsize.get());
     let nested = use_context::<TextParagraph>().is_some();
     provide_context(TextParagraph);
@@ -306,11 +362,19 @@ pub fn Text(mut props: TextProps, cx: Scope<NoEvent>) -> impl IntoElement {
         }
         value.into()
     });
-    let plain = !nested && scalar.get().is_some();
-    let clamped_plain = move || plain && lines() > 0;
-    let tooltip_enabled = move || {
-        clamped_plain() && props.has_truncate_tooltip.get() != TextTruncateTooltip::Disabled
-    };
+    let paragraph = !nested && (heading.is_some() || scalar.get().is_some());
+    let clamped = move || paragraph && lines() > 0;
+    let tooltip_enabled =
+        move || clamped() && props.has_truncate_tooltip.get() != TextTruncateTooltip::Disabled;
+    let visible_run = element_ref();
+    let rich_text = signal(SharedString::default());
+    let full_text = Prop::bind(move || {
+        if heading.is_some() && scalar.get().is_none() {
+            rich_text.get()
+        } else {
+            props.content.get()
+        }
+    });
     let visible_height = signal(0.0_f32);
     let full_height = signal(0.0_f32);
     let truncated = move || full_height.get() > visible_height.get() + 0.5;
@@ -318,6 +382,7 @@ pub fn Text(mut props: TextProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let geometry = signal_with(None, SignalEquals::Never);
 
     let text = nsh_core::element::text(props.content)
+        .element_ref(&visible_run)
         .child(dynamic(move || {
             scalar
                 .get()
@@ -326,7 +391,14 @@ pub fn Text(mut props: TextProps, cx: Scope<NoEvent>) -> impl IntoElement {
         }))
         .number_of_lines(lines)
         .on_layout(move |bounds: &Bounds<Points>| visible_height.set(bounds.size.height.0))
-        .on_text_layout(move |layout| geometry.set(Some(layout.clone())));
+        .on_text_layout(move |layout| {
+            geometry.set(Some(layout.clone()));
+            if heading.is_some() && clamped() && scalar.get().is_none() {
+                spawn(async move {
+                    rich_text.set(visible_run.text_content().await.into());
+                });
+            }
+        });
 
     effect(move || {
         let capsize = props.has_capsize.get();
@@ -349,16 +421,16 @@ pub fn Text(mut props: TextProps, cx: Scope<NoEvent>) -> impl IntoElement {
         trim.set(edges.unwrap_or_default());
     });
 
-    if plain || (!nested && matches!(props.text_as.get(), TextAs::P | TextAs::Div)) {
+    if paragraph || (!nested && matches!(props.text_as.get(), TextAs::P | TextAs::Div)) {
         let web = os() == Os::Web;
         // Web needs a separate accessible copy because its host paints visible runs only.
         let root = view()
-            .optional_label(move || (!web && clamped_plain()).then(|| props.content.get()))
-            .child(text.accessibility_elements_hidden(move || web && clamped_plain()))
+            .optional_label(move || (!web && clamped()).then(|| full_text.get()))
+            .child(text.accessibility_elements_hidden(move || web && clamped()))
             // CoreText and the headless engine can report the source range
             // of the whole last line even when some glyphs were ellipsized.
             .child(when(tooltip_enabled, move || {
-                nsh_core::element::text(props.content)
+                nsh_core::element::text(full_text)
                     .absolute()
                     .top(px(0.0))
                     .left(px(0.0))
@@ -375,9 +447,9 @@ pub fn Text(mut props: TextProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     .on_layout(move |bounds: &Bounds<Points>| full_height.set(bounds.size.height.0))
             }))
             .child(when(
-                move || web && clamped_plain(),
+                move || web && clamped(),
                 move || {
-                    nsh_core::element::text(props.content)
+                    nsh_core::element::text(full_text)
                         .absolute()
                         .top(px(0.0))
                         .left(px(0.0))
@@ -389,13 +461,13 @@ pub fn Text(mut props: TextProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .pointer_events(PointerEvents::None)
                 },
             ));
-        text_root(root, props, plain, truncated, trim).into_element()
+        text_root(root, props, full_text, truncated, trim, heading).into_element()
     } else {
-        text_root(text, props, plain, truncated, trim).into_element()
+        text_root(text, props, full_text, truncated, trim, heading).into_element()
     }
 }
 
-fn scalar_text(content: &NodeContent) -> Option<String> {
+pub(super) fn scalar_text(content: &NodeContent) -> Option<String> {
     match content {
         NodeContent::Text(value) => Some(value.to_string()),
         NodeContent::Number(value) => Some(value.to_string()),
@@ -421,9 +493,10 @@ impl TextElement {
 fn text_root<E: Interactive + Accessible>(
     root: E,
     props: TextProps,
-    plain: bool,
+    full_text: Prop<SharedString>,
     truncated: impl Fn() -> bool + Copy + 'static,
     trim: Signal<(f32, f32)>,
+    heading: Option<HeadingProps>,
 ) -> E {
     let rtl = layout_rtl();
     let lines = move || effective_lines(props.max_lines.get(), props.has_capsize.get());
@@ -432,15 +505,26 @@ fn text_root<E: Interactive + Accessible>(
     } else {
         root
     };
-    style_text(root, props.clone())
+    let root = if let Some(id) = heading.and_then(|h| h.id.get()) {
+        root.native_id(&id)
+    } else {
+        root
+    };
+    let level = move || {
+        heading.map_or_else(
+            || props.text_as.get().heading_level(),
+            HeadingProps::outline_level,
+        )
+    };
+    style_text(root, props.clone(), heading)
         .role(move || {
-            if props.text_as.get().heading_level() > 0 {
+            if level() > 0 {
                 AccessibilityRole::Header
             } else {
                 AccessibilityRole::None
             }
         })
-        .accessibility_level(move || props.text_as.get().heading_level())
+        .accessibility_level(level)
         .style_with(move |style| {
             let style = if lines() > 0
                 || props.has_capsize.get()
@@ -460,8 +544,7 @@ fn text_root<E: Interactive + Accessible>(
         .tooltip(
             tooltip()
                 .disabled(move || {
-                    !plain
-                        || lines() == 0
+                    lines() == 0
                         || !truncated()
                         || props.has_truncate_tooltip.get() == TextTruncateTooltip::Disabled
                 })
@@ -472,7 +555,7 @@ fn text_root<E: Interactive + Accessible>(
                 .text_size(px(12.0))
                 .px(px(8.0))
                 .py(px(4.0))
-                .child(nsh_core::element::text(props.content)),
+                .child(nsh_core::element::text(full_text)),
         )
 }
 
@@ -480,7 +563,7 @@ fn effective_lines(lines: u32, has_capsize: bool) -> u32 {
     if has_capsize && lines > 1 { 0 } else { lines }
 }
 
-fn style_text<E: Element>(root: E, props: TextProps) -> E {
+fn style_text<E: Element>(root: E, props: TextProps, heading: Option<HeadingProps>) -> E {
     root.min_w(px(0.0))
         .inline_style(move || {
             let align = match props.justify.get() {
@@ -495,7 +578,10 @@ fn style_text<E: Element>(root: E, props: TextProps) -> E {
         })
         .style_with(move |mut style| {
             let text_type = props.text_type.get();
-            if let Some((size, leading, weight)) = text_type.typography() {
+            if let Some((size, leading, weight)) = heading
+                .map(HeadingProps::typography)
+                .or_else(|| text_type.typography())
+            {
                 style = style
                     .text_size(px(size))
                     .line_height(LineHeight::Multiple(leading))
@@ -510,16 +596,19 @@ fn style_text<E: Element>(root: E, props: TextProps) -> E {
             if let Some(weight) = props.weight.get() {
                 style = style.font_weight(weight.font_weight());
             }
-            if let Some(color) = props
-                .color
-                .get()
-                .unwrap_or_else(|| text_type.color())
-                .resolve()
-            {
+            let color = match heading.and_then(|h| h.color.get()) {
+                Some(color) => color.resolve(),
+                None => props
+                    .color
+                    .get()
+                    .unwrap_or_else(|| text_type.color())
+                    .resolve(),
+            };
+            if let Some(color) = color {
                 style = style.text_color(color);
             }
             match props.text_wrap.get() {
-                Some(TextWrap::Wrap) => style.whitespace_normal(),
+                Some(TextWrap::Wrap | TextWrap::Balance) => style.whitespace_normal(),
                 Some(TextWrap::Nowrap) => style.whitespace_nowrap(),
                 Some(TextWrap::Pretty) => style.text_pretty(),
                 None => style,

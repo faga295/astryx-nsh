@@ -1,0 +1,6 @@
+{
+  "name": "Astryx CodeBlock",
+  "id": "dev.astryx.nsh.codeblock",
+  "rust": "../../settings",
+  "root": "CodeBlockExample"
+}

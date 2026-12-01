@@ -2,6 +2,7 @@
 mod components;
 pub mod theme;
 
+pub use components::app_shell::*;
 pub use components::banner::{
     Banner, BannerCollapsible, BannerContainer, BannerElement, BannerEvent, BannerProps,
     BannerStatus, CollapsibleConfig,
@@ -11,6 +12,13 @@ pub use components::button::{
     ButtonProps, ButtonSize, ButtonVariant,
 };
 pub use components::callback::{CallbackProp, SyncCallbackProp};
+pub use components::chat::{ChatDensity, ChatRequiredHandler};
+pub use components::chat_composer::*;
+pub use components::chat_composer_input::*;
+pub use components::chat_input_ref::{ChatEditorControl, ChatInputHandleRef};
+pub use components::chat_layout::*;
+pub use components::chat_message::*;
+pub use components::chat_tokens::*;
 pub use components::chat_tool_calls::{
     ChatToolCallContent, ChatToolCallData, ChatToolCallItem, ChatToolCallStatus, ChatToolCalls,
     ChatToolCallsElement, ChatToolCallsEvent, ChatToolCallsProps,
@@ -20,6 +28,13 @@ pub use components::checkbox::{
     CheckboxInputElement, CheckboxInputProps, CheckboxProps, CheckboxSize,
 };
 pub use components::checkbox_types::*;
+pub use components::code::{Code, CodeColor, CodeDirection, CodeElement, CodeProps, CodeSize};
+pub use components::code_block::languages as code_languages;
+pub use components::code_block::tokenizer::*;
+pub use components::code_block::{
+    CodeBlock, CodeBlockContainer, CodeBlockElement, CodeBlockEvent, CodeBlockLength,
+    CodeBlockProps, CodeBlockSize, HighlightMode, SyntaxThemeDefinition,
+};
 pub use components::content_renderer::ContentRenderer;
 pub use components::dialog::{
     Dialog, DialogElement, DialogEvent, DialogHeader, DialogHeaderEdgeCompensation,
@@ -44,7 +59,19 @@ pub use components::dropdown_menu::{
 pub use components::empty_state::{
     EmptyState, EmptyStateElement, EmptyStateHeadingLevel, EmptyStateProps,
 };
+pub use components::field::{AutoCapitalize, *};
+pub use components::heading::{
+    Heading, HeadingColor, HeadingElement, HeadingLevel, HeadingProps, HeadingType,
+};
 pub use components::icon::{Icon, IconColor, IconElement, IconProps, IconSize};
+pub use components::icon_button::{IconButton, IconButtonElement, IconButtonProps};
+pub use components::link::{
+    Link, LinkClick, LinkComponentType, LinkDownload, LinkElement, LinkProps, LinkProvider,
+    LinkProviderElement, LinkProviderProps, LinkReferrerPolicy, LinkRenderProps, LinkTextType,
+    link_provider, use_link_component,
+};
+pub use components::link_destination::LinkDestination;
+pub use components::linkify::{LinkifyPattern, UseLinkifyOptions, use_linkify};
 pub use components::list::{
     List, ListDensity, ListEdge, ListEdgeCompensation, ListElement, ListItem, ListItemAlign,
     ListItemElement, ListItemEvent, ListItemProps, ListProps, ListStyle,
@@ -63,6 +90,7 @@ pub use components::markdown_plugins::{
     MarkdownPlugins, MarkdownTokenizerInput, MarkdownTransformContext,
 };
 pub use components::markdown_renderers::*;
+pub use components::navigation_context::*;
 pub use components::node_content::NodeContent;
 pub use components::popover::{
     LayerPlacement, Popover, PopoverChildren, PopoverElement, PopoverEvent, PopoverPresentation,
@@ -76,20 +104,52 @@ pub use components::scrollable_area::{
     ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaProps,
     ScrollableAreaRole,
 };
+pub use components::selector::*;
+pub use components::spinner::{
+    Spinner, SpinnerElement, SpinnerProps, SpinnerShade, SpinnerSize, spinner,
+};
 pub use components::stack::{
     HStack, HStackElement, HStackProps, SpacingStep, Stack, StackAlignment, StackCrossAlignment,
     StackDirection, StackElement, StackItem, StackItemElement, StackItemProps, StackItemSize,
     StackMainAlignment, StackProps, StackTag, StackWrap, VStack, VStackElement, VStackProps,
     h_stack, stack, stack_item, v_stack,
 };
+pub use components::tab_list::*;
+pub use components::tab_panel::*;
 pub use components::text::{
     Text, TextAs, TextColor, TextDisplay, TextElement, TextJustify, TextProps, TextSize,
-    TextTruncateTooltip, TextType, TextWeight, TextWrap,
+    TextTruncateTooltip, TextType, TextWeight, TextWrap, ThemedTextColor,
+};
+pub use components::text_entry::*;
+pub use components::tree_list::*;
+pub use components::visually_hidden::{
+    IgnoredHiddenStyle, ReservedHiddenStyle, VisuallyHidden, VisuallyHiddenElement,
+    VisuallyHiddenProps, VisuallyHiddenTag,
 };
 /// The Rust name used before the item type adopted the upstream name.
 pub type ChatToolCall = ChatToolCallItem;
 
 use nsh_core::{element::IntoProp, prelude::*};
+
+/// Build a labeled Field using the native Field implementation.
+pub fn field<M>(label: impl IntoProp<SharedString, M>) -> FieldElement {
+    components::field::field().label(label)
+}
+
+/// Build a labeled TextInput using the native TextInput implementation.
+pub fn text_input<M>(label: impl IntoProp<SharedString, M>) -> TextInputElement {
+    components::text_entry::text_input().label(label)
+}
+
+/// Build a labeled TextArea using the native TextArea implementation.
+pub fn text_area<M>(label: impl IntoProp<SharedString, M>) -> TextAreaElement {
+    components::text_entry::text_area().label(label)
+}
+
+/// Build a labeled Selector using the native Selector implementation.
+pub fn selector<M>(label: impl IntoProp<SharedString, M>) -> SelectorElement {
+    components::selector::selector().label(label)
+}
 
 /// A persistent notice with a required title and status.
 pub fn banner<M>(title: impl IntoProp<SharedString, M>, status: BannerStatus) -> BannerElement {
@@ -98,6 +158,26 @@ pub fn banner<M>(title: impl IntoProp<SharedString, M>, status: BannerStatus) ->
             title.into_prop(),
         )))
         .status(status)
+}
+
+/// A heading at the requested outline level.
+pub fn heading<M>(
+    level: impl Into<HeadingLevel>,
+    children: impl IntoProp<NodeContent, M>,
+) -> HeadingElement {
+    components::heading::heading()
+        .level(level.into())
+        .children(children)
+}
+
+/// Content for assistive technology outside normal layout.
+pub fn visually_hidden<M>(children: impl IntoProp<NodeContent, M>) -> VisuallyHiddenElement {
+    components::visually_hidden::visually_hidden().children(children)
+}
+
+/// Inline source code with rich or plain children.
+pub fn code<M>(children: impl IntoProp<NodeContent, M>) -> CodeElement {
+    components::code::code().children(children)
 }
 
 /// A labeled button, secondary and medium by default.
@@ -113,6 +193,11 @@ pub fn checkbox<M>(label: impl IntoProp<SharedString, M>) -> CheckboxElement {
 /// A controlled checkbox using the upstream value and callback contract.
 pub fn checkbox_input<M>(label: impl IntoProp<SharedString, M>) -> CheckboxInputElement {
     components::checkbox::checkbox_input().label(label)
+}
+
+/// A read-only code block with an exact-source copy action.
+pub fn code_block<M>(code: impl IntoProp<SharedString, M>) -> CodeBlockElement {
+    components::code_block::code_block().code(code)
 }
 
 /// A modal dialog. Set open and handle dismiss in the owner.
@@ -133,6 +218,21 @@ pub fn empty_state<M>(title: impl IntoProp<SharedString, M>) -> EmptyStateElemen
 /// A Lucide icon selected by its Astryx Neutral name.
 pub fn icon<M>(name: impl IntoProp<SharedString, M>) -> IconElement {
     components::icon::icon().icon(name)
+}
+
+/// Square button with a required accessible name and decorative content.
+pub fn icon_button<M, I>(
+    label: impl IntoProp<SharedString, M>,
+    icon: impl IntoProp<NodeContent, I>,
+) -> IconButtonElement {
+    components::icon_button::icon_button()
+        .label(label)
+        .icon(icon)
+}
+
+/// Inline navigation or button-like action with visible content.
+pub fn link<M>(children: impl IntoProp<NodeContent, M>) -> LinkElement {
+    components::link::link().children(children)
 }
 
 /// A vertical collection of ListItems.
@@ -169,18 +269,40 @@ pub fn text<M>(content: impl IntoProp<SharedString, M>) -> TextElement {
 #[native_module("astryx-nsh")]
 fn native(registry: &mut Registry) {
     register_checkbox_types(registry);
+    components::text_entry::register_entry_types(registry);
     components::button::register_button_types(registry);
     components::dropdown_menu::register_menu_types(registry);
     registry
+        .module::<components::code_block::tokenizer::TokenizerFunctions>()
+        .class::<components::code_block::tokenizer::AbortProbeBridge>()
+        .class::<components::markdown_plugins::LanguageBridge>()
         .module::<components::list_swipe::SwipeFunctions>()
         .class::<components::node_content::NativeContentBridge>()
         .class::<components::content_renderer::NativeRendererBridge>()
         .class::<components::markdown_plugins::MarkdownDiagnostics>()
+        .register::<Heading>()
+        .register::<VisuallyHidden>()
+        .register::<Code>()
         .register::<Banner>()
         .register::<Button>()
+        .class::<ChatEditorControl>()
+        .register::<ChatComposer>()
+        .register::<ChatComposerInput>()
+        .register::<ChatComposerDrawer>()
+        .register::<ChatSendButton>()
+        .register::<ChatComposerTokenElement>()
+        .register::<ChatTokenizedText>()
+        .register::<ChatLayout>()
+        .register::<ChatLayoutScrollButton>()
+        .register::<ChatMessageList>()
+        .register::<ChatMessage>()
+        .register::<ChatMessageBubble>()
+        .register::<ChatMessageMetadata>()
+        .register::<ChatSystemMessage>()
         .register::<ChatToolCalls>()
         .register::<Checkbox>()
         .register::<CheckboxInput>()
+        .register::<CodeBlock>()
         .register::<Dialog>()
         .register::<DialogHeader>()
         .register::<DropdownMenu>()
@@ -192,7 +314,19 @@ fn native(registry: &mut Registry) {
         .register::<DropdownMenuRadioGroup>()
         .register::<DropdownMenuRadioItem>()
         .register::<EmptyState>()
+        .register::<Field>()
+        .register::<FieldLabel>()
+        .register::<TextInput>()
+        .register::<TextArea>()
+        .register::<Selector>()
+        .register::<SelectorOption>()
         .register::<Icon>()
+        .register::<IconButton>()
+        .class::<components::link::NativeLinkClick>()
+        .register::<Link>()
+        .register::<LinkProvider>()
+        .register::<components::link::NativeRouterLink>()
+        .register::<Spinner>()
         .register::<List>()
         .register::<ListItem>()
         .register::<Markdown>()
@@ -203,5 +337,15 @@ fn native(registry: &mut Registry) {
         .register::<HStack>()
         .register::<VStack>()
         .register::<StackItem>()
+        .class::<AppShellMobileContextValue>()
+        .class::<TabListState>()
+        .register::<AppShellMobileContext>()
+        .register::<TabListContext>()
+        .register::<TabPanel>()
+        .register::<TreeList>()
+        .register::<AppShell>()
+        .register::<TabList>()
+        .register::<Tab>()
+        .register::<TabMenu>()
         .register::<Text>();
 }

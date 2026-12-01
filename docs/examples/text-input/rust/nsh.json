@@ -1,0 +1,6 @@
+{
+  "name": "Astryx TextInput",
+  "id": "dev.astryx.nsh.textinput",
+  "rust": "../../settings",
+  "root": "TextInputExample"
+}

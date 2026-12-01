@@ -1,0 +1,31 @@
+{
+  "id": "AppShell",
+  "slug": "app-shell/",
+  "rustExample": "examples/app-shell/rust/example.rs",
+  "rustSample": "app-shell.rs",
+  "tsxExample": "examples/app-shell/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Place a banner above the top navigation, a side navigation beside the page, and page content in the main region. Fill height scrolls the main region. Auto height follows the page. contentPadding uses the Astryx spacing scale and defaults to zero.",
+      "keyboard": "Tab reaches the skip link before navigation. Activate it to move focus to the main region. The narrow layout opens its navigation in a sheet that closes with Escape or the close button.",
+      "notes": [
+        "Choose wash, surface, section or elevated. Section separates navigation with dividers. Elevated rounds the content corner when both navigation slots are present.",
+        "The mobileNav object accepts hasToggle, isOpen, onOpenChange, content, breakpoint and defaultIsMobile. Supply isOpen and update it in onOpenChange for controlled navigation. Pass false to disable the drawer or pass a node to supply your own. The sm, md, lg, xl and 2xl boundaries are 640, 768, 1024, 1280 and 1536 points. Equality keeps the wide layout. none disables automatic mobile layout.",
+        "NSH b729299 reads live window dimensions and safe-area insets in element/ambient.rs. There is no server hydration pass or Astryx Theme width-breakpoint map. The defaultIsMobile hint applies only until a window width is available. Web uses the main element, while the native role set in nsh-core/src/props.rs has no main landmark.",
+        "For a custom toggle, call use_app_shell_mobile() in Rust or render AppShellMobileContext with a function child in TSX. It receives isMobile, isMobileNavOpen, mobileNavId, isMobileNavEnabled, hasAutoToggle and the open, close and toggle methods. The consumer bridges NSH’s separate JS and native context graphs.",
+        "NSH b729299 exposes ref, testID, class and style through ComponentHostProps. Extend AppShellVariantMap to accept a theme-specific variant. The standard sheet owns focus and dismissal. When only topNav is present, the shell moves its node into the open sheet and back into the header on close. NSH projects each JSX node into one native parent (nsh-js renderer)."
+      ]
+    },
+    "zh": {
+      "description": "将公告放在顶栏上方，侧栏与主内容并排。fill 高度让主内容独立滚动，auto 高度随页面增长。contentPadding 使用 Astryx 间距刻度，默认为零。",
+      "keyboard": "Tab 先到达跳至正文链接，激活后焦点进入主内容。窄屏中的导航抽屉可用 Escape 或关闭按钮收起。",
+      "notes": [
+        "可选 wash、surface、section、elevated。section 用分隔线区分区域，elevated 在顶栏和侧栏同时出现时为内容区添加圆角。",
+        "mobileNav 配置支持 hasToggle、isOpen、onOpenChange、content、breakpoint 和 defaultIsMobile。传入 isOpen 并在 onOpenChange 中更新即可受控。传 false 关闭抽屉，传节点可自行提供导航。sm、md、lg、xl、2xl 的阈值分别为 640、768、1024、1280、1536 点，等于阈值时保持宽屏布局。none 关闭自动切换。",
+        "NSH b729299 从 element/ambient.rs 读取实时窗口尺寸和安全区，不经历服务端水合，也没有 Astryx Theme 的断点表。defaultIsMobile 仅在窗口宽度未知时生效。Web 使用 main 元素，原生角色表 nsh-core/src/props.rs 尚无 main 地标。",
+        "自定义开关在 Rust 中调用 use_app_shell_mobile()，在 TSX 中给 AppShellMobileContext 传入渲染函数。可读取 isMobile、isMobileNavOpen、mobileNavId、isMobileNavEnabled、hasAutoToggle，并调用打开、关闭、切换方法。该组件连接 NSH 独立维护的 JS 和原生上下文。",
+        "NSH b729299 的 ComponentHostProps 提供 ref、testID、class 和 style。扩展 AppShellVariantMap 可传入主题自定义样式名。标准抽屉负责焦点与关闭行为，仅提供 topNav 时，打开抽屉会将节点移入其中，关闭后放回顶栏。NSH 的 JSX 渲染器（nsh-js renderer）为一个节点绑定一个原生父节点。"
+      ]
+    }
+  }
+}

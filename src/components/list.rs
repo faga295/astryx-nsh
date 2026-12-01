@@ -156,6 +156,16 @@ pub(crate) struct ListContainerPadding {
     end: Memo<Points>,
 }
 
+impl ListContainerPadding {
+    pub(crate) fn inline(self, start: bool) -> Points {
+        if start {
+            self.start.get()
+        } else {
+            self.end.get()
+        }
+    }
+}
+
 pub(crate) fn provide_list_padding(
     start: impl Fn() -> Points + 'static,
     end: impl Fn() -> Points + 'static,

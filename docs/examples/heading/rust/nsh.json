@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Heading",
+  "id": "dev.astryx.nsh.heading",
+  "rust": "../../settings",
+  "root": "HeadingExample"
+}

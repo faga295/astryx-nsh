@@ -1,0 +1,24 @@
+{
+  "id": "Code",
+  "slug": "code/",
+  "rustExample": "examples/code/rust/example.rs",
+  "tsxExample": "examples/code/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Use Code for an inline command, identifier, or file name.",
+      "keyboard": "Readers encounter the code in reading order. It adds no tab stop.",
+      "notes": [
+        "The default font is 14-point monospace. Set size to inherit to use the surrounding size. The color choices are primary, secondary and inherit.",
+        "The ref targets the NSH element. NSH renders code with a native text run. Its web semantic-tag API has no code tag."
+      ]
+    },
+    "zh": {
+      "description": "用 Code 显示行内命令、标识符或文件名。",
+      "keyboard": "代码按内容顺序朗读，不占用 Tab 焦点。",
+      "notes": [
+        "默认使用 14 点等宽字体。size=\"inherit\" 跟随周围字号。color 支持 primary、secondary 和 inherit。",
+        "ref 指向 NSH 元素。行内代码由原生文字节点绘制，NSH 的 Web 语义标签接口未提供 code 标签。"
+      ]
+    }
+  }
+}

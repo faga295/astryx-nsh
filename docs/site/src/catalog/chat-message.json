@@ -1,0 +1,25 @@
+{
+  "id": "ChatMessage",
+  "slug": "chat-message/",
+  "rustExample": "examples/chat-message/rust/example.rs",
+  "rustSample": "chat-message.rs",
+  "tsxExample": "examples/chat-message/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Group a sender’s name, avatar, bubbles and delivery metadata in reading order. User messages align to the end, assistant messages to the start and system messages to the center.",
+      "keyboard": "Message content is static. In the example, Tab to Mark as read and press Space or Enter to update delivery status.",
+      "notes": [
+        "ChatMessage inherits list density unless overridden. The system sender suppresses avatar, name and metadata. ChatMessageBubble supports filled and ghost surfaces, grouped corners, explicit width, name and metadata.",
+        "ChatMessageMetadata displays timestamp, footer and a localized sending, sent, delivered, read or error status. Empty metadata adds no row. The web message uses article semantics and the native accessible name identifies the sender."
+      ]
+    },
+    "zh": {
+      "description": "按阅读顺序排列发送者名称、头像、气泡及送达信息。用户消息靠末端，助手消息靠起始端，系统消息居中。",
+      "keyboard": "消息正文为静态内容。在示例中，用 Tab 移到 Mark as read，按空格或回车切换已读状态。",
+      "notes": [
+        "ChatMessage 可覆盖从列表继承的密度。系统消息省略头像、名称和元数据。ChatMessageBubble 支持填充和透明样式、分组圆角、宽度、名称和元数据。",
+        "ChatMessageMetadata 展示时间、页脚和本地化的发送中、已发送、已送达、已读或失败状态。空元数据不占行。网页消息使用 article 语义，原生无障碍名称标识发送者。"
+      ]
+    }
+  }
+}
