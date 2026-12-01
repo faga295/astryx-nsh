@@ -4,7 +4,7 @@
     {
       "name": "astryx-nsh",
       "version": "0.1.0",
-      "path": "..",
+      "path": "../..",
       "module": "astryx-nsh"
     }
   ]

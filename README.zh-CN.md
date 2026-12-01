@@ -1,4 +1,4 @@
-<img src="assets/icon.svg" width="64" height="64" alt="Astryx NSH">
+<img src="docs/assets/icon.svg" width="64" height="64" alt="Astryx NSH">
 
 # Astryx NSH
 
@@ -39,13 +39,13 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
 astryx-nsh = { path = "/path/to/astryx-nsh" }
 ```
 
-完整用法见[组件示例](examples)。每个组件都有可直接运行的 TSX 应用，Rust 示例放在同一个组件目录，并有自己的 NSH 启动入口。
+完整用法见[组件示例](docs/examples)。每个组件都有可直接运行的 TSX 应用，Rust 示例放在同一个组件目录，并有自己的 NSH 启动入口。
 
 在仓库根目录运行一次 `./scripts/setup`，然后启动 Resize Handle 的 TSX 或 Rust 示例。NSH 默认选择当前系统的原生宿主。给 TSX 示例指定 `--target web` 可以在浏览器中运行。
 
 ```sh
-./scripts/nsh run examples/resize-handle
-./scripts/nsh run examples/resize-handle/rust
+./scripts/nsh run docs/examples/resize-handle
+./scripts/nsh run docs/examples/resize-handle/rust
 ```
 
 ## Roadmap
@@ -61,17 +61,24 @@ astryx-nsh = { path = "/path/to/astryx-nsh" }
 ```sh
 cargo check --locked --workspace --all-targets
 cargo test --locked -p astryx-nsh
-./scripts/nsh check examples
-./scripts/nsh check tests
-./scripts/nsh test tests/checkbox-bridge.test.ts
-./scripts/test-native tests/native/resize-handle/App.test.ts --target macos
-./scripts/test-native tests/native/resize-handle/rust/example.test.ts --target macos
+./scripts/nsh check docs/examples
+./scripts/nsh check tests/e2e
+./scripts/nsh test tests/e2e/checkbox-bridge.test.ts
+./scripts/test-native tests/e2e/native/resize-handle/App.test.ts --target macos
+./scripts/test-native tests/e2e/native/resize-handle/rust/example.test.ts --target macos
 ./scripts/test-native --target macos
 ```
 
-[examples/](examples) 存放可直接运行的示例。Cargo 运行 [src/](src) 内的单元测试和 [tests/](tests) 中的 Rust 测试，后者通过 NSH 的无窗口驱动验证组件交互。[tests/native/](tests/native) 下的原生测试会打开对应示例的真实窗口。浏览器测试用 Python Playwright 在 Chromium 中验证正在运行的文档站。
+| 目录 | 内容 |
+| --- | --- |
+| [src/](src) | Rust NSH 组件、主题和单元测试 |
+| [docs/](docs) | [Astro 文档站](docs/site)、[Playground 的 WASM 运行时](docs/runtime)和[可运行的 Rust、TSX 示例](docs/examples) |
+| [tests/](tests) | Cargo 集成测试，覆盖 Rust API 和无窗口组件交互 |
+| [tests/e2e/](tests/e2e) | TSX 桥接测试、[原生窗口测试](tests/e2e/native)和 [Chromium 浏览器测试](tests/e2e/browser) |
 
-新增组件时，把 TSX 入口放在 `App.tsx`，Rust 的 `scene()` 放在 `rust/example.rs`。以 `resize-handle` 目录为例，Rust 应用的 `nsh.json` 指定生成的入口 `ResizeHandleExample`。在[组件文档条目](web/site/src/catalog)里填入这两个文件的路径。
+安装 Python Playwright 和 Chromium，在 4173 端口启动构建好的文档站后，可以运行 `python3 tests/e2e/browser/playground.py` 验证 Playground。
+
+新增组件时，把 TSX 入口放在 `App.tsx`，Rust 的 `scene()` 放在 `rust/example.rs`。以 `resize-handle` 目录为例，Rust 应用的 `nsh.json` 指定生成的入口 `ResizeHandleExample`。在[组件文档条目](docs/site/src/catalog)里填入这两个文件相对于 `docs/` 的路径。
 
 ## 致谢
 

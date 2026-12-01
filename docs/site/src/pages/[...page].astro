@@ -70,7 +70,7 @@ const navigation = [
             <>
               <h2>{heading}</h2>
               {entries.map((entry) => (
-                <a href={pagePath(locale, entry.slug) || "./"} data-page={entry.id} data-slug={entry.slug}
+                <a href={pagePath(locale, entry.slug) || "./"}
                   aria-current={entry.id === page.id ? "page" : undefined}>
                   {entry.kind === "component" ? entry.id : t[entry.id]}
                 </a>
@@ -91,7 +91,6 @@ const navigation = [
 </html>
 
 <script>
-  import { redirectLegacyLink } from "../lib/legacy-links";
   import { initPlayground } from "../lib/playground";
-  if (!redirectLegacyLink()) void initPlayground();
+  void initPlayground();
 </script>

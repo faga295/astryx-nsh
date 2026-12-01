@@ -9,7 +9,7 @@ Read the [setup guide](https://example.com/setup) before running `nsh check`.
 - Review the *test results*.
 
 ```sh
-nsh check examples
+nsh check docs/examples
 ```"#;
 
 pub fn scene() -> impl IntoElement {

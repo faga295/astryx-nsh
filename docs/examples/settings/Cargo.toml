@@ -5,5 +5,5 @@ edition = "2024"
 publish = false
 
 [dependencies]
-astryx-nsh = { path = "../.." }
-nsh-core = { path = "../../.local/nsh/crates/nsh-core" }
+astryx-nsh = { path = "../../.." }
+nsh-core = { path = "../../../.local/nsh/crates/nsh-core" }

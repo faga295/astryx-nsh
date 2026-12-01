@@ -45,7 +45,7 @@ function reserve(owners: Map<string, string>, value: string, field: string, file
 
 export function loadCatalog(siteRoot: URL): ComponentDoc[] {
   const directory = new URL("src/catalog/", siteRoot);
-  const repoRoot = new URL("../../", siteRoot);
+  const docsRoot = new URL("../", siteRoot);
   const ids = new Map(Object.keys(supportSamples).map((id) => [id.toLowerCase(), "the " + id + " support sample"]));
   const routes = new Map<string, string>(Object.values(guides).map(({ id, slug }) => [slug, "the " + id + " guide"]));
   routes.set("en/", "the English locale");
@@ -68,7 +68,7 @@ export function loadCatalog(siteRoot: URL): ComponentDoc[] {
     reserve(rustSamples, rustSample, "published Rust example filename", label);
 
     for (const path of [entry.rustExample, entry.tsxExample]) {
-      if (!statSync(new URL(path, repoRoot), { throwIfNoEntry: false })?.isFile()) {
+      if (!statSync(new URL(path, docsRoot), { throwIfNoEntry: false })?.isFile()) {
         throw new Error(label + ": example does not exist: " + path);
       }
     }

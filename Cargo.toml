@@ -6,9 +6,13 @@ publish = false
 description = "Astryx Neutral controls for Native Shell"
 
 [workspace]
-members = ["web/runtime", "examples/settings"]
+members = ["docs/runtime", "docs/examples/settings"]
 exclude = [".local/nsh"]
 resolver = "3"
+
+[[example]]
+name = "declarations"
+path = "docs/site/declarations.rs"
 
 [dependencies]
 markdown = { version = "1", features = ["serde"] }
