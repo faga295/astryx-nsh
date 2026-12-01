@@ -1,4 +1,6 @@
+mod fade;
 mod preparation;
+mod streaming;
 
 use super::markdown_plugins::{
     MarkdownCodeLanguages, MarkdownInlinePlugins, MarkdownPlugins, PreparedMarkdown,
@@ -147,7 +149,7 @@ pub struct MarkdownProps {
     pub code_languages: Prop<MarkdownCodeLanguages>,
     /// Enable GFM bare URLs and email addresses. Explicit links work by default.
     pub autolink: Prop<Option<MarkdownAutolink>>,
-    /// Use the streaming grammar while more source is arriving.
+    /// Reveal arriving text progressively and parse unfinished Markdown. Reduced motion shows it immediately.
     #[prop(default)]
     pub is_streaming: Prop<bool>,
     /// Spacing between document blocks.
@@ -184,16 +186,35 @@ struct MarkdownExtensions(Signal<Option<PreparedMarkdown>>);
 /// Selectable Markdown prose and code with optional application renderers.
 #[component]
 pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElement {
+    let source = computed(move || props.children.get().unwrap_or_else(|| props.source.get()));
+    let displayed = streaming::displayed_text(source, props.is_streaming);
     let prepared = signal(None::<PreparedMarkdown>);
     let generation = signal(0_u64);
+    let clock = fade::FadeClock::new();
+    let history = std::rc::Rc::new(std::cell::RefCell::new(fade::FadeHistory::default()));
     provide_context(MarkdownExtensions(prepared));
     let document =
         computed(move || prepared.with(|value| value.as_ref().map(|value| value.document.clone())));
     effect(move || {
         let next = generation.get_untracked().wrapping_add(1);
         generation.set(next);
-        preparation::prepare_document(props, move |result, error| {
+        let source = displayed.get();
+        let animate = props.is_streaming.get() && !reduce_motion();
+        let offset = props.heading_level_start.get().0 - 1;
+        let components = props.components.get().unwrap_or_default();
+        let history = history.clone();
+        preparation::prepare_document(props, source.clone(), move |mut result, error| {
             if generation.get_untracked() == next {
+                history
+                    .borrow_mut()
+                    .prepare(source, clock, animate, |cursor| {
+                        preparation::finish_document(
+                            &mut result.document,
+                            offset,
+                            &components,
+                            cursor,
+                        );
+                    });
                 prepared.set(Some(result));
                 if let Some(error) = error {
                     cx.emit(MarkdownEvent::PluginError(error));
@@ -315,6 +336,9 @@ fn prose_style(style: StyleRefinement, props: MarkdownProps) -> StyleRefinement 
 }
 
 fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEvent>) -> AnyElement {
+    if let Some(span) = fade::render(node) {
+        return span;
+    }
     if let Some(context) = use_context::<MarkdownExtensions>() {
         if let Some(rendered) = context.0.with(|prepared| {
             prepared
@@ -543,17 +567,18 @@ fn render_table(table: &Table, props: MarkdownProps, cx: Scope<MarkdownEvent>) -
         )
 }
 
-fn render_link_label(inline: &Inline) -> AnyElement {
+fn render_inline(inline: &Inline, props: MarkdownProps, cx: Scope<MarkdownEvent>) -> AnyElement {
     match inline {
+        Inline::Custom(node) => return render_custom(node, props, cx),
         Inline::Strong { content } => text("")
             .font_weight(FontWeight::SEMIBOLD)
-            .children(content.iter().map(render_link_label)),
+            .children(content.iter().map(|i| render_inline(i, props, cx))),
         Inline::Emphasis { content } => text("")
             .italic()
-            .children(content.iter().map(render_link_label)),
+            .children(content.iter().map(|i| render_inline(i, props, cx))),
         Inline::Strikethrough { content } => text("")
             .line_through()
-            .children(content.iter().map(render_link_label)),
+            .children(content.iter().map(|i| render_inline(i, props, cx))),
         Inline::Code { code } => text(code.clone()).font_family("monospace"),
         Inline::Image(image) => {
             // Inline attachments need explicit dimensions for remote images.
@@ -576,25 +601,6 @@ fn render_link_label(inline: &Inline) -> AnyElement {
         _ => text(inline.plain_text()),
     }
     .into_element()
-}
-
-fn render_inline(inline: &Inline, props: MarkdownProps, cx: Scope<MarkdownEvent>) -> AnyElement {
-    match inline {
-        Inline::Custom(node) => render_custom(node, props, cx),
-        Inline::Strong { content } => text("")
-            .font_weight(FontWeight::SEMIBOLD)
-            .children(content.iter().map(|i| render_inline(i, props, cx)))
-            .into_element(),
-        Inline::Emphasis { content } => text("")
-            .italic()
-            .children(content.iter().map(|i| render_inline(i, props, cx)))
-            .into_element(),
-        Inline::Strikethrough { content } => text("")
-            .line_through()
-            .children(content.iter().map(|i| render_inline(i, props, cx)))
-            .into_element(),
-        _ => render_link_label(inline),
-    }
 }
 
 fn destination<'a>(value: &'a str, schemes: &[&str]) -> Option<&'a str> {

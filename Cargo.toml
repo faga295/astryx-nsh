@@ -18,6 +18,7 @@ path = "docs/site/declarations.rs"
 markdown = { version = "1", features = ["serde"] }
 serde_json = "1"
 unicode-normalization = "0.1"
+unicode-segmentation = "1"
 nsh-core = "=0.6.0"
 nsh-base = { version = "=0.6.0", default-features = false }
 

@@ -1,3 +1,4 @@
+use super::fade::FadeCursor;
 use super::{
     HEADING_NODE, LINK_NODE, MarkdownAutolink, MarkdownComponents, MarkdownDisplay, MarkdownProps,
     MarkdownSources, TABLE_NODE, destination,
@@ -12,13 +13,12 @@ use nsh_core::prelude::*;
 /// publish synchronously so they are available during the initial render.
 pub(super) fn prepare_document(
     props: MarkdownProps,
+    source: SharedString,
     publish: impl FnOnce(PreparedMarkdown, Option<SharedString>) + 'static,
 ) {
-    let source = props.children.get().unwrap_or_else(|| props.source.get());
     let streaming = props.is_streaming.get();
     let display = props.display.get();
     let components = props.components.get().unwrap_or_default();
-    let offset = props.heading_level_start.get().0 - 1;
     let parser = document_parser(
         streaming,
         props.autolink.get(),
@@ -30,12 +30,8 @@ pub(super) fn prepare_document(
     let plugins = props.plugins.get();
     let inline = props.inline_plugins.get();
     let languages = props.code_languages.get();
-    let finish = move |mut result: PreparedMarkdown, error| {
-        result.document = finish_document(result.document, offset, &components);
-        publish(result, error);
-    };
     if plugins.0.is_empty() && inline.0.is_empty() && languages.0.is_empty() {
-        finish(PreparedMarkdown::from(raw), None);
+        publish(PreparedMarkdown::from(raw), None);
         return;
     }
 
@@ -56,8 +52,8 @@ pub(super) fn prepare_document(
         )
         .await
         {
-            Ok(result) => finish(result, None),
-            Err(error) => finish(PreparedMarkdown::from(raw), Some(error.into())),
+            Ok(result) => publish(result, None),
+            Err(error) => publish(PreparedMarkdown::from(raw), Some(error.into())),
         }
     });
 }
@@ -127,35 +123,35 @@ fn document_parser(
     }
 }
 
-fn finish_document(
-    mut document: Document,
+pub(super) fn finish_document(
+    document: &mut Document,
     heading_offset: u8,
     components: &MarkdownComponents,
-) -> Document {
+    fade: &mut FadeCursor<'_>,
+) {
     let mut state = Extensions {
         components,
         numbers: Default::default(),
         next_key: 0,
     };
     state.blocks(&mut document.blocks);
-    prepare_blocks(&mut document.blocks, heading_offset);
+    prepare_blocks(&mut document.blocks, heading_offset, fade);
     for footnote in &mut document.footnotes {
         state.blocks(&mut footnote.children);
-        prepare_blocks(&mut footnote.children, heading_offset);
+        prepare_blocks(&mut footnote.children, heading_offset, fade);
     }
-    document
 }
 
-fn prepare_blocks(blocks: &mut [Block], heading_offset: u8) {
+fn prepare_blocks(blocks: &mut [Block], heading_offset: u8, fade: &mut FadeCursor<'_>) {
     for block in blocks {
         match block {
-            Block::Paragraph { content } => prepare_inlines(content),
+            Block::Paragraph { content } => prepare_inlines(content, fade, false),
             Block::Heading {
                 level,
                 content,
                 anchor,
             } => {
-                prepare_inlines(content);
+                prepare_inlines(content, fade, false);
                 let label: String = content.iter().map(Inline::plain_text).collect();
                 let mut heading = CustomNode::new(HEADING_NODE)
                     .with_attribute("level", (*level + heading_offset).min(6).to_string())
@@ -166,15 +162,15 @@ fn prepare_blocks(blocks: &mut [Block], heading_offset: u8) {
                 heading.content = std::mem::take(content);
                 *block = Block::Custom(heading);
             }
-            Block::Blockquote { children, .. } => prepare_blocks(children, heading_offset),
+            Block::Blockquote { children, .. } => prepare_blocks(children, heading_offset, fade),
             Block::List { items, .. } => {
                 for item in items {
-                    prepare_blocks(&mut item.children, heading_offset);
+                    prepare_blocks(&mut item.children, heading_offset, fade);
                 }
             }
             Block::Table(table) => {
                 for cell in table.head.iter_mut().chain(table.rows.iter_mut().flatten()) {
-                    prepare_inlines(&mut cell.content);
+                    prepare_inlines(&mut cell.content, fade, false);
                 }
                 let mut node = CustomNode::new(TABLE_NODE);
                 node.children.push(Block::Table(std::mem::take(table)));
@@ -186,11 +182,21 @@ fn prepare_blocks(blocks: &mut [Block], heading_offset: u8) {
     }
 }
 
-fn prepare_inlines(inlines: &mut [Inline]) {
-    for inline in inlines {
+fn prepare_inlines(inlines: &mut Vec<Inline>, fade: &mut FadeCursor<'_>, link: bool) {
+    let animate = fade.animating();
+    let mut decorated = Vec::new();
+    for inline in inlines.iter_mut() {
+        if let Inline::Text { text } = &*inline {
+            if animate {
+                fade.text(text, link, &mut decorated);
+            } else {
+                fade.advance(text);
+            }
+            continue;
+        }
         match inline {
             Inline::Link { url, content, .. } => {
-                prepare_inlines(content);
+                prepare_inlines(content, fade, true);
                 if let Some(href) = destination(url, &["http", "https", "mailto", "tel"]) {
                     let mut link = CustomNode::new(LINK_NODE).with_attribute("href", href);
                     link.text = content.iter().map(Inline::plain_text).collect();
@@ -219,9 +225,15 @@ fn prepare_inlines(inlines: &mut [Inline]) {
             }
             Inline::Strong { content }
             | Inline::Emphasis { content }
-            | Inline::Strikethrough { content } => prepare_inlines(content),
+            | Inline::Strikethrough { content } => prepare_inlines(content, fade, link),
             _ => {}
         }
+        if animate {
+            decorated.push(std::mem::replace(inline, Inline::Break));
+        }
+    }
+    if animate {
+        *inlines = decorated;
     }
 }
 
@@ -508,9 +520,15 @@ mod tests {
         components: &MarkdownComponents,
         sources: Option<&MarkdownSources>,
     ) -> Document {
-        let document =
+        let mut document =
             document_parser(streaming, autolink, display, components, sources).markdown(source);
-        finish_document(document, heading_offset, components)
+        finish_document(
+            &mut document,
+            heading_offset,
+            components,
+            &mut FadeCursor::default(),
+        );
+        document
     }
 
     #[test]
