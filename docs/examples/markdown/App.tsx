@@ -1,4 +1,4 @@
-import { mount, Scroll, signal, Text, View } from "nsh";
+import { cleanup, mount, Scroll, signal, Text, View } from "nsh";
 import { Button, Markdown } from "astryx-nsh";
 
 const source = [
@@ -16,7 +16,26 @@ const source = [
 
 function App() {
   const href = signal("");
-  const streaming = signal(false);
+  const received = signal(0);
+  const streaming = () => received() < source.length;
+  let timer: ReturnType<typeof setTimeout>;
+
+  function receive() {
+    timer = setTimeout(() => {
+      const size = 2 + Math.floor(Math.random() * 8);
+      received.set(Math.min(source.length, received() + size));
+      if (streaming()) receive();
+    }, 30 + Math.random() * 60);
+  }
+
+  function play() {
+    received.set(0);
+    receive();
+  }
+
+  play();
+  cleanup(() => clearTimeout(timer));
+
   return (
     <Scroll class="flex-1">
       <View class="min-w-0 gap-3 p-6">
@@ -25,12 +44,17 @@ function App() {
           isStreaming={streaming()}
           onLinkClick={(destination) => { href.set(destination); return false; }}
         >
-          {streaming() ? source + "\n\nReceiving **results" : source}
+          {source.slice(0, received())}
         </Markdown>
-        <Text>{href() ? `Selected link: ${href()}` : "Select a link to inspect its destination."}</Text>
+        <Text>
+          {streaming()
+            ? `Received ${received()} of ${source.length} characters`
+            : href() ? `Selected link: ${href()}` : "Select a link to inspect its destination."}
+        </Text>
         <Button
-          label={streaming() ? "Reset notes" : "Preview streaming"}
-          onClick={() => streaming.set(!streaming())}
+          label="Replay stream"
+          isDisabled={streaming()}
+          onClick={play}
         />
       </View>
     </Scroll>

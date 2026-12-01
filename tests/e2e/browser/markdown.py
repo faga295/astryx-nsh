@@ -19,6 +19,8 @@ with sync_playwright() as pw:
         timeout=30000
     )
     expect(page.locator("#article")).to_contain_text("interface MarkdownProps")
+    replay = stage.get_by_role("button", name="Replay stream")
+    expect(replay).to_be_enabled()
     source.focus()
     page.keyboard.press("Tab")
     expect(link).to_be_focused()
@@ -35,10 +37,18 @@ with sync_playwright() as pw:
     page.keyboard.press("Shift+Tab")
     expect(link).to_be_focused()
 
-    stage.get_by_role("button", name="Preview streaming").click()
-    expect(stage).to_contain_text("Receiving results")
-    stage.get_by_role("button", name="Reset notes").click()
-    expect(stage).not_to_contain_text("Receiving results")
+    replay.click()
+    expect(replay).to_be_disabled()
+    heading_is_fading = """() => Array.from(
+        document.querySelectorAll('#stage [role="heading"] span'),
+        span => getComputedStyle(span).color
+    ).some(color => color.startsWith('rgba(') && parseFloat(color.split(',').pop()) < 1)"""
+    page.wait_for_function(heading_is_fading)
+    expect(link).to_be_visible()
+    expect(copy).to_have_count(0)
+    expect(replay).to_be_enabled()
+    expect(copy).to_be_visible()
+    assert not page.evaluate(heading_is_fading)
 
     page.get_by_role("link", name="中文", exact=True).click()
     expect(page).to_have_url(urljoin(site_url, "markdown/"))

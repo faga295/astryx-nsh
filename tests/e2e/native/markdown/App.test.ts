@@ -2,7 +2,8 @@ import { expect, test } from "nsh/test";
 import { openExample } from "../open-example";
 
 test("Markdown exposes its text and lets the keyboard activate the link", async () => {
-  const app = await openExample({ platform: "macos" });
+  const app = await openExample({ platform: "macos", clock: {} });
+  await app.waitFor("Select a link to inspect its destination.");
   await app.waitFor("Workspace notes");
   expect(app.accessibility("role:header[Workspace notes]")?.level).toBe(1);
   expect(app.accessibility("role:link[setup guide]")?.name).toBe("setup guide");
@@ -12,8 +13,10 @@ test("Markdown exposes its text and lets the keyboard activate the link", async 
   await app.keyboard.press("return");
   await app.waitFor("Selected link: https://example.com/setup");
 
-  await app.press("Preview streaming");
-  await app.waitFor("Receiving results");
-  await app.press("Reset notes");
-  expect(app.texts()).not.toContain("Receiving results");
+  await app.press("Replay stream");
+  expect(app.accessibility("role:button[Replay stream]")?.disabled).toBe(true);
+  await app.waitFor("role:link[setup guide]");
+  expect(app.accessibility("role:button[Copy code]")).toBeNull();
+  await app.waitFor("Selected link: https://example.com/setup");
+  await app.waitFor("role:button[Copy code]");
 });

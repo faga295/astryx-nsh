@@ -71,3 +71,40 @@ mount(() => {
     app.press("role:link[Resolved]")?;
     app.wait_for("text:Navigation errors:2 cancelled:true")
 }
+
+#[test]
+fn streaming_reveals_a_burst_over_frames_and_flushes_on_finish_or_reduced_motion()
+-> Result<(), String> {
+    use std::time::{Duration, SystemTime};
+
+    // The family emoji crosses the first frame's ten UTF-16 unit budget.
+    const BURST: &str = "Streaming👨‍👩‍👧‍👦abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    #[component]
+    fn StreamScene() -> impl IntoElement {
+        let source = signal(BURST);
+        let streaming = signal(true);
+        view()
+            .child(markdown(move || source.get()).is_streaming(streaming))
+            .child(astryx_nsh::button("Finish").on_click(move || streaming.set(false)))
+            .child(astryx_nsh::button("Replace").on_click(move || {
+                source.set("new message to reveal");
+                streaming.set(true);
+            }))
+    }
+
+    let mut config = EngineConfig::new(windowed_root::<StreamScene>());
+    config.clock = nsh_core::time::Clock::manual(SystemTime::UNIX_EPOCH);
+    let mut app = Headless::start(config).map_err(|error| error.to_string())?;
+    app.wait_for("text:Streaming")?;
+    assert!(!app.screen().texts().contains(&BURST));
+    app.wait_for("text:Streaming👨‍👩‍👧‍👦")?;
+    app.press("Finish")?;
+    assert!(app.screen().texts().contains(&BURST));
+    app.press("Replace")?;
+    assert!(!app.screen().texts().contains(&BURST));
+    app.set_environment("reduce motion", |env| env.reduce_motion = true)?;
+    assert!(app.screen().texts().contains(&"new message to reveal"));
+    app.run_for(Duration::from_millis(100))?;
+    assert!(app.screen().texts().contains(&"new message to reveal"));
+    Ok(())
+}

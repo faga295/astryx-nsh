@@ -114,6 +114,7 @@ dependencies = [
  "nsh-testing",
  "serde_json",
  "unicode-normalization",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -129,6 +130,7 @@ name = "astryx-settings"
 version = "0.1.0"
 dependencies = [
  "astryx-nsh",
+ "fastrand",
  "nsh-core",
 ]
 
