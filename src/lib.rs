@@ -57,6 +57,14 @@ pub use components::heading::{
     Heading, HeadingColor, HeadingElement, HeadingLevel, HeadingProps, HeadingType,
 };
 pub use components::icon::{Icon, IconColor, IconElement, IconProps, IconSize};
+pub use components::icon_button::{IconButton, IconButtonElement, IconButtonProps};
+pub use components::link::{
+    Link, LinkClick, LinkComponentType, LinkDownload, LinkElement, LinkProps, LinkProvider,
+    LinkProviderElement, LinkProviderProps, LinkReferrerPolicy, LinkRenderProps, link_provider,
+    use_link_component,
+};
+pub use components::link_destination::LinkDestination;
+pub use components::linkify::{LinkifyPattern, UseLinkifyOptions, use_linkify};
 pub use components::list::{
     List, ListDensity, ListEdge, ListEdgeCompensation, ListElement, ListItem, ListItemAlign,
     ListItemElement, ListItemEvent, ListItemProps, ListProps, ListStyle,
@@ -90,6 +98,9 @@ pub use components::scrollable_area::{
     ScrollableAreaRole,
 };
 pub use components::selector::*;
+pub use components::spinner::{
+    Spinner, SpinnerElement, SpinnerProps, SpinnerShade, SpinnerSize, spinner,
+};
 pub use components::stack::{
     HStack, HStackElement, HStackProps, SpacingStep, Stack, StackAlignment, StackCrossAlignment,
     StackDirection, StackElement, StackItem, StackItemElement, StackItemProps, StackItemSize,
@@ -202,6 +213,21 @@ pub fn icon<M>(name: impl IntoProp<SharedString, M>) -> IconElement {
     components::icon::icon().icon(name)
 }
 
+/// Square button with a required accessible name and decorative content.
+pub fn icon_button<M, I>(
+    label: impl IntoProp<SharedString, M>,
+    icon: impl IntoProp<NodeContent, I>,
+) -> IconButtonElement {
+    components::icon_button::icon_button()
+        .label(label)
+        .icon(icon)
+}
+
+/// Inline navigation or button-like action with visible content.
+pub fn link<M>(children: impl IntoProp<NodeContent, M>) -> LinkElement {
+    components::link::link().children(children)
+}
+
 /// A vertical collection of ListItems.
 pub fn list() -> ListElement {
     components::list::list()
@@ -274,6 +300,12 @@ fn native(registry: &mut Registry) {
         .register::<Selector>()
         .register::<SelectorOption>()
         .register::<Icon>()
+        .register::<IconButton>()
+        .class::<components::link::NativeLinkClick>()
+        .register::<Link>()
+        .register::<LinkProvider>()
+        .register::<components::link::NativeRouterLink>()
+        .register::<Spinner>()
         .register::<List>()
         .register::<ListItem>()
         .register::<Markdown>()

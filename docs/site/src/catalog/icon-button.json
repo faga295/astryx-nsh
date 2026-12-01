@@ -1,0 +1,26 @@
+{
+  "id": "IconButton",
+  "slug": "icon-button/",
+  "rustExample": "examples/icon-button/rust/example.rs",
+  "tsxExample": "examples/icon-button/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Use an icon for the visible action and label for its accessible name. Variant, size, elevation, tooltip, href, loading and interruptibility follow Button.",
+      "keyboard": "Tab focuses enabled controls. Enter or Space invokes onClick, followed by clickAction unless the click was cancelled. A pending action keeps focus and suppresses repeat activation by default.",
+      "notes": [
+        "IconButton requires icon and label. The Button layout keeps the icon square and hides it from assistive technology. NSH exposes PressEvent data and onActionError. The system URL opener takes a destination; HTML form submission, DOM refs and anchor attributes are outside its interface.",
+        "An omitted Icon size follows the slot (16 points for sm/md and 20 for lg). Explicit loading is immediate. Pending or interruptible work delays the visual swap by 310 ms unless reduced motion is requested. A custom router receives the icon in children, the action name, href/to, target/rel, isLoading, isDisabled and onClick. Forward the click and use the supplied destination. NSH b729299 exposes ref/testID/class/style on ComponentHostProps, the native event in ops.rs, and URL opening in open_url.rs. HTML type/name/value/form have no native form owner.",
+        "With a custom router, the NSH QuickJS host forwards the original click. The b729299 browser Bindings in nsh-platform-web/src/browser/bindings.rs can create a zero-argument Rust callback and do not implement JsHost::invoke for binding an instance method. This path supplies a synthetic press to the button. A router handling browser navigation must cancel its own event when necessary."
+      ]
+    },
+    "zh": {
+      "description": "用图标表示操作，用 label 提供读屏名称。外观、尺寸、阴影、提示、链接、加载和中断行为沿用 Button。",
+      "keyboard": "Tab 聚焦可用控件，回车或空格触发 onClick。同步取消点击会跳过 clickAction；异步操作期间保留焦点，默认忽略重复激活。",
+      "notes": [
+        "icon 和 label 必填，图标仅作装饰，按钮保持方形。NSH 传入原生点击事件，通过 onActionError 报告失败。系统 URL 服务只接收地址；HTML 表单提交、DOM 引用和锚点属性属于浏览器接口。",
+        "Icon 未指定尺寸时跟随插槽，sm/md 为 16 点、lg 为 20 点。显式加载立即显示；异步或可中断操作延后 310 毫秒切换图标，减少动态效果时立即切换。自定义路由收到 children 图标、名称、href/to、target/rel、isLoading、isDisabled 和 onClick，应转发点击并使用收到的地址。NSH b729299 的 ComponentHostProps 提供 ref/testID/class/style，ops.rs 定义原生事件，open_url.rs 定义系统导航。HTML 的 type/name/value/form 缺少原生表单所有者。",
+        "自定义路由下，NSH QuickJS 宿主可转发原始点击。b729299 的 nsh-platform-web/src/browser/bindings.rs 仅支持创建零参数 Rust 回调，未实现绑定实例方法所需的 JsHost::invoke。浏览器宿主在这条路径向按钮传入合成点击；自行导航的路由需要在自己的事件上取消默认行为。"
+      ]
+    }
+  }
+}

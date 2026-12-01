@@ -112,8 +112,10 @@ dependencies = [
  "nsh-core",
  "nsh-engine",
  "nsh-testing",
+ "regex",
  "regress",
  "serde_json",
+ "tokio",
  "unicode-normalization",
  "unicode-segmentation",
 ]

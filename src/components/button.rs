@@ -155,7 +155,7 @@ impl ButtonClickEvent {
         let decision = self.clone();
         handler.call_with_after(self.clone(), Some(Box::new(move || decision.seal_action())))
     }
-    fn seal_action(&self) {
+    pub(crate) fn seal_action(&self) {
         self.0
             .with(|event| event.action_prevented.set(Some(event.prevented.get())));
     }
@@ -261,6 +261,13 @@ pub struct ButtonProps {
     pub width: Prop<Option<DefiniteLength>>,
     /// A hint shown on hover or keyboard focus.
     pub tooltip: Prop<Option<SharedString>>,
+    /// Custom router for an enabled link. Overrides the nearest LinkProvider.
+    #[prop(rename = "as")]
+    pub link_as: Prop<Option<crate::LinkComponentType>>,
+    /// Browsing-context hint forwarded to a custom router.
+    pub target: Prop<Option<SharedString>>,
+    /// Link relationship tokens forwarded to a custom router.
+    pub rel: Prop<Option<SharedString>>,
     /// A link destination. Handle local routes in `onClick`.
     pub href: Prop<Option<SharedString>>,
 }
@@ -276,9 +283,30 @@ pub enum ButtonEvent {
 /// An Astryx Neutral action or link with a caller-controlled loading state.
 #[component]
 pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
+    render_button(props, cx)
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct SpinnerOwner;
+
+pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
+    provide_context(SpinnerOwner);
     let pending = signal(0_u32);
     let dispatching = signal(0_u32);
     let loading = computed(move || props.is_loading.get() || pending.get() > 0);
+    let show_spinner = signal(false);
+    effect(move || {
+        let delayed = pending.get() > 0 || props.is_interruptible.get();
+        if loading.get() && delayed && !reduce_motion() {
+            // Scoped timers are cancelled when loading ends or the button unmounts.
+            drop(nsh_core::element::set_timeout(
+                std::time::Duration::from_millis(310),
+                move || show_spinner.set(true),
+            ));
+        } else {
+            show_spinner.set(loading.get());
+        }
+    });
     let icon_only = computed(move || props.is_icon_only.get());
     let enabled = move || {
         !props.is_disabled.get()
@@ -324,6 +352,91 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
         }
     });
 
+    let provider = use_context::<Prop<crate::LinkComponentType>>();
+    let router = computed(move || {
+        if !is_link() {
+            return None;
+        }
+        let renderer = props.link_as.get().or_else(|| provider.map(|p| p.get()));
+        match renderer {
+            Some(crate::LinkComponentType::Custom(renderer)) => Some(renderer),
+            _ => None,
+        }
+    });
+    let popover_activate = stored(popover_activate);
+    let activate =
+        move |event: ButtonClickEvent, system: bool, forwarded: Option<Result<(), String>>| {
+            if enabled() {
+                let action = props.click_action.get_untracked();
+                let guards_action = action.is_some();
+                if guards_action {
+                    dispatching.update(|count| *count += 1);
+                }
+                let handler = props.click_handler.get_untracked();
+                let href = system.then(|| destination.get_untracked()).flatten();
+                let popover_activate = popover_activate.get();
+                let handled = handler
+                    .filter(|_| forwarded.is_none())
+                    .map(|handler| event.dispatch_to(&handler));
+                if handled.is_none() && forwarded.is_none() {
+                    event.seal_action();
+                }
+                spawn(async move {
+                    let result = match handled {
+                        Some(handled) => handled.await,
+                        None => forwarded.unwrap_or(Ok(())),
+                    };
+                    if guards_action {
+                        dispatching.update(|count| *count = count.saturating_sub(1));
+                    }
+                    if let Err(error) = result {
+                        cx.emit(ButtonEvent::ActionError(error.into()));
+                        return;
+                    }
+                    if event.action_prevented() {
+                        return;
+                    }
+                    if let Some(activate) = popover_activate {
+                        activate();
+                    }
+                    if let Some(href) = href
+                        && check_url(&href).is_ok()
+                    {
+                        drop(open_url(href.to_string()));
+                    }
+                    if let Some(action) = action {
+                        pending.update(|count| *count += 1);
+                        let result = action.call(event).await;
+                        pending.update(|count| *count = count.saturating_sub(1));
+                        if let Err(error) = result {
+                            cx.emit(ButtonEvent::ActionError(error.into()));
+                        }
+                    }
+                });
+            }
+        };
+
+    let routed_sender = stored(None);
+    let button_owner = Owner::current();
+    let route_handler = move || {
+        let sender = routed_sender.get().unwrap_or_else(|| {
+            let (tx, mut rx) =
+                tokio::sync::mpsc::unbounded_channel::<super::link::RoutedButtonClick>();
+            button_owner.run(|| {
+                spawn(async move {
+                    while let Some(click) = rx.recv().await {
+                        activate(click.event, false, click.handled);
+                    }
+                })
+            });
+            routed_sender.replace(Some(tx.clone()));
+            tx
+        });
+        super::link::LinkClick::Button {
+            sender,
+            handler: props.click_handler.get(),
+        }
+    };
     let label_width = signal(None::<Points>);
     let cut_label = move || {
         !icon_only.get()
@@ -341,86 +454,96 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
     };
     let tooltip_text = move || explicit_tooltip().unwrap_or_else(|| props.label.get());
 
-    let content = view()
-        .flex_row()
-        .items_center()
-        .min_w(px(0.0))
-        .max_w(relative(1.0))
-        .gap(px(8.0))
-        .opacity(move || if loading.get() { 0.0_f32 } else { 1.0 })
-        .pointer_events(PointerEvents::None)
-        .accessibility_elements_hidden(true)
-        .child(when(
-            move || props.icon.get().is_some_and(is_renderable),
-            move || {
-                NodeContent::place(props.icon, cx.__host(), "icon", move |slot| {
-                    slot.size(move || props.size.get().icon_size())
-                        .flex_shrink_0()
+    let content = move || {
+        view()
+            .flex_row()
+            .items_center()
+            .min_w(px(0.0))
+            .max_w(relative(1.0))
+            .gap(px(8.0))
+            .opacity(move || if show_spinner.get() { 0.0_f32 } else { 1.0 })
+            .pointer_events(PointerEvents::None)
+            .accessibility_elements_hidden(true)
+            .child(when(
+                move || props.icon.get().is_some_and(is_renderable),
+                move || {
+                    provide_context(super::icon::IconSlotSize(computed(move || {
+                        match props.size.get() {
+                            ButtonSize::Sm | ButtonSize::Md => crate::IconSize::Sm,
+                            ButtonSize::Lg => crate::IconSize::Md,
+                        }
+                    })));
+                    NodeContent::place(props.icon, cx.__host(), "icon", move |slot| {
+                        slot.size(move || props.size.get().icon_size())
+                            .flex_shrink_0()
+                            .items_center()
+                            .justify_center()
+                    })
+                },
+            ))
+            .child(when(
+                move || !icon_only.get(),
+                move || {
+                    view()
+                        .flex_row()
                         .items_center()
-                        .justify_center()
-                })
-            },
-        ))
-        .child(when(
-            move || !icon_only.get(),
-            move || {
-                view()
-                    .flex_row()
-                    .items_center()
-                    .min_w(px(0.0))
-                    .flex_shrink(1.0_f32)
-                    .gap(px(8.0))
-                    .child(when(
-                        move || props.children.get().is_none(),
-                        move || {
-                            text(props.label)
-                                .min_w(px(0.0))
-                                .flex_shrink(1.0_f32)
-                                .truncate()
-                                .on_layout(move |bounds: &Bounds<Points>| {
-                                    label_width.set(Some(bounds.size.width));
-                                })
-                        },
-                    ))
-                    .child(when(
-                        move || props.children.get().is_some(),
-                        move || {
-                            view()
-                                .min_w(px(0.0))
-                                .flex_shrink(1.0_f32)
-                                .overflow_hidden()
-                                .child(dynamic(move || {
-                                    props
-                                        .children
-                                        .get()
-                                        .map(|content| content.render(cx.__host(), "children"))
-                                }))
-                        },
-                    ))
-                    .child(when(
-                        move || props.end_content.get().is_some_and(is_renderable),
-                        move || {
-                            NodeContent::place(
-                                props.end_content,
-                                cx.__host(),
-                                "endContent",
-                                |slot| slot.flex_shrink_0().items_center().justify_center(),
-                            )
-                        },
-                    ))
-            },
-        ));
+                        .min_w(px(0.0))
+                        .flex_shrink(1.0_f32)
+                        .gap(px(8.0))
+                        .child(when(
+                            move || props.children.get().is_none(),
+                            move || {
+                                text(props.label)
+                                    .min_w(px(0.0))
+                                    .flex_shrink(1.0_f32)
+                                    .truncate()
+                                    .on_layout(move |bounds: &Bounds<Points>| {
+                                        label_width.set(Some(bounds.size.width));
+                                    })
+                            },
+                        ))
+                        .child(when(
+                            move || props.children.get().is_some(),
+                            move || {
+                                view()
+                                    .min_w(px(0.0))
+                                    .flex_shrink(1.0_f32)
+                                    .overflow_hidden()
+                                    .child(dynamic(move || {
+                                        props
+                                            .children
+                                            .get()
+                                            .map(|content| content.render(cx.__host(), "children"))
+                                    }))
+                            },
+                        ))
+                        .child(when(
+                            move || props.end_content.get().is_some_and(is_renderable),
+                            move || {
+                                NodeContent::place(
+                                    props.end_content,
+                                    cx.__host(),
+                                    "endContent",
+                                    |slot| slot.flex_shrink_0().items_center().justify_center(),
+                                )
+                            },
+                        ))
+                },
+            ))
+    };
 
     view()
         .element_ref(&handle)
         .role(move || {
-            if is_link() {
+            if router.get().is_some() {
+                AccessibilityRole::None
+            } else if is_link() {
                 AccessibilityRole::Link
             } else {
                 AccessibilityRole::Button
             }
         })
-        .label(props.label)
+        .optional_label(move || router.get().is_none().then(|| props.label.get()))
         .optional_hint(move || {
             explicit_tooltip().filter(|tip| tip.trim() != props.label.get().trim())
         })
@@ -438,18 +561,28 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
                 })
         })
         .__link_href(move || {
-            if has_href.get() {
+            if has_href.get() && router.get().is_none() {
                 destination.get()
             } else {
                 None
             }
         })
-        .focusable(true)
+        .focusable(move || router.get().is_none())
         .disabled(props.is_disabled)
         .relative()
         .self_start()
         .items_center()
         .justify_center()
+        .hit_slop(move || {
+            use nsh_core::{EdgeInsets, element::idiom, platform::Idiom};
+            let extra =
+                if enabled() && icon_only.get() && matches!(idiom(), Idiom::Phone | Idiom::Pad) {
+                    (44. - props.size.get().height().0) / 2.
+                } else {
+                    0.
+                };
+            EdgeInsets::all(px(extra))
+        })
         .min_h(move || props.size.get().height())
         .rounded(px(10.0))
         .bg(fill)
@@ -462,7 +595,11 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
         .style_with(move |s| {
             let s = if icon_only.get() {
                 let side = props.size.get().height();
-                s.size(side).min_w(side).flex_shrink_0()
+                let s = s.size(side).min_w(side).flex_shrink_0();
+                match props.width.get() {
+                    Some(width) => s.w(Length::from(width)),
+                    None => s,
+                }
             } else {
                 s.w(props.width.get().map_or(Length::Auto, Length::from))
                     .min_w(px(0.0))
@@ -510,52 +647,8 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
         .on_focus(move || focused.set(true))
         .on_blur(move || focused.set(false))
         .on_press(move |press: &PressEvent| {
-            if enabled() {
-                let event = ButtonClickEvent::new(*press);
-                let action = props.click_action.get_untracked();
-                let guards_action = action.is_some();
-                if guards_action {
-                    dispatching.update(|count| *count += 1);
-                }
-                let handler = props.click_handler.get_untracked();
-                let href = destination.get_untracked();
-                let popover_activate = popover_activate.clone();
-                let handled = handler.map(|handler| event.dispatch_to(&handler));
-                if handled.is_none() {
-                    event.seal_action();
-                }
-                spawn(async move {
-                    let result = match handled {
-                        Some(handled) => handled.await,
-                        None => Ok(()),
-                    };
-                    if guards_action {
-                        dispatching.update(|count| *count = count.saturating_sub(1));
-                    }
-                    if let Err(error) = result {
-                        cx.emit(ButtonEvent::ActionError(error.into()));
-                        return;
-                    }
-                    if event.action_prevented() {
-                        return;
-                    }
-                    if let Some(activate) = popover_activate {
-                        activate();
-                    }
-                    if let Some(href) = href
-                        && check_url(&href).is_ok()
-                    {
-                        drop(open_url(href.to_string()));
-                    }
-                    if let Some(action) = action {
-                        pending.update(|count| *count += 1);
-                        let result = action.call(event).await;
-                        pending.update(|count| *count = count.saturating_sub(1));
-                        if let Err(error) = result {
-                            cx.emit(ButtonEvent::ActionError(error.into()));
-                        }
-                    }
-                });
+            if router.get_untracked().is_none() {
+                activate(ButtonClickEvent::new(*press), true, None);
             }
         })
         .tooltip(
@@ -580,8 +673,72 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
                 .py(px(4.0))
                 .child(text(tooltip_text)),
         )
-        .child(content)
-        .child(when(loading, move || spinner(foreground)))
+        .child(when(move || router.get().is_none(), content))
+        .child(dynamic(move || {
+            router.get().map(|renderer| {
+                let href = enabled().then(|| destination.get()).flatten();
+                let target = props.target.get();
+                let rel = super::link::anchor_rel(target.as_deref(), props.rel.get());
+                let content = if icon_only.get() {
+                    props.icon.get().unwrap_or_default()
+                } else {
+                    NodeContent::List(vec![
+                        props.icon.get().unwrap_or_default(),
+                        props
+                            .children
+                            .get()
+                            .unwrap_or_else(|| NodeContent::from(props.label.get())),
+                        props.end_content.get().unwrap_or_default(),
+                    ])
+                };
+                view()
+                    .opacity(move || if show_spinner.get() { 0_f32 } else { 1. })
+                    .child(renderer.render(
+                        cx.__host(),
+                        "buttonLink".into(),
+                        super::link::LinkRenderProps {
+                            to: href.clone().map(crate::LinkDestination::Path),
+                            href: href.map(crate::LinkDestination::Path),
+                            target,
+                            rel,
+                            label: Some(props.label.get()),
+                            children: content,
+                            download: None,
+                            referrer_policy: None,
+                            on_click: enabled().then(route_handler),
+                            is_loading: loading.get(),
+                            is_disabled: !enabled(),
+                            is_external_link: false,
+                            new_tab_label: None,
+                            has_underline: false,
+                            is_standalone: false,
+                            tooltip: props.tooltip.get(),
+                            text_type: crate::TextType::Body,
+                            display: crate::TextDisplay::Inline,
+                            max_lines: 0,
+                            color: Some(crate::TextColor::Inherit),
+                            size: None,
+                            weight: None,
+                        },
+                    ))
+            })
+        }))
+        .child(when(show_spinner, || {
+            view()
+                .absolute()
+                .inset_0()
+                .items_center()
+                .justify_center()
+                .pointer_events(PointerEvents::None)
+                .accessibility_elements_hidden(true)
+                .child(
+                    super::spinner::spinner()
+                        .size(super::spinner::SpinnerSize::Sm)
+                        .shade(super::spinner::SpinnerShade::Inherit)
+                        .accessibility_elements_hidden(true)
+                        .self_center(),
+                )
+        }))
 }
 
 fn is_renderable(content: NodeContent) -> bool {
@@ -632,10 +789,6 @@ impl ButtonVariant {
             Self::Secondary | Self::Ghost => theme::foreground(),
         }
     }
-}
-
-fn spinner(foreground: impl Fn() -> AdaptiveColor + Copy + 'static) -> impl IntoElement {
-    spinner_sized(px(14.), foreground)
 }
 
 pub(super) fn spinner_sized(

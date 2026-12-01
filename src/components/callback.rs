@@ -146,6 +146,7 @@ impl CallbackDispatch {
 enum Synchronous<A, R> {
     Native(Box<dyn Fn(A) -> R>),
     Script {
+        callback: Callback<A, R>,
         dispatch: Callback<()>,
         queue: SyncQueue<A, R>,
         original: Rc<dyn CallbackHandle>,
@@ -183,6 +184,13 @@ impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> SyncCallbackProp<A, R>
     /// Run the handler and decode its immediate return value, without awaiting it.
     pub fn call(&self, args: A) -> Reply<R> {
         self.call_with_after(args, None)
+    }
+    /// Dispatch while already inside the script caller's synchronous frame.
+    pub(crate) fn call_script_now(&self, args: A) -> Option<Result<R, String>> {
+        match &*self.0 {
+            Synchronous::Script { callback, .. } => Some(callback.call(args)),
+            Synchronous::Native(_) => None,
+        }
     }
     pub(crate) fn call_with_after(&self, args: A, after: AfterCallback) -> Reply<R> {
         match &*self.0 {
@@ -229,13 +237,14 @@ impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> JsValue for SyncCallba
         let callback = <Callback<A, R> as Arg>::from_js(value)?;
         let queue: SyncQueue<A, R> = Rc::default();
         let pending = queue.clone();
+        let queued_callback = callback.clone();
         let invoke: Box<dyn Fn()> = Box::new(move || {
             let item = pending.borrow_mut().pop_front();
             if let Some((args, result, after, cancelled)) = item {
                 if cancelled.get() {
                     return;
                 }
-                let called = callback.call(args);
+                let called = queued_callback.call(args);
                 // Run while still in the native call frame: a Promise
                 // microtask must not change the already-made decision.
                 if let Some(after) = after {
@@ -258,6 +267,7 @@ impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> JsValue for SyncCallba
         let bound = JsOwned::new(value.host(), value.host().new_function(invoke)?);
         let dispatch = <Callback<()> as Arg>::from_js(bound.get())?;
         Ok(Self(Rc::new(Synchronous::Script {
+            callback,
             dispatch,
             queue,
             original,

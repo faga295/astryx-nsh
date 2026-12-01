@@ -5,7 +5,10 @@
       "name": "astryx-nsh",
       "version": "0.1.0",
       "path": "../..",
-      "module": "astryx-nsh"
+      "module": "astryx-nsh",
+      "exports": {
+        "astryx-nsh/Link": "src/components/link-helpers.tsx"
+      }
     }
   ]
 }

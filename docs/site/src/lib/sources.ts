@@ -5,6 +5,7 @@ const relatedProps = new Map([
   ["DropdownMenu", ["DropdownMenuItem", "DropdownMenuSubMenu"]],
   ["Field", ["FieldLabel"]],
   ["Selector", ["SelectorOption"]],
+  ["Link", ["LinkProvider"]],
   ["List", ["ListItem"]],
   ["AppShell", ["AppShellMobileContext"]],
   ["TabList", ["Tab", "TabMenu", "TabPanel", "TabListContext"]],

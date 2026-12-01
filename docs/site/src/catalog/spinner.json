@@ -1,0 +1,26 @@
+{
+  "id": "Spinner",
+  "slug": "spinner/",
+  "rustExample": "examples/spinner/rust/example.rs",
+  "tsxExample": "examples/spinner/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show indeterminate progress. The four sizes sm, md, lg and xl occupy 14, 20, 24 and 36 points. Pick default, subtle, onMedia or inherit to match the surrounding surface.",
+      "keyboard": "The progressbar has no keyboard stop. A string label provides its visible and accessible name. For a custom label, set accessibilityLabel. With no label the accessible name is localized. Reduced motion slows each turn to three seconds.",
+      "notes": [
+        "The ring uses a 3/8 arc and native linear rotation. The default period is 730 ms. Each mount samples the engine clock to align its initial phase; the NSH animation driver schedules the start. Text changes are announced after the initial render. Set accessibilityElementsHidden on decorative instances.",
+        "NSH b729299 writes generated prop names directly into TypeScript interfaces (element/component.rs). Use accessibilityLabel and accessibilityElementsHidden for the upstream aria-label and aria-hidden inputs.",
+        "The NSH tokens astryx-spinner-diameter, astryx-spinner-stroke-width, astryx-spinner-arc-fraction, astryx-spinner-color and astryx-spinner-track-color override the default ring. NSH b729299 element/tokens.rs provides numeric and color tokens. element/animated.rs starts native drivers without a document timeline. NSH element/element_ref.rs exposes an asynchronous text snapshot. It has no DOM page-load or text-mutation observer. Use accessibilityLabel to supply a custom label’s spoken name."
+      ]
+    },
+    "zh": {
+      "description": "显示时长未知的加载状态。sm、md、lg、xl 分别占 14、20、24 和 36 点。根据背景选择 default、subtle、onMedia 或 inherit。",
+      "keyboard": "进度指示器不进入 Tab 顺序。字符串 label 同时提供可见文字和读屏名称；自定义内容可用 accessibilityLabel 命名。省略名称时使用本地化加载提示。减少动态效果时，每圈放慢到三秒。",
+      "notes": [
+        "圆弧占整圈的 3/8，原生动画默认每 730 毫秒匀速旋转一圈。挂载时按引擎时钟计算初始角度，由 NSH 动画驱动安排起点。首次渲染后播报文本变化。装饰实例可设置 accessibilityElementsHidden。",
+        "NSH b729299 在 element/component.rs 将属性名直接写入 TypeScript 接口。上游 aria-label 和 aria-hidden 在这里对应 accessibilityLabel 和 accessibilityElementsHidden。",
+        "可用 NSH 令牌 astryx-spinner-diameter、astryx-spinner-stroke-width、astryx-spinner-arc-fraction、astryx-spinner-color 和 astryx-spinner-track-color 自定义圆环。NSH b729299 的 element/tokens.rs 提供数字和颜色令牌，element/animated.rs 启动原生动画。NSH 的 element/element_ref.rs 提供异步文字快照，未提供 DOM 的页面加载和文本变更观察接口。自定义内容可用 accessibilityLabel 指定读屏名。"
+      ]
+    }
+  }
+}

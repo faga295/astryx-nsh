@@ -1,0 +1,26 @@
+{
+  "id": "Link",
+  "slug": "link/",
+  "rustExample": "examples/link/rust/example.rs",
+  "tsxExample": "examples/link/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Use href to navigate or onClick for an inline action. Set hasUnderline, isStandalone, tooltip or the Text typography props to style the label. isExternalLink adds an icon and an accessible new-tab notice.",
+      "keyboard": "Enter activates a link. Action buttons also accept Space. NSH skips disabled controls during Tab navigation. A synchronous event.preventDefault() cancels system navigation.",
+      "notes": [
+        "Absolute destinations use the NSH openUrl capability. Handle relative paths in onClick or use a LinkProvider renderer. The as prop overrides the provider; as=\"a\" selects the native anchor. The renderer receives href, to, children, typography and normalized target/rel. NSH b729299 open_url.rs and __link_href expose the URL alone; target, rel, download and referrerPolicy cannot change the system opener. Text inside an NSH paragraph lays out an interactive view as an inline attachment. Import useLinkify and useLinkComponent from astryx-nsh/Link. Rust uses use_linkify and use_link_component.",
+        "The native module owns the package root. NSH b729299 nsh-cli/src/nshm/manifest.rs reserves that specifier, so the TSX hooks ship at astryx-nsh/Link. useLinkify recognizes HTTP(S) URLs and email, accepts custom RegExp, href and label functions, and supports hasBuiltins=false. Custom matchers win equal-start overlaps. useLinkComponent resolves the router where the returned NSH component mounts.",
+        "A custom router receives the original route objects in href and to. If either destination is rejected, NSH withholds both. NSH b729299 nsh-core/src/open_url.rs rejects whitespace, control characters and schemes such as file, blob and data. A system-opened URL must be absolute. NSH nsh-core/src/props.rs excludes disabled views from the focus order."
+      ]
+    },
+    "zh": {
+      "description": "用 href 导航，或用 onClick 提供行内操作。hasUnderline、isStandalone、tooltip 和 Text 的排版属性控制标签外观。isExternalLink 添加外链图标和读屏提示。",
+      "keyboard": "回车激活链接；操作按钮还支持空格。NSH 的 Tab 顺序跳过禁用控件。同步调用 event.preventDefault() 可取消系统导航。",
+      "notes": [
+        "绝对地址使用 NSH 的 openUrl 能力。相对路径可由 onClick 或 LinkProvider 渲染器处理。as 优先于 Provider，as=\"a\" 使用原生链接。渲染器收到 href、to、children、排版属性和规范化的 target/rel。NSH b729299 的 open_url.rs 和 __link_href 仅接收地址；target、rel、download 和 referrerPolicy 无法配置系统打开方式。段落内的交互视图按行内附件排版。从 astryx-nsh/Link 导入 useLinkify 和 useLinkComponent；Rust 使用 use_linkify 和 use_link_component。",
+        "原生模块占用包的根入口。NSH b729299 的 nsh-cli/src/nshm/manifest.rs 保留此入口，TSX 辅助函数从 astryx-nsh/Link 导入。useLinkify 支持 HTTP(S)、邮箱、自定义正则、href 和 label 回调，以及 hasBuiltins=false。起点相同时自定义规则优先。useLinkComponent 在返回的 NSH 组件挂载处解析路由。",
+        "自定义路由可在 href 和 to 中收到原始路由对象。任一目的地无效时，两者都不会交给路由。NSH b729299 的 nsh-core/src/open_url.rs 拒绝空白、控制字符及 file、blob、data 等协议，系统打开的 URL 必须是绝对地址。nsh-core/src/props.rs 会将禁用视图移出焦点顺序。"
+      ]
+    }
+  }
+}
