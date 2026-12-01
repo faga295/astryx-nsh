@@ -1,12 +1,46 @@
 use crate::{
     ButtonClickEvent, ButtonClickHandler, ContentRenderer, IconSize, NodeContent, TextColor,
-    TextDisplay, TextSize, TextType, TextWeight, theme,
+    TextDisplay, TextSize, TextType, TextWeight, ThemedTextColor, theme,
 };
 use nsh_core::{
     element::{JsHost, JsIn, JsOwned, PropError, TsTypes, locale, open_url},
     open_url::check_url,
     prelude::*,
 };
+
+/// Built-in typography or a size and leading supplied by the native theme.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LinkTextType {
+    Builtin(TextType),
+    Custom(SharedString),
+}
+impl Default for LinkTextType {
+    fn default() -> Self {
+        Self::Builtin(TextType::Body)
+    }
+}
+impl JsValue for LinkTextType {
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("CustomTextTypes", |_| {
+            "export interface CustomTextTypes {}".into()
+        });
+        format!(
+            "{} | (keyof CustomTextTypes & string)",
+            TextType::ts_type(types)
+        )
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        TextType::from_js(value)
+            .map(Self::Builtin)
+            .or_else(|_| SharedString::from_js(value).map(Self::Custom))
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self {
+            Self::Builtin(value) => value.to_js(host),
+            Self::Custom(key) => key.to_js(host),
+        }
+    }
+}
 
 /// A download hint supplied to custom routers. The native URL opener takes only a URL.
 #[derive(Clone, Debug, PartialEq)]
@@ -186,10 +220,10 @@ pub struct LinkRenderProps {
     pub is_standalone: bool,
     pub tooltip: Option<SharedString>,
     #[prop(rename = "type")]
-    pub text_type: TextType,
+    pub text_type: LinkTextType,
     pub display: TextDisplay,
     pub max_lines: u32,
-    pub color: Option<TextColor>,
+    pub color: Option<ThemedTextColor>,
     pub size: Option<TextSize>,
     pub weight: Option<TextWeight>,
 }
@@ -284,13 +318,13 @@ pub struct LinkProps {
     pub is_standalone: Prop<bool>,
     /// Semantic Text typography. Defaults to body.
     #[prop(default, rename = "type")]
-    pub text_type: Prop<TextType>,
+    pub text_type: Prop<LinkTextType>,
     /// Explicit Text size.
     pub size: Prop<Option<TextSize>>,
     /// Explicit Text weight.
     pub weight: Prop<Option<TextWeight>>,
     /// Foreground color. Defaults to accent.
-    pub color: Prop<Option<TextColor>>,
+    pub color: Prop<Option<ThemedTextColor>>,
     /// Text layout. Defaults to inline.
     #[prop(default)]
     pub display: Prop<TextDisplay>,
@@ -389,7 +423,7 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                 }
             }
         });
-        let color = move || props.color.get().unwrap_or(TextColor::Accent);
+        let color = move || props.color.get().unwrap_or(TextColor::Accent.into());
         let active = move || !props.is_disabled.get() && (!anchor() || href.get().is_some());
         let tooltip_text = move || props.tooltip.get().filter(|s| !s.is_empty());
         let show_tip = signal(false);
@@ -530,7 +564,24 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                         }
                     })
                     .color(TextColor::Inherit)
-                    .text_type(props.text_type)
+                    .text_type(move || match props.text_type.get() {
+                        LinkTextType::Builtin(role) => role,
+                        LinkTextType::Custom(_) => TextType::Body,
+                    })
+                    .style_with(move |mut style| {
+                        if let LinkTextType::Custom(role) = props.text_type.get() {
+                            let tokens = nsh_core::element::tokens();
+                            if props.size.get().is_none()
+                                && let Some(size) = tokens.number(&format!("text-{role}-size"))
+                            {
+                                style = style.text_size(px(size));
+                            }
+                            if let Some(leading) = tokens.number(&format!("text-{role}-leading")) {
+                                style = style.line_height(nsh_core::LineHeight::Multiple(leading));
+                            }
+                        }
+                        style
+                    })
                     .display(props.display)
                     .size(props.size)
                     .weight(props.weight)

@@ -1,8 +1,8 @@
 use super::{
     node_content::NodeContent,
     text::{
-        TextColor, TextDisplay, TextJustify, TextProps, TextTruncateTooltip, TextType, TextWeight,
-        TextWrap, render_paragraph,
+        TextDisplay, TextJustify, TextProps, TextTruncateTooltip, TextType, TextWeight, TextWrap,
+        render_paragraph,
     },
 };
 use nsh_core::{
@@ -86,50 +86,7 @@ impl HeadingType {
     }
 }
 
-/// A built-in text color or a color supplied by the active theme.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HeadingColor {
-    Builtin(TextColor),
-    Custom(SharedString),
-}
-
-impl From<TextColor> for HeadingColor {
-    fn from(color: TextColor) -> Self {
-        Self::Builtin(color)
-    }
-}
-
-impl JsValue for HeadingColor {
-    fn ts_type(types: &mut TsTypes) -> String {
-        types.declare("TextColorMap", |_| "export interface TextColorMap { primary: true; secondary: true; disabled: true; placeholder: true; accent: true; inherit: true; }".into());
-        "keyof TextColorMap".into()
-    }
-    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
-        match TextColor::from_js(value) {
-            Ok(color) => Ok(Self::Builtin(color)),
-            Err(_) => SharedString::from_js(value).map(Self::Custom),
-        }
-    }
-    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        match self {
-            Self::Builtin(color) => color.to_js(host),
-            Self::Custom(color) => color.to_js(host),
-        }
-    }
-}
-
-impl HeadingColor {
-    pub(super) fn resolve(self) -> Option<AdaptiveColor> {
-        match self {
-            Self::Builtin(color) => color.resolve(),
-            Self::Custom(name) => Some(
-                nsh_core::element::tokens()
-                    .color(&format!("color-text-{name}"))
-                    .unwrap_or_else(crate::theme::foreground),
-            ),
-        }
-    }
-}
+pub type HeadingColor = super::text::ThemedTextColor;
 
 #[derive(Debug, Clone, Copy, PartialEq, Props)]
 pub struct HeadingProps {

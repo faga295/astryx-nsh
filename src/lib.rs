@@ -60,8 +60,8 @@ pub use components::icon::{Icon, IconColor, IconElement, IconProps, IconSize};
 pub use components::icon_button::{IconButton, IconButtonElement, IconButtonProps};
 pub use components::link::{
     Link, LinkClick, LinkComponentType, LinkDownload, LinkElement, LinkProps, LinkProvider,
-    LinkProviderElement, LinkProviderProps, LinkReferrerPolicy, LinkRenderProps, link_provider,
-    use_link_component,
+    LinkProviderElement, LinkProviderProps, LinkReferrerPolicy, LinkRenderProps, LinkTextType,
+    link_provider, use_link_component,
 };
 pub use components::link_destination::LinkDestination;
 pub use components::linkify::{LinkifyPattern, UseLinkifyOptions, use_linkify};
@@ -111,7 +111,7 @@ pub use components::tab_list::*;
 pub use components::tab_panel::*;
 pub use components::text::{
     Text, TextAs, TextColor, TextDisplay, TextElement, TextJustify, TextProps, TextSize,
-    TextTruncateTooltip, TextType, TextWeight, TextWrap,
+    TextTruncateTooltip, TextType, TextWeight, TextWrap, ThemedTextColor,
 };
 pub use components::text_entry::*;
 pub use components::tree_list::*;

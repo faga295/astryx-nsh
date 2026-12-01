@@ -11,6 +11,51 @@ use nsh_core::{
     prelude::*,
 };
 
+/// A built-in text color or a color supplied by the active theme.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ThemedTextColor {
+    Builtin(TextColor),
+    Custom(SharedString),
+}
+
+impl From<TextColor> for ThemedTextColor {
+    fn from(color: TextColor) -> Self {
+        Self::Builtin(color)
+    }
+}
+
+impl JsValue for ThemedTextColor {
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("TextColorMap", |_| "export interface TextColorMap { primary: true; secondary: true; disabled: true; placeholder: true; accent: true; inherit: true; }".into());
+        "keyof TextColorMap".into()
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        match TextColor::from_js(value) {
+            Ok(color) => Ok(Self::Builtin(color)),
+            Err(_) => SharedString::from_js(value).map(Self::Custom),
+        }
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self {
+            Self::Builtin(color) => color.to_js(host),
+            Self::Custom(color) => color.to_js(host),
+        }
+    }
+}
+
+impl ThemedTextColor {
+    pub(super) fn resolve(self) -> Option<AdaptiveColor> {
+        match self {
+            Self::Builtin(color) => color.resolve(),
+            Self::Custom(name) => Some(
+                nsh_core::element::tokens()
+                    .color(&format!("color-text-{name}"))
+                    .unwrap_or_else(crate::theme::foreground),
+            ),
+        }
+    }
+}
+
 /// A semantic role in the Astryx Neutral type scale.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum TextType {
