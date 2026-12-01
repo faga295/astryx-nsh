@@ -10,7 +10,7 @@ const source = [
   "- Review the *test results*.",
   "",
   "```sh",
-  "nsh check examples",
+  "nsh check docs/examples",
   "```",
 ].join("\n");
 

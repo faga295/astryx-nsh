@@ -5,14 +5,14 @@ if ! command -v bun >/dev/null; then
   echo "Install Bun to build the documentation site." >&2
   exit 1
 fi
-(cd web/site && bun install --frozen-lockfile)
+(cd docs/site && bun install --frozen-lockfile)
 
 export ASTRYX_SITE_PUBLIC_DIR
 ASTRYX_SITE_PUBLIC_DIR="$(mktemp -d "$PWD/.local/site-public.XXXXXX")"
 trap 'rm -rf -- "$ASTRYX_SITE_PUBLIC_DIR"' EXIT
 public="$ASTRYX_SITE_PUBLIC_DIR"
 mkdir -p "$public/runtime/browser" "$public/samples"
-bun web/site/src/publish-samples.ts "$public/samples/"
+bun docs/site/src/publish-samples.ts "$public/samples/"
 
 if [[ "$(uname -s)" == Darwin ]]; then
   llvm="$(brew --prefix llvm)"
@@ -31,6 +31,6 @@ package = next(p for p in json.load(sys.stdin)["packages"] if p["name"] == "two-
 grammar = pathlib.Path(package["manifest_path"]).parent / "generated/syntaxes-fancy-newlines.bin"
 shutil.copyfile(grammar, sys.argv[1])' "$public/runtime/nsh-syntaxes.bin"
 cp .local/nsh/LICENSE-APACHE "$public/runtime/"
-cp assets/icon.svg "$public/"
+cp docs/assets/icon.svg "$public/"
 cargo run --quiet --locked --example declarations > "$public/samples/api.d.ts"
-(cd web/site && bun run build)
+(cd docs/site && bun run build)

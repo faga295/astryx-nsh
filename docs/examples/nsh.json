@@ -4,7 +4,7 @@
   "entry": "App.tsx",
   "dependencies": {
     "astryx-nsh": {
-      "path": ".."
+      "path": "../.."
     }
   }
 }

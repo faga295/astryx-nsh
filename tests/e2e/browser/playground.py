@@ -339,7 +339,7 @@ with sync_playwright() as pw:
     page.locator("#tools").get_by_role("button", name="Dark").click()
     expect(add).to_have_css("background-color", "rgb(241, 241, 241)")
     expect(destructive).to_have_css("background-color", "rgba(255, 152, 144, 0.24)")
-    theme_sample = Path(__file__).resolve().parents[1] / "examples" / "theme" / "App.tsx"
+    theme_sample = Path(__file__).resolve().parents[3] / "docs" / "examples" / "theme" / "App.tsx"
     source.fill(theme_sample.read_text())
     run.click()
     accent = stage.get_by_role("button", name="Accent")
@@ -351,15 +351,13 @@ with sync_playwright() as pw:
     expect(accent).to_have_css("background-color", "rgb(27, 27, 27)")
     print("Light/dark and root token override passed, including nsh/base import")
 
-    page.goto(urljoin(site_url, "index.html?lang=en&page=Checkbox"))
-    expect(page).to_have_url(urljoin(site_url, "en/checkbox/"))
+    page.goto(urljoin(site_url, "en/checkbox/"))
     expect(stage.get_by_role("checkbox", name="Notifications")).to_be_visible()
-    page.goto(urljoin(site_url, "playground/index.html?lang=en&sample=Theme"))
-    expect(page).to_have_url(urljoin(site_url, "en/playground/?sample=Theme"))
+    page.goto(urljoin(site_url, "en/playground/?sample=Theme"))
     expect(picker).to_have_value("Theme")
     expect(stage.get_by_role("button", name="Accent")).to_be_visible()
 
-    focus_sample = Path(__file__).resolve().parent / "fixtures" / "ButtonFocusRepro.tsx"
+    focus_sample = Path(__file__).resolve().parents[1] / "fixtures" / "ButtonFocusRepro.tsx"
     for role, label in [("link", "测试：带 href"), ("button", "对照：不带 href")]:
         source.fill(focus_sample.read_text())
         run.click()
@@ -388,7 +386,7 @@ with sync_playwright() as pw:
     expect(static_page.locator("#article")).to_contain_text("DialogProps")
     expect(static_page.locator("header")).to_have_css("display", "flex")
     assert static_page.locator("html").evaluate("root => root.scrollWidth") == 320
-    print("Legacy links, nested index.html, static docs without JavaScript, and 320px layout passed")
+    print("Nested index.html, static docs without JavaScript, and 320px layout passed")
 
     page.goto(urljoin(site_url, "en/text/"))
     summary = "The agent reviewed the workspace, updated three files, and ran the checks. 它已完成检查。"

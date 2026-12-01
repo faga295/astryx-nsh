@@ -3,6 +3,6 @@
   "id": "dev.astryx.nsh.checkbox-tests",
   "entry": "fixtures/CheckboxBridge.tsx",
   "dependencies": {
-    "astryx-nsh": { "path": ".." }
+    "astryx-nsh": { "path": "../.." }
   }
 }

@@ -7,7 +7,7 @@ use nsh_core::{
 use nsh_engine::EngineConfig;
 use nsh_testing::{Headless, windowed_root};
 
-#[path = "../examples/empty-state/rust/example.rs"]
+#[path = "../docs/examples/empty-state/rust/example.rs"]
 mod example;
 
 #[component]

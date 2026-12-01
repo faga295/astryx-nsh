@@ -1,4 +1,4 @@
-<img src="assets/icon.svg" width="64" height="64" alt="Astryx NSH">
+<img src="docs/assets/icon.svg" width="64" height="64" alt="Astryx NSH">
 
 # Astryx NSH
 
@@ -39,13 +39,13 @@ Import from `"astryx-nsh"` in your TSX files. For a Rust application using the s
 astryx-nsh = { path = "/path/to/astryx-nsh" }
 ```
 
-See [the component examples](examples). Each component has a directly runnable TSX application. Its Rust example lives in the same directory and has its own NSH app entry.
+See [the component examples](docs/examples). Each component has a directly runnable TSX application. Its Rust example lives in the same directory and has its own NSH app entry.
 
 From the repository root, run `./scripts/setup` once, then launch the TSX or Rust Resize Handle example. NSH selects the native host for your OS. Pass `--target web` to try the TSX app in a browser.
 
 ```sh
-./scripts/nsh run examples/resize-handle
-./scripts/nsh run examples/resize-handle/rust
+./scripts/nsh run docs/examples/resize-handle
+./scripts/nsh run docs/examples/resize-handle/rust
 ```
 
 ## Roadmap
@@ -61,17 +61,24 @@ Keep Rust and TSX behavior consistent, update both documentation languages, and 
 ```sh
 cargo check --locked --workspace --all-targets
 cargo test --locked -p astryx-nsh
-./scripts/nsh check examples
-./scripts/nsh check tests
-./scripts/nsh test tests/checkbox-bridge.test.ts
-./scripts/test-native tests/native/resize-handle/App.test.ts --target macos
-./scripts/test-native tests/native/resize-handle/rust/example.test.ts --target macos
+./scripts/nsh check docs/examples
+./scripts/nsh check tests/e2e
+./scripts/nsh test tests/e2e/checkbox-bridge.test.ts
+./scripts/test-native tests/e2e/native/resize-handle/App.test.ts --target macos
+./scripts/test-native tests/e2e/native/resize-handle/rust/example.test.ts --target macos
 ./scripts/test-native --target macos
 ```
 
-Runnable examples live in [examples/](examples). Cargo runs the unit tests in [src/](src) and the Rust tests in [tests/](tests), which use NSH's headless driver for component interactions. Native tests in [tests/native/](tests/native) open the corresponding examples in real windows. Browser tests use Python Playwright with Chromium against the running documentation site.
+| Directory | Contents |
+| --- | --- |
+| [src/](src) | Rust NSH components, theme and unit tests |
+| [docs/](docs) | The [Astro site](docs/site), [WASM playground runtime](docs/runtime) and [runnable Rust and TSX examples](docs/examples) |
+| [tests/](tests) | Cargo integration tests for the Rust API and headless component interactions |
+| [tests/e2e/](tests/e2e) | TSX bridge tests, [native window tests](tests/e2e/native) and [Chromium tests](tests/e2e/browser) |
 
-When adding a component, put its TSX entry in `App.tsx` and its Rust `scene()` in `rust/example.rs`. For a directory named `resize-handle`, the Rust app's `nsh.json` names the generated root `ResizeHandleExample`. Point the component's [documentation entry](web/site/src/catalog) to these two files.
+To run the browser suite for the playground, serve the built docs on port 4173 and run `python3 tests/e2e/browser/playground.py` with Python Playwright and Chromium installed.
+
+When adding a component, put its TSX entry in `App.tsx` and its Rust `scene()` in `rust/example.rs`. For a directory named `resize-handle`, the Rust app's `nsh.json` names the generated root `ResizeHandleExample`. Point the component's [documentation entry](docs/site/src/catalog) to these two files using paths relative to `docs/`.
 
 ## Acknowledgements
 

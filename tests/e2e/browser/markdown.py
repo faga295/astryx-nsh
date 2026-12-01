@@ -30,7 +30,7 @@ with sync_playwright() as pw:
     expect(copy).to_be_focused()
     page.keyboard.press("Enter")
     page.wait_for_function(
-        'async () => (await navigator.clipboard.readText()) === "nsh check examples"'
+        'async () => (await navigator.clipboard.readText()) === "nsh check docs/examples"'
     )
     page.keyboard.press("Shift+Tab")
     expect(link).to_be_focused()
