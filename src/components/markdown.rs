@@ -118,11 +118,7 @@ pub enum MarkdownAutolink {
 #[derive(Debug, Clone, Copy, PartialEq, Props)]
 pub struct MarkdownProps {
     /// Markdown source, matching the upstream string children API.
-    pub children: Prop<Option<SharedString>>,
-    /// CommonMark source with GitHub-flavored tables, task lists, and autolinks.
-    /// Compatibility alias; children takes precedence when supplied.
-    #[prop(default)]
-    pub source: Prop<SharedString>,
+    pub children: Prop<SharedString>,
     /// Render block prose or inline content. Defaults to block.
     #[prop(default)]
     pub display: Prop<MarkdownDisplay>,
@@ -169,7 +165,7 @@ pub struct MarkdownProps {
 
 #[derive(Debug, Clone, PartialEq, Event)]
 pub enum MarkdownEvent {
-    /// Reports the destination. The caller owns the navigation.
+    /// Reports the destination before navigation.
     #[args(href)]
     LinkPress(SharedString),
     /// A navigation callback or native URL opener failed.
@@ -186,8 +182,7 @@ struct MarkdownExtensions(Signal<Option<PreparedMarkdown>>);
 /// Selectable Markdown prose and code with optional application renderers.
 #[component]
 pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElement {
-    let source = computed(move || props.children.get().unwrap_or_else(|| props.source.get()));
-    let displayed = streaming::displayed_text(source, props.is_streaming);
+    let displayed = streaming::displayed_text(props.children, props.is_streaming);
     let prepared = signal(None::<PreparedMarkdown>);
     let generation = signal(0_u64);
     let clock = fade::FadeClock::new();
@@ -374,10 +369,6 @@ fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEven
                 .on_press(move || {
                     cx.emit(MarkdownEvent::LinkPress(href.clone()));
                     let handler = props.on_link_click.get_untracked();
-                    // source/onLinkPress remains the legacy caller-owned navigation path.
-                    if handler.is_none() && props.children.get_untracked().is_none() {
-                        return;
-                    }
                     let href = href.clone();
                     spawn(async move {
                         if let Some(handler) = handler {

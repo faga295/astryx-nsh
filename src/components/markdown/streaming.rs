@@ -9,7 +9,7 @@ const UNITS_PER_FRAME: usize = 10;
 const TICK: Duration = Duration::from_millis(13);
 
 pub(super) fn displayed_text(
-    source: Memo<SharedString>,
+    source: Prop<SharedString>,
     streaming: Prop<bool>,
 ) -> Signal<SharedString> {
     let displayed = signal(SharedString::default());

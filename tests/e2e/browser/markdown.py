@@ -88,8 +88,9 @@ See https://example.com/review for the review log.
         'import { Markdown } from "astryx-nsh";\n'
         'const selectedLink = signal("");\n'
         'mount(() => <Scroll class="flex-1">'
-        f'<Markdown source={{{json.dumps(content)}}} headingLevelStart={{3}} autolink="gfm" '
-        'onLinkPress={({ href }) => selectedLink.set(href)} />'
+        '<Markdown headingLevelStart={3} autolink="gfm" '
+        'onLinkClick={href => { selectedLink.set(href); return false; }}>'
+        f'{{{json.dumps(content)}}}</Markdown>'
         '<Text>{selectedLink()}</Text></Scroll>);'
     )
     page.locator("#run").click()

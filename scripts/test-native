@@ -39,7 +39,7 @@ run_suite() (
   fi
   printf 'import "%s%s";\n' "$repo_path" "$suite" > "$entry" || exit
   printf '\n%s\n' "$suite"
-  ./scripts/nsh test "$entry" "$@"
+  nsh test "$entry" "$@"
 )
 
 status=0

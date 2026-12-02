@@ -22,17 +22,17 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
 
 Open the [documentation](http://127.0.0.1:4173/) or [Playground](http://127.0.0.1:4173/playground/) to browse examples, edit TSX and run it in the browser. Both support English and Simplified Chinese.
 
-Setup installs the pinned NSH checkout and Rust toolchain. Rebuild with `./scripts/site` after changing Rust or examples. To host the documentation, publish the generated `dist/` directory to a static host that serves `index.html` for directory URLs.
+Setup installs the Rust toolchain and targets from `rust-toolchain.toml`, then installs the version of `nsh-cli` matching the locked `nsh-core` from crates.io. Rebuild with `./scripts/site` after changing Rust or examples. To host the documentation, publish the generated `dist/` directory to a static host that serves `index.html` for directory URLs.
 
 ## Use in your project
 
 The library is currently used as a local dependency. After setup, run the following from your TSX application's directory:
 
 ```sh
-/path/to/astryx-nsh/scripts/nsh add --path /path/to/astryx-nsh
+nsh add --path /path/to/astryx-nsh
 ```
 
-Import from `"astryx-nsh"` in your TSX files. For a Rust application using the same NSH checkout, add this dependency to `Cargo.toml`:
+Import from `"astryx-nsh"` in your TSX files. For a Rust application using the same NSH version, add this dependency to `Cargo.toml`:
 
 ```toml
 [dependencies]
@@ -41,11 +41,11 @@ astryx-nsh = { path = "/path/to/astryx-nsh" }
 
 See [the component examples](docs/examples). Each component has a directly runnable TSX application. Its Rust example lives in the same directory and has its own NSH app entry.
 
-From the repository root, run `./scripts/setup` once, then launch the TSX or Rust Resize Handle example. NSH selects the native host for your OS. Pass `--target web` to try the TSX app in a browser.
+After setup, run either Resize Handle example from the repository root. NSH selects the native host for your OS. Pass `--target web` to try the TSX app in a browser.
 
 ```sh
-./scripts/nsh run docs/examples/resize-handle
-./scripts/nsh run docs/examples/resize-handle/rust
+nsh run docs/examples/resize-handle
+nsh run docs/examples/resize-handle/rust
 ```
 
 ## Roadmap
@@ -61,9 +61,9 @@ Keep Rust and TSX behavior consistent, update both documentation languages, and 
 ```sh
 cargo check --locked --workspace --all-targets
 cargo test --locked -p astryx-nsh
-./scripts/nsh check docs/examples
-./scripts/nsh check tests/e2e
-./scripts/nsh test tests/e2e/checkbox-bridge.test.ts
+nsh check docs/examples
+nsh check tests/e2e
+nsh test tests/e2e/checkbox-bridge.test.ts
 ./scripts/test-native tests/e2e/native/resize-handle/App.test.ts --target macos
 ./scripts/test-native tests/e2e/native/resize-handle/rust/example.test.ts --target macos
 ./scripts/test-native --target macos
