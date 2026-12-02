@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-rev=b729299a018babf7c7b2e5530f9eec0c39bf2429
+rev=9a8afffa70042b74600217e0862ae7e364635e61
 source_dir=.local/nsh
 if [[ ! -e "$source_dir" ]]; then
   mkdir -p .local
   git init -q "$source_dir"
   git -C "$source_dir" remote add origin https://github.com/longbridge/nsh.git
 fi
-if ! git -C "$source_dir" rev-parse --verify HEAD >/dev/null 2>&1; then
+if [[ "$(git -C "$source_dir" rev-parse --verify HEAD 2>/dev/null || true)" != "$rev" ]]; then
+  if [[ -n "$(git -C "$source_dir" status --porcelain)" ]]; then
+    echo "Preserve local NSH changes before upgrading $source_dir" >&2
+    exit 1
+  fi
   git -C "$source_dir" fetch --depth=1 origin "$rev"
   git -C "$source_dir" checkout --detach FETCH_HEAD
 fi

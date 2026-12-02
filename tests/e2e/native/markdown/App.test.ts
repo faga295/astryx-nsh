@@ -15,8 +15,8 @@ test("Markdown exposes its text and lets the keyboard activate the link", async 
 
   await app.press("Replay stream");
   expect(app.accessibility("role:button[Replay stream]")?.disabled).toBe(true);
+  await app.waitFor("role:button[Copy code]", { state: "gone" });
   await app.waitFor("role:link[setup guide]");
-  expect(app.accessibility("role:button[Copy code]")).toBeNull();
   await app.waitFor("Selected link: https://example.com/setup");
   await app.waitFor("role:button[Copy code]");
 });
