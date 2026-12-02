@@ -1883,6 +1883,8 @@ dependencies = [
 [[package]]
 name = "nsh-base"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b10a3d1c9d55fb34516d7d7d32d0c5b97f4c6822501d53a165f905c691a6631"
 dependencies = [
  "chrono",
  "html5ever",
@@ -1913,6 +1915,8 @@ dependencies = [
 [[package]]
 name = "nsh-bundler"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75c28d980c614d1d2e7462c62ce63ea1643a88bbf68ccd5bc2220d6052d42530"
 dependencies = [
  "dunce",
  "log",
@@ -1926,6 +1930,8 @@ dependencies = [
 [[package]]
 name = "nsh-core"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b66be38948f3ac337e4caef469810de9eb0b61e58baf2caaf1f4aa5b19ddd3b"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -1965,6 +1971,8 @@ dependencies = [
 [[package]]
 name = "nsh-engine"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b836b8d08c986b5ca47093517d2e28268d94335acebe87b11f81fc830c73b94"
 dependencies = [
  "crossbeam-channel",
  "env_filter",
@@ -1987,10 +1995,14 @@ dependencies = [
 [[package]]
 name = "nsh-i18n"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94bf07f9b2908f4e053721268a7c7b9693a3c3d59958568b08af894f7c799ab1"
 
 [[package]]
 name = "nsh-js"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2a3b7b942440784cbbb92d20eaff9a501f3b184226a4607b4d42ce44823e742b"
 dependencies = [
  "getrandom 0.4.3",
  "libc",
@@ -2011,6 +2023,8 @@ dependencies = [
 [[package]]
 name = "nsh-macros"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68312f401ea066b383fcd86095106f219128a182419ea3123b6b74265b180f03"
 dependencies = [
  "imagesize",
  "proc-macro2",
@@ -2023,6 +2037,8 @@ dependencies = [
 [[package]]
 name = "nsh-package"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "af6e8562bec8a6151953f234f4cc289fa678ac503035b42c73c03c228a3bc01e"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -2036,6 +2052,8 @@ dependencies = [
 [[package]]
 name = "nsh-platform-web"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c218216e2aa8a271c8ef1f5a2812825e5ee5241de0f489e2ef035f6e0621327e"
 dependencies = [
  "brotli",
  "crc32c",
@@ -2062,6 +2080,8 @@ dependencies = [
 [[package]]
 name = "nsh-testing"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86357683f238fa2a953603c1e5683248b1f8c81dac15fd7080ec6c8bbb012242"
 dependencies = [
  "crossbeam-channel",
  "log",
@@ -2074,6 +2094,8 @@ dependencies = [
 [[package]]
 name = "nsh-updater"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3cfca07f5ceb6b15eb13fb0c545523ed1f9e2b11ad6f9805bd49d0b7c474fc7"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",

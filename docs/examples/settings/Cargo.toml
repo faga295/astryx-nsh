@@ -7,4 +7,4 @@ publish = false
 [dependencies]
 fastrand = "2"
 astryx-nsh = { path = "../../.." }
-nsh-core = { path = "../../../.local/nsh/crates/nsh-core" }
+nsh-core.workspace = true
