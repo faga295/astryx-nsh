@@ -1,6 +1,7 @@
 use super::{MarkdownDisplay, preparation::document_parser};
+use crate::components::callback::CallFrame;
 use crate::components::markdown_plugins::{
-    MarkdownPlugins, PreparedMarkdown, apply_markdown_plugins,
+    MarkdownPlugins, PreparedMarkdown, SyntaxPalette, apply_markdown_plugins,
 };
 use nsh_base::text_view::{Block, Document, Inline};
 use nsh_core::prelude::*;
@@ -99,19 +100,20 @@ pub fn parse_outline_from_markdown(
     );
     let raw = parser.markdown(source);
     let plugins = options.plugins.unwrap_or_default();
-    let prepared = if plugins.0.is_empty() {
+    let prepared = if !plugins.0.iter().any(|plugin| plugin.has_outline_effect()) {
         PreparedMarkdown::from(raw)
     } else {
         let result = {
             let mut work = std::pin::pin!(apply_markdown_plugins(
                 source.to_owned().into(),
                 is_final,
-                true,
+                CallFrame::Active,
                 "block".into(),
                 &raw,
                 plugins,
                 Default::default(),
                 Default::default(),
+                SyntaxPalette::default(),
                 |source| parser.markdown(source),
             ));
             match work.as_mut().poll(&mut Context::from_waker(Waker::noop())) {

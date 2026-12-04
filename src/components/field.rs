@@ -1,5 +1,5 @@
 //! Label, help and validation shared by Astryx form controls.
-use super::{checkbox::status_colors, icon::render_icon};
+use super::icon::render_icon;
 use crate::{InputStatus, InputStatusType, NodeContent, theme};
 use nsh_core::{
     NodeId,
@@ -286,7 +286,7 @@ impl FieldParts {
     pub fn status_color(self) -> AdaptiveColor {
         self.status
             .get()
-            .map_or_else(theme::border, |s| status_colors(s.r#type).1)
+            .map_or_else(theme::border, |s| theme::input_status_colors(s.r#type).1)
     }
     pub fn indicator(self) -> AnyElement {
         dynamic(move || {
@@ -384,9 +384,9 @@ impl FieldParts {
                                 .rounded(px(6.))
                                 .p(px(6.))
                                 .bg(move || {
-                                    self.status
-                                        .get()
-                                        .map_or_else(theme::surface, |s| status_colors(s.r#type).0)
+                                    self.status.get().map_or_else(theme::surface, |s| {
+                                        theme::input_status_colors(s.r#type).0
+                                    })
                                 })
                                 .accessibility_live_region(move || {
                                     if self.invalid() {

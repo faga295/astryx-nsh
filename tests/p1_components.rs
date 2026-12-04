@@ -2096,3 +2096,272 @@ mount(() => {
     app.wait_for("text:Saved Ada")?;
     Ok(())
 }
+
+#[test]
+fn toggle_button_holds_latest_optimistic_state_until_all_concurrent_actions_settle()
+-> Result<(), String> {
+    let mut app = app(
+        r#"
+import {mount, View, signal} from 'nsh';
+import {Button, ToggleButton} from 'astryx-nsh/native';
+mount(() => {
+  const pinned = signal(false);
+  const pending = [];
+  return View({children: [
+    ToggleButton({
+      label: 'Star',
+      get isPressed() { return pinned(); },
+      pressedChangeAction: () => new Promise(resolve => pending.push(resolve)),
+    }),
+    Button({label: 'Adopt first', onClick: () => pinned.set(true)}),
+    Button({label: 'Finish second', onClick: () => pending[1]?.()}),
+    Button({label: 'Finish first', onClick: () => { pinned.set(false); pending[0]?.(); }}),
+  ]});
+});
+"#,
+        Os::MacOs,
+    )?;
+    let star = "role:button[Star]";
+    app.wait_for(star)?;
+    app.press(star)?;
+    app.press("role:button[Adopt first]")?;
+    app.press(star)?;
+    assert_eq!(
+        app.screen().accessibility(Some(star))?.unwrap().pressed,
+        Some(nsh_core::Checked::False)
+    );
+    app.press("role:button[Finish second]")?;
+    assert_eq!(
+        app.screen().accessibility(Some(star))?.unwrap().pressed,
+        Some(nsh_core::Checked::False)
+    );
+    assert!(app.screen().accessibility_state(star)?.busy);
+    app.press("role:button[Finish first]")?;
+    assert!(!app.screen().accessibility_state(star)?.busy);
+    assert_eq!(
+        app.screen().accessibility(Some(star))?.unwrap().pressed,
+        Some(nsh_core::Checked::False)
+    );
+    Ok(())
+}
+
+#[test]
+fn multi_selector_holds_latest_optimistic_selection_across_out_of_order_actions()
+-> Result<(), String> {
+    let mut app = app(
+        r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Button, MultiSelector} from 'astryx-nsh/native';
+mount(() => {
+  const value = signal([]);
+  const failNext = signal(true);
+  const actions = signal(0);
+  const pending = [];
+  return View({children: [
+    MultiSelector({
+      label: 'Tags',
+      options: ['Alpha', 'Beta'],
+      get value() { return value(); },
+      onChange: () => {
+        if (failNext()) {
+          failNext.set(false);
+          throw new Error('expected onChange throw');
+        }
+      },
+      changeAction: () => {
+        actions.set(actions() + 1);
+        return new Promise(resolve => pending.push(resolve));
+      },
+    }),
+    Text({get children() { return 'Actions ' + actions(); }}),
+    Button({label: 'Resolve second', onClick: () => pending[1]?.()}),
+    Button({label: 'Resolve first', onClick: () => { value.set(['Alpha', 'Beta']); pending[0]?.(); }}),
+  ]});
+});
+"#,
+        Os::MacOs,
+    )?;
+    let trigger = "role:combobox[Tags]";
+    app.wait_for(trigger)?;
+    app.press(trigger)?;
+    app.wait_for("role:option[Alpha]")?;
+    app.press("role:option[Alpha]")?;
+    app.wait_for("text:Actions 0")?;
+    assert!(!app.screen().shows("1 selected"));
+    app.press("role:option[Alpha]")?;
+    app.wait_for("text:1 selected")?;
+    app.wait_for("text:Actions 1")?;
+    app.press("role:option[Beta]")?;
+    app.wait_for("text:2 selected")?;
+    app.wait_for("text:Actions 2")?;
+    app.press("role:button[Resolve second]")?;
+    assert!(app.screen().shows("2 selected"));
+    assert!(app.screen().accessibility_state(trigger)?.busy);
+    app.press("role:button[Resolve first]")?;
+    assert!(!app.screen().accessibility_state(trigger)?.busy);
+    app.wait_for("text:2 selected")?;
+    Ok(())
+}
+
+#[test]
+fn selector_and_multi_selector_latch_mobile_sheet_across_viewport_resize() -> Result<(), String> {
+    use nsh_core::geometry::{Size, px};
+    let mut config = EngineConfig::new(Bundle::source(
+        r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Button, MultiSelector, Selector} from 'astryx-nsh/native';
+mount(() => {
+  const priority = signal(null);
+  const tags = signal([]);
+  return View({children: [
+    Selector({
+      label: 'Priority',
+      width: 140,
+      presentation: 'adaptive',
+      options: ['Low', 'High'],
+      get value() { return priority(); },
+      onChange: next => priority.set(next),
+    }),
+    MultiSelector({
+      label: 'Tags',
+      presentation: 'adaptive',
+      options: ['Alpha', 'Beta'],
+      get value() { return tags(); },
+      onChange: next => tags.set(next),
+      renderTrigger: props => View({children: [
+        Button({label: 'Edit tags', ref: props.ref, onClick: props.onClick}),
+        Text({get children() { return 'Popup ' + props['aria-haspopup']; }}),
+      ]}),
+    }),
+  ]});
+});
+"#
+        .to_owned(),
+    ));
+    config.ui_sets = vec![astryx_nsh::registry()];
+    config.environment.os = Os::Android;
+    config.environment.idiom = Idiom::Phone;
+    config.viewport = Size {
+        width: px(390.),
+        height: px(844.),
+    };
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+    let trigger = "role:combobox[Priority]";
+    app.wait_for(trigger)?;
+    app.wait_for("text:Popup dialog")?;
+    app.press(trigger)?;
+    app.wait_for("role:option[Low]")?;
+    assert!(
+        app.screen()
+            .layout("role:listbox[Priority]")?
+            .unwrap()
+            .bounds
+            .size
+            .width
+            .0
+            > 300.
+    );
+    app.set_viewport(Size {
+        width: px(960.),
+        height: px(700.),
+    })?;
+    assert!(
+        app.screen()
+            .layout("role:listbox[Priority]")?
+            .unwrap()
+            .bounds
+            .size
+            .width
+            .0
+            > 500.,
+        "open Selector mobile sheet must stay latched across viewport resize"
+    );
+    app.press_key("escape")?;
+    app.wait_for_gone("role:option[Low]", std::time::Duration::from_secs(2))?;
+    app.press(trigger)?;
+    app.wait_for("role:option[Low]")?;
+    assert!(
+        app.screen()
+            .layout("role:listbox[Priority]")?
+            .unwrap()
+            .bounds
+            .size
+            .width
+            .0
+            < 300.,
+        "reopened Selector on wide viewport must use anchored popover"
+    );
+    app.press_key("escape")?;
+    app.wait_for_gone("role:option[Low]", std::time::Duration::from_secs(2))?;
+
+    app.set_viewport(Size {
+        width: px(390.),
+        height: px(844.),
+    })?;
+    app.wait_for("text:Popup dialog")?;
+    app.press("role:button[Edit tags]")?;
+    app.wait_for("role:option[Alpha]")?;
+    app.set_viewport(Size {
+        width: px(960.),
+        height: px(700.),
+    })?;
+    assert!(
+        app.screen().shows("Popup dialog"),
+        "open MultiSelector trigger popup kind must stay latched across viewport resize"
+    );
+    app.press_key("escape")?;
+    app.wait_for("text:Popup listbox")?;
+    Ok(())
+}
+
+#[test]
+fn tokenizer_sheet_uses_grapheme_min_query_length_and_streams_batches() -> Result<(), String> {
+    let mut app = app(
+        r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Button, Tokenizer} from 'astryx-nsh/native';
+mount(() => {
+  const calls = signal(0);
+  let finish = null;
+  const source = {
+    bootstrap: () => [],
+    search: (query, context) => {
+      calls.set(calls() + 1);
+      context?.update([{id: 'streamed', label: 'Streamed ' + query}]);
+      return new Promise(resolve => {
+        finish = () => resolve([{id: 'final', label: 'Final ' + query}]);
+      });
+    },
+  };
+  return View({children: [
+    Tokenizer({
+      label: 'Assignees',
+      presentation: 'bottom-sheet',
+      value: [],
+      minQueryLength: 2,
+      debounceMs: 0,
+      searchSource: source,
+    }),
+    Button({label: 'Finish search', onClick: () => finish?.()}),
+    Text({get children() { return 'Calls ' + calls(); }}),
+  ]});
+});
+"#,
+        Os::MacOs,
+    )?;
+    app.wait_for("role:button[Assignees]")?;
+    app.press("role:button[Assignees]")?;
+    let search = "Search Assignees";
+    app.wait_for(search)?;
+    app.type_text(search, "👨‍👩‍👧‍👦")?;
+    assert!(
+        app.screen().shows("Calls 0"),
+        "single grapheme emoji must stay below minQueryLength 2 in mobile sheet"
+    );
+    app.type_text(search, "a")?;
+    app.wait_for("Streamed 👨‍👩‍👧‍👦a")?;
+    app.wait_for("Calls 1")?;
+    app.press("role:button[Finish search]")?;
+    app.wait_for("Final 👨‍👩‍👧‍👦a")?;
+    Ok(())
+}

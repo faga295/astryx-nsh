@@ -141,18 +141,10 @@ impl LinkClick {
             }
         }
     }
-}
-/// Deliver a routed link press to its native button owner.
-#[class(interface)]
-pub(crate) struct NativeLinkClick {
-    click: LinkClick,
-}
-#[class]
-impl NativeLinkClick {
-    /// Forward the supplied activation, or synthesize a keyboard activation.
-    pub fn activate(&self, event: Option<ButtonClickEvent>) {
+
+    fn activate(&self, event: Option<ButtonClickEvent>) {
         let event = event.unwrap_or_else(|| ButtonClickEvent::new(PressEvent::default()));
-        if let LinkClick::Button { sender, handler } = &self.click {
+        if let Self::Button { sender, handler } = self {
             if sender.is_closed() {
                 return;
             }
@@ -164,10 +156,11 @@ impl NativeLinkClick {
             }
             let _ = sender.send(RoutedButtonClick { event, handled });
         } else {
-            self.click.call(event);
+            self.call(event);
         }
     }
 }
+
 impl JsValue for LinkClick {
     fn ts_type(types: &mut TsTypes) -> String {
         ButtonClickHandler::ts_type(types)
@@ -176,27 +169,13 @@ impl JsValue for LinkClick {
         ButtonClickHandler::from_js(value).map(Self::Caller)
     }
     fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        use nsh_core::element::{Instance, Ret};
         if let Self::Caller(f) = self {
             return f.to_js(host);
         }
-        let bridge = Instance::new(NativeLinkClick {
-            click: self.clone(),
+        let click = self.clone();
+        super::callback::export_unary_function(host, move |event: Option<ButtonClickEvent>| {
+            click.activate(event);
         })
-        .into_js(host)?;
-        let method = bridge.get().field("activate")?;
-        match method.get().invoke("bind", &[bridge.get()]) {
-            Err(e) if e.0 == "`bind` cannot be called here" => {
-                let click = self.clone();
-                Ok(JsOwned::new(
-                    host,
-                    host.new_function(Box::new(move || {
-                        click.call(ButtonClickEvent::new(PressEvent::default()))
-                    }))?,
-                ))
-            }
-            result => result,
-        }
     }
 }
 

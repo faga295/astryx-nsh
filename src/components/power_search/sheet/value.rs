@@ -220,7 +220,7 @@ fn available_panel(flow: Flow, props: &PowerSearchProps, host: NodeId) -> AnyEle
                             flow.finish(ed, filter)
                         }
                     }),
-                    on_cancel: crate::DropdownMenuTriggerAction::new(move |_| flow.cancel_value()),
+                    on_cancel: crate::UiAction::new(move || flow.cancel_value()),
                     save_button_label: save_label.get(),
                     is_read_only: flow.read_only.get(),
                     timezone_id: flow.timezone.get(),

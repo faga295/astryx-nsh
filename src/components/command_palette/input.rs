@@ -8,7 +8,6 @@ use crate::{
     },
 };
 use nsh_core::{AccessibilityState, SubmitBehavior, element::input, prelude::*};
-use std::{cell::Cell, rc::Rc};
 
 /// Popup attributes supplied by a standalone input's caller.
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
@@ -85,17 +84,10 @@ pub fn CommandPaletteInput(
         if let Some(listener) = props.on_key_down.get_untracked() {
             let keyboard = editor_key(key, shift);
             let event = snapshot(Some(&keyboard));
-            let allowed = Rc::new(Cell::new(false));
-            let decision = allowed.clone();
-            let call = listener.call_with_after(
-                event.clone(),
-                Some(Box::new(move || {
-                    decision.set(!event.default_prevented());
-                })),
-            );
+            let call = listener.call_with_after(event.clone(), Some(event.seal_callback()));
             owner.run(|| {
                 spawn(async move {
-                    if call.await.is_ok() && allowed.get() {
+                    if call.await.is_ok() && !event.action_prevented() {
                         action(&keyboard.key);
                     }
                 })

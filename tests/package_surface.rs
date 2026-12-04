@@ -37,12 +37,7 @@ fn extract_export_blocks(source: &str) -> (BTreeSet<String>, BTreeSet<String>) {
                 Some(s) => (true, s.trim()),
                 None => (type_only, item),
             };
-            let exported = spec
-                .split(" as ")
-                .last()
-                .unwrap_or(spec)
-                .trim()
-                .to_owned();
+            let exported = spec.split(" as ").last().unwrap_or(spec).trim().to_owned();
             if item_type_only {
                 types.insert(exported);
             } else {
@@ -61,7 +56,10 @@ fn package_ui_sets_mount_single_native_specifier() {
 
     let sets = astryx_nsh::package_ui_sets();
     let specifiers: Vec<_> = sets.iter().map(|set| set.specifier()).collect();
-    assert_eq!(specifiers, vec![Some("nsh/base"), Some("astryx-nsh/native")]);
+    assert_eq!(
+        specifiers,
+        vec![Some("nsh/base"), Some("astryx-nsh/native")]
+    );
 }
 
 #[test]
@@ -74,16 +72,12 @@ fn package_surface_hides_runtime_bridges_and_covers_all_public_native_controls()
     assert!(exports.contains_key("astryx-nsh"));
 
     let forbidden_public: BTreeSet<&str> = [
+        "NativeFunctionBridge",
         "AbortProbeBridge",
         "LanguageBridge",
         "NativeContentBridge",
         "NativeRendererBridge",
         "MarkdownDiagnostics",
-        "NativeMenuTriggerBridge",
-        "NativeMenuTriggerRefBridge",
-        "MultiSelectorKeyHandler",
-        "PowerSearchSaveBridge",
-        "NativeLinkClick",
         "NativeRouterLink",
         "ComponentIconProvider",
         "TableRowStatusMarker",

@@ -1,7 +1,7 @@
 //! Read-only source display with file coordinates, syntax colors and copy feedback.
 mod grammars;
 pub mod languages;
-mod palette;
+pub(crate) mod palette;
 pub mod tokenizer;
 use super::{node_content::NodeContent, scrollable_area::overflow_viewport};
 use crate::{ButtonSize, ButtonVariant, IconSize, ScrollableAreaAxis, button, icon, theme};

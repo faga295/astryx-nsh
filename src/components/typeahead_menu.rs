@@ -5,31 +5,7 @@ use nsh_core::{
     overlay::OverlayAnchor,
     prelude::*,
 };
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-};
-
-thread_local! {
-    static FOCUSED_CONTROL: RefCell<Option<ElementRef>> = const { RefCell::new(None) };
-}
-
-pub(crate) fn note_focused_control(el: ElementRef) {
-    FOCUSED_CONTROL.with(|slot| *slot.borrow_mut() = Some(el));
-}
-
-pub(crate) fn clear_focused_control(el: ElementRef) {
-    FOCUSED_CONTROL.with(|slot| {
-        let mut slot = slot.borrow_mut();
-        if slot.is_some_and(|current| current.node() == el.node()) {
-            *slot = None;
-        }
-    });
-}
-
-pub(crate) fn focused_control() -> Option<ElementRef> {
-    FOCUSED_CONTROL.with(|slot| slot.borrow().filter(|el| el.node().is_some()))
-}
+use std::{cell::Cell, rc::Rc};
 
 const OUTSIDE_LISTBOX_WARNING: &str = "BaseTypeahead: A listbox menu renders a control outside the result list. The arrow keys cannot reach it: make it a result in the list instead.";
 

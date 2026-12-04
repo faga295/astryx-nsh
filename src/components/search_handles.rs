@@ -1,6 +1,30 @@
 use super::callback::UiCommand;
 use nsh_core::prelude::*;
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+thread_local! {
+    static FOCUSED_OPENER: RefCell<Option<ElementRef>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn note_focused_opener(el: ElementRef) {
+    FOCUSED_OPENER.with(|slot| *slot.borrow_mut() = Some(el));
+}
+
+pub(crate) fn clear_focused_opener(el: ElementRef) {
+    FOCUSED_OPENER.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_some_and(|current| current.node() == el.node()) {
+            *slot = None;
+        }
+    });
+}
+
+pub(crate) fn focused_opener() -> Option<ElementRef> {
+    FOCUSED_OPENER.with(|slot| slot.borrow().filter(|el| el.node().is_some()))
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum SearchCommand {
@@ -10,7 +34,6 @@ pub(super) enum SearchCommand {
     Close,
 }
 
-/// Record an open request at the call site, before its queued UI command runs.
 pub(super) struct MenuCommands {
     pub sender: UiCommand<SearchCommand>,
     pub opens: Rc<Cell<u64>>,

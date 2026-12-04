@@ -63,6 +63,32 @@ pub enum PopoverRole {
     None,
 }
 
+pub(crate) fn compact_touch_viewport() -> bool {
+    !is_desktop() && (window().width.0 < 768. || window().height.0 < 500.)
+}
+
+pub(crate) fn latched_sheet_open(
+    open: impl Fn() -> bool + Copy + 'static,
+    presentation: impl Fn() -> PopoverPresentation + Copy + 'static,
+) -> Memo<bool> {
+    let requested = move || match presentation() {
+        PopoverPresentation::Popover => false,
+        PopoverPresentation::BottomSheet => true,
+        PopoverPresentation::Adaptive => compact_touch_viewport(),
+    };
+    let held = signal(None::<bool>);
+    effect(move || {
+        if open() {
+            if held.get_untracked().is_none() {
+                held.set(Some(requested()));
+            }
+        } else {
+            held.set(None);
+        }
+    });
+    computed(move || held.get().unwrap_or_else(requested))
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
 pub enum PopoverPresentation {
     #[default]
@@ -350,24 +376,8 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
             own_open.set(next);
         }
     };
-    let requested_sheet = move || match props.presentation.get() {
-        PopoverPresentation::Popover => false,
-        PopoverPresentation::BottomSheet => true,
-        PopoverPresentation::Adaptive => {
-            !is_desktop() && (window().width.0 < 768. || window().height.0 < 500.)
-        }
-    };
-    let held_sheet = signal(None::<bool>);
-    effect(move || {
-        if open() {
-            if held_sheet.get_untracked().is_none() {
-                held_sheet.set(Some(requested_sheet()));
-            }
-        } else {
-            held_sheet.set(None);
-        }
-    });
-    let sheet = move || held_sheet.get().unwrap_or_else(requested_sheet);
+    let sheet_mode = latched_sheet_open(open, move || props.presentation.get());
+    let sheet = move || sheet_mode.get();
     let trigger_width = signal(px(0.));
     let trigger_text = signal(None::<SharedString>);
     let anchor = element_ref();

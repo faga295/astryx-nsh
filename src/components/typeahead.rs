@@ -467,7 +467,7 @@ fn render_field(
             opens: search.open_requests.get(),
             sender: super::callback::UiCommand::new(move |command| match command {
                 SearchCommand::Open if !props.is_disabled.get_untracked() => {
-                    opener.replace(super::typeahead_menu::focused_control());
+                    opener.replace(super::search_handles::focused_opener());
                     search.request_open();
                 }
                 SearchCommand::Close => {

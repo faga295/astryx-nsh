@@ -1,3 +1,4 @@
+use super::action_lifecycle::{Cancellation, OptimisticAction};
 use super::callback::{CallbackProp, SyncCallbackProp};
 use super::node_content::NodeContent;
 use crate::theme;
@@ -14,7 +15,6 @@ use nsh_core::{
     platform::Os,
     prelude::*,
 };
-use std::cell::Cell;
 
 super::theme_variant::theme_variant!(
     ButtonVariant,
@@ -89,23 +89,22 @@ mod click_events {
     #[class]
     pub struct ButtonClickEvent {
         pub press: PressEvent,
-        pub prevented: Cell<bool>,
-        pub action_prevented: Cell<Option<bool>>,
+        pub cancellation: Cancellation,
     }
     #[class]
     impl ButtonClickEvent {
         /// Skip the action following onClick when called synchronously.
         pub fn prevent_default(&self) {
-            self.prevented.set(true);
+            self.cancellation.prevent();
         }
         /// Whether preventDefault has been called on this event.
         pub fn is_default_prevented(&self) -> bool {
-            self.prevented.get()
+            self.cancellation.is_prevented()
         }
         /// Live cancellation state, including calls after dispatch.
         #[getter]
         pub fn default_prevented(&self) -> bool {
-            self.prevented.get()
+            self.cancellation.is_prevented()
         }
         /// Consecutive pointer clicks; zero for keyboard activation.
         #[getter]
@@ -152,17 +151,16 @@ impl ButtonClickEvent {
     pub(crate) fn new(press: PressEvent) -> Self {
         Self(Instance::new(click_events::ButtonClickEvent {
             press,
-            prevented: Cell::new(false),
-            action_prevented: Cell::new(None),
+            cancellation: Cancellation::default(),
         }))
     }
     /// Cancel the action when called synchronously by onClick.
     pub fn prevent_default(&self) {
-        self.0.with(|event| event.prevented.set(true));
+        self.0.with(|event| event.cancellation.prevent());
     }
     /// Whether cancellation has been requested on this event.
     pub fn default_prevented(&self) -> bool {
-        self.0.with(|event| event.prevented.get())
+        self.0.with(|event| event.cancellation.is_prevented())
     }
     /// The immutable native pointer or keyboard activation snapshot.
     pub fn press(&self) -> PressEvent {
@@ -172,20 +170,18 @@ impl ButtonClickEvent {
         &self,
         handler: &ButtonClickHandler,
     ) -> impl std::future::Future<Output = Result<(), String>> + use<> {
-        let decision = self.clone();
-        handler.call_with_after(self.clone(), Some(Box::new(move || decision.seal_action())))
+        handler.call_with_after(self.clone(), Some(self.seal_callback()))
     }
     pub(crate) fn seal_action(&self) {
-        self.0
-            .with(|event| event.action_prevented.set(Some(event.prevented.get())));
+        self.0.with(|event| event.cancellation.seal());
+    }
+    pub(crate) fn seal_callback(&self) -> Box<dyn FnOnce()> {
+        let event = self.clone();
+        Box::new(move || event.seal_action())
     }
     pub(crate) fn action_prevented(&self) -> bool {
-        self.0.with(|event| {
-            event
-                .action_prevented
-                .get()
-                .unwrap_or_else(|| event.prevented.get())
-        })
+        self.0
+            .with(|event| event.cancellation.is_action_prevented())
     }
 }
 impl PartialEq for ButtonClickEvent {
@@ -330,14 +326,12 @@ pub(super) fn render_button_with_toggle(
     let parent_disabled = bar.as_ref().map(|group| group.disabled);
     let disabled =
         computed(move || props.is_disabled.get() || parent_disabled.is_some_and(|p| p.get()));
-    let pending = signal(0_u32);
-    let dispatching = signal(0_u32);
-    let loading = computed(move || props.is_loading.get() || pending.get() > 0);
+    let lifecycle = OptimisticAction::<()>::new();
+    let loading = computed(move || props.is_loading.get() || lifecycle.is_pending());
     let show_spinner = signal(false);
     effect(move || {
-        let delayed = pending.get() > 0 || props.is_interruptible.get();
+        let delayed = lifecycle.is_pending() || props.is_interruptible.get();
         if loading.get() && delayed && !reduce_motion() {
-            // Scoped timers are cancelled when loading ends or the button unmounts.
             drop(nsh_core::element::set_timeout(
                 std::time::Duration::from_millis(310),
                 move || show_spinner.set(true),
@@ -349,7 +343,7 @@ pub(super) fn render_button_with_toggle(
     let icon_only = computed(move || props.is_icon_only.get());
     let enabled = move || {
         !disabled.get()
-            && ((!loading.get() && dispatching.get() == 0) || props.is_interruptible.get())
+            && ((!loading.get() && !lifecycle.is_active()) || props.is_interruptible.get())
     };
     let fill = move || props.variant.get().fill();
     let foreground = move || props.variant.get().foreground();
@@ -387,7 +381,7 @@ pub(super) fn render_button_with_toggle(
         .as_ref()
         .and_then(|context| context.activate.clone());
     let focused = signal(false);
-    cleanup(move || super::typeahead_menu::clear_focused_control(handle));
+    cleanup(move || super::search_handles::clear_focused_opener(handle));
     // Web retags the anchor when href changes. Restore focus in the same
     // commit, yielding to an explicit focus move made by the caller.
     effect(move || {
@@ -415,7 +409,7 @@ pub(super) fn render_button_with_toggle(
                 let action = props.click_action.get_untracked();
                 let guards_action = action.is_some();
                 if guards_action {
-                    dispatching.update(|count| *count += 1);
+                    lifecycle.begin_dispatch();
                 }
                 let next_pressed = toggle.map(|state| (state, state.next()));
                 let handler = props.click_handler.get_untracked();
@@ -433,7 +427,7 @@ pub(super) fn render_button_with_toggle(
                         None => forwarded.unwrap_or(Ok(())),
                     };
                     if guards_action {
-                        dispatching.update(|count| *count = count.saturating_sub(1));
+                        lifecycle.end_dispatch();
                     }
                     if let Err(error) = result {
                         cx.emit(ButtonEvent::ActionError(error.into()));
@@ -457,9 +451,7 @@ pub(super) fn render_button_with_toggle(
                         drop(open_url(href.to_string()));
                     }
                     if let Some(action) = action {
-                        pending.update(|count| *count += 1);
-                        let result = action.call(event).await;
-                        pending.update(|count| *count = count.saturating_sub(1));
+                        let result = lifecycle.run_action((), action.call(event)).await;
                         if let Err(error) = result {
                             cx.emit(ButtonEvent::ActionError(error.into()));
                         }
@@ -712,11 +704,11 @@ pub(super) fn render_button_with_toggle(
         .disabled_style(|s| s.opacity(0.5))
         .on_focus(move || {
             focused.set(true);
-            super::typeahead_menu::note_focused_control(handle);
+            super::search_handles::note_focused_opener(handle);
         })
         .on_blur(move || {
             focused.set(false);
-            super::typeahead_menu::clear_focused_control(handle);
+            super::search_handles::clear_focused_opener(handle);
         })
         .on_press(move |press: &PressEvent| {
             if router.get_untracked().is_none() {

@@ -1,5 +1,8 @@
 //! Native single- and multiline text editing, including IME composition.
-use super::field::{FieldLabelIds, FieldParts, field_props, local, tip};
+use super::{
+    action_lifecycle::{Cancellation, OptimisticAction},
+    field::{FieldLabelIds, FieldParts, field_props, local, tip},
+};
 use crate::{CallbackProp, FieldSize, NodeContent, SyncCallbackProp, theme};
 use nsh_core::{
     AutoCapitalize, AutoFill, KeyboardType, PasteBehavior, PasteEvent, ReturnKeyType,
@@ -10,7 +13,6 @@ use nsh_core::{
     },
     prelude::*,
 };
-use std::cell::Cell;
 use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
@@ -131,7 +133,7 @@ mod events {
         pub keyboard: Option<KeyEvent>,
         pub composing: bool,
         pub clipboard: Option<Instance<TextClipboardData>>,
-        pub prevented: Cell<bool>,
+        pub cancellation: Cancellation,
     }
     #[class]
     impl TextEntryEvent {
@@ -201,10 +203,10 @@ mod events {
         }
         #[getter]
         pub fn default_prevented(&self) -> bool {
-            self.prevented.get()
+            self.cancellation.is_prevented()
         }
         pub fn prevent_default(&self) {
-            self.prevented.set(true);
+            self.cancellation.prevent();
         }
     }
 }
@@ -229,7 +231,7 @@ impl TextEntryEvent {
             clipboard: paste
                 .cloned()
                 .map(|p| Instance::new(events::TextClipboardData(p))),
-            prevented: Cell::new(key.is_some_and(|e| e.default_prevented)),
+            cancellation: Cancellation::with_initial(key.is_some_and(|e| e.default_prevented)),
         }))
     }
     pub fn target(&self) -> TextEntryTarget {
@@ -240,6 +242,13 @@ impl TextEntryEvent {
     }
     pub fn default_prevented(&self) -> bool {
         self.0.with(|e| e.default_prevented())
+    }
+    pub(crate) fn seal_callback(&self) -> Box<dyn FnOnce()> {
+        let event = self.clone();
+        Box::new(move || event.0.with(|e| e.cancellation.seal()))
+    }
+    pub(crate) fn action_prevented(&self) -> bool {
+        self.0.with(|e| e.cancellation.is_action_prevented())
     }
     pub fn key(&self) -> SharedString {
         self.0.with(|e| e.key())
@@ -585,9 +594,8 @@ fn edit(
     let focused = signal(false);
     let edit_echo = signal(None::<SharedString>);
     let revision = stored(0u64);
-    let optimistic = signal(None::<SharedString>);
-    let pending = signal(0u32);
-    let displayed = move || optimistic.get().unwrap_or_else(|| props.value.get());
+    let lifecycle = OptimisticAction::<SharedString>::new();
+    let displayed = move || lifecycle.value(|| props.value.get());
     let busy = move || props.loading.get() || displayed() != props.value.get();
     super::field::announce_busy(busy);
     let frozen = move || props.readonly.get() || field.disabled.get();
@@ -652,16 +660,8 @@ fn edit(
         let e = event(value.clone(), None, None);
         let action = props.action.get_untracked();
         let callback = props.change.get_untracked();
-        let value_for_change = value.clone();
-        let decision = std::rc::Rc::new(Cell::new(false));
-        let called = callback.map(|f| {
-            let decision = decision.clone();
-            let e2 = e.clone();
-            f.call_with_after(
-                (value_for_change, e.clone()),
-                Some(Box::new(move || decision.set(e2.default_prevented()))),
-            )
-        });
+        let called = callback
+            .map(|f| f.call_with_after((value.clone(), e.clone()), Some(e.seal_callback())));
         owner.run(|| {
             spawn(async move {
                 if let Some(called) = called {
@@ -671,15 +671,11 @@ fn edit(
                         return;
                     }
                 }
-                if let Some(action) = action.filter(|_| !decision.get()) {
-                    optimistic.set(Some(value.clone()));
-                    pending.update(|n| *n += 1);
+                if let Some(action) = action.filter(|_| !e.action_prevented()) {
+                    lifecycle.begin_action(value.clone());
                     settle();
                     let result = action.call((value, e)).await;
-                    pending.update(|n| *n -= 1);
-                    if pending.get_untracked() == 0 {
-                        optimistic.set(None);
-                    }
+                    lifecycle.end_action();
                     if let Err(err) = result {
                         eprintln!("Text entry changeAction: {err}");
                     }
@@ -925,16 +921,13 @@ fn edit(
                     if let Some(f) = paste.get() {
                         let e = event(displayed(), None, Some(p));
                         let text = p.text.clone();
-                        let permitted = std::rc::Rc::new(Cell::new(false));
-                        let decision = permitted.clone();
-                        let event = e.clone();
-                        let job = f.call_with_after(
-                            e,
-                            Some(Box::new(move || decision.set(!event.default_prevented()))),
-                        );
+                        let seal = e.seal_callback();
+                        let job = f.call_with_after(e.clone(), Some(seal));
                         spawn(async move {
                             match job.await {
-                                Ok(()) if permitted.get() && !frozen() => control.insert_text(text),
+                                Ok(()) if !e.action_prevented() && !frozen() => {
+                                    control.insert_text(text)
+                                }
                                 Err(err) => eprintln!("TextArea onPaste: {err}"),
                                 _ => {}
                             }

@@ -8,7 +8,6 @@ mod nested;
 mod overrides;
 mod result_count;
 mod sheet;
-pub(crate) use overrides::PowerSearchSaveBridge;
 pub use overrides::*;
 mod suggestions;
 mod token_text;
@@ -288,9 +287,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             || match props.presentation.get() {
                 crate::PopoverPresentation::BottomSheet => true,
                 crate::PopoverPresentation::Popover => false,
-                crate::PopoverPresentation::Adaptive => {
-                    !is_desktop() && (window().width.0 < 768. || window().height.0 < 500.)
-                }
+                crate::PopoverPresentation::Adaptive => super::popover::compact_touch_viewport(),
             }
     });
     let control = component_ref::<crate::Tokenizer>();
@@ -354,70 +351,68 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             }
         }))
     });
-    let render_token =
-        move |item: &SearchableItem, remove: Option<&crate::DropdownMenuTriggerAction>| {
-            let index = item.id.parse::<usize>().ok();
-            let editable = remove.is_some() && can_remove(item);
-            let details = move || {
-                let i = index?;
-                let filter = props.filters.with(|f| f.get(i).cloned())?;
-                let config = props.config.get();
-                let field = config
-                    .fields
-                    .iter()
-                    .find(|f| f.key == filter.field)?
-                    .clone();
-                let op = field.operator(Some(&filter.operator))?.clone();
-                Some((i, filter, config, field, op))
-            };
-            let click = move || {
-                if !frozen()
-                    && let Some((i, filter, _, field, op)) = details()
-                    && filter.is_read_only != Some(true)
-                {
-                    start(field, op, Some((i, filter)));
-                }
-            };
-            if let Some((i, filter, config, field, op)) = details()
-                && let Some(render) = props
-                    .components
-                    .with(|all| all.as_ref()?.0.get(op.value.r#type.as_str())?.token.clone())
-            {
-                return render.render_snapshot(
-                    _cx.__host(),
-                    format!("override-token:{i}"),
-                    PowerSearchTokenProps {
-                        config,
-                        filter,
-                        field,
-                        operator: op,
-                        max_length: props.max_token_length.get(),
-                        on_click: editable
-                            .then(|| crate::DropdownMenuTriggerAction::new(move |_| click())),
-                        on_remove: remove.filter(|_| editable).cloned(),
-                        is_disabled: props.is_disabled.get(),
-                        timezone_id: props.timezone_id.get(),
-                    },
-                );
-            }
-
-            crate::token()
-                .label(item.label.clone())
-                .size(move || match props.size.get() {
-                    FieldSize::Sm => crate::ButtonSize::Sm,
-                    FieldSize::Md => crate::ButtonSize::Md,
-                    FieldSize::Lg => crate::ButtonSize::Lg,
-                })
-                .is_disabled(props.is_disabled)
-                .click_handler(editable.then(|| ButtonClickHandler::new(move |_| click())))
-                .remove_handler(
-                    remove
-                        .filter(|_| editable)
-                        .cloned()
-                        .map(|remove| ButtonClickHandler::new(move |_| remove.call())),
-                )
-                .into_element()
+    let render_token = move |item: &SearchableItem, remove: Option<&crate::UiAction>| {
+        let index = item.id.parse::<usize>().ok();
+        let editable = remove.is_some() && can_remove(item);
+        let details = move || {
+            let i = index?;
+            let filter = props.filters.with(|f| f.get(i).cloned())?;
+            let config = props.config.get();
+            let field = config
+                .fields
+                .iter()
+                .find(|f| f.key == filter.field)?
+                .clone();
+            let op = field.operator(Some(&filter.operator))?.clone();
+            Some((i, filter, config, field, op))
         };
+        let click = move || {
+            if !frozen()
+                && let Some((i, filter, _, field, op)) = details()
+                && filter.is_read_only != Some(true)
+            {
+                start(field, op, Some((i, filter)));
+            }
+        };
+        if let Some((i, filter, config, field, op)) = details()
+            && let Some(render) = props
+                .components
+                .with(|all| all.as_ref()?.0.get(op.value.r#type.as_str())?.token.clone())
+        {
+            return render.render_snapshot(
+                _cx.__host(),
+                format!("override-token:{i}"),
+                PowerSearchTokenProps {
+                    config,
+                    filter,
+                    field,
+                    operator: op,
+                    max_length: props.max_token_length.get(),
+                    on_click: editable.then(|| crate::UiAction::new(click)),
+                    on_remove: remove.filter(|_| editable).cloned(),
+                    is_disabled: props.is_disabled.get(),
+                    timezone_id: props.timezone_id.get(),
+                },
+            );
+        }
+
+        crate::token()
+            .label(item.label.clone())
+            .size(move || match props.size.get() {
+                FieldSize::Sm => crate::ButtonSize::Sm,
+                FieldSize::Md => crate::ButtonSize::Md,
+                FieldSize::Lg => crate::ButtonSize::Lg,
+            })
+            .is_disabled(props.is_disabled)
+            .click_handler(editable.then(|| ButtonClickHandler::new(move |_| click())))
+            .remove_handler(
+                remove
+                    .filter(|_| editable)
+                    .cloned()
+                    .map(|remove| ButtonClickHandler::new(move |_| remove.call())),
+            )
+            .into_element()
+    };
     let start_icon = Prop::bind(move || {
         props
             .start_icon
@@ -554,9 +549,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                                     finish(ed, filter);
                                 }
                             }),
-                            on_cancel: crate::DropdownMenuTriggerAction::new(move |_| {
-                                editor.set(None)
-                            }),
+                            on_cancel: crate::UiAction::new(move || editor.set(None)),
                             save_button_label: props.popover_save_button_label.get(),
                             is_read_only: props.is_read_only.get(),
                             timezone_id: props.timezone_id.get(),

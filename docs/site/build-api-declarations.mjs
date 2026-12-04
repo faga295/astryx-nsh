@@ -49,6 +49,7 @@ export declare function cleanup(fn: () => void): void;
 export declare function untracked<T>(read: () => T): T;
 export declare function locale(): string;
 export declare function platform(): string;
+export declare function windowSize(): { width: number; height: number };
 export declare function context<T>(initial: T): {
   (): T;
   Provider: (props: { value: T; children?: JSX.Element }) => JSX.Element;
@@ -250,23 +251,18 @@ for (const [dtsPath, text] of emittedDts) {
   }
 }
 
-// 2. Filter native declarations to strictly those on the public Package Surface (plus any shared
-//    value-object helper interfaces referenced by public declarations, never *Bridge or internal bindings).
 const forbiddenInternal = new Set([
+  "NativeFunctionBridge",
   "AbortProbeBridge",
   "LanguageBridge",
   "NativeContentBridge",
   "NativeRendererBridge",
   "MarkdownDiagnostics",
-  "NativeMenuTriggerBridge",
-  "NativeMenuTriggerRefBridge",
-  "MultiSelectorKeyHandler",
-  "PowerSearchSaveBridge",
-  "NativeLinkClick",
   "NativeRouterLink",
   "NativeRouterLinkProps",
   "ComponentIconProvider",
   "ComponentIconProviderProps",
+  "ThemeIconRequest",
   "TableRowStatusMarker",
   "TableRowStatusMarkerProps",
   "ColumnSettingsTransform",
@@ -283,7 +279,6 @@ const forbiddenInternal = new Set([
   "tableCollationRanks",
 ]);
 
-// Also include native types re-exported by subpaths (e.g. TableBodyProps, SearchSource, etc.).
 const allowedNativeNames = new Set([...nativeValueExports, ...nativeTypeExports]);
 for (const rel of Object.values(packageExports)) {
   const entryFile = resolve(root, rel);

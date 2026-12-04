@@ -109,9 +109,7 @@ pub struct ToggleButtonProps {
 pub(super) struct ToggleState {
     props: ToggleButtonProps,
     group: Option<ToggleGroup>,
-    optimistic: Signal<Option<bool>>,
-    pending: Signal<u32>,
-    revision: Signal<u64>,
+    lifecycle: super::action_lifecycle::OptimisticAction<bool>,
     pressed: Memo<bool>,
 }
 impl ToggleState {
@@ -135,12 +133,8 @@ impl ToggleState {
             return Ok(());
         }
         if let Some(handler) = self.props.on_pressed_change.get_untracked() {
-            let guard = event.clone();
             handler
-                .call_with_after(
-                    (next, event.clone()),
-                    Some(Box::new(move || guard.seal_action())),
-                )
+                .call_with_after((next, event.clone()), Some(event.seal_callback()))
                 .await?;
             if event.action_prevented() {
                 return Ok(());
@@ -149,16 +143,10 @@ impl ToggleState {
         let Some(action) = self.props.pressed_change_action.get_untracked() else {
             return Ok(());
         };
-        self.optimistic.set(Some(next));
-        let revision = self.revision.get_untracked().wrapping_add(1);
-        self.revision.set(revision);
-        self.pending.update(|count| *count += 1);
-        let result = action.call(next).await;
-        self.pending.update(|count| *count -= 1);
-        if self.revision.get_untracked() == revision {
-            self.optimistic.set(None);
-        }
-        result.map(|_| ())
+        self.lifecycle
+            .run_action(next, action.call(next))
+            .await
+            .map(|_| ())
     }
 }
 
@@ -166,8 +154,7 @@ impl ToggleState {
 #[component]
 pub fn ToggleButton(props: ToggleButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
     let group = use_context::<ToggleGroup>();
-    let optimistic = signal(None);
-    let pending = signal(0);
+    let lifecycle = super::action_lifecycle::OptimisticAction::<bool>::new();
     let pressed = computed(move || {
         if let (Some(group), Some(key)) = (group, props.value.get()) {
             group
@@ -176,16 +163,14 @@ pub fn ToggleButton(props: ToggleButtonProps, cx: Scope<ButtonEvent>) -> impl In
                 .get()
                 .is_some_and(|v| v.items().contains(&key))
         } else {
-            optimistic.get().unwrap_or_else(|| props.is_pressed.get())
+            lifecycle.value(|| props.is_pressed.get())
         }
     });
     let toggle = ToggleState {
         props,
         group,
-        optimistic,
-        pending,
+        lifecycle,
         pressed,
-        revision: signal(0),
     };
     render_button_with_toggle(
         ButtonProps {
@@ -200,7 +185,7 @@ pub fn ToggleButton(props: ToggleButtonProps, cx: Scope<ButtonEvent>) -> impl In
                 }
             }),
             is_disabled: props.is_disabled,
-            is_loading: Prop::bind(move || props.is_loading.get() || pending.get() != 0),
+            is_loading: Prop::bind(move || props.is_loading.get() || lifecycle.is_pending()),
             is_interruptible: true.into(),
             is_icon_only: props.is_icon_only,
             click_handler: props.click_handler,

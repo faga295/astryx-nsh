@@ -15,7 +15,7 @@ pub use components::button::{
     Button, ButtonClickEvent, ButtonClickHandler, ButtonElement, ButtonElevation, ButtonEvent,
     ButtonProps, ButtonSize, ButtonVariant,
 };
-pub use components::callback::{CallbackProp, SyncCallbackProp};
+pub use components::callback::{CallbackProp, SyncCallbackProp, UiAction};
 pub use components::card::*;
 pub use components::chat::{ChatDensity, ChatRequiredHandler};
 pub use components::chat_composer::*;
@@ -79,7 +79,7 @@ pub use components::heading::{
 pub use components::hover_layer::*;
 pub use components::icon::{
     ComponentIconProvider, ComponentIconProviderProps, Icon, IconColor, IconElement, IconProps,
-    IconSize,
+    IconSize, ThemeIconRequest,
 };
 pub use components::icon_button::{IconButton, IconButtonElement, IconButtonProps};
 pub use components::info_tip::*;
@@ -325,10 +325,10 @@ pub fn package_ui_sets() -> Vec<Registry> {
 
 #[native_module("astryx-nsh/native")]
 fn native(registry: &mut Registry) {
+    components::callback::register_callback_types(registry);
     register_checkbox_types(registry);
     components::text_entry::register_entry_types(registry);
     components::button::register_button_types(registry);
-    components::dropdown_menu::register_menu_types(registry);
     registry
         .module::<components::code_block::tokenizer::TokenizerFunctions>()
         .class::<components::code_block::tokenizer::AbortProbeBridge>()
@@ -407,7 +407,6 @@ fn native(registry: &mut Registry) {
         .class::<CommandPaletteActions>()
         .register::<MultiSelector>()
         .class::<MultiSelectorHandle>()
-        .class::<MultiSelectorKeyHandler>()
         .register::<Timestamp>()
         .register::<OverflowList>()
         .register::<Tokenizer>()
@@ -436,7 +435,6 @@ fn native(registry: &mut Registry) {
         .register::<TableHeader>()
         .register::<TableBody>()
         .register::<TableFooter>()
-        .class::<components::power_search::PowerSearchSaveBridge>()
         .class::<PowerSearchCustomEditorProps>()
         .register::<PowerSearch>()
         .register::<Kbd>()
@@ -486,7 +484,6 @@ fn native(registry: &mut Registry) {
         .register::<ComponentIconProvider>()
         .register::<Icon>()
         .register::<IconButton>()
-        .class::<components::link::NativeLinkClick>()
         .register::<Link>()
         .register::<LinkProvider>()
         .register::<components::link::NativeRouterLink>()

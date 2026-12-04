@@ -280,76 +280,108 @@ pub(super) fn render_binary_input(
         )
     } else {
         view()
-        .relative()
-        .size(indicator_size)
-        .flex_shrink_0()
-        .rounded(px(6.))
-        .items_center()
-        .justify_center()
-        .border_1()
-        .bg(move || if pressed.get() && !props.is_disabled.get() { theme::button_pressed(fill()) } else { fill() })
-        .project_hovered(hovered)
-        .hover(|s| {
-            s.bg(move || {
-                if props.is_disabled.get() {
+            .relative()
+            .size(indicator_size)
+            .flex_shrink_0()
+            .rounded(px(6.))
+            .items_center()
+            .justify_center()
+            .border_1()
+            .bg(move || {
+                if pressed.get() && !props.is_disabled.get() {
+                    theme::button_pressed(fill())
+                } else {
                     fill()
-                } else {
-                    theme::button_overlay(fill(), "astryx-checkbox-hover", if pressed.get() { 0.1 } else if marked() { 0.15 } else { 0.05 })
                 }
             })
-        })
-        .border_color(move || {
-            if props.is_disabled.get() {
-                theme::adaptive("astryx-checkbox-disabled-border", AdaptiveColor::new(rgb(0).opacity(20. / 255.), rgb(0xffffff).opacity(26. / 255.)))
-            } else {
-                let border = if marked() {
-                    theme::accent()
-                } else {
+            .project_hovered(hovered)
+            .hover(|s| {
+                s.bg(move || {
+                    if props.is_disabled.get() {
+                        fill()
+                    } else {
+                        theme::button_overlay(
+                            fill(),
+                            "astryx-checkbox-hover",
+                            if pressed.get() {
+                                0.1
+                            } else if marked() {
+                                0.15
+                            } else {
+                                0.05
+                            },
+                        )
+                    }
+                })
+            })
+            .border_color(move || {
+                if props.is_disabled.get() {
                     theme::adaptive(
-                        "astryx-border-emphasized",
-                        AdaptiveColor::rgb(0xd4d4d4, 0x525252),
+                        "astryx-checkbox-disabled-border",
+                        AdaptiveColor::new(
+                            rgb(0).opacity(20. / 255.),
+                            rgb(0xffffff).opacity(26. / 255.),
+                        ),
                     )
-                };
-                if hovered.get() {
-                    theme::button_overlay(border, "astryx-checkbox-border-hover", if marked() { 0.15 } else { 0.20 })
                 } else {
-                    border
-                }
-            }
-        })
-        .opacity(move || if props.is_disabled.get() { 0.5_f32 } else { 1. })
-        .project_focused(focused)
-        .focus_visible(|s| {
-            s.outline(px(2.))
-                .outline_offset(px(2.))
-                .outline_color(theme::focus)
-        })
-        .accessibility_elements_hidden(true)
-        .child(when(busy, move || {
-            super::button::spinner_sized(px(10.), move || {
-                if marked() {
-                    theme::on_accent()
-                } else {
-                    theme::accent()
+                    let border = if marked() {
+                        theme::accent()
+                    } else {
+                        theme::adaptive(
+                            "astryx-border-emphasized",
+                            AdaptiveColor::rgb(0xd4d4d4, 0x525252),
+                        )
+                    };
+                    if hovered.get() {
+                        theme::button_overlay(
+                            border,
+                            "astryx-checkbox-border-hover",
+                            if marked() { 0.15 } else { 0.20 },
+                        )
+                    } else {
+                        border
+                    }
                 }
             })
-        }))
-        .child(when(
-            move || !busy() && value() == CheckboxValue::Indeterminate,
-            move || {
-                view()
-                    .w(move || indicator_size() / 2.)
-                    .h(px(2.))
-                    .rounded_full()
-                    .bg(theme::on_accent)
-            },
-        ))
-        .child(when(
-            move || !busy() && value() == CheckboxValue::Checked,
-            move || {
-                checkmark(move || px(if props.size.get() == CheckboxInputSize::Sm { 12. } else { 14. }))
-            },
-        ))
+            .opacity(move || if props.is_disabled.get() { 0.5_f32 } else { 1. })
+            .project_focused(focused)
+            .focus_visible(|s| {
+                s.outline(px(2.))
+                    .outline_offset(px(2.))
+                    .outline_color(theme::focus)
+            })
+            .accessibility_elements_hidden(true)
+            .child(when(busy, move || {
+                super::button::spinner_sized(px(10.), move || {
+                    if marked() {
+                        theme::on_accent()
+                    } else {
+                        theme::accent()
+                    }
+                })
+            }))
+            .child(when(
+                move || !busy() && value() == CheckboxValue::Indeterminate,
+                move || {
+                    view()
+                        .w(move || indicator_size() / 2.)
+                        .h(px(2.))
+                        .rounded_full()
+                        .bg(theme::on_accent)
+                },
+            ))
+            .child(when(
+                move || !busy() && value() == CheckboxValue::Checked,
+                move || {
+                    checkmark(move || {
+                        px(if props.size.get() == CheckboxInputSize::Sm {
+                            12.
+                        } else {
+                            14.
+                        })
+                    })
+                },
+            ))
     };
     let tooltip = move || {
         if props.is_disabled.get()
@@ -600,7 +632,7 @@ pub(super) fn render_binary_input(
                     .flex_row()
                     .gap(px(4.))
                     .bg(move || {
-                        status_colors(
+                        theme::input_status_colors(
                             props
                                 .status
                                 .get()
@@ -609,7 +641,7 @@ pub(super) fn render_binary_input(
                         .0
                     })
                     .text_color(move || {
-                        status_colors(
+                        theme::input_status_colors(
                             props
                                 .status
                                 .get()
@@ -667,30 +699,4 @@ fn status_icon(status: InputStatusType) -> nsh_core::element::ImageSrc {
     nsh_core::element::ImageSrc::svg_markup(&format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" clip-rule="evenodd" d="{path}"/></svg>"#
     ))
-}
-
-pub(super) fn status_colors(status: InputStatusType) -> (AdaptiveColor, AdaptiveColor) {
-    match status {
-        InputStatusType::Error => (theme::danger_muted(), theme::on_danger_muted()),
-        InputStatusType::Warning => (
-            theme::adaptive(
-                "astryx-warning-muted",
-                AdaptiveColor::new(rgb(0xfae19e), nsh_core::color::rgba(0xe2b6233d)),
-            ),
-            theme::adaptive(
-                "astryx-on-warning-muted",
-                AdaptiveColor::rgb(0x4b3900, 0xeec448),
-            ),
-        ),
-        InputStatusType::Success => (
-            theme::adaptive(
-                "astryx-success-muted",
-                AdaptiveColor::new(rgb(0xbce0bb), nsh_core::color::rgba(0x90ca903d)),
-            ),
-            theme::adaptive(
-                "astryx-on-success-muted",
-                AdaptiveColor::rgb(0x00490b, 0x90ca90),
-            ),
-        ),
-    }
 }

@@ -43,7 +43,11 @@ pub(super) fn color(theme: Option<&SyntaxThemeDefinition>, key: &str) -> Adaptiv
         }
     }
     // neutralTheme.ts defines a syntax palette separate from semantic text colors.
-    let fallback = match key {
+    theme::adaptive(&format!("astryx-syntax-{key}"), fallback_syntax_color(key))
+}
+
+pub(crate) fn fallback_syntax_color(key: &str) -> AdaptiveColor {
+    match key {
         "keyword" | "type" => AdaptiveColor::rgb(0x6b187c, 0xefa8ff),
         "string" => AdaptiveColor::rgb(0x0b5615, 0xa4d6a3),
         "comment" | "operator" | "punctuation" | "added-marker" | "removed-marker" => {
@@ -61,8 +65,11 @@ pub(super) fn color(theme: Option<&SyntaxThemeDefinition>, key: &str) -> Adaptiv
             nsh_core::color::rgba(0x90ca903d),
         )
         .opacity(0.25),
-        "removed" => theme::danger_muted().opacity(0.25),
+        "removed" => AdaptiveColor::new(
+            nsh_core::color::rgb(0xffc4be),
+            nsh_core::color::rgba(0xff98903d),
+        )
+        .opacity(0.25),
         _ => AdaptiveColor::rgb(0x111111, 0xe2e2e2),
-    };
-    theme::adaptive(&format!("astryx-syntax-{key}"), fallback)
+    }
 }

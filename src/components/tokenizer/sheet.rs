@@ -2,7 +2,9 @@
 use super::*;
 use crate::components::announcements::{Announcements, Utterance};
 use crate::components::button::FocusableButton;
-use crate::{components::search_source::SearchUpdates, theme};
+use crate::components::search_groups::GroupOrder;
+use crate::components::search_source::{SearchConsumer, SearchPhase, Suggestions};
+use crate::theme;
 use nsh_core::WebElement;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -76,106 +78,6 @@ impl Draft {
     }
 }
 
-struct SheetSearch {
-    rows: Signal<Vec<SearchableItem>>,
-    pending: Signal<bool>,
-    eligible: Memo<bool>,
-    /// IDs beyond maxMenuItems for the last completed typed request.
-    settled: Signal<Option<Vec<SharedString>>>,
-}
-
-/// Keep the previous answer visible during a new request. Only the source actually
-/// asked to search owns cancellation; a superseded debounce has nothing to cancel.
-fn search_rows(
-    props: &TokenizerProps,
-    query: Signal<SharedString>,
-    open: Signal<bool>,
-    announcements: Announcements,
-) -> SheetSearch {
-    let rows = signal(Vec::new());
-    let pending = signal(false);
-    let settled = signal(None);
-    let source = props.search_source;
-    let min = props.min_query_length;
-    let limit = props.max_menu_items;
-    let delay = props.debounce_ms;
-    let eligible = computed(move || {
-        query.with(|q| q.trim().is_empty() || q.trim().encode_utf16().count() >= min.get() as usize)
-    });
-    effect(move || {
-        settled.set(None);
-        if !open.get() || !eligible.get() {
-            rows.set(vec![]);
-            pending.set(false);
-            return;
-        }
-        let q = query.get();
-        let bootstrap = q.trim().is_empty();
-        let wait = delay.get();
-        let cap = limit.get() as usize;
-        pending.set(true);
-        let alive = Rc::new(std::cell::Cell::new(true));
-        let cancel = Rc::new(std::cell::RefCell::new(None::<crate::CallbackProp<(), ()>>));
-        let active = alive.clone();
-        let request = cancel.clone();
-        cleanup(move || {
-            active.set(false);
-            if let Some(cancel) = request.borrow_mut().take() {
-                let job = cancel.call(());
-                spawn(async move {
-                    let _ = job.await;
-                });
-            }
-        });
-        // An immediate answer settles before the next frame and never announces Loading.
-        let current = alive.clone();
-        spawn(async move {
-            next_frame().await;
-            if current.get() && pending.get_untracked() {
-                announcements.enqueue(Utterance {
-                    words: local("Loading", "加载中").into(),
-                    pending: Some(current),
-                });
-            }
-        });
-        spawn(async move {
-            if !bootstrap && wait > 0 {
-                nsh_core::element::timer(std::time::Duration::from_millis(wait.into())).await;
-            }
-            if !alive.get() {
-                return;
-            }
-            let src = source.get_untracked();
-            *cancel.borrow_mut() = src.cancel.clone();
-            let reply = if bootstrap {
-                src.bootstrap.call(()).await
-            } else {
-                src.search.call((q, SearchUpdates::new(|_| {}))).await
-            };
-            cancel.borrow_mut().take();
-            if alive.replace(false) {
-                let mut reply = reply.unwrap_or_default();
-                let hidden = reply
-                    .drain(cap.min(reply.len())..)
-                    .map(|item| item.id)
-                    .collect();
-
-                rows.set(reply);
-                pending.set(false);
-                if !bootstrap {
-                    settled.set(Some(hidden));
-                }
-            }
-        });
-    });
-    SheetSearch {
-        rows,
-        pending,
-        eligible,
-        settled,
-    }
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum Confirmation {
     Clear,
@@ -224,12 +126,63 @@ pub(super) fn control(
     };
     let host = cx.__host();
     let announcements = Announcements::new();
-    let SheetSearch {
-        rows: results,
-        pending,
-        eligible,
-        settled,
-    } = search_rows(&props, query, open, announcements);
+    let settled = signal(None::<Vec<SharedString>>);
+    let min = props.min_query_length;
+    let limit = props.max_menu_items;
+    let eligible = computed(move || {
+        query.with(|q| crate::components::typeahead::should_fetch_query(q.trim(), min.get(), true))
+    });
+    let suggestions = Suggestions::observe(
+        props.search_source,
+        query,
+        computed(move || open.get()),
+        props.debounce_ms,
+        limit,
+        GroupOrder::Source,
+        SearchConsumer::Sheet { eligible },
+        Prop::new(false),
+        move |requested, items| {
+            if !requested.trim().is_empty() {
+                let cap = limit.get_untracked() as usize;
+                let hidden = items[cap.min(items.len())..]
+                    .iter()
+                    .map(|item| item.id.clone())
+                    .collect();
+                settled.set(Some(hidden));
+            }
+        },
+    );
+    let results = suggestions.rows;
+    let pending = computed(move || {
+        open.get()
+            && eligible.get()
+            && matches!(
+                suggestions.phase.get(),
+                SearchPhase::Debouncing | SearchPhase::Loading
+            )
+    });
+    effect(move || {
+        let _ = (open.get(), query.get(), eligible.get());
+        settled.set(None);
+    });
+    effect(move || {
+        let _ = suggestions.epoch.get();
+        if !pending.get() {
+            return;
+        }
+        let active = Rc::new(std::cell::Cell::new(true));
+        let clear = active.clone();
+        cleanup(move || clear.set(false));
+        spawn(async move {
+            next_frame().await;
+            if active.get() && pending.get_untracked() {
+                announcements.enqueue(Utterance {
+                    words: local("Loading", "加载中").into(),
+                    pending: Some(active),
+                });
+            }
+        });
+    });
     let empty_content = element_ref();
     let rows = computed(move || draft.with(|d| d.rows(results.get(), &query.get())));
     let max = props.max_entries;

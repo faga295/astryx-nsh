@@ -234,7 +234,8 @@ pub fn tokenize(code: &str, language: &CodeLanguageInput) -> Result<Vec<TokenLin
     match language {
         CodeLanguageInput::Identifier(_) => Ok(vec![]),
         CodeLanguageInput::Language(lang) => {
-            let mut future = Box::pin(lang.tokens(code, true));
+            let mut future =
+                Box::pin(lang.tokens(code, crate::components::callback::CallFrame::Active));
             match future
                 .as_mut()
                 .poll(&mut Context::from_waker(Waker::noop()))
@@ -268,7 +269,11 @@ where
             CodeLanguageInput::Identifier(_) => Ok(()),
             CodeLanguageInput::Language(lang) => {
                 on_batch(
-                    flat_tokens_to_lines(lang.tokens(code, false).await?, code),
+                    flat_tokens_to_lines(
+                        lang.tokens(code, crate::components::callback::CallFrame::Posted)
+                            .await?,
+                        code,
+                    ),
                     0,
                 )
                 .await

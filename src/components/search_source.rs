@@ -187,6 +187,9 @@ pub(super) enum SearchConsumer {
         eligible: Memo<bool>,
         full: Memo<bool>,
     },
+    Sheet {
+        eligible: Memo<bool>,
+    },
     Palette,
 }
 
@@ -240,7 +243,6 @@ impl SearchSource {
 }
 
 impl Suggestions {
-    /// Publish the accepted final answer in source order, before limiting or grouping it.
     pub fn observe(
         source: Prop<SearchSource>,
         query: Signal<SharedString>,
@@ -250,14 +252,23 @@ impl Suggestions {
         order: GroupOrder,
         consumer: SearchConsumer,
         external_source_lifetime: Prop<bool>,
-        on_commit: impl Fn(&SharedString, &[SearchableItem]) + Copy + 'static,
+        on_untrimmed_final: impl Fn(&SharedString, &[SearchableItem]) + Copy + 'static,
     ) -> Self {
         let palette = matches!(consumer, SearchConsumer::Palette);
+        let is_sheet = matches!(consumer, SearchConsumer::Sheet { .. });
         let entries = match consumer {
             SearchConsumer::Combobox { entries, .. } => entries,
-            SearchConsumer::Tokenizer { .. } | SearchConsumer::Palette => None,
+            SearchConsumer::Tokenizer { .. }
+            | SearchConsumer::Sheet { .. }
+            | SearchConsumer::Palette => None,
         };
-        if !external_source_lifetime.get_untracked() {
+        let sheet_cancel = std::rc::Rc::new(std::cell::RefCell::new(None::<CallbackProp>));
+        if is_sheet {
+            let active_cancel = sheet_cancel.clone();
+            cleanup(move || {
+                notify_cancel(active_cancel.borrow_mut().take());
+            });
+        } else if !external_source_lifetime.get_untracked() {
             effect(move || {
                 if let SearchConsumer::Tokenizer {
                     selected_ids, full, ..
@@ -302,6 +313,7 @@ impl Suggestions {
             let eligible = match consumer {
                 SearchConsumer::Combobox { eligible, .. }
                 | SearchConsumer::Tokenizer { eligible, .. } => eligible.get(),
+                SearchConsumer::Sheet { eligible } => wanted && eligible.get(),
                 SearchConsumer::Palette => wanted,
             };
             if !eligible {
@@ -324,6 +336,7 @@ impl Suggestions {
             // or query change, not on a source-only replacement, so the scheduled
             // search still runs against the source that scheduled it.
             if !palette
+                && !is_sheet
                 && wanted
                 && previously_open
                 && phase == SearchPhase::Debouncing
@@ -337,6 +350,7 @@ impl Suggestions {
                 return Some(debouncing);
             }
             let keep_display = !palette
+                && !is_sheet
                 && wanted
                 && previously_open
                 && input.committed_refresh == started_refresh.get()
@@ -393,6 +407,9 @@ impl Suggestions {
         });
         effect(move || {
             let read = request.get();
+            if is_sheet {
+                notify_cancel(sheet_cancel.borrow_mut().take());
+            }
             let refreshing = read
                 .as_ref()
                 .is_some_and(|read| started_refresh.get() != read.input.committed_refresh);
@@ -413,7 +430,8 @@ impl Suggestions {
                 }
                 return;
             }
-            if !refreshing {
+            let retains_previous_rows = refreshing || (is_sheet && read.is_some());
+            if !retains_previous_rows {
                 state.active.set(0);
                 state.rows.set(vec![]);
             }
@@ -453,12 +471,18 @@ impl Suggestions {
             let derive = entries.and_then(|entries| entries.callback.get_untracked());
             let count = read.input.limit as usize;
             let delay = read.input.delay;
-            let debounce = !refreshing && !immediate && !query.is_empty() && delay > 0;
+            let bootstrap = if is_sheet {
+                query.trim().is_empty()
+            } else {
+                query.is_empty()
+            };
+            let debounce = !refreshing && !immediate && !bootstrap && delay > 0;
             state.phase.set(if debounce {
                 SearchPhase::Debouncing
             } else {
                 SearchPhase::Loading
             });
+            let sheet_cancel_run = sheet_cancel.clone();
             let run = async move {
                 if debounce {
                     nsh_core::element::timer(std::time::Duration::from_millis(u64::from(delay)))
@@ -484,9 +508,7 @@ impl Suggestions {
                             break;
                         }
                         let failed = items.is_none();
-                        if complete {
-                            on_commit(&requested, items.as_deref().unwrap_or_default());
-                        }
+                        let untrimmed_final = complete.then(|| items.clone().unwrap_or_default());
                         if let Some(items) = &mut items {
                             if let SearchConsumer::Tokenizer { selected_ids, .. } = consumer {
                                 selected_ids.with_untracked(|ids| {
@@ -498,8 +520,7 @@ impl Suggestions {
                             }
                             published_batch = true;
                             match_count = items.len();
-                        } else if refreshing && !published_batch {
-                            // The rows kept during the reload belong to the previous read.
+                        } else if retains_previous_rows && !published_batch {
                             state.replace_rows(vec![]);
                         }
                         if let Some(mut items) = items.or_else(|| partial.take()) {
@@ -541,7 +562,11 @@ impl Suggestions {
                                 SearchPhase::Settled
                             };
                             state.phase.set(phase);
+                            if let Some(untrimmed_final) = &untrimmed_final {
+                                on_untrimmed_final(&requested, untrimmed_final);
+                            }
                             if !palette
+                                && !is_sheet
                                 && !requested.is_empty()
                                 && !cancelled
                                 && (!failed || state.rows.with_untracked(|rows| !rows.is_empty()))
@@ -553,10 +578,12 @@ impl Suggestions {
                     }
                 });
                 let updates = send.clone();
-                if palette || !query.is_empty() {
+                if is_sheet {
+                    *sheet_cancel_run.borrow_mut() = src.cancel.clone();
+                } else if palette || !query.is_empty() {
                     notify_cancel(src.cancel);
                 }
-                let result = if query.is_empty() {
+                let result = if bootstrap {
                     src.bootstrap.call(()).await
                 } else {
                     src.search
@@ -570,14 +597,21 @@ impl Suggestions {
                         ))
                         .await
                 };
+                if is_sheet && epoch.try_get() == Some(ticket) {
+                    sheet_cancel_run.borrow_mut().take();
+                }
                 if let Err(error) = &result {
                     eprintln!("SearchSource: {error}");
                 }
                 let _ = send.send((result.ok(), true));
             };
-            after_answer(move || {
+            if is_sheet {
                 spawn(run);
-            });
+            } else {
+                after_answer(move || {
+                    spawn(run);
+                });
+            }
         });
         state
     }

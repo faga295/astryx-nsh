@@ -7,8 +7,8 @@ use super::{
     typeahead::{ResultList, SearchField},
 };
 use crate::{
-    ButtonClickHandler, ButtonSize, ContentRenderer, DropdownMenuTriggerAction, FieldSize,
-    NodeContent, PairRenderer, SearchSource, SearchableItem, SyncCallbackProp,
+    ButtonClickHandler, ButtonSize, ContentRenderer, FieldSize, NodeContent, PairRenderer,
+    SearchSource, SearchableItem, SyncCallbackProp, UiAction,
 };
 use nsh_core::element::{JsHost, JsIn, JsOwned, PropError, TsTypes};
 use nsh_core::{AccessibilityState, SubmitBehavior, element::input, keymap::When, prelude::*};
@@ -89,7 +89,7 @@ field_props!(TokenizerProps {
     /// Customize the role, accessible name and contents of the suggestion popup.
     pub menu:Prop<Option<crate::BaseTypeaheadMenu>>,
     pub render_item:Prop<Option<ContentRenderer<SearchableItem>>>,
-    pub render_token:Prop<Option<PairRenderer<SearchableItem,DropdownMenuTriggerAction>>>,
+    pub render_token:Prop<Option<PairRenderer<SearchableItem,UiAction>>>,
     /// Fold tokens to one row while the field is unfocused.
     #[prop(default)] pub token_overflow_behavior:Prop<TokenizerOverflowBehavior>,
     pub on_focus: Prop<Option<crate::TextEntryHandler>>,
@@ -166,9 +166,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
             || match props.presentation.get() {
                 crate::PopoverPresentation::BottomSheet => true,
                 crate::PopoverPresentation::Popover => false,
-                crate::PopoverPresentation::Adaptive => {
-                    !is_desktop() && (window().width.0 < 768. || window().height.0 < 500.)
-                }
+                crate::PopoverPresentation::Adaptive => super::popover::compact_touch_viewport(),
             }
     });
     let focus_field = move || {
@@ -584,7 +582,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                         && !props.is_disabled.get_untracked()
                         && !full.get_untracked() =>
                 {
-                    opener.replace(super::typeahead_menu::focused_control());
+                    opener.replace(super::search_handles::focused_opener());
                     if layer_mode() {
                         api.focus();
                     }
@@ -675,7 +673,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
     let token = move |item: SearchableItem| {
         let id = item.id.clone();
         if let Some(render) = props.render_token.get() {
-            let action = DropdownMenuTriggerAction::new(move |_| remove(&id, true));
+            let action = UiAction::new(move || remove(&id, true));
             return render.render(cx.__host(), format!("token:{}", item.id), item, action);
         }
         let can_remove = removable(&item);

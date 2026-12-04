@@ -123,9 +123,9 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
     let focused = signal(false);
     let composing = signal(false);
     let active = signal(None::<usize>);
-    let pending = signal(None::<Vec<SharedString>>);
-    let revision = stored(0u64);
-    let selected = computed(move || pending.get().unwrap_or_else(|| props.value.get()));
+    let lifecycle = super::action_lifecycle::OptimisticAction::<Vec<SharedString>>::new();
+    let selected = computed(move || lifecycle.value(|| props.value.get()));
+    let busy = computed(move || props.is_loading.get() || lifecycle.is_pending());
     let trigger = element_ref();
     let list = element_ref();
     let list_id = stored(SharedString::from(format!(
@@ -135,7 +135,7 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
     let disclosure = super::popover::PopoverDisclosure {
         target: list,
         available: computed(move || !props.is_read_only.get()),
-        busy: computed(move || props.is_loading.get() || pending.get().is_some()),
+        busy,
     };
     let search = element_ref();
     let refs = signal(Vec::<ElementRef>::new());
@@ -222,11 +222,6 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
             .get_untracked()
             .map(|cb| cb.call((values.clone(), change)));
         let action = props.change_action.get_untracked();
-        let ticket = revision.get() + 1;
-        revision.replace(ticket);
-        if action.is_some() {
-            pending.set(Some(values.clone()));
-        }
         owner.run(|| {
             spawn(async move {
                 let result = match handler {
@@ -235,13 +230,12 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                 };
                 if let Err(e) = result {
                     eprintln!("MultiSelector onChange: {e}");
-                } else if let Some(job) = action
-                    && let Err(e) = job.call(values).await
+                    return;
+                }
+                if let Some(job) = action
+                    && let Err(e) = lifecycle.run_action(values.clone(), job.call(values)).await
                 {
                     eprintln!("MultiSelector changeAction: {e}");
-                }
-                if ticket == revision.get() {
-                    pending.set(None);
                 }
             })
         });
@@ -504,11 +498,13 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
             _ => {}
         }
     }));
-    let on_focus = stored(crate::DropdownMenuTriggerAction::new(move |_| {
-        focused.set(true)
-    }));
+    let on_focus = stored(crate::UiAction::new(move || focused.set(true)));
     let control =
         move || {
+            let sheet = super::popover::latched_sheet_open(
+                move || open.get(),
+                move || props.presentation.get(),
+            );
             provide_context(Some(disclosure));
             crate::popover()
                 .is_open(move || Some(open.get()))
@@ -521,14 +517,7 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                 .on_open_change(move |v: &bool| set_open(*v))
                 .children(Some(PopoverChildren::render(move |wiring| {
                     if let Some(renderer) = props.render_trigger.get() {
-                        let sheet = match props.presentation.get() {
-                            PopoverPresentation::BottomSheet => true,
-                            PopoverPresentation::Adaptive => {
-                                !is_desktop()
-                                    && (window().width.0 < 768. || window().height.0 < 500.)
-                            }
-                            PopoverPresentation::Popover => false,
-                        };
+                        let sheet = sheet.get();
                         let host_ref = element_ref();
                         host_ref.on_focus_in(move || focused.set(true));
                         host_ref.on_focus_out(move || focused.set(false));
@@ -544,7 +533,7 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                                     },
                                     disabled: props.is_disabled.get(),
                                     read_only: props.is_read_only.get(),
-                                    busy: props.is_loading.get() || pending.get().is_some(),
+                                    busy: busy.get(),
                                     popup: if sheet { "dialog" } else { "listbox" }.into(),
                                     on_focus: on_focus.get(),
                                     key_handler: key_handler.get(),
@@ -570,7 +559,7 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                         .accessibility_state(move || AccessibilityState {
                             expanded: Some(open.get()),
                             has_popup: !props.is_read_only.get(),
-                            busy: props.is_loading.get() || pending.get().is_some(),
+                            busy: busy.get(),
                             invalid: field.invalid(),
                             ..Default::default()
                         })

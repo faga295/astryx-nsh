@@ -64,6 +64,70 @@ pub(crate) fn on_danger_muted() -> AdaptiveColor {
     named("astryx-on-error-muted", 0x76000c, 0xffaea7)
 }
 
+pub fn info() -> AdaptiveColor {
+    named("astryx-info", 0x0074e2, 0x6d9cfe)
+}
+
+pub fn on_info() -> AdaptiveColor {
+    adaptive("astryx-on-info", on_accent())
+}
+
+pub(crate) fn info_muted() -> AdaptiveColor {
+    nsh_core::element::tokens()
+        .color("astryx-info-muted")
+        .unwrap_or_else(|| AdaptiveColor::new(rgb(0xb9d7ff), nsh_core::color::rgba(0x88bcff3d)))
+}
+
+pub(crate) fn on_info_muted() -> AdaptiveColor {
+    named("astryx-on-info-muted", 0x003978, 0xa1caff)
+}
+
+pub fn success() -> AdaptiveColor {
+    named("astryx-success", 0x198100, 0x64af4c)
+}
+
+pub fn on_success() -> AdaptiveColor {
+    adaptive("astryx-on-success", on_accent())
+}
+
+pub(crate) fn success_muted() -> AdaptiveColor {
+    nsh_core::element::tokens()
+        .color("astryx-success-muted")
+        .unwrap_or_else(|| AdaptiveColor::new(rgb(0xbce0bb), nsh_core::color::rgba(0x90ca903d)))
+}
+
+pub(crate) fn on_success_muted() -> AdaptiveColor {
+    named("astryx-on-success-muted", 0x00490b, 0x90ca90)
+}
+
+pub fn warning() -> AdaptiveColor {
+    named("astryx-warning", 0xffce2f, 0xffce2f)
+}
+
+pub fn on_warning() -> AdaptiveColor {
+    named("astryx-on-warning", 0x111111, 0x111111)
+}
+
+pub(crate) fn warning_muted() -> AdaptiveColor {
+    nsh_core::element::tokens()
+        .color("astryx-warning-muted")
+        .unwrap_or_else(|| AdaptiveColor::new(rgb(0xfae19e), nsh_core::color::rgba(0xe2b6233d)))
+}
+
+pub(crate) fn on_warning_muted() -> AdaptiveColor {
+    named("astryx-on-warning-muted", 0x4b3900, 0xeec448)
+}
+
+pub(crate) fn input_status_colors(
+    status: crate::InputStatusType,
+) -> (AdaptiveColor, AdaptiveColor) {
+    match status {
+        crate::InputStatusType::Error => (danger_muted(), on_danger_muted()),
+        crate::InputStatusType::Warning => (warning_muted(), on_warning_muted()),
+        crate::InputStatusType::Success => (success_muted(), on_success_muted()),
+    }
+}
+
 pub(crate) fn button_hover(fill: AdaptiveColor) -> AdaptiveColor {
     button_overlay(fill, "astryx-overlay-hover", 13.0 / 255.0)
 }

@@ -50,6 +50,20 @@ impl IconSize {
             Self::Lg => 24.,
         })
     }
+
+    fn from_points(size: Points) -> Option<Self> {
+        if (size.0 - 12.).abs() < f32::EPSILON {
+            Some(Self::Xsm)
+        } else if (size.0 - 16.).abs() < f32::EPSILON {
+            Some(Self::Sm)
+        } else if (size.0 - 20.).abs() < f32::EPSILON {
+            Some(Self::Md)
+        } else if (size.0 - 24.).abs() < f32::EPSILON {
+            Some(Self::Lg)
+        } else {
+            None
+        }
+    }
 }
 
 /// Astryx Neutral icon foregrounds. Inherit follows the surrounding text.
@@ -124,26 +138,54 @@ pub struct IconProps {
 #[derive(Clone, Copy)]
 pub(super) struct IconSlotSize(pub Memo<IconSize>);
 
+#[derive(Clone, Debug, PartialEq, JsObject)]
+#[doc(hidden)]
+pub struct ThemeIconRequest {
+    pub name: SharedString,
+    pub size: IconSize,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct RowExpandRenderer(pub Prop<Option<crate::ContentRenderer<bool>>>);
 
+#[derive(Clone, Copy)]
+struct ThemeIconContext {
+    host: NodeId,
+    custom_icons: Prop<Vec<SharedString>>,
+    render_icon: Prop<Option<crate::ContentRenderer<ThemeIconRequest>>>,
+}
+
 #[derive(Clone, Debug, PartialEq, Props)]
+#[doc(hidden)]
 pub struct ComponentIconProviderProps {
+    #[prop(default)]
+    pub custom_icons: Prop<Vec<SharedString>>,
+    pub render_icon: Prop<Option<crate::ContentRenderer<ThemeIconRequest>>>,
     pub render_row_expand: Prop<Option<crate::ContentRenderer<bool>>>,
     pub children: Prop<Children>,
 }
 
-/// Supplies the nearest theme's artwork to native table detail buttons.
+#[doc(hidden)]
 #[component]
-pub fn ComponentIconProvider(props: ComponentIconProviderProps) -> impl IntoElement {
+pub fn ComponentIconProvider(
+    props: ComponentIconProviderProps,
+    cx: Scope<NoEvent>,
+) -> impl IntoElement {
+    provide_context(ThemeIconContext {
+        host: cx.__host(),
+        custom_icons: props.custom_icons,
+        render_icon: props.render_icon,
+    });
     provide_context(RowExpandRenderer(props.render_row_expand));
     props.children
 }
 
 /// A named Neutral icon painted with the inherited text color.
 #[component]
-pub fn Icon(props: IconProps) -> impl IntoElement {
+pub fn Icon(props: IconProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let icon_id = cx.__host();
     let slot_size = use_context::<IconSlotSize>();
+    let theme_icons = use_context::<ThemeIconContext>();
     let size = move || {
         props
             .size
@@ -153,10 +195,38 @@ pub fn Icon(props: IconProps) -> impl IntoElement {
     };
     let label = move || props.label.get().unwrap_or_default();
     dynamic(move || {
-        named_svg(&props.icon.get()).map(|svg| {
+        let name = props.icon.get();
+        let current_size = size();
+        let themed = theme_icons.and_then(|ctx| {
+            ctx.custom_icons
+                .get()
+                .iter()
+                .any(|custom| custom == &name)
+                .then(|| ctx.render_icon.get().map(|render| (ctx.host, render)))
+                .flatten()
+        });
+        let artwork = if let Some((provider_host, render)) = themed {
+            Some(render.render_snapshot(
+                provider_host,
+                format!("theme-icon:{icon_id}:{name}:{current_size:?}"),
+                ThemeIconRequest {
+                    name: name.clone(),
+                    size: current_size,
+                },
+            ))
+        } else {
+            named_svg(&name).map(|svg| {
+                svg.size(relative(1.))
+                    .accessibility_elements_hidden(true)
+                    .into_element()
+            })
+        };
+        artwork.map(|art| {
             view()
                 .size(move || size().points())
                 .flex_shrink_0()
+                .items_center()
+                .justify_center()
                 .style_with(move |style| match props.color.get().resolve() {
                     Some(color) => style.text_color(color),
                     None => style,
@@ -170,12 +240,11 @@ pub fn Icon(props: IconProps) -> impl IntoElement {
                     }
                 })
                 .label(label)
-                .child(svg.size(relative(1.)).accessibility_elements_hidden(true))
+                .child(art)
         })
     })
 }
 
-/// Dedicated icon slots resolve string names and otherwise preserve caller content.
 pub(crate) fn render_icon(
     content: &NodeContent,
     host: NodeId,
@@ -183,13 +252,22 @@ pub(crate) fn render_icon(
     size: Points,
 ) -> AnyElement {
     match content {
-        NodeContent::Text(name) => match named_svg(name) {
-            Some(svg) => svg
+        NodeContent::Text(name) => {
+            if named_svg(name).is_none() {
+                return dynamic(|| ());
+            }
+            if let Some(icon_size) = IconSize::from_points(size) {
+                return icon()
+                    .icon(name.clone())
+                    .size(Some(icon_size))
+                    .into_element();
+            }
+            named_svg(name)
+                .expect("checked named icon")
                 .size(size)
                 .accessibility_elements_hidden(true)
-                .into_element(),
-            None => dynamic(|| ()),
-        },
+                .into_element()
+        }
         _ => content.render(host, key),
     }
 }

@@ -140,18 +140,12 @@ pub fn ChatComposer(props: ChatComposerProps, cx: Scope<ChatComposerEvent>) -> i
                         .bg(if error {
                             theme::danger_muted()
                         } else {
-                            theme::adaptive(
-                                "astryx-warning-muted",
-                                AdaptiveColor::rgb(0xfae19e, 0xe2b623),
-                            )
+                            theme::warning_muted()
                         })
                         .text_color(if error {
                             theme::on_danger_muted()
                         } else {
-                            theme::adaptive(
-                                "astryx-on-warning-muted",
-                                AdaptiveColor::rgb(0x4b3900, 0xeec448),
-                            )
+                            theme::on_warning_muted()
                         })
                         .accessibility_live_region(move || {
                             if error {

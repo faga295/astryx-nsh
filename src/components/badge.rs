@@ -26,18 +26,9 @@ impl BadgeVariant {
     pub(super) fn colors(self) -> (AdaptiveColor, AdaptiveColor) {
         match self {
             Self::Neutral => (theme::neutral(), theme::foreground()),
-            Self::Info => (
-                theme::adaptive("astryx-info", AdaptiveColor::rgb(0x0074e2, 0x6d9cfe)),
-                theme::adaptive("astryx-on-info", theme::on_accent()),
-            ),
-            Self::Success => (
-                theme::adaptive("astryx-success", AdaptiveColor::rgb(0x198100, 0x64af4c)),
-                theme::adaptive("astryx-on-success", theme::on_accent()),
-            ),
-            Self::Warning => (
-                theme::adaptive("astryx-warning", AdaptiveColor::rgb(0xffce2f, 0xffce2f)),
-                theme::adaptive("astryx-on-warning", AdaptiveColor::rgb(0x111111, 0x111111)),
-            ),
+            Self::Info => (theme::info(), theme::on_info()),
+            Self::Success => (theme::success(), theme::on_success()),
+            Self::Warning => (theme::warning(), theme::on_warning()),
             Self::Error => (theme::danger(), theme::on_danger()),
             Self::Blue => (
                 theme::adaptive(

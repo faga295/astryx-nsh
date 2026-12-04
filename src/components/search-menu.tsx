@@ -1,4 +1,4 @@
-import { computed, effect, signal, untracked, type JSX, type ViewRef } from "nsh";
+import { computed, effect, signal, untracked, windowSize, type JSX, type ViewRef } from "nsh";
 import {
   BaseTypeahead as NativeBaseTypeahead, Typeahead as NativeTypeahead, TypeaheadItem as NativeTypeaheadItem, Tokenizer as NativeTokenizer, TypeaheadResultList,
   type BaseTypeaheadMenu as NativeMenu, type BaseTypeaheadListboxMenuInfo,
@@ -102,11 +102,12 @@ export function BaseTypeahead<T extends SearchableItem = SearchableItem>(props: 
   const menu = projectMenu(props);
   const anchorRef = computed(() => props.anchorRef);
   const open = signal(false);
+  const queryTick = signal(0);
   const node = signal<ViewRef | null>(null);
   const width = signal<number | null>(null);
   effect(() => {
     const ref = anchorRef();
-    const current = () => ref && "current" in ref ? ref.current : ref ?? null;
+    const current = () => (ref && "current" in ref ? ref.current : ref ?? null);
     const target = current();
     if (untracked(node) !== target) {
       node.set(target);
@@ -114,28 +115,36 @@ export function BaseTypeahead<T extends SearchableItem = SearchableItem>(props: 
     }
     if (!ref) return;
     const visible = open();
+    windowSize();
+    queryTick();
 
-    // A caller-owned view can resize without changing the ref or window size.
-    // Prime its bounds after mount, then follow changes while the popup is showing.
     let active = true;
-    let frame = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     async function measure() {
       const target = current();
       const bounds = await target?.measure();
       if (!active) return;
       if (target === current()) {
-        node.set(bounds ? target : null);
-        width.set(bounds?.bounds.size.width ?? null);
+        const nextNode = bounds ? target : null;
+        const nextWidth = bounds?.bounds.size.width ?? null;
+        if (untracked(node) !== nextNode) node.set(nextNode);
+        if (untracked(width) !== nextWidth) width.set(nextWidth);
       }
-      if (visible) frame = requestAnimationFrame(measure);
+      if (visible) timer = setTimeout(measure, 100);
     }
     if (target) void measure();
-    else frame = requestAnimationFrame(measure);
-    return () => { active = false; cancelAnimationFrame(frame); };
+    else queueMicrotask(measure);
+    return () => {
+      active = false;
+      if (timer !== undefined) clearTimeout(timer);
+    };
   });
   return <TypedBase {...props} __externalSourceLifetime label={props["aria-label"] ?? props.label} menu={menu()}
     style={undefined} inputXStyle={[props.inputXStyle, props.xstyle, props.style]}
-    anchorRef={node()} anchorWidth={width()} onOpenChange={shown => {
+    anchorRef={node()} anchorWidth={width()} onChangeQuery={value => {
+      queryTick.update(n => n + 1);
+      props.onChangeQuery?.(value);
+    }} onOpenChange={shown => {
       open.set(shown);
       props.onOpenChange?.(shown);
     }} />;

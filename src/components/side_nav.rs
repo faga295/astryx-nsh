@@ -143,13 +143,13 @@ impl Collapse {
 pub struct SideNavCollapseState {
     pub is_collapsed: bool,
     pub is_collapsible: bool,
-    pub toggle: crate::DropdownMenuTriggerAction,
+    pub toggle: crate::UiAction,
 }
 
 #[class(interface)]
 pub struct SideNavImperativeCollapseHandle {
     state: std::rc::Rc<std::cell::Cell<Option<(bool, bool)>>>,
-    toggle: crate::DropdownMenuTriggerAction,
+    toggle: crate::UiAction,
 }
 #[class]
 impl SideNavImperativeCollapseHandle {
@@ -196,7 +196,7 @@ pub fn SideNav(props: SideNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
         cleanup(move || closed.set(None));
         SideNavImperativeCollapseHandle {
             state,
-            toggle: crate::DropdownMenuTriggerAction::new(move |_| collapse.toggle()),
+            toggle: crate::UiAction::new(move || collapse.toggle()),
         }
     });
     provide_context(collapse);

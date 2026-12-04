@@ -2,9 +2,12 @@ use super::{
     PowerSearchConfig, PowerSearchField, PowerSearchFilter, PowerSearchFilterValue,
     PowerSearchOperator,
 };
-use crate::{ContentRenderer, DropdownMenuTriggerAction, components::callback::UiCommand};
+use crate::{
+    ContentRenderer, UiAction,
+    components::callback::{UiCommand, export_unary_function},
+};
 use nsh_core::{
-    element::{Instance, JsHost, JsIn, JsOwned, PropError, Ret, TsTypes},
+    element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
     prelude::*,
 };
 use std::collections::BTreeMap;
@@ -17,9 +20,9 @@ pub struct PowerSearchTokenProps {
     pub operator: PowerSearchOperator,
     pub max_length: u32,
     #[prop(skip_none)]
-    pub on_click: Option<DropdownMenuTriggerAction>,
+    pub on_click: Option<UiAction>,
     #[prop(skip_none)]
-    pub on_remove: Option<DropdownMenuTriggerAction>,
+    pub on_remove: Option<UiAction>,
     pub is_disabled: bool,
     #[prop(rename = "timezoneID", skip_none)]
     pub timezone_id: Option<SharedString>,
@@ -38,14 +41,6 @@ pub enum PowerSearchEditorMode {
     Edit,
 }
 
-#[class(interface)]
-pub(crate) struct PowerSearchSaveBridge(UiCommand<Option<PowerSearchFilter>>);
-#[class]
-impl PowerSearchSaveBridge {
-    pub fn save(&self, filter: Option<PowerSearchFilter>) {
-        self.0.send(filter);
-    }
-}
 #[derive(Clone, Debug, PartialEq)]
 pub struct PowerSearchSave(UiCommand<Option<PowerSearchFilter>>);
 impl PowerSearchSave {
@@ -67,9 +62,10 @@ impl JsValue for PowerSearchSave {
         Err(v.expected("a save action supplied by PowerSearch"))
     }
     fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        let bridge = Instance::new(PowerSearchSaveBridge(self.0.clone())).into_js(host)?;
-        let method = bridge.get().field("save")?;
-        crate::components::js_method::invoke(method.get(), "bind", vec![bridge])
+        let save = self.0.clone();
+        export_unary_function(host, move |filter: Option<PowerSearchFilter>| {
+            save.send(filter)
+        })
     }
 }
 #[derive(Clone, Debug, PartialEq, JsObject)]
@@ -78,7 +74,7 @@ pub struct PowerSearchEditorProps {
     pub filter: PowerSearchPartialFilter,
     pub mode: PowerSearchEditorMode,
     pub on_save: PowerSearchSave,
-    pub on_cancel: DropdownMenuTriggerAction,
+    pub on_cancel: UiAction,
     pub save_button_label: Option<SharedString>,
     pub is_read_only: bool,
     #[prop(rename = "timezoneID")]

@@ -1,4 +1,5 @@
 pub mod action_group;
+pub(crate) mod action_lifecycle;
 mod announcements;
 pub mod app_shell;
 pub mod avatar;

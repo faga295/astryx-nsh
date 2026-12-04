@@ -166,10 +166,10 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
     let mut field = props.field();
     let trigger = element_ref();
     let picking = signal(false);
-    let pending = signal(None::<FileInputValue>);
-    let busy = move || props.is_loading.get() || pending.get().is_some();
+    let lifecycle = super::action_lifecycle::OptimisticAction::<FileInputValue>::new();
+    let busy = move || props.is_loading.get() || lifecycle.is_pending();
     let disabled = move || props.is_disabled.get() || busy() || picking.get();
-    let display = move || pending.get().unwrap_or_else(|| props.value.get());
+    let display = move || lifecycle.value(|| props.value.get());
     let error = signal(None::<SharedString>);
     field.status = Prop::bind(move || {
         error
@@ -183,12 +183,11 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
     let send = move |value: FileInputValue, run_action: bool| {
         cx.emit(FileInputEvent::Change(value.clone()));
         if run_action && let Some(action) = props.change_action.get_untracked() {
-            pending.set(Some(value.clone()));
-            let reply = action.call(value);
             spawn(async move {
-                let result = reply.await;
-                pending.set(None);
-                if let Err(e) = result {
+                if let Err(e) = lifecycle
+                    .run_action(value.clone(), action.call(value))
+                    .await
+                {
                     cx.emit(FileInputEvent::ActionError(e.into()));
                 }
             });
