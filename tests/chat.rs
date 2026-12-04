@@ -41,7 +41,7 @@ fn rust_layout_sends_two_turns_and_opens_tool_detail() -> Result<(), String> {
 fn js_composer_controlled_updates_stop_and_drawer() -> Result<(), String> {
     let mut app=open(Bundle::source(r#"
 import {mount,signal,Text,View} from 'nsh';
-import {ChatComposer,ChatComposerDrawer,ChatComposerInput,ChatSendButton} from 'astryx-nsh';
+import {ChatComposer,ChatComposerDrawer,ChatComposerInput,ChatSendButton} from 'astryx-nsh/native';
 mount(()=>{
  const value=signal(''),sent=signal(''),working=signal(false),collapsed=signal(false);
  return View({children:[
@@ -76,7 +76,7 @@ mount(()=>{
 fn system_sender_suppresses_user_slots_and_divider_icon() -> Result<(), String> {
     let mut app=open(Bundle::source(r#"
 import {mount, View} from 'nsh';
-import {ChatMessage, ChatMessageBubble, ChatMessageMetadata, ChatSystemMessage} from 'astryx-nsh';
+import {ChatMessage, ChatMessageBubble, ChatMessageMetadata, ChatSystemMessage} from 'astryx-nsh/native';
 mount(()=>View({children:[
  ChatMessage({sender:'system',avatar:'Hidden avatar',name:'Hidden name',metadata:'Hidden metadata',
    children:ChatSystemMessage({variant:'divider',icon:'Hidden icon',children:'Today'})}),
@@ -112,7 +112,7 @@ mount(()=>View({children:[
 fn editor_ref_restore_trigger_and_paste_keep_the_serialized_value() -> Result<(), String> {
     let mut app=open(Bundle::source(r#"
 import {mount, signal, View, Text} from 'nsh';
-import {Button, ChatComposerInput} from 'astryx-nsh';
+import {Button, ChatComposerInput} from 'astryx-nsh/native';
 mount(()=>{
  const value=signal('@sam'), sent=signal(''), info=signal('');
  const editor={current:null};
@@ -157,7 +157,7 @@ mount(()=>{
 fn external_scroll_follows_then_preserves_the_readers_place() -> Result<(), String> {
     let mut app=open(Bundle::source(r#"
 import {mount,signal,View,Text,Scroll} from 'nsh';
-import {Button,ChatLayout,ChatMessageList,ChatMessage} from 'astryx-nsh';
+import {Button,ChatLayout,ChatMessageList,ChatMessage} from 'astryx-nsh/native';
 mount(()=>{
  const target=signal(null), count=signal(18), loads=signal(0);
  return View({style:{height:380},children:[
@@ -186,7 +186,7 @@ fn editor_keyboard_recalls_sent_drafts_and_preserves_line_breaks() -> Result<(),
     let mut app = open(Bundle::source(
         r#"
 import {mount,signal,Text,View} from 'nsh';
-import {ChatComposerInput} from 'astryx-nsh';
+import {ChatComposerInput} from 'astryx-nsh/native';
 mount(()=>{
   const sent=signal('');
   return View({children:[ChatComposerInput({label:'Draft',onSubmit:s=>sent.set(s)}),

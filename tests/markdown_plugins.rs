@@ -8,7 +8,7 @@ fn javascript_transform_syntax_inline_renderers_and_code_languages_use_upstream_
 -> Result<(), String> {
     let source = r#"
 import {mount, signal, View, Text} from 'nsh';
-import {Markdown, Button} from 'astryx-nsh';
+import {Markdown, Button} from 'astryx-nsh/native';
 const BRAND=Symbol.for('@astryxdesign/core/MarkdownPluginEntry');
 function plugin(definition) {
   Object.freeze(definition);
@@ -69,7 +69,7 @@ fn source_lines_renderer_payloads_and_heading_permalink_copy_follow_plugins() ->
 {
     let source = r#"
 import {mount, View, Text} from 'nsh';
-import {Markdown} from 'astryx-nsh';
+import {Markdown} from 'astryx-nsh/native';
 const BRAND=Symbol.for('@astryxdesign/core/MarkdownPluginEntry');
 function plugin(definition) {
   Object.freeze(definition);
@@ -111,7 +111,7 @@ mount(()=>View({children:[
 fn only_the_current_preparation_can_publish_a_document_or_plugin_error() -> Result<(), String> {
     let source = r#"
 import {mount, signal, View, Text} from 'nsh';
-import {Markdown, Button} from 'astryx-nsh';
+import {Markdown, Button} from 'astryx-nsh/native';
 const kind = '@astryxdesign/core/MarkdownPluginEntry';
 mount(() => {
   const source = signal('Old success'), started = signal(''), errors = signal(0);
@@ -152,4 +152,34 @@ mount(() => {
     app.press("Fail current input")?;
     app.wait_for("text:Current failure")?;
     app.wait_for("text:Errors: 1")
+}
+
+#[test]
+fn outline_helpers_project_root_headings_after_synchronous_transforms() -> Result<(), String> {
+    let source = r#"
+import {mount, Text, View} from 'nsh';
+import {parseOutlineFromMarkdown, useOutlineFromMarkdown} from 'astryx-nsh/native';
+const brand=Symbol.for('@astryxdesign/core/MarkdownPluginEntry');
+const definition=Object.freeze({name:'heading-links',apiVersion:1,
+  transform(root, context) {
+    if (context.isFinal !== false) throw Error('expected streaming transform');
+    return {...root, children:[...root.children, {type:'heading',depth:3,children:[{type:'text',value:'Added'}]}]};
+  },
+  [Symbol.for('@astryxdesign/core/MarkdownHeadingLinksConfig')]:{headingIdPrefix:'docs',permalinkBaseUrl:''}});
+const plugin=Object.freeze({name:definition.name,apiVersion:1,[brand]:Object.freeze({kind:'@astryxdesign/core/MarkdownPluginEntry',apiVersion:1,definition})});
+const source='> # Setup\n\n# **Setup**\n\n## Setup\n\n```\n# hidden\n```\n\n# !!!';
+const list=items=>items.map(i=>i.id+'|'+i.label+'|'+i.level).join(',');
+mount(()=>View({children:[
+  Text({children:list(parseOutlineFromMarkdown(source))}),
+  Text({children:list(useOutlineFromMarkdown(source,{plugins:[plugin],isFinal:false}))})
+]}));
+"#;
+    let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
+    config.ui_sets = vec![astryx_nsh::registry()];
+    let mut app = Headless::start(config).map_err(|error| error.to_string())?;
+    app.wait_for("text:setup|Setup|1,setup-1|Setup|2,section|!!!|1")?;
+    app.wait_for(
+        "text:docs--setup-1|Setup|1,docs--setup-2|Setup|2,docs--section|!!!|1,docs--added|Added|3",
+    )?;
+    Ok(())
 }

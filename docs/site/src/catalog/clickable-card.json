@@ -1,0 +1,16 @@
+{
+  "id": "ClickableCard",
+  "slug": "clickable-card/",
+  "rustExample": "examples/clickable-card/rust/example.rs",
+  "tsxExample": "examples/clickable-card/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Make a card an action or link. Give the card an accessible name that matches its visible content. Native links open through the host.",
+      "keyboard": "Tab focuses the card. Return activates it. Controls inside the card remain independently reachable."
+    },
+    "zh": {
+      "description": "把卡片作为操作入口或链接。卡片的读屏名称应与可见文字一致。原生链接由宿主打开。",
+      "keyboard": "用 Tab 聚焦卡片，回车激活。卡片内的控件可以单独获得焦点。"
+    }
+  }
+}

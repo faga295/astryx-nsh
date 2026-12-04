@@ -1,0 +1,6 @@
+{
+  "name": "Astryx OverflowList",
+  "id": "dev.astryx.nsh.overflow-list",
+  "rust": "../../settings",
+  "root": "OverflowListExample"
+}

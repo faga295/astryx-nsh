@@ -60,7 +60,7 @@ impl JsValue for CodeBlockLength {
     }
 }
 impl CodeBlockLength {
-    fn length(&self) -> Option<DefiniteLength> {
+    pub(super) fn length(&self) -> Option<DefiniteLength> {
         let s = match self {
             Self::Points(n) => return Some(px(*n).into()),
             Self::Css(s) => s,

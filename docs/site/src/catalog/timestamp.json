@@ -1,0 +1,16 @@
+{
+  "id": "Timestamp",
+  "slug": "timestamp/",
+  "rustExample": "examples/timestamp/rust/example.rs",
+  "tsxExample": "examples/timestamp/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show an instant in a named time zone. Tooltip rows can show the same instant in other zones and offer a copy action.",
+      "keyboard": "Focus a timestamp with tooltip entries to inspect its alternate readings."
+    },
+    "zh": {
+      "description": "按指定时区显示时间。浮层可展示其他时区的同一时刻，并提供复制按钮。",
+      "keyboard": "聚焦配置了浮层条目的时间戳可查看其他时区的读数。"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "Overlay",
+  "slug": "overlay/",
+  "rustExample": "examples/overlay/rust/example.rs",
+  "tsxExample": "examples/overlay/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Place content over a preview. Set isOpen to control the overlay from the surrounding view.",
+      "keyboard": "Set showOn to focus to reveal the overlay when a descendant receives focus."
+    },
+    "zh": {
+      "description": "在预览上叠加内容。可用 isOpen 从外层控制显示状态。",
+      "keyboard": "将 showOn 设置为 focus，子项获得焦点时即可显示叠加内容。"
+    }
+  }
+}

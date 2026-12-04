@@ -1,0 +1,16 @@
+{
+  "id": "Toast",
+  "slug": "toast/",
+  "rustExample": "examples/toast/rust/example.rs",
+  "tsxExample": "examples/toast/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show a transient notification. The owner removes it when onDismiss reports a manual or automatic dismissal.",
+      "keyboard": "The timer pauses while a control inside the toast has focus. The dismiss button closes it immediately."
+    },
+    "zh": {
+      "description": "显示临时通知。onDismiss 会告知手动或自动关闭原因，由调用方移除通知。",
+      "keyboard": "通知内的控件拥有焦点时，倒计时暂停。可激活关闭按钮立即关闭。"
+    }
+  }
+}

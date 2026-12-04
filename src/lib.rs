@@ -2,16 +2,21 @@
 mod components;
 pub mod theme;
 
+pub use components::action_group::*;
 pub use components::app_shell::*;
+pub use components::avatar::*;
+pub use components::badge::*;
 pub use components::banner::{
     Banner, BannerCollapsible, BannerContainer, BannerElement, BannerEvent, BannerProps,
     BannerStatus, CollapsibleConfig,
 };
+pub use components::breadcrumbs::*;
 pub use components::button::{
     Button, ButtonClickEvent, ButtonClickHandler, ButtonElement, ButtonElevation, ButtonEvent,
     ButtonProps, ButtonSize, ButtonVariant,
 };
 pub use components::callback::{CallbackProp, SyncCallbackProp};
+pub use components::card::*;
 pub use components::chat::{ChatDensity, ChatRequiredHandler};
 pub use components::chat_composer::*;
 pub use components::chat_composer_input::*;
@@ -28,6 +33,7 @@ pub use components::checkbox::{
     CheckboxInputElement, CheckboxInputProps, CheckboxProps, CheckboxSize,
 };
 pub use components::checkbox_types::*;
+pub use components::citation::*;
 pub use components::code::{Code, CodeColor, CodeDirection, CodeElement, CodeProps, CodeSize};
 pub use components::code_block::languages as code_languages;
 pub use components::code_block::tokenizer::*;
@@ -35,12 +41,16 @@ pub use components::code_block::{
     CodeBlock, CodeBlockContainer, CodeBlockElement, CodeBlockEvent, CodeBlockLength,
     CodeBlockProps, CodeBlockSize, HighlightMode, SyntaxThemeDefinition,
 };
-pub use components::content_renderer::ContentRenderer;
+pub use components::collapsible::*;
+pub use components::command_palette::*;
+pub use components::content_renderer::{ContentRenderer, PairRenderer};
 pub use components::dialog::{
     Dialog, DialogElement, DialogEvent, DialogHeader, DialogHeaderEdgeCompensation,
     DialogHeaderElement, DialogHeaderProps, DialogPosition, DialogProps, DialogPurpose,
     DialogVariant, dialog_header,
 };
+pub use components::divider::*;
+pub use components::drawer::*;
 pub use components::dropdown_menu::{
     DropdownMenu, DropdownMenuButtonProps, DropdownMenuCheckboxItem,
     DropdownMenuCheckboxItemElement, DropdownMenuCheckboxItemEvent, DropdownMenuCheckboxItemProps,
@@ -60,11 +70,22 @@ pub use components::empty_state::{
     EmptyState, EmptyStateElement, EmptyStateHeadingLevel, EmptyStateProps,
 };
 pub use components::field::{AutoCapitalize, *};
+pub use components::file_input::*;
+pub use components::form_layout::*;
+pub use components::grid::*;
 pub use components::heading::{
     Heading, HeadingColor, HeadingElement, HeadingLevel, HeadingProps, HeadingType,
 };
-pub use components::icon::{Icon, IconColor, IconElement, IconProps, IconSize};
+pub use components::hover_layer::*;
+pub use components::icon::{
+    ComponentIconProvider, ComponentIconProviderProps, Icon, IconColor, IconElement, IconProps,
+    IconSize,
+};
 pub use components::icon_button::{IconButton, IconButtonElement, IconButtonProps};
+pub use components::info_tip::*;
+pub use components::interactive_card::*;
+pub use components::kbd::*;
+pub use components::layout::*;
 pub use components::link::{
     Link, LinkClick, LinkComponentType, LinkDownload, LinkElement, LinkProps, LinkProvider,
     LinkProviderElement, LinkProviderProps, LinkReferrerPolicy, LinkRenderProps, LinkTextType,
@@ -83,6 +104,7 @@ pub use components::list_swipe::{
 pub use components::markdown::{
     Markdown, MarkdownAutolink, MarkdownContentAlign, MarkdownDensity, MarkdownDisplay,
     MarkdownElement, MarkdownEvent, MarkdownHeadingLevel, MarkdownLinkDecision, MarkdownProps,
+    OutlineItem, ParseOutlineFromMarkdownOptions, parse_outline_from_markdown,
 };
 pub use components::markdown_plugins::{
     MarkdownCodeLanguage, MarkdownCodeLanguages, MarkdownCodeToken, MarkdownInlineMatchProps,
@@ -90,12 +112,24 @@ pub use components::markdown_plugins::{
     MarkdownPlugins, MarkdownTokenizerInput, MarkdownTransformContext,
 };
 pub use components::markdown_renderers::*;
+pub use components::metadata_list::*;
+pub use components::more_menu::*;
+pub use components::multi_selector::*;
 pub use components::navigation_context::*;
 pub use components::node_content::NodeContent;
+pub use components::number_input::*;
+pub use components::outline::*;
+pub use components::overflow_list::*;
+pub use components::overlay::{
+    Overlay, OverlayElement, OverlayPosition, OverlayProps, OverlayScrim, OverlayShowOn, overlay,
+};
 pub use components::popover::{
     LayerPlacement, Popover, PopoverChildren, PopoverElement, PopoverEvent, PopoverPresentation,
     PopoverProps, PopoverReason, PopoverRole, PopoverTriggerRenderProps, popover,
 };
+pub use components::power_search::*;
+pub use components::progress_bar::*;
+pub use components::radio_list::*;
 pub use components::resize_handle::{
     PillPlacement, ResizableProps, ResizableRegion, ResizeController, ResizeHandle,
     ResizeHandleElement, ResizeHandleEvent, ResizeHandlePosition, ResizeHandleProps,
@@ -104,7 +138,12 @@ pub use components::scrollable_area::{
     ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaProps,
     ScrollableAreaRole,
 };
+pub use components::search_source::*;
+pub use components::section::*;
+pub use components::segmented_control::*;
 pub use components::selector::*;
+pub use components::side_nav::*;
+pub use components::skeleton::*;
 pub use components::spinner::{
     Spinner, SpinnerElement, SpinnerProps, SpinnerShade, SpinnerSize, spinner,
 };
@@ -114,14 +153,27 @@ pub use components::stack::{
     StackMainAlignment, StackProps, StackTag, StackWrap, VStack, VStackElement, VStackProps,
     h_stack, stack, stack_item, v_stack,
 };
+pub use components::status_dot::*;
+pub use components::switch::*;
 pub use components::tab_list::*;
 pub use components::tab_panel::*;
+pub use components::table::*;
+pub use components::table_selection_toolbar::*;
 pub use components::text::{
     Text, TextAs, TextColor, TextDisplay, TextElement, TextJustify, TextProps, TextSize,
     TextTruncateTooltip, TextType, TextWeight, TextWrap, ThemedTextColor,
 };
 pub use components::text_entry::*;
+pub use components::thumbnail::*;
+pub use components::timestamp::*;
+pub use components::toast::*;
+pub use components::toggle_button::*;
+pub use components::token::*;
+pub use components::tokenizer::*;
 pub use components::tree_list::*;
+pub use components::typeahead::*;
+pub use components::typeahead_item::*;
+pub use components::typeahead_menu::*;
 pub use components::visually_hidden::{
     IgnoredHiddenStyle, ReservedHiddenStyle, VisuallyHidden, VisuallyHiddenElement,
     VisuallyHiddenProps, VisuallyHiddenTag,
@@ -266,7 +318,12 @@ pub fn text<M>(content: impl IntoProp<SharedString, M>) -> TextElement {
     components::text::text().content(content)
 }
 
-#[native_module("astryx-nsh")]
+/// UI sets for a host that loads the package ES modules and their native controls.
+pub fn package_ui_sets() -> Vec<Registry> {
+    vec![nsh_base::registry(), registry()]
+}
+
+#[native_module("astryx-nsh/native")]
 fn native(registry: &mut Registry) {
     register_checkbox_types(registry);
     components::text_entry::register_entry_types(registry);
@@ -280,11 +337,117 @@ fn native(registry: &mut Registry) {
         .class::<components::node_content::NativeContentBridge>()
         .class::<components::content_renderer::NativeRendererBridge>()
         .class::<components::markdown_plugins::MarkdownDiagnostics>()
+        .module::<components::markdown::OutlineFunctions>()
+        .register::<Outline>()
+        .register::<OutlineTarget>()
+        .register::<Skeleton>()
+        .register::<StatusDot>()
+        .register::<Badge>()
+        .register::<Divider>()
+        .register::<Card>()
+        .register::<ClickableCard>()
+        .register::<SelectableCard>()
+        .register::<Section>()
+        .register::<Grid>()
+        .register::<GridSpan>()
+        .register::<Switch>()
+        .register::<Collapsible>()
+        .register::<CollapsibleGroup>()
+        .register::<Overlay>()
+        .register::<InfoTip>()
+        .register::<Tooltip>()
+        .register::<HoverCard>()
+        .register::<RadioList>()
+        .register::<RadioListItem>()
+        .register::<Token>()
+        .register::<SegmentedControl>()
+        .register::<SegmentedControlItem>()
+        .register::<ProgressBar>()
+        .register::<FileInput>()
+        .register::<Citation>()
+        .register::<Avatar>()
+        .register::<AvatarStatusDot>()
+        .register::<Thumbnail>()
+        .register::<MetadataList>()
+        .register::<MetadataListItem>()
+        .register::<FormLayout>()
+        .register::<ToggleButtonGroup>()
+        .register::<ToggleButton>()
+        .register::<BreadcrumbItem>()
+        .register::<Breadcrumbs>()
+        .register::<NumberInput>()
+        .register::<DrawerHeader>()
+        .register::<Drawer>()
+        .register::<TableSelectionToolbar>()
+        .register::<TableRowStatusMarker>()
+        .module::<components::search_source::static_source::SearchSourceFunctions>()
+        .class::<components::search_source::static_source::StaticSearchSource>()
+        .class::<components::search_handles::BaseTypeaheadHandle>()
+        .class::<components::search_handles::TokenizerHandle>()
+        .class::<components::search_handles::PowerSearchHandle>()
+        .class::<SearchContext>()
+        .register::<TypeaheadResultList>()
+        .register::<TypeaheadItem>()
+        .register::<BaseTypeahead>()
+        .register::<Typeahead>()
+        .register::<Layout>()
+        .register::<LayoutHeader>()
+        .register::<LayoutFooter>()
+        .register::<LayoutPanel>()
+        .register::<LayoutContent>()
+        .class::<ToastContent>()
+        .register::<Toast>()
+        .register::<CommandPaletteList>()
+        .register::<CommandPaletteItem>()
+        .register::<CommandPaletteFooter>()
+        .register::<CommandPaletteEmpty>()
+        .register::<CommandPaletteGroup>()
+        .register::<CommandPaletteInput>()
+        .register::<CommandPalette>()
+        .class::<CommandPaletteActions>()
+        .register::<MultiSelector>()
+        .class::<MultiSelectorHandle>()
+        .class::<MultiSelectorKeyHandler>()
+        .register::<Timestamp>()
+        .register::<OverflowList>()
+        .register::<Tokenizer>()
+        .class::<SideNavImperativeCollapseHandle>()
+        .register::<SideNav>()
+        .register::<SideNavItem>()
+        .register::<SideNavSection>()
+        .register::<SideNavHeading>()
+        .register::<SideNavCollapseButton>()
+        .module::<TableFunctions>()
+        .class::<components::table::ColumnSettingsTransform>()
+        .class::<components::table::ColumnSettingsTarget>()
+        .class::<components::table::RowIndexTarget>()
+        .class::<components::table::ColumnSettingsActions>()
+        .class::<TableRowSelectionBinding>()
+        .class::<TableDetailBinding>()
+        .class::<TableTreeBinding>()
+        .class::<TableGeometry>()
+        .class::<TableColumnGeometry>()
+        .register::<components::table::host::Table>()
+        .register::<components::table::context_host::TableContext>()
+        .register::<TableContextProvider>()
+        .register::<TableRow>()
+        .register::<TableCell>()
+        .register::<TableHeaderCell>()
+        .register::<TableHeader>()
+        .register::<TableBody>()
+        .register::<TableFooter>()
+        .class::<components::power_search::PowerSearchSaveBridge>()
+        .class::<PowerSearchCustomEditorProps>()
+        .register::<PowerSearch>()
+        .register::<Kbd>()
+        .register::<MoreMenu>()
         .register::<Heading>()
         .register::<VisuallyHidden>()
         .register::<Code>()
         .register::<Banner>()
         .register::<Button>()
+        .register::<ButtonGroup>()
+        .register::<Toolbar>()
         .class::<ChatEditorControl>()
         .register::<ChatComposer>()
         .register::<ChatComposerInput>()
@@ -320,6 +483,7 @@ fn native(registry: &mut Registry) {
         .register::<TextArea>()
         .register::<Selector>()
         .register::<SelectorOption>()
+        .register::<ComponentIconProvider>()
         .register::<Icon>()
         .register::<IconButton>()
         .class::<components::link::NativeLinkClick>()

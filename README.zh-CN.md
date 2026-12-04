@@ -39,6 +39,10 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
 astryx-nsh = { path = "/path/to/astryx-nsh" }
 ```
 
+在 Rust 中嵌入编译好的 TSX 应用时，可用 `astryx_nsh::package_ui_sets()` 注册基础控件和安装包的原生 UI 集 `astryx-nsh/native`。TSX 中可以从 `"astryx-nsh"` 或 `"astryx-nsh/Table"` 导入 Table 插件。
+
+Web 应用使用该入口时，固定版 NSH 打包器会加载整个原生模块。打包器提示，生成站点的脚本策略需要 `blob:` 和 `'unsafe-inline'`。禁止内联脚本的站点仍有兼容性差异。
+
 完整用法见[组件示例](docs/examples)。每个组件都有可直接运行的 TSX 应用，Rust 示例放在同一个组件目录，并有自己的 NSH 启动入口。
 
 在仓库根目录运行一次 `./scripts/setup`，然后启动 Resize Handle 的 TSX 或 Rust 示例。NSH 默认选择当前系统的原生宿主。给 TSX 示例指定 `--target web` 可以在浏览器中运行。

@@ -92,7 +92,7 @@ fn click_handlers_share_cancelable_events_without_awaiting_handler_promises() ->
 {
     let source = r#"
 import {mount, signal, View, Text} from 'nsh';
-import {Button} from 'astryx-nsh';
+import {Button} from 'astryx-nsh/native';
 mount(() => {
   const cancels = signal(0), actions = signal(0), clicks = signal(0);
   const same = signal(false), late = signal(false);

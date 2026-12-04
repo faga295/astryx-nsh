@@ -9,7 +9,7 @@ use std::time::Duration;
 fn dialog_and_popover_keep_primitive_and_custom_content() -> Result<(), String> {
     let source = r#"
 import {mount, View, Text, signal} from 'nsh';
-import {Button, Dialog, DialogHeader, Popover} from 'astryx-nsh';
+import {Button, Dialog, DialogHeader, Popover} from 'astryx-nsh/native';
 mount(() => {
   const shown=signal(false), count=signal(0);
   return View({children:[

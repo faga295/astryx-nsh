@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Overlay",
+  "id": "dev.astryx.nsh.overlay",
+  "rust": "../../settings",
+  "root": "OverlayExample"
+}

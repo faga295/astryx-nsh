@@ -1,0 +1,6 @@
+{
+  "name": "Astryx StatusDot",
+  "id": "dev.astryx.nsh.status-dot",
+  "rust": "../../settings",
+  "root": "StatusDotExample"
+}

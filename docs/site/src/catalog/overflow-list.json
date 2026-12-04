@@ -1,0 +1,16 @@
+{
+  "id": "OverflowList",
+  "slug": "overflow-list/",
+  "rustExample": "examples/overflow-list/rust/example.rs",
+  "tsxExample": "examples/overflow-list/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show as many items as fit and render a count for the remainder. Collapsed items retain their original indexes.",
+      "keyboard": "Visible actions keep their original order as the available width changes."
+    },
+    "zh": {
+      "description": "按可用空间展示条目，将剩余数量显示在末尾。收起的条目保留原索引。",
+      "keyboard": "可用宽度改变时，可见操作保留原有顺序。"
+    }
+  }
+}

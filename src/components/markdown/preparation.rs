@@ -43,6 +43,7 @@ pub(super) fn prepare_document(
         match apply_markdown_plugins(
             source,
             !streaming,
+            false,
             display.into(),
             &raw,
             plugins,
@@ -94,7 +95,7 @@ impl MarkdownPlugin for ExplicitLinksOnly {
     }
 }
 
-fn document_parser(
+pub(super) fn document_parser(
     streaming: bool,
     autolink: Option<MarkdownAutolink>,
     display: MarkdownDisplay,

@@ -1,0 +1,16 @@
+{
+  "id": "TableSelectionToolbar",
+  "slug": "table-selection-toolbar/",
+  "rustExample": "examples/table-selection-toolbar/rust/example.rs",
+  "tsxExample": "examples/table-selection-toolbar/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show bulk actions whenever the shared selection is nonempty. Clearing it includes selected rows outside the current view.",
+      "keyboard": "Use Tab to enter the action bar and activate Unselect All to clear the selection."
+    },
+    "zh": {
+      "description": "共享选择非空时显示批量操作栏。清除会包含当前视图之外的已选行。",
+      "keyboard": "用 Tab 进入操作栏，激活取消全选以清除选择。"
+    }
+  }
+}

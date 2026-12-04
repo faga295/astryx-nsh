@@ -1,0 +1,16 @@
+{
+  "id": "Drawer",
+  "slug": "drawer/",
+  "rustExample": "examples/drawer/rust/example.rs",
+  "tsxExample": "examples/drawer/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Open a panel at the start or end of the window. hasScrim controls whether the rest of the page remains interactive.",
+      "keyboard": "Escape requests dismissal for info and form drawers. A required drawer needs an explicit action."
+    },
+    "zh": {
+      "description": "从窗口起始或末尾打开面板。hasScrim 决定能否继续操作背景页面。",
+      "keyboard": "普通和表单抽屉可按 Escape 请求关闭，必需流程的抽屉需要显式操作。"
+    }
+  }
+}

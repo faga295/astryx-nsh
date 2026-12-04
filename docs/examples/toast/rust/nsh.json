@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Toast",
+  "id": "dev.astryx.nsh.toast",
+  "rust": "../../settings",
+  "root": "ToastExample"
+}

@@ -57,7 +57,7 @@ pub struct SelectorOptionData {
     pub action: Option<NodeContent>,
 }
 impl SelectorOptionData {
-    fn title(&self) -> SharedString {
+    pub(super) fn title(&self) -> SharedString {
         self.label.clone().unwrap_or_else(|| self.value.clone())
     }
 }
@@ -257,12 +257,12 @@ field_props!(SelectorProps {
 });
 
 #[derive(Clone, Debug, PartialEq)]
-enum Row {
+pub(super) enum Row {
     Item(SelectorOptionData),
     Heading(usize, SharedString),
     Divider(usize),
 }
-fn rows(options: Vec<SelectorItem>, query: &str) -> Vec<Row> {
+pub(super) fn rows(options: Vec<SelectorItem>, query: &str) -> Vec<Row> {
     let mut out = vec![];
     let query = query.to_lowercase();
     let matches =
@@ -285,7 +285,7 @@ fn rows(options: Vec<SelectorItem>, query: &str) -> Vec<Row> {
     }
     out
 }
-fn options(rows: &[Row]) -> impl Iterator<Item = &SelectorOptionData> {
+pub(super) fn options(rows: &[Row]) -> impl Iterator<Item = &SelectorOptionData> {
     rows.iter()
         .filter_map(|r| if let Row::Item(o) = r { Some(o) } else { None })
 }
@@ -1155,7 +1155,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .shadow_lg()
                         .on_press_outside(move |_: &Point<Points>| close(false))
                         .on_cancel(move || close(true))
-                        .child(content())
+                        .child(super::table::layer_content(content()))
                 },
             ))
             .child(when(sheet, move || {
@@ -1176,7 +1176,10 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             close(true);
                         }
                     })
-                    .child(when(move || open.get(), content))
+                    .child(when(
+                        move || open.get(),
+                        move || super::table::layer_content(content()),
+                    ))
             })),
         move || anchor.focus(),
         None,

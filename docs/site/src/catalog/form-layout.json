@@ -1,0 +1,16 @@
+{
+  "id": "FormLayout",
+  "slug": "form-layout/",
+  "rustExample": "examples/form-layout/rust/example.rs",
+  "tsxExample": "examples/form-layout/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Arrange related fields. Horizontal labels move above the inputs on windows 480 points wide or narrower. Nested forms own their optionality defaults.",
+      "keyboard": "Tab follows the field order. The visible label marks fields that differ from the form default."
+    },
+    "zh": {
+      "description": "组织相关字段。窗口宽度在 480 点及以下时，横向标签移到输入框上方。嵌套表单可独立设置必填或可选的默认规则。",
+      "keyboard": "Tab 按字段顺序移动。与表单默认规则不同的字段会显示标记。"
+    }
+  }
+}

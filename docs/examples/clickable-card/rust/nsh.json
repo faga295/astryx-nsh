@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ClickableCard",
+  "id": "dev.astryx.nsh.clickable-card",
+  "rust": "../../settings",
+  "root": "ClickableCardExample"
+}

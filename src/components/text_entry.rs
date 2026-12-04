@@ -480,9 +480,65 @@ impl TextEntryApi {
     }
 }
 
+/// A composite with a custom editor can observe navigation while its input has focus.
+#[derive(Clone, Copy)]
+pub(super) struct ObserveEditorKeys;
+
+/// Desktop text editors keep their editing keys. Observe named keys while the
+/// field has focus and let its native editing and focus actions proceed.
+pub(super) fn bind_editor_keys(
+    owns_navigation: bool,
+    observes_keys: bool,
+    handler: impl Fn(&'static str, bool) + Copy + 'static,
+) {
+    for (stroke, key) in [
+        ("up", "ArrowUp"),
+        ("down", "ArrowDown"),
+        ("pageup", "PageUp"),
+        ("pagedown", "PageDown"),
+        ("escape", "Escape"),
+        ("tab", "Tab"),
+        ("shift+tab", "Tab"),
+        ("left", "ArrowLeft"),
+        ("right", "ArrowRight"),
+        ("home", "Home"),
+        ("end", "End"),
+        ("delete", "Delete"),
+    ] {
+        let navigation = matches!(
+            key,
+            "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown" | "Escape" | "Tab"
+        );
+        let owned = owns_navigation && navigation;
+        if !owned && !observes_keys {
+            continue;
+        }
+        on_key_with(
+            stroke,
+            KeyOptions {
+                when: nsh_core::keymap::When::Always,
+                for_focus: true,
+                pass_through: !owned || key == "Tab",
+                repeat: !matches!(key, "Escape" | "Tab"),
+                ..Default::default()
+            },
+            move |_| handler(key, stroke == "shift+tab"),
+        );
+    }
+}
+
+/// A native field can report a logical key without a physical keyboard code.
+pub(super) fn editor_key(key: &str, shift: bool) -> KeyEvent {
+    let mut keyboard = KeyEvent::default();
+    keyboard.key = key.to_owned().into();
+    keyboard.modifiers.shift = shift;
+    keyboard
+}
+
 /// A controlled single-line native input with IME-aware submission.
 #[component(methods=TextEntryApi)]
 pub fn TextInput(props: TextInputProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    super::typeahead_menu::warn_if_outside_custom_listbox();
     let control = element_ref();
     cx.methods(TextEntryApi { control });
     edit(
@@ -500,6 +556,7 @@ pub fn TextInput(props: TextInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
 /// A multiline native editor with optional grapheme counter and hard edit limit.
 #[component(methods=TextEntryApi)]
 pub fn TextArea(props: TextAreaProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    super::typeahead_menu::warn_if_outside_custom_listbox();
     let control = element_ref();
     cx.methods(TextEntryApi { control });
     edit(
@@ -525,6 +582,7 @@ fn edit(
     let multiline = matches!(editor, Editor::Area { .. });
     let owner = Owner::current();
     let composing = signal(false);
+    let focused = signal(false);
     let edit_echo = signal(None::<SharedString>);
     let revision = stored(0u64);
     let optimistic = signal(None::<SharedString>);
@@ -664,6 +722,15 @@ fn edit(
         Editor::Line { .. } => props.size.get().height(),
     };
     let height = move || resized.get().map(px).unwrap_or_else(row_height);
+    let host_focus_id = super::content_renderer::alloc_text_entry_focus_id();
+    let focus_key = move || {
+        super::content_renderer::TextEntryFocusKey::new(
+            field.label.get_untracked(),
+            props.placeholder.get_untracked(),
+        )
+    };
+    let restored_focus =
+        super::content_renderer::take_text_entry_focus_restore(host_focus_id, &focus_key());
     let mut input = input()
         .element_ref(&control)
         .flex_1()
@@ -701,7 +768,7 @@ fn edit(
             ..Default::default()
         })
         .readonly(frozen)
-        .auto_focus(props.autofocus)
+        .auto_focus(move || restored_focus || props.autofocus.get())
         .keyboard_type(move || match props.mode.get() {
             Some(EntryInputMode::Numeric) => KeyboardType::Number,
             Some(EntryInputMode::Decimal) => KeyboardType::Decimal,
@@ -767,21 +834,65 @@ fn edit(
             change(accepted.into(), next.to_owned().into());
         })
         .on_focus(move || {
+            focused.set(true);
+            super::content_renderer::note_text_entry_focus(host_focus_id, focus_key());
             notify(props.focus.get(), event(displayed(), None, None));
         })
         .on_blur(move || {
+            focused.set(false);
             composing.set(false);
+            super::content_renderer::note_text_entry_blur(host_focus_id);
             notify(props.blur.get(), event(displayed(), None, None));
         });
     match editor {
         Editor::Line { enter, key, .. } => {
+            let editor_owns_keys = use_context::<ObserveEditorKeys>().is_some()
+                && matches!(
+                    os(),
+                    nsh_core::platform::Os::Web | nsh_core::platform::Os::MacOs
+                );
+            let report_key = move |name: &str, shift| {
+                if let Some(listener) = key.get_untracked()
+                    && !field.disabled.get_untracked()
+                {
+                    let keyboard = editor_key(name, shift);
+                    let call = listener.call(event(displayed(), Some(&keyboard), None));
+                    owner.run(|| {
+                        spawn(async move {
+                            let _ = call.await;
+                        })
+                    });
+                }
+            };
+            if editor_owns_keys {
+                effect(move || {
+                    if focused.get()
+                        && !composing.get()
+                        && !field.disabled.get()
+                        && key.get().is_some()
+                    {
+                        bind_editor_keys(false, true, move |name, shift| report_key(name, shift));
+                    }
+                });
+                input = input.on_key_press(move |name: &str| {
+                    if name.chars().count() == 1 || name == "Backspace" {
+                        report_key(name, false);
+                    }
+                });
+            }
+            let last_enter_modified = stored(false);
             input = input
                 .on_key_down(move |e: &KeyEvent| {
+                    if matches!(e.key.as_str(), "Enter" | "Return") {
+                        last_enter_modified
+                            .replace(e.modifiers.ctrl || e.modifiers.cmd || e.modifiers.alt);
+                    }
                     if !field.disabled.get() {
                         notify(key.get(), event(displayed(), Some(e), None));
                     }
                 })
                 .on_submit(move |_: &str| {
+                    let modified = last_enter_modified.replace(false);
                     if !field.disabled.get()
                         && !composing.get()
                         && let Some(f) = enter.get()
@@ -792,6 +903,9 @@ fn edit(
                                 eprintln!("TextInput onEnter: {err}");
                             }
                         });
+                    }
+                    if editor_owns_keys && !composing.get_untracked() && !modified {
+                        report_key("Enter", false);
                     }
                 });
         }

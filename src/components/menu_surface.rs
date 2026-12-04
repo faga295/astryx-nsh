@@ -919,7 +919,7 @@ pub(crate) fn render_menu_surface(
                     dismissed.leave(*reason);
                 }
             })
-            .child(
+            .child(super::table::layer_content(
                 content
                     .inline_style(options.popup_style)
                     .element_ref(&panel)
@@ -935,7 +935,7 @@ pub(crate) fn render_menu_surface(
                             left(false);
                         }
                     }),
-            );
+            ));
         return sheet.into_element();
     }
     let entered = options.on_hover.clone();
@@ -1010,7 +1010,7 @@ pub(crate) fn render_menu_surface(
             popup = popup.min_w(width);
         }
     }
-    let popup = popup.child(content);
+    let popup = popup.child(super::table::layer_content(content));
     if options.has_regions {
         let close = context.clone();
         modal()

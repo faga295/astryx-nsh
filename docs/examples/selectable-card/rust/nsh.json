@@ -1,0 +1,6 @@
+{
+  "name": "Astryx SelectableCard",
+  "id": "dev.astryx.nsh.selectable-card",
+  "rust": "../../settings",
+  "root": "SelectableCardExample"
+}

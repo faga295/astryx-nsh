@@ -1,0 +1,6 @@
+{
+  "name": "Astryx MultiSelector",
+  "id": "dev.astryx.nsh.multi-selector",
+  "rust": "../../settings",
+  "root": "MultiSelectorExample"
+}

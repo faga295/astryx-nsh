@@ -42,7 +42,7 @@ pub enum IconSize {
 }
 
 impl IconSize {
-    fn points(self) -> Points {
+    pub(crate) fn points(self) -> Points {
         px(match self {
             Self::Xsm => 12.,
             Self::Sm => 16.,
@@ -79,7 +79,7 @@ pub enum IconColor {
 }
 
 impl IconColor {
-    fn resolve(self) -> Option<AdaptiveColor> {
+    pub(crate) fn resolve(self) -> Option<AdaptiveColor> {
         let (token, light, dark) = match self {
             Self::Primary => ("astryx-icon-primary", 0x000000, 0xffffff),
             Self::Secondary | Self::Tertiary => ("astryx-icon-secondary", 0x6a6a6a, 0x9e9e9e),
@@ -123,6 +123,22 @@ pub struct IconProps {
 
 #[derive(Clone, Copy)]
 pub(super) struct IconSlotSize(pub Memo<IconSize>);
+
+#[derive(Clone, Copy)]
+pub(crate) struct RowExpandRenderer(pub Prop<Option<crate::ContentRenderer<bool>>>);
+
+#[derive(Clone, Debug, PartialEq, Props)]
+pub struct ComponentIconProviderProps {
+    pub render_row_expand: Prop<Option<crate::ContentRenderer<bool>>>,
+    pub children: Prop<Children>,
+}
+
+/// Supplies the nearest theme's artwork to native table detail buttons.
+#[component]
+pub fn ComponentIconProvider(props: ComponentIconProviderProps) -> impl IntoElement {
+    provide_context(RowExpandRenderer(props.render_row_expand));
+    props.children
+}
 
 /// A named Neutral icon painted with the inherited text color.
 #[component]
@@ -182,6 +198,7 @@ pub(crate) fn render_icon(
 fn named_svg(name: &str) -> Option<Svg> {
     let markup = match name {
         "close" => include_str!("icons/x.svg"),
+        "image" => include_str!("icons/image.svg"),
         "chevronDown" => include_str!("icons/chevron-down.svg"),
         "chevronLeft" => include_str!("icons/chevron-left.svg"),
         "chevronRight" => include_str!("icons/chevron-right.svg"),

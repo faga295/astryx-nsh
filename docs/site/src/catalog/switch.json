@@ -1,0 +1,22 @@
+{
+  "id": "Switch",
+  "slug": "switch/",
+  "rustExample": "examples/switch/rust/example.rs",
+  "tsxExample": "examples/switch/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Control a boolean setting with value and onChange. A changeAction can show pending feedback until the owner adopts the new value.",
+      "keyboard": "Tab focuses the switch. Space requests a change. The switch announces its label and checked state.",
+      "notes": [
+        "You can also drag the thumb horizontally. Release it to apply the change. A vertical drag lets the containing view scroll."
+      ]
+    },
+    "zh": {
+      "description": "用 value 和 onChange 控制开关。changeAction 等待期间可显示加载状态，调用方更新 value 后显示新值。",
+      "keyboard": "用 Tab 聚焦开关，空格请求切换。读屏可获取名称和开关状态。",
+      "notes": [
+        "也可以横向拖动滑块，松开时应用变更。纵向拖动时，外层视图可以继续滚动。"
+      ]
+    }
+  }
+}

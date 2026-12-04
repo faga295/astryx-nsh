@@ -1,0 +1,6 @@
+{
+  "name": "Astryx HoverCard",
+  "id": "dev.astryx.nsh.hover-card",
+  "rust": "../../settings",
+  "root": "HoverCardExample"
+}

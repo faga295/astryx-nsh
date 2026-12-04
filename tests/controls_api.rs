@@ -304,7 +304,7 @@ fn javascript_control_content_primitives_paint_and_children_use_nullish_fallback
     let mut app = start_js_controls(
         r#"
 import {mount, signal, View} from 'nsh';
-import {Banner, Button} from 'astryx-nsh';
+import {Banner, Button} from 'astryx-nsh/native';
 mount(() => {
   const fallback = signal(false);
   return View({children: [
@@ -402,7 +402,7 @@ fn javascript_control_rich_content_retains_state_and_events_across_prop_updates(
     let mut app = start_js_controls(
         r#"
 import {mount, signal, cleanup, View, Text} from 'nsh';
-import {Banner, Button} from 'astryx-nsh';
+import {Banner, Button} from 'astryx-nsh/native';
 mount(() => {
   const count = signal(0), refresh = signal(0), made = signal(0), disposed = signal(0);
   const add = () => count.update(n => n + 1);
@@ -465,7 +465,7 @@ fn javascript_scroll_and_resize_children_render_primitives_and_preserve_interact
     let mut app = start_js_controls(
         r#"
 import {mount, signal, View, Text} from 'nsh';
-import {Button, ScrollableArea, ResizeHandle} from 'astryx-nsh';
+import {Button, ScrollableArea, ResizeHandle} from 'astryx-nsh/native';
 mount(() => {
   const size = signal(120), richGrip = signal(false), changed = signal(false), calls = signal(0);
   const replacement = Text({children: 'Rich grip'});

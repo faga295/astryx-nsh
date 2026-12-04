@@ -1,0 +1,888 @@
+use super::{
+    chat::slot,
+    field::{FieldLabelIds, field_props, local},
+    search_groups::GroupOrder,
+    search_source::{QueryEntries, QueryEntrySource, SearchConsumer, SearchPhase, Suggestions},
+};
+use crate::{
+    ContentRenderer, FieldSize, NodeContent, SearchSource, SearchableItem, TextEntryEvent,
+    TextEntryHandler, theme,
+};
+use nsh_core::{
+    AccessibilityState, AutoFill, ReturnKeyType, SubmitBehavior,
+    element::{NodeRef, input},
+    keymap::When,
+    prelude::*,
+};
+
+use unicode_segmentation::UnicodeSegmentation;
+
+macro_rules! search_props {
+    ($( $(#[$attr:meta])* $key:ident: $ty:ty, )*) => {
+        field_props!(TypeaheadProps {
+            $( $(#[$attr])* pub $key: Prop<$ty>, )*
+            pub value: Prop<Option<SearchableItem>>,
+            pub disabled_message: Prop<Option<SharedString>>,
+            #[prop(default=true)] pub has_clear: Prop<bool>,
+            pub start_icon: Prop<Option<NodeContent>>,
+        });
+
+        #[derive(Debug, Clone, PartialEq, Props)]
+        pub struct BaseTypeaheadProps {
+            $( $(#[$attr])* pub $key: Prop<$ty>, )*
+            pub value: Prop<Option<SearchableItem>>,
+            /// Accessible name of the input. The base field renders no visible label.
+            #[prop(default)]
+            pub label: Prop<SharedString>,
+            #[prop(default)] pub is_disabled: Prop<bool>,
+            /// Keep a disabled input in the keyboard sequence and prevent edits.
+            #[prop(default)] pub is_focusable_disabled: Prop<bool>,
+            /// Append local choices after settled source results, or without a fetch below the threshold.
+            #[prop(default, rename = "__queryEntries")] pub query_entries: Prop<Option<QueryEntries>>,
+            pub anchor_ref: Prop<Option<NodeRef>>,
+            /// Measured inline size of a caller-owned anchor.
+            #[prop(default)] pub anchor_width: Prop<Option<f32>>,
+            #[prop(default)] pub input_x_style: Prop<nsh_core::element::InputPartStyle>,
+        }
+
+        impl BaseTypeaheadProps {
+            fn control(&self) -> TypeaheadProps {
+                TypeaheadProps {
+                    $( $key: self.$key, )*
+                    value: self.value,
+                    label: self.label,
+                    is_disabled: self.is_disabled,
+                    has_clear: Prop::new(false),
+                    ..Default::default()
+                }
+            }
+        }
+    };
+}
+search_props! {
+    #[prop(default)] handle_ref: Option<super::control_ref::ControlRef<super::search_handles::BaseTypeaheadHandle>>,
+    search_source: SearchSource,
+    #[doc(hidden)] #[prop(default, rename = "__externalSourceLifetime")] external_source_lifetime: bool,
+    #[prop(default)] menu: Option<crate::BaseTypeaheadMenu>,
+    #[prop(default)] render_item: Option<ContentRenderer<SearchableItem>>,
+    #[prop(default)] placeholder: Option<SharedString>,
+    #[prop(default)] has_entries_on_focus: bool,
+    #[prop(default=10u32)] max_menu_items: u32,
+    #[prop(default)] menu_width: Option<f32>,
+    #[prop(default=1u32)] min_query_length: u32,
+    #[prop(default)] empty_search_text: Option<NodeContent>,
+    #[prop(default)] has_auto_focus: bool,
+    #[prop(default)] size: FieldSize,
+    #[prop(default=150u32)] debounce_ms: u32,
+    #[prop(default)] on_key_down: Option<TextEntryHandler>,
+    #[prop(default)] on_focus: Option<TextEntryHandler>,
+    #[prop(default)] on_blur: Option<TextEntryHandler>,
+}
+pub(super) fn should_fetch_query(query: &str, minimum: u32, entries_on_focus: bool) -> bool {
+    if query.is_empty() {
+        entries_on_focus
+    } else {
+        query.graphemes(true).take(minimum as usize).count() == minimum as usize
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Event)]
+pub enum TypeaheadEvent {
+    #[args(event)]
+    Change(Option<SearchableItem>),
+    #[args(event)]
+    ChangeQuery(SharedString),
+    #[args(event)]
+    OpenChange(bool),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum MenuRequest {
+    Closed,
+    List,
+    Open,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct SearchField {
+    pub input: ElementRef,
+    pub query: Signal<SharedString>,
+    requested: Signal<MenuRequest>,
+    pub open_requests: Stored<std::rc::Rc<std::cell::Cell<u64>>>,
+    pub focused: Signal<bool>,
+    pub composing: Signal<bool>,
+}
+impl SearchField {
+    pub fn new() -> Self {
+        Self {
+            input: element_ref(),
+            query: signal(SharedString::default()),
+            requested: signal(MenuRequest::Closed),
+            open_requests: stored(Default::default()),
+            focused: signal(false),
+            composing: signal(false),
+        }
+    }
+    pub fn wants_list(
+        self,
+        dialog: Memo<bool>,
+        disabled: impl Fn() -> bool + 'static,
+        eligible: impl Fn() -> bool + 'static,
+    ) -> Memo<bool> {
+        computed(move || {
+            self.requested.get() != MenuRequest::Closed
+                && !dialog.get()
+                && !disabled()
+                && eligible()
+        })
+    }
+    pub fn menu_open(
+        self,
+        dialog: Memo<bool>,
+        disabled: impl Fn() -> bool + 'static,
+        wants_list: Memo<bool>,
+        suggestions: Suggestions,
+    ) -> Memo<bool> {
+        let visible = signal(false);
+        effect(move || {
+            if suggestions.phase.get() == SearchPhase::Cancelled && wants_list.get_untracked() {
+                self.close();
+            }
+        });
+        effect(move || {
+            let show = if disabled() {
+                self.close();
+                false
+            } else if dialog.get() {
+                match self.requested.get() {
+                    MenuRequest::Open => true,
+                    MenuRequest::List => visible.get_untracked(),
+                    MenuRequest::Closed => false,
+                }
+            } else if wants_list.get() && suggestions.phase.get() == SearchPhase::Deriving {
+                // The local callback answers this edit before the list decides to hide.
+                visible.get_untracked()
+            } else if wants_list.get() && self.query.with(|q| q.is_empty()) {
+                // A focus load opens only when it offers a choice. An empty answer
+                // ends the request so the next explicit open can fetch again.
+                let has_choices = suggestions.rows.with(|items| !items.is_empty());
+                if !has_choices && suggestions.settled() {
+                    self.close();
+                }
+                has_choices
+            } else {
+                wants_list.get()
+                    && (visible.get_untracked()
+                        || suggestions.settled()
+                        || suggestions.rows.with(|items| !items.is_empty()))
+            };
+            visible.set(show);
+        });
+        computed(move || visible.get())
+    }
+    pub fn request_open(self) {
+        self.requested.set(MenuRequest::Open);
+    }
+    pub fn request_list(self, dialog: Memo<bool>) {
+        if !dialog.get_untracked() {
+            self.requested.set(MenuRequest::List);
+        }
+    }
+    pub fn request_on_focus(self, dialog: Memo<bool>, suggestions: Suggestions) {
+        if self.query.with_untracked(|q| q.is_empty()) || !suggestions.unread_source.get() {
+            self.request_list(dialog);
+        }
+    }
+    pub fn dismissal(
+        self,
+        open: Memo<bool>,
+        suggestions: Suggestions,
+        source: Prop<SearchSource>,
+    ) -> impl Fn() + Copy {
+        move || {
+            let pending = matches!(
+                suggestions.phase.get_untracked(),
+                SearchPhase::Debouncing | SearchPhase::Loading
+            );
+            if self.requested.get_untracked() != MenuRequest::Closed
+                && !open.get_untracked()
+                && pending
+            {
+                source.get_untracked().cancel();
+            }
+            self.close();
+        }
+    }
+    pub fn close(self) {
+        self.requested.set(MenuRequest::Closed);
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ResultList {
+    pub state: Suggestions,
+    pub list: ElementRef,
+    refs: Signal<Vec<ElementRef>>,
+}
+impl ResultList {
+    pub fn new(state: Suggestions) -> Self {
+        Self {
+            state,
+            list: element_ref(),
+            refs: signal(vec![]),
+        }
+    }
+    pub fn active_ref(self) -> Option<ElementRef> {
+        self.refs
+            .with(|rows| rows.get(self.state.active.get()).copied())
+    }
+    pub fn step(self, forward: bool) {
+        self.state.step(forward);
+        if let Some(option) = self.active_ref() {
+            super::collection_focus::reveal(option);
+        }
+    }
+    pub fn move_to_edge(self, end: bool) {
+        if let Some(last) = self
+            .state
+            .rows
+            .with_untracked(|rows| rows.len().checked_sub(1))
+        {
+            self.state.active.set(if end { last } else { 0 });
+            if let Some(option) = self.active_ref() {
+                super::collection_focus::reveal(option);
+            }
+        }
+    }
+    pub fn choose(self, action: impl FnOnce(SearchableItem)) {
+        if let Some(item) = self
+            .state
+            .rows
+            .with_untracked(|rows| rows.get(self.state.active.get_untracked()).cloned())
+        {
+            action(item);
+        }
+    }
+    pub fn content(
+        self,
+        label: Prop<SharedString>,
+        selected: Prop<Option<SearchableItem>>,
+        renderer: Prop<Option<ContentRenderer<SearchableItem>>>,
+        empty: Prop<Option<NodeContent>>,
+        host: nsh_core::NodeId,
+        select: impl Fn(SearchableItem) + Copy + 'static,
+    ) -> impl IntoElement {
+        scroll()
+            .element_ref(&self.list)
+            .role(AccessibilityRole::Listbox)
+            .label(label)
+            .max_h(px(300.))
+            .p(px(4.))
+            .bg(theme::surface)
+            .rounded(px(8.))
+            .border_1()
+            .border_color(theme::border)
+            .child(when(
+                move || self.state.loading() && self.state.rows.with(Vec::is_empty),
+                move || text(move || local("Loading", "加载中")),
+            ))
+            .child(when(
+                move || self.state.is_empty_search(),
+                move || {
+                    view()
+                        .role(AccessibilityRole::Option)
+                        .disabled(true)
+                        .child(dynamic(move || {
+                            empty
+                                .get()
+                                .unwrap_or_else(|| local("No results found", "未找到结果").into())
+                                .render(host, "emptySearchText")
+                        }))
+                },
+            ))
+            .child(dynamic(move || {
+                let rows = self.state.rows.get();
+                let refs = rows.iter().map(|_| element_ref()).collect::<Vec<_>>();
+                self.refs.set(refs.clone());
+                let option = |index: usize, item: &SearchableItem| {
+                    let node = refs[index];
+                    let value = item.clone();
+                    let body = if let Some(render) = renderer.get() {
+                        render.render_value(host, format!("option:{}", item.id), item.clone())
+                    } else {
+                        crate::typeahead_item().item(item.clone()).into_element()
+                    };
+                    let id = item.id.clone();
+                    let is_selected = computed(move || {
+                        selected.with(|v| v.as_ref().is_some_and(|selected| selected.id == id))
+                    });
+                    view()
+                        .element_ref(&node)
+                        .role(AccessibilityRole::Option)
+                        .label(item.label.clone())
+                        .accessibility_state(move || AccessibilityState {
+                            selected: is_selected.get(),
+                            ..Default::default()
+                        })
+                        .style_when(
+                            move || self.state.active.get() == index,
+                            |s| s.bg(theme::neutral),
+                        )
+                        .p(px(6.))
+                        .rounded(px(4.))
+                        .on_mouse_move(move |_: &nsh_core::MouseEvent| self.state.active.set(index))
+                        .on_press(move || select(value.clone()))
+                        .flex_row()
+                        .items_center()
+                        .child(view().flex_1().min_w(px(0.)).child(body))
+                        .child(when(
+                            move || is_selected.get(),
+                            || crate::icon("check").size(crate::IconSize::Sm),
+                        ))
+                };
+                super::search_groups::grouped_options(
+                    &rows,
+                    self.state.trailing_entries.get(),
+                    super::search_groups::suggestion_group,
+                    option,
+                )
+            }))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct BaseTypeaheadApi(ElementRef);
+
+#[methods]
+impl BaseTypeaheadApi {
+    pub fn focus(&self) {
+        self.0.focus();
+    }
+    pub fn blur(&self) {
+        self.0.blur();
+    }
+}
+
+/// An unstyled combobox and its suggestion layer, for fields that supply their own surround.
+#[component(methods = BaseTypeaheadApi)]
+pub fn BaseTypeahead(props: BaseTypeaheadProps, cx: Scope<TypeaheadEvent>) -> impl IntoElement {
+    let search = SearchField::new();
+    cx.methods(BaseTypeaheadApi(search.input));
+    render_field(props.control(), cx, search, Some(props))
+}
+
+/// A controlled single selection with debounced search, progressive results and keyboard navigation.
+#[component]
+pub fn Typeahead(props: TypeaheadProps, cx: Scope<TypeaheadEvent>) -> impl IntoElement {
+    render_field(props, cx, SearchField::new(), None)
+}
+
+fn render_field(
+    props: TypeaheadProps,
+    cx: Scope<TypeaheadEvent>,
+    search: SearchField,
+    base: Option<BaseTypeaheadProps>,
+) -> AnyElement {
+    let bare = base.is_some();
+    let mounted = std::rc::Rc::new(std::cell::Cell::new(true));
+    {
+        let mounted = mounted.clone();
+        cleanup(move || mounted.set(false));
+    }
+    let anchor_width = signal(px(0.));
+    let external_width = base.as_ref().map(|b| b.anchor_width);
+    let external_anchor = base.as_ref().map(|b| b.anchor_ref);
+    let focusable_disabled = base.as_ref().map(|b| b.is_focusable_disabled);
+    let input_style = base.as_ref().map(|b| b.input_x_style).unwrap_or_default();
+    let field = props.field();
+    let dialog = crate::BaseTypeaheadMenu::dialog(props.menu);
+    let is_dialog = computed(move || dialog.with(Option::is_some));
+    let dialog_ref = element_ref();
+    let selected_ref = element_ref();
+    let editing = signal(false);
+    let token = move || !bare && props.value.get().is_some() && !editing.get();
+    let return_to = move || if token() { selected_ref } else { search.input };
+    effect(move || {
+        if props.is_disabled.get() {
+            props.search_source.get_untracked().cancel();
+        }
+    });
+    let anchor = if bare { search.input } else { element_ref() };
+    let requested = search.wants_list(is_dialog, move || props.is_disabled.get(), move || !token());
+    let eligible = move |query: &str| {
+        should_fetch_query(
+            query,
+            props.min_query_length.get(),
+            props.has_entries_on_focus.get(),
+        )
+    };
+    let wants_search = computed(move || requested.get() && search.query.with(|q| eligible(q)));
+    let typed = signal(false);
+    let entries = base.as_ref().map(|base| QueryEntrySource {
+        callback: base.query_entries,
+        local_only: computed(move || {
+            requested.get()
+                && !wants_search.get()
+                && (typed.get() || search.query.with(|q| !q.is_empty()))
+        }),
+    });
+    let list = ResultList::new(Suggestions::observe(
+        props.search_source,
+        search.query,
+        wants_search,
+        props.debounce_ms,
+        props.max_menu_items,
+        GroupOrder::UngroupedFirst,
+        SearchConsumer::Combobox {
+            entries,
+            eligible: computed(move || {
+                !props.is_disabled.get()
+                    && !is_dialog.get()
+                    && !token()
+                    && search.query.with(|q| eligible(q))
+            }),
+        },
+        props.external_source_lifetime,
+        |_, _| {},
+    ));
+    let wants_list = computed(move || {
+        wants_search.get()
+            || (requested.get()
+                && (list.state.trailing_entries.get() > 0
+                    || (entries.is_some_and(|entries| {
+                        entries.local_only.get() && entries.callback.with(Option::is_some)
+                    }) && list.state.phase.get() != SearchPhase::Idle)))
+    });
+    let open = search.menu_open(
+        is_dialog,
+        move || props.is_disabled.get(),
+        wants_list,
+        list.state,
+    );
+    let close = search.dismissal(open, list.state, props.search_source);
+    let opener = stored(None::<ElementRef>);
+    super::control_ref::ControlRef::install(props.handle_ref, move || {
+        use super::search_handles::*;
+        BaseTypeaheadHandle(MenuCommands {
+            opens: search.open_requests.get(),
+            sender: super::callback::UiCommand::new(move |command| match command {
+                SearchCommand::Open if !props.is_disabled.get_untracked() => {
+                    opener.replace(super::typeahead_menu::focused_control());
+                    search.request_open();
+                }
+                SearchCommand::Close => {
+                    if dialog_ref.node().is_some() {
+                        opener
+                            .replace(None)
+                            .filter(|el| el.node().is_some())
+                            .unwrap_or_else(return_to)
+                            .focus_back(dialog_ref);
+                    }
+                    close();
+                }
+                _ => {}
+            }),
+        })
+    });
+    let list_open = computed(move || open.get() && !is_dialog.get());
+    list.state.announce_results(list_open, || false);
+    let prev = stored(false);
+    effect(move || {
+        let now = open.get();
+        if prev.replace(now) != now {
+            cx.emit(TypeaheadEvent::OpenChange(now));
+            if !now {
+                opener.replace(None);
+                props.search_source.get_untracked().cancel_after_event();
+            }
+        }
+    });
+    let change_query = move |value: SharedString| {
+        if search.query.get_untracked() != value {
+            search.query.set(value.clone());
+            cx.emit(TypeaheadEvent::ChangeQuery(value));
+        }
+    };
+    let reset = move || {
+        close();
+        editing.set(false);
+        change_query(SharedString::default());
+    };
+    let dismiss = move || {
+        if editing.get_untracked() && !open.get_untracked() {
+            reset();
+        } else {
+            close();
+        }
+    };
+    let choose = move |item: SearchableItem| {
+        if !props.is_disabled.get_untracked() {
+            let before = search.open_requests.get().get();
+            list.state.forget();
+            props.search_source.get_untracked().cancel();
+            cx.emit(TypeaheadEvent::Change(Some(item)));
+            after_answer(move || {
+                editing.set(false);
+                typed.set(false);
+                change_query(SharedString::default());
+                if search.open_requests.get().get() == before {
+                    close();
+                    if bare {
+                        search.input.focus();
+                    }
+                }
+            });
+        }
+    };
+    let edit = move || {
+        if !props.is_disabled.get() {
+            editing.set(true);
+            change_query(props.value.get().map(|i| i.label).unwrap_or_default());
+            search.request_list(is_dialog);
+            after_answer(move || search.input.focus());
+        }
+    };
+    let clear = move || {
+        if !props.is_disabled.get() {
+            reset();
+            cx.emit(TypeaheadEvent::Change(None));
+            after_answer(move || search.input.focus());
+        }
+    };
+    let handle_key = move |key: &KeyEvent, shortcut: bool| {
+        let composing = search.composing.get_untracked();
+        let event = TextEntryEvent::snapshot(
+            None,
+            search.query.get_untracked(),
+            Some(key),
+            composing,
+            None,
+        );
+        let job = props
+            .on_key_down
+            .get_untracked()
+            .map(|cb| cb.call(event.clone()));
+        let key = key.key.clone();
+        spawn(async move {
+            if let Some(job) = job {
+                let _ = job.await;
+            }
+            if event.default_prevented()
+                || composing
+                || props.is_disabled.get_untracked()
+                || is_dialog.get_untracked()
+            {
+                return;
+            }
+            match key.as_ref() {
+                "ArrowDown" | "ArrowUp" => {
+                    if open.get_untracked() {
+                        list.step(key.as_ref() == "ArrowDown");
+                    } else if key.as_ref() == "ArrowDown" {
+                        list.state.active.set(0);
+                        search.request_list(is_dialog);
+                    }
+                }
+                "Escape" => dismiss(),
+                "Home" | "End" if open.get_untracked() => {
+                    list.move_to_edge(key.as_ref() == "End");
+                }
+                "Enter" if shortcut && open.get_untracked() => list.choose(choose),
+                _ => {}
+            }
+        });
+    };
+    // Native text fields keep their editing keys. Bind the list's navigation
+    // while its input has focus, so these keys reach the same callback on Web and desktop.
+    effect(move || {
+        if is_dialog.get()
+            || !search.focused.get()
+            || search.composing.get()
+            || props.is_disabled.get()
+        {
+            return;
+        }
+        for (binding, key) in [
+            ("down", "ArrowDown"),
+            ("up", "ArrowUp"),
+            ("escape", "Escape"),
+            ("return", "Enter"),
+            ("home", "Home"),
+            ("end", "End"),
+        ] {
+            let arrow = matches!(key, "ArrowDown" | "ArrowUp");
+            if arrow || open.get() || (key == "Escape" && wants_list.get()) {
+                let options = KeyOptions {
+                    when: When::Always,
+                    for_focus: true,
+                    repeat: arrow,
+                    ..Default::default()
+                };
+                on_key_with(binding, options, move |_| {
+                    let mut event = KeyEvent::default();
+                    event.key = key.into();
+                    event.code = key.into();
+                    handle_key(&event, true);
+                });
+            }
+        }
+    });
+    let report_focus = move |handler: Prop<Option<TextEntryHandler>>| {
+        if let Some(handler) = handler.get_untracked() {
+            let event = TextEntryEvent::snapshot(
+                None,
+                search.query.get_untracked(),
+                None,
+                search.composing.get_untracked(),
+                None,
+            );
+            let done = handler.call(event);
+            spawn(async move {
+                let _ = done.await;
+            });
+        }
+    };
+    let input_or_token = move || {
+        if token() {
+            return view()
+                .element_ref(&selected_ref)
+                .flex_1()
+                .role(AccessibilityRole::Button)
+                .focusable(true)
+                .disabled(props.is_disabled)
+                .label(move || props.value.get().map(|i| i.label).unwrap_or_default())
+                .on_press(edit)
+                .on_key_down(move |key: &KeyEvent| {
+                    if matches!(key.key.as_ref(), "Backspace" | "Delete") {
+                        if props.has_clear.get() {
+                            clear()
+                        } else {
+                            edit()
+                        }
+                    }
+                })
+                .child(text(move || {
+                    props.value.get().map(|i| i.label).unwrap_or_default()
+                }))
+                .into_element();
+        }
+        let input = input();
+        let input = if bare { input } else { input.flex_1() };
+        input
+            .element_ref(&search.input)
+            .on_layout(move |bounds: &nsh_core::geometry::Bounds<Points>| {
+                if bare {
+                    anchor_width.set(bounds.size.width);
+                }
+            })
+            .role(AccessibilityRole::Combobox)
+            .label(move || field.name())
+            .disabled(move || {
+                props.is_disabled.get() && !focusable_disabled.is_some_and(|p| p.get())
+            })
+            .readonly(move || focusable_disabled.is_some_and(|p| p.get()))
+            .inline_style(move || input_style.get().0)
+            .optional_accessibility_description(move || {
+                field.description(props.disabled_message.get(), false)
+            })
+            .accessibility_state(move || AccessibilityState {
+                expanded: Some(open.get()),
+                has_popup: true,
+                busy: list.state.loading(),
+                invalid: field.invalid(),
+                ..Default::default()
+            })
+            .accessibility_controls(move || {
+                open.get().then(|| {
+                    if is_dialog.get() {
+                        dialog_ref
+                    } else {
+                        list.list
+                    }
+                })
+            })
+            .accessibility_active_descendant(move || {
+                if list_open.get() {
+                    list.active_ref()
+                } else {
+                    None
+                }
+            })
+            .min_w(px(if bare { 60. } else { 0. }))
+            .h(move || props.size.get().height())
+            .auto_focus(props.has_auto_focus)
+            .placeholder(move || {
+                props
+                    .placeholder
+                    .get()
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| {
+                        if bare {
+                            local("Search…", "搜索……").to_owned()
+                        } else {
+                            String::new()
+                        }
+                    })
+            })
+            .value(move || search.query.get().to_string())
+            .return_key_type(ReturnKeyType::Search)
+            .auto_correct(false)
+            .auto_fill(AutoFill::Off)
+            .submit_behavior(SubmitBehavior::Submit)
+            .on_submit(move |_: &str| {
+                if !search.composing.get() && list_open.get() {
+                    list.choose(choose);
+                }
+            })
+            .on_mouse_up(move |event: &nsh_core::MouseEvent| {
+                if event.button == Some(nsh_core::MouseButton::Left)
+                    && search.focused.get_untracked()
+                    && !open.get_untracked()
+                    && !props.is_disabled.get_untracked()
+                {
+                    search.request_on_focus(is_dialog, list.state);
+                }
+            })
+            .on_focus(move || {
+                typed.set(false);
+                search.focused.set(true);
+                if !props.is_disabled.get_untracked() {
+                    search.request_on_focus(is_dialog, list.state);
+                }
+                report_focus(props.on_focus);
+            })
+            .on_blur({
+                let mounted = mounted.clone();
+                move || {
+                    search.focused.set(false);
+                    report_focus(props.on_blur);
+                    let mounted = mounted.clone();
+                    after_answer(move || {
+                        if mounted.get()
+                            && !is_dialog.get_untracked()
+                            && !search.focused.get_untracked()
+                        {
+                            if editing.get_untracked() {
+                                reset();
+                            } else {
+                                close();
+                            }
+                        }
+                    });
+                }
+            })
+            .on_composition_change(move |e: &nsh_core::element::Composition| {
+                search.composing.set(e.composing)
+            })
+            .on_change(move |v: &str| {
+                if props.is_disabled.get_untracked() {
+                    return;
+                }
+                if !eligible(v) {
+                    props.search_source.get_untracked().cancel_after_event();
+                }
+                typed.set(true);
+                change_query(v.to_owned().into());
+                search.request_list(is_dialog);
+            })
+            .on_key_down(move |key: &KeyEvent| handle_key(key, false))
+            .into_element()
+    };
+    let popup = move || {
+        when(
+            move || open.get(),
+            move || {
+                super::typeahead_menu::menu_surface(
+                    props.menu,
+                    dialog,
+                    list.state,
+                    search.query,
+                    anchor,
+                    external_anchor,
+                    Prop::bind(move || {
+                        external_width
+                            .and_then(|w| w.get())
+                            .map(px)
+                            .unwrap_or_else(|| anchor_width.get())
+                    }),
+                    props.menu_width,
+                    dialog_ref,
+                    opener,
+                    return_to,
+                    cx.__host(),
+                    move || {
+                        list.content(
+                            props.label,
+                            props.value,
+                            props.render_item,
+                            props.empty_search_text,
+                            cx.__host(),
+                            choose,
+                        )
+                    },
+                    close,
+                )
+            },
+        )
+    };
+    if bare {
+        return view()
+            .flex_col()
+            .min_w(px(0.))
+            .role(move || {
+                if focusable_disabled.is_some_and(|p| p.get()) {
+                    AccessibilityRole::Group
+                } else {
+                    AccessibilityRole::None
+                }
+            })
+            .disabled(move || focusable_disabled.is_some_and(|p| p.get()))
+            .child(dynamic(input_or_token))
+            .child(popup())
+            .into_element();
+    }
+    let control = view()
+        .element_ref(&anchor)
+        .on_layout(move |bounds: &nsh_core::geometry::Bounds<Points>| {
+            anchor_width.set(bounds.size.width)
+        })
+        .flex_row()
+        .items_center()
+        .min_w(px(0.))
+        .gap(px(6.))
+        .px(px(8.))
+        .border_1()
+        .rounded(px(6.))
+        .border_color(move || field.status_color())
+        .child(slot(props.start_icon, cx.__host(), "startIcon"))
+        .child(dynamic(input_or_token))
+        .child(when(
+            move || {
+                props.has_clear.get() && props.value.get().is_some() && !props.is_disabled.get()
+            },
+            move || {
+                view()
+                    .role(AccessibilityRole::Button)
+                    .focusable(true)
+                    .label(move || format!("{} {}", local("Clear", "清除"), field.label.get()))
+                    .on_press(clear)
+                    .child(crate::icon("close").size(crate::IconSize::Sm))
+            },
+        ))
+        .child(popup());
+    field
+        .wrap(
+            control,
+            move || {
+                if token() {
+                    edit()
+                } else {
+                    search.input.focus()
+                }
+            },
+            None,
+            FieldLabelIds::default(),
+            cx.__host(),
+        )
+        .into_element()
+}

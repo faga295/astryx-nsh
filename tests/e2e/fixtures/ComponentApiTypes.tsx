@@ -1,10 +1,38 @@
+import * as rootExports from "astryx-nsh";
 import {
-  createSwipe, DropdownMenu, HStack, VStack,
-  type DropdownMenuDividerData, type DropdownMenuItemData,
+  CommandPalette, CommandPaletteEmpty, CommandPaletteFooter, CommandPaletteGroup, CommandPaletteList,
+  createStaticSource, createSwipe, DropdownMenu, HStack, Tokenizer, Typeahead, VStack,
+  type ButtonClickEvent, type CheckboxChangeEvent, type DropdownMenuDividerData, type DropdownMenuItemData,
   type DropdownMenuOption, type DropdownMenuSection, type Swipe,
 } from "astryx-nsh";
+import { useLinkComponent, useLinkify } from "astryx-nsh/Link";
+import { defineTheme, Theme } from "astryx-nsh/Theme";
 
-export function checkComponentTypes() {
+export function checkComponentTypes(
+  clickEvent?: ButtonClickEvent,
+  changeEvent?: CheckboxChangeEvent,
+) {
+  void [clickEvent, changeEvent, useLinkComponent, useLinkify, defineTheme, Theme];
+
+  // @ts-expect-error Internal runtime bridges are not part of the Package Surface.
+  void rootExports.NativeContentBridge;
+  // @ts-expect-error Internal router projection element is not part of the Package Surface.
+  void rootExports.NativeRouterLink;
+  // @ts-expect-error Opaque event interfaces are not runtime class values.
+  void rootExports.ButtonClickEvent;
+
+  const source = createStaticSource([{ id: "one", label: "One" }]);
+  // @ts-expect-error Internal source lifetime flags are hidden behind TSX search wrappers.
+  const leakedTypeahead = <Typeahead searchSource={source} __externalSourceLifetime />;
+  // @ts-expect-error Internal source lifetime flags are hidden on Tokenizer too.
+  const leakedTokenizer = <Tokenizer value={[]} searchSource={source} __externalSourceLifetime />;
+  // @ts-expect-error Internal source lifetime flags are hidden on CommandPalette too.
+  const leakedPalette = <CommandPalette isOpen onClose={() => {}} searchSource={source} __externalSourceLifetime />;
+  void [leakedTypeahead, leakedTokenizer, leakedPalette];
+
+  const paletteParts = [CommandPaletteList, CommandPaletteGroup, CommandPaletteEmpty, CommandPaletteFooter];
+  void paletteParts;
+
   const item: DropdownMenuItemData = { id: "copy", label: "Copy" };
   const divider: DropdownMenuDividerData = { type: "divider" };
   const section: DropdownMenuSection = { type: "section", items: [item] };

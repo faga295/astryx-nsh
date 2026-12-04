@@ -1,0 +1,44 @@
+{
+  "id": "Tokenizer",
+  "slug": "tokenizer/",
+  "rustExample": "examples/tokenizer/rust/example.rs",
+  "tsxExample": "examples/tokenizer/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Choose suggestions or create a new tag. The change handler receives the updated items and identifies the item added, created or removed.",
+      "keyboard": "Type to filter suggestions, press Enter to add the highlighted item, and use Backspace on an empty input to remove the last token.",
+      "notes": [
+        "Choosing or creating a tag announces “Added” and its label. The remove button and Backspace announce “Removed” and the label. Clear all announces a single message. Inside a modal dialog or drawer, these messages go to its polite live region.",
+        "Replacing just the search source keeps the options and keyboard highlight in an open list. Late replies from the old source are discarded. Reopening an empty field with focus suggestions, pressing Down on a closed field with eligible text, or editing the query reads the new source.",
+        "With the same source and query, reopening the list reuses loaded choices and any request in flight. A reply received while the list is closed waits until the next open. On Web, the pinned host exposes the busy state on the input wrapper.",
+        "Changing the committed token IDs reloads an open popover. Newly selected tokens disappear immediately. A pending debounce runs the updated search immediately. A closed list stays closed, and an empty focus list closes.",
+        "With presentation set to bottom-sheet, each row shows the item label and a checkbox. At maxEntries, remove a selected item to make room for another. Save commits the draft. The popover presentation also supports renderItem and hasAutoFocus.",
+        "For a streaming search, the create option waits for the final answer. If the request fails, it is offered only when the field already showed matches for that query.",
+        "With hasEntriesOnFocus, choosing from the loaded focus list keeps the remaining choices open. The highlight moves to the following choice, or to the preceding one after choosing the last row.",
+        "In the popover, Home and End move to the first and last options. The create option follows every group. With hasCreate, a query shorter than minQueryLength can still create a tag without fetching matches. Each below-threshold edit calls the source’s optional cancel(). The popover also calls it before a nonempty search and when the list closes.",
+        "Set tokenOverflowBehavior to unfocusedInline to fold selected tokens to one row and expand them on focus. Choose unfocusedLayer to show the expanded field over nearby content. The default, none, lets tokens wrap.",
+        "For an interactive popup, pass a menu with role \"dialog\", an accessible label, and render({query, close}). Call handleRef.current.open() to show it. The dialog can contain fields and actions, and close() dismisses it.",
+        "On Web, the combobox announces a listbox even when its popup is a dialog. After a separate button opens the dialog by keyboard, Escape returns focus to the search field.",
+        "In an installed app or the online editor, import Tokenizer from astryx-nsh or astryx-nsh/Tokenizer to wrap the result list with menu={role: \"listbox\", render}. Place listbox once between your header and hint. The renderer receives query, isBusy, isEmptySearch and close. The field keeps keyboard focus while the arrow keys move through the results. Both entries infer your item type from the search source."
+      ]
+    },
+    "zh": {
+      "description": "从建议中选择或创建标签。变更回调给出新的列表，并指出添加、创建或移除的条目。",
+      "keyboard": "输入关键词过滤建议，回车添加高亮项。在空输入框中按退格删除最后一个标签。",
+      "notes": [
+        "选择或创建标签时播报“已添加”和标签名称。点击移除按钮或按退格键删除标签时播报“已移除”和名称。清空全部标签只播报一次。在模态对话框或抽屉内，播报由当前弹层发出。",
+        "仅替换搜索数据源时，已打开列表的选项和键盘高亮会保留，旧源迟到的结果会丢弃。空输入框重新打开聚焦建议、在已关闭且满足搜索条件的输入框按下方向键，或编辑查询时，会读取新源。",
+        "查询和数据源都相同时，重开列表会复用已加载的选项和进行中的请求。列表关闭期间返回的结果在下次打开时显示。在 Web 上，固定版宿主将忙碌状态标在输入框的外层元素上。",
+        "从外部修改已选标签的 ID 时，打开的列表会重新读取数据，并立即移除刚选中的标签。如果搜索还在防抖，立即按新的选中值搜索。已关闭的列表保持关闭，聚焦建议全部选完后也会关闭。",
+        "presentation 设为 bottom-sheet 时，每行显示选项名称和复选框。达到 maxEntries 后，取消一个已选项即可改选其他项，按「保存」后生效。弹出菜单模式还支持 renderItem 和 hasAutoFocus。",
+        "远程搜索分批返回时，创建选项会等到搜索结束再出现。如果请求失败，只有之前已显示匹配项，才会在这些匹配项之后提供创建选项。",
+        "启用 hasEntriesOnFocus 后，从聚焦时加载的列表中选择标签，可以继续选择剩余项。高亮移到下一项，选中末行时则移到上一项。",
+        "在弹出列表中，Home 和 End 分别移到第一项和最后一项。创建标签的选项排在所有组之后。启用 hasCreate 时，少于 minQueryLength 的输入也能直接创建标签，无需获取匹配项。每次输入少于门槛时，都会调用数据源提供的 cancel()。弹出列表也会在非空搜索开始前和列表关闭时调用它。",
+        "tokenOverflowBehavior 设为 unfocusedInline 时，标签在失焦时折叠为一行，聚焦后展开。unfocusedLayer 在浮层中展开，后面的字段保持原位。默认值 none 允许标签自然换行。",
+        "需要在弹层里放输入框或按钮时，传入 menu，设置 role 为 dialog，提供 label 和 render({query, close})。调用 handleRef.current.open() 打开，弹层内可通过 close() 关闭。",
+        "在 Web 上，对话框打开时组合框仍将弹层类型标为列表框。从外部按钮用键盘打开对话框后，按 Escape 会将焦点移回搜索框。",
+        "安装包和在线编辑器均可从 astryx-nsh 或 astryx-nsh/Tokenizer 导入 Tokenizer。可用 role 为 listbox 的 menu 自定义列表布局。在 render 中把 listbox 放在标题和提示之间一次。回调还会收到 query、isBusy、isEmptySearch 和 close。焦点保留在输入框，方向键可遍历结果。两个入口都能从搜索源推断业务项类型。"
+      ]
+    }
+  }
+}

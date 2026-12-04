@@ -21,7 +21,10 @@ if [[ "$(uname -s)" == Darwin ]]; then
 fi
 cargo build --locked --target wasm32-unknown-unknown --profile web -p astryx-playground
 runtime=.local/nsh/crates/nsh-platform-web/web
-cp target/wasm32-unknown-unknown/web/astryx_playground.wasm "$public/runtime/playground.wasm"
+wasm_out="${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/web/astryx_playground.wasm"
+[[ -f "$wasm_out" ]] || wasm_out="target/wasm32-unknown-unknown/web/astryx_playground.wasm"
+cp "$wasm_out" "$public/runtime/playground.wasm"
+bun docs/site/build-playground-package.mjs "$public/runtime"
 cp "$runtime/nsh.js" "$public/runtime/"
 cp "$runtime"/browser/*.js "$runtime"/browser/LICENSES.txt "$public/runtime/browser/"
 # TextView loads its syntax grammar on demand, relative to nsh.js.
@@ -32,5 +35,5 @@ grammar = pathlib.Path(package["manifest_path"]).parent / "generated/syntaxes-fa
 shutil.copyfile(grammar, sys.argv[1])' "$public/runtime/nsh-syntaxes.bin"
 cp .local/nsh/LICENSE-APACHE "$public/runtime/"
 cp docs/assets/icon.svg "$public/"
-cargo run --quiet --locked --example declarations > "$public/samples/api.d.ts"
+bun docs/site/build-api-declarations.mjs "$public/samples/api.d.ts"
 (cd docs/site && bun run build)

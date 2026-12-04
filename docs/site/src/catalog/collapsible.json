@@ -1,0 +1,16 @@
+{
+  "id": "Collapsible",
+  "slug": "collapsible/",
+  "rustExample": "examples/collapsible/rust/example.rs",
+  "tsxExample": "examples/collapsible/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show or hide a panel with a disclosure button. Standalone panels start open. A CollapsibleGroup manages items by value in single or multiple selection mode.",
+      "keyboard": "Tab to the trigger and press Space or Return. The button exposes its expanded state. animatedLayout accepts an NSH spring."
+    },
+    "zh": {
+      "description": "用展开按钮显示或收起面板。独立面板默认展开。CollapsibleGroup 依据 value 管理单开或多开模式。",
+      "keyboard": "用 Tab 聚焦按钮，按空格或回车切换。按钮向读屏提供展开状态，animatedLayout 可传 NSH 弹簧动画参数。"
+    }
+  }
+}

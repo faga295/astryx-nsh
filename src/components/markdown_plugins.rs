@@ -2,6 +2,7 @@
 //! Parsing stays native; JavaScript callbacks run between commits.
 use super::callback::CallbackProp;
 use super::code_block::tokenizer::{Grammar, sticky_regex, tokenize_line};
+use super::js_method::symbol_field;
 use super::markdown_renderers::MarkdownRenderer;
 use super::node_content::{RetainedJsValue, retain_js_value};
 use nsh_base::text_view::{CustomNode, Document};
@@ -116,34 +117,6 @@ fn invoke_static<'a>(
     }
     .map_err(PropError)?;
     result.to_js(host)
-}
-
-/// Read registered symbol data without assuming symbols are enumerable strings.
-pub(crate) fn symbol_field<'a>(
-    value: JsIn<'a>,
-    name: &str,
-) -> Result<Option<JsOwned<'a>>, PropError> {
-    let object = value.field("constructor")?;
-    let symbols = invoke_static(object.get(), "getOwnPropertySymbols", &[value])?;
-    for index in 0..symbols.get().array_len()?.unwrap_or(0) {
-        let symbol = symbols.get().index(index)?;
-        if symbol
-            .get()
-            .field("description")?
-            .get()
-            .as_string()
-            .as_deref()
-            == Some(name)
-        {
-            let descriptor = invoke_static(
-                object.get(),
-                "getOwnPropertyDescriptor",
-                &[value, symbol.get()],
-            )?;
-            return descriptor.get().field("value").map(Some);
-        }
-    }
-    Ok(None)
 }
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
@@ -671,7 +644,8 @@ pub struct PreparedMarkdown {
     heading_links: BTreeMap<String, String>,
 }
 impl From<Document> for PreparedMarkdown {
-    fn from(document: Document) -> Self {
+    fn from(mut document: Document) -> Self {
+        super::markdown::assign_root_heading_ids(&mut document);
         Self {
             document,
             ..Self::default()
@@ -1048,6 +1022,7 @@ fn has_native_math(node: &JsonValue) -> bool {
 pub(super) async fn apply_markdown_plugins(
     source: SharedString,
     is_final: bool,
+    immediate: bool,
     display: SharedString,
     document: &Document,
     plugins: MarkdownPlugins,
@@ -1057,7 +1032,7 @@ pub(super) async fn apply_markdown_plugins(
 ) -> Result<PreparedMarkdown, String> {
     let mut native = serde_json::to_value(document).map_err(|e| e.to_string())?;
     if let Some((modified, extensions)) =
-        tokenize_syntax(&source, is_final, &display, &plugins).await?
+        tokenize_syntax(&source, is_final, &display, &plugins, immediate).await?
     {
         native = serde_json::to_value(parse(&modified)).map_err(|e| e.to_string())?;
         install_syntax(&mut native, &extensions);
@@ -1085,7 +1060,9 @@ pub(super) async fn apply_markdown_plugins(
                     source_unchanged: unchanged,
                     origin: plugin.origin.clone(),
                 };
-                let next = transform.call((ast.clone(), context)).await?;
+                let next = transform
+                    .call_in_frame(immediate, (ast.clone(), context))
+                    .await?;
                 if next["type"] != "root" || !next["children"].is_array() {
                     return Err(format!(
                         "Markdown plugin {} did not return a root",
@@ -1106,7 +1083,7 @@ pub(super) async fn apply_markdown_plugins(
             .into();
     }
     let mut renderers = BTreeMap::new();
-    prepare_extensions(&mut native, &plugins, &mut renderers).await?;
+    prepare_extensions(&mut native, &plugins, &mut renderers, immediate).await?;
     let mut heading_links = BTreeMap::new();
     if let Some(config) = plugins
         .0
@@ -1122,8 +1099,15 @@ pub(super) async fn apply_markdown_plugins(
     }
     apply_inline(&mut native, &inline_plugins, &mut renderers).await?;
     apply_languages(&mut native, &code_languages).await?;
-    let document = serde_json::from_value(native)
+    let mut document = serde_json::from_value(native)
         .map_err(|e| format!("Invalid Markdown plugin output: {e}"))?;
+    if !plugins
+        .0
+        .iter()
+        .any(|plugin| plugin.heading_links.is_some())
+    {
+        super::markdown::assign_root_heading_ids(&mut document);
+    }
     Ok(PreparedMarkdown {
         document,
         renderers,
@@ -1135,6 +1119,7 @@ fn prepare_extensions<'a>(
     node: &'a mut JsonValue,
     plugins: &'a MarkdownPlugins,
     renderers: &'a mut BTreeMap<String, PreparedRenderer>,
+    immediate: bool,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + 'a>> {
     Box::pin(async move {
         if node["type"] == "custom" && node["name"] == EXTENSION_NODE {
@@ -1146,7 +1131,11 @@ fn prepare_extensions<'a>(
                     let key = format!("extension:{}", renderers.len());
                     node["attributes"] = serde_json::json!({"pluginKey":key});
                     if let Some(to_text) = plugin.text_renderers.get(name) {
-                        node["text"] = to_text.call(extension.clone()).await?.to_string().into();
+                        node["text"] = to_text
+                            .call_in_frame(immediate, extension.clone())
+                            .await?
+                            .to_string()
+                            .into();
                     }
                     renderers.insert(
                         key,
@@ -1161,12 +1150,12 @@ fn prepare_extensions<'a>(
         }
         if let Some(items) = node.as_array_mut() {
             for item in items {
-                prepare_extensions(item, plugins, renderers).await?;
+                prepare_extensions(item, plugins, renderers, immediate).await?;
             }
         } else if let Some(map) = node.as_object_mut() {
             for (key, value) in map {
                 if key != "data" {
-                    prepare_extensions(value, plugins, renderers).await?;
+                    prepare_extensions(value, plugins, renderers, immediate).await?;
                 }
             }
         }
@@ -1615,6 +1604,7 @@ async fn tokenize_syntax(
     is_final: bool,
     display: &str,
     plugins: &MarkdownPlugins,
+    immediate: bool,
 ) -> Result<Option<(String, BTreeMap<String, JsonValue>)>, String> {
     if plugins.0.iter().all(|plugin| plugin.syntax.is_empty()) {
         return Ok(None);
@@ -1665,15 +1655,18 @@ async fn tokenize_syntax(
                     let end = (offset + syntax.max_span).min(source.encode_utf16().count());
                     let result = syntax
                         .tokenize
-                        .call(MarkdownTokenizerInput {
-                            source: source.to_owned().into(),
-                            offset,
-                            end,
-                            is_final,
-                            context: syntax.display.clone(),
-                            line_start: utf16_offset(source, line_start),
-                            column: source[line_start..at].encode_utf16().count(),
-                        })
+                        .call_in_frame(
+                            immediate,
+                            MarkdownTokenizerInput {
+                                source: source.to_owned().into(),
+                                offset,
+                                end,
+                                is_final,
+                                context: syntax.display.clone(),
+                                line_start: utf16_offset(source, line_start),
+                                column: source[line_start..at].encode_utf16().count(),
+                            },
+                        )
                         .await?;
                     match result["status"].as_str() {
                         Some("no-match") => continue,
@@ -1842,6 +1835,7 @@ mod tests {
         ready(apply_markdown_plugins(
             source.to_owned().into(),
             true,
+            false,
             "block".into(),
             &Parser::new().markdown(source),
             plugins,

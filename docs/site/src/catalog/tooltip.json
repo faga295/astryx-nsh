@@ -1,0 +1,16 @@
+{
+  "id": "Tooltip",
+  "slug": "tooltip/",
+  "rustExample": "examples/tooltip/rust/example.rs",
+  "tsxExample": "examples/tooltip/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Add a short hint to a control. Use delay and hideDelay to adjust the pointer timings.",
+      "keyboard": "Keyboard focus on the trigger reveals the hint. Escape requests dismissal."
+    },
+    "zh": {
+      "description": "给控件添加简短提示。可通过 delay 和 hideDelay 调整指针触发的显示与隐藏延时。",
+      "keyboard": "键盘焦点进入触发控件时显示提示，按 Escape 请求关闭。"
+    }
+  }
+}

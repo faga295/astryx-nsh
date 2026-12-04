@@ -12,7 +12,7 @@ fn app(source: &str) -> Result<Headless, String> {
 fn entry_composition_controlled_changes_clear_and_cancellation() -> Result<(), String> {
     let mut a = app(r#"
     import {mount, View, Text, signal} from 'nsh';
-    import {TextInput} from 'astryx-nsh';
+    import {TextInput} from 'astryx-nsh/native';
     mount(()=>{
         const value=signal(''), submitted=signal(''), actions=signal(0);
         return View({children:[
@@ -41,7 +41,7 @@ fn entry_composition_controlled_changes_clear_and_cancellation() -> Result<(), S
 fn textarea_counts_graphemes_separately_from_utf16_edit_limit() -> Result<(), String> {
     let mut a = app(r#"
     import {mount, View, Text,signal} from 'nsh';
-    import {TextArea} from 'astryx-nsh';
+    import {TextArea} from 'astryx-nsh/native';
     mount(()=>{const value=signal('');return View({children:[
         TextArea({label:'Notes',placeholder:'Draft',maxLength:1,htmlMaxLength:5,get value(){return value()},
             onChange(v){value.set(v)},onPaste(e){if(e.clipboardData.getData('text/plain')!==e.text)throw Error('clipboard snapshot');
@@ -75,7 +75,7 @@ fn textarea_counts_graphemes_separately_from_utf16_edit_limit() -> Result<(), St
 fn selector_filters_sections_selects_by_keyboard_and_clears_to_null() -> Result<(), String> {
     let mut a = app(r#"
     import {mount,View,Text,signal} from 'nsh';
-    import {Selector} from 'astryx-nsh';
+    import {Selector} from 'astryx-nsh/native';
     mount(()=>{const selected=signal(null);return View({children:[
       Selector({label:'Team',hasSearch:true,hasClear:true,searchPlaceholder:'Filter teams',
         options:['Design',{type:'divider'},{type:'section',title:'Engineering',options:[
@@ -105,7 +105,7 @@ fn selector_filters_sections_selects_by_keyboard_and_clears_to_null() -> Result<
 fn optimistic_inputs_settle_back_to_the_owner_value() -> Result<(), String> {
     let mut app = app(r#"
     import {mount, View, Text, signal} from 'nsh';
-    import {Button, TextInput, Selector} from 'astryx-nsh';
+    import {Button, TextInput, Selector} from 'astryx-nsh/native';
     mount(() => {
         const completions = [];
         const changes = signal('');

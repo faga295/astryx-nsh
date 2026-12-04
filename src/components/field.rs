@@ -51,6 +51,14 @@ form_type_aliases! {
     InputMode = EntryInputMode,
     AutoCapitalize = EntryCapitalize,
     SelectorPresentation = PopoverPresentation,
+    PowerSearchPresentation = PopoverPresentation,
+    TokenizerPresentation = PopoverPresentation,
+    TypeaheadSize = FieldSize,
+    TypeaheadStatus = InputStatus,
+    TypeaheadStatusType = InputStatusType,
+    TokenizerSize = FieldSize,
+    TokenizerStatus = InputStatus,
+    TokenizerStatusType = InputStatusType,
     TextInputSize = FieldSize,
     TextInputStatus = InputStatus,
     TextInputStatusType = InputStatusType,
@@ -103,6 +111,7 @@ macro_rules! field_props {
         impl $name {
             pub(super) fn field(&self) -> $crate::components::field::FieldParts {
                 $crate::components::field::FieldParts {
+                    form: $crate::components::form_layout::defaults(),
                     label: self.label, description: self.description, hidden: self.is_label_hidden,
                     optional: self.is_optional, required: self.is_required, disabled: self.is_disabled,
                     help: self.label_tooltip, width: self.width,
@@ -118,6 +127,7 @@ pub(super) use field_props;
 
 #[derive(Clone, Copy)]
 pub(super) struct FieldParts {
+    pub(super) form: Option<super::form_layout::FormDefaults>,
     pub label: Prop<SharedString>,
     pub description: Prop<Option<SharedString>>,
     pub hidden: Prop<bool>,
@@ -191,18 +201,33 @@ pub(super) struct FieldLabelIds {
     pub message: Option<Prop<Option<SharedString>>>,
 }
 
+pub(super) fn marker(
+    optional: bool,
+    required: bool,
+    form: Option<super::form_layout::FormDefaults>,
+) -> &'static str {
+    use crate::FormOptionality;
+    let default = form.and_then(|f| f.optionality.get());
+    if optional {
+        if default == Some(FormOptionality::Optional) {
+            ""
+        } else {
+            local("Optional", "可选")
+        }
+    } else if required && default != Some(FormOptionality::Required) {
+        local("Required", "必填")
+    } else {
+        ""
+    }
+}
+
 fn field_name(
     label: Prop<SharedString>,
     optional: Prop<bool>,
     required: Prop<bool>,
+    form: Option<super::form_layout::FormDefaults>,
 ) -> SharedString {
-    let suffix = if optional.get() {
-        local("Optional", "可选")
-    } else if required.get() {
-        local("Required", "必填")
-    } else {
-        ""
-    };
+    let suffix = marker(optional.get(), required.get(), form);
     if suffix.is_empty() {
         label.get()
     } else {
@@ -212,7 +237,7 @@ fn field_name(
 
 impl FieldParts {
     pub fn name(self) -> SharedString {
-        field_name(self.label, self.optional, self.required)
+        field_name(self.label, self.optional, self.required, self.form)
     }
     pub fn invalid(self) -> bool {
         self.status
@@ -231,6 +256,12 @@ impl FieldParts {
         readonly: bool,
     ) -> Option<SharedString> {
         let mut parts = vec![self.description.get().unwrap_or_default(), self.message()];
+        if !self.optional.get()
+            && self.form.and_then(|form| form.optionality.get())
+                == Some(crate::FormOptionality::Required)
+        {
+            parts.push(local("Required", "必填").into());
+        }
         if self.invalid() && self.message().is_empty() {
             parts.push(local("Invalid value", "值无效").into());
         }
@@ -310,51 +341,72 @@ impl FieldParts {
                     .map(|i| NodeContent::element(render_icon(&i, host, "label-icon", px(16.))))
             })
             .on_label_press(move |_: &SharedString| focus());
+        let beside = move || self.form.is_some_and(|form| form.beside()) && !self.hidden.get();
+        let label = if let Some(form) = self.form {
+            view()
+                .style_when(beside, |s| s.min_w(move || form.label_width()).pt(px(5.)))
+                .child(
+                    view()
+                        .self_start()
+                        .on_layout(form.observe_label(host))
+                        .child(label),
+                )
+                .into_element()
+        } else {
+            label.into_element()
+        };
         view()
             .app_class(self.container_class)
             .inline_style(self.container_style)
             .min_w(px(0.))
             .w(move || self.width.get().map_or(Length::Auto, Length::from))
+            .style_when(beside, |s| s.flex_row().gap(px(16.)))
             .child(label)
-            .child(control)
-            .child(when(
-                move || {
-                    !message().is_empty() && self.placement.get() != FieldStatusPlacement::Tooltip
-                },
-                move || {
-                    view()
-                        .mt(move || {
-                            px(if self.placement.get() == FieldStatusPlacement::Detached {
-                                4.
-                            } else {
-                                0.
-                            })
-                        })
-                        .rounded(px(6.))
-                        .p(px(6.))
-                        .bg(move || {
-                            self.status
-                                .get()
-                                .map_or_else(theme::surface, |s| status_colors(s.r#type).0)
-                        })
-                        .accessibility_live_region(move || {
-                            if self.invalid() {
-                                nsh_core::LiveRegion::Assertive
-                            } else {
-                                nsh_core::LiveRegion::Polite
-                            }
-                        })
-                        .child(dynamic(move || {
-                            let node = text(message)
-                                .text_size(px(12.))
-                                .text_color(move || self.status_color());
-                            match ids.message.and_then(|id| id.get()) {
-                                Some(id) => node.native_id(&id),
-                                None => node,
-                            }
-                        }))
-                },
-            ))
+            .child(
+                view()
+                    .min_w(px(0.))
+                    .style_when(beside, |s| s.flex_1())
+                    .child(control)
+                    .child(when(
+                        move || {
+                            !message().is_empty()
+                                && self.placement.get() != FieldStatusPlacement::Tooltip
+                        },
+                        move || {
+                            view()
+                                .mt(move || {
+                                    px(if self.placement.get() == FieldStatusPlacement::Detached {
+                                        4.
+                                    } else {
+                                        0.
+                                    })
+                                })
+                                .rounded(px(6.))
+                                .p(px(6.))
+                                .bg(move || {
+                                    self.status
+                                        .get()
+                                        .map_or_else(theme::surface, |s| status_colors(s.r#type).0)
+                                })
+                                .accessibility_live_region(move || {
+                                    if self.invalid() {
+                                        nsh_core::LiveRegion::Assertive
+                                    } else {
+                                        nsh_core::LiveRegion::Polite
+                                    }
+                                })
+                                .child(dynamic(move || {
+                                    let node = text(message)
+                                        .text_size(px(12.))
+                                        .text_color(move || self.status_color());
+                                    match ids.message.and_then(|id| id.get()) {
+                                        Some(id) => node.native_id(&id),
+                                        None => node,
+                                    }
+                                }))
+                        },
+                    )),
+            )
     }
 }
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -404,7 +456,8 @@ pub enum FieldLabelEvent {
 #[component]
 pub fn FieldLabel(props: FieldLabelProps, cx: Scope<FieldLabelEvent>) -> impl IntoElement {
     let host = cx.__host();
-    let name = move || field_name(props.label, props.is_optional, props.is_required);
+    let form = super::form_layout::defaults();
+    let name = move || field_name(props.label, props.is_optional, props.is_required, form);
     let focus = move || {
         if !props.is_group_label.get() && !props.is_disabled.get() {
             cx.emit(FieldLabelEvent::LabelPress(props.input_id.get()));

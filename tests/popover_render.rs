@@ -9,7 +9,7 @@ fn popover_function_children_receive_trigger_wiring_and_restore_focus() -> Resul
     let mut config = EngineConfig::new(Bundle::source(
         r#"
 import {mount, View, Text, signal} from 'nsh';
-import {Button, Popover} from 'astryx-nsh';
+import {Button, Popover} from 'astryx-nsh/native';
 mount(() => {
   const open = signal(false), clicks = signal(0);
   return View({children: [
@@ -49,7 +49,7 @@ mount(() => {
 fn popover_automatic_js_button_keeps_its_click_handler_and_focus() -> Result<(), String> {
     let mut config = EngineConfig::new(Bundle::source(r#"
 import {mount, View, Text, signal} from 'nsh';
-import {Button, Popover} from 'astryx-nsh';
+import {Button, Popover} from 'astryx-nsh/native';
 mount(() => {
   const clicks = signal(0);
   return View({children: [
@@ -82,7 +82,7 @@ fn popover_content_buttons_do_not_claim_a_plain_trigger() -> Result<(), String> 
     let mut config = EngineConfig::new(Bundle::source(
         r#"
 import {mount, View, Text, signal} from 'nsh';
-import {Button, Popover} from 'astryx-nsh';
+import {Button, Popover} from 'astryx-nsh/native';
 mount(() => {
   const clicks = signal(0);
   return View({children: [

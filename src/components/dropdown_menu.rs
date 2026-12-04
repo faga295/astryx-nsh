@@ -393,10 +393,12 @@ struct MenuTriggerAccessibilityProps {
 #[component]
 fn MenuTriggerAccessibility(props: MenuTriggerAccessibilityProps) -> impl IntoElement {
     let context = use_context::<MenuTriggerAccessibilityContext>();
+    let breadcrumb = use_context::<super::breadcrumbs::BreadcrumbCurrent>();
     props.children.place(move |trigger| {
         trigger
             .accessibility_controls(context.as_ref().map(|context| context.panel))
             .accessibility_state(move || AccessibilityState {
+                current: breadcrumb.and_then(|c| c.0.get()),
                 expanded: Some(props.is_open.get()),
                 has_popup: true,
                 ..Default::default()
@@ -1141,15 +1143,7 @@ impl JsValue for DropdownMenuTriggerRef {
         })
         .into_js(host)?;
         let method = instance.get().field("attach")?;
-        match method.get().invoke("bind", &[instance.get()]) {
-            Ok(bound) => Ok(bound),
-            Err(error) if error.0 == "`bind` cannot be called here" => {
-                // The fixed Web host cannot capture the argument of an
-                // exported native closure. Keep the standard ref shape there.
-                Ok(JsOwned::new(host, host.new_function(Box::new(|| {}))?))
-            }
-            Err(error) => Err(error),
-        }
+        super::js_method::invoke(method.get(), "bind", vec![instance])
     }
 }
 
@@ -1161,7 +1155,8 @@ impl JsValue for NativeMenuTriggerTarget {
     }
     fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
         let method = value.field("focus")?;
-        let focus = method.get().invoke("bind", &[value])?;
+        let target = super::node_content::retain_js_value(value)?.to_js(value.host())?;
+        let focus = super::js_method::invoke(method.get(), "bind", vec![target])?;
         Ok(Self(
             CallbackProp::from_js(focus.get())?,
             value.host().node(value.raw()),
@@ -1175,7 +1170,7 @@ impl JsValue for NativeMenuTriggerTarget {
 }
 
 /// Internal reference bridge for the actual native custom trigger.
-#[class]
+#[class(interface)]
 #[doc(hidden)]
 pub struct NativeMenuTriggerRefBridge {
     target: DropdownMenuTriggerRef,
@@ -1256,25 +1251,12 @@ impl JsValue for DropdownMenuTriggerAction {
         })
         .into_js(host)?;
         let method = instance.get().field("activate")?;
-        match method.get().invoke("bind", &[instance.get()]) {
-            Ok(bound) => Ok(bound),
-            Err(error) if error.0 == "`bind` cannot be called here" => {
-                // Fixed Web hosts can export captured no-argument functions but
-                // discard their arguments. Native hosts bind the class method
-                // above, preserving the forwarded click and cancellation.
-                let action = self.clone();
-                Ok(JsOwned::new(
-                    host,
-                    host.new_function(Box::new(move || action.call()))?,
-                ))
-            }
-            Err(error) => Err(error),
-        }
+        super::js_method::invoke(method.get(), "bind", vec![instance])
     }
 }
 
 /// Internal stateful bridge for native custom menu trigger callbacks.
-#[class]
+#[class(interface)]
 #[doc(hidden)]
 pub struct NativeMenuTriggerBridge {
     action: DropdownMenuTriggerAction,

@@ -391,7 +391,7 @@ fn modal_popover_stays_anchored_and_keeps_keyboard_and_pointer_inside() -> Resul
 fn menu_js_custom_trigger_forwards_cancellation_and_keyboard_detail() -> Result<(), String> {
     let source = r#"
 import {mount, View, Text, signal} from 'nsh';
-import {Button, DropdownMenu} from 'astryx-nsh';
+import {Button, DropdownMenu} from 'astryx-nsh/native';
 mount(() => {
   const calls = signal(0), keyboard = signal(false), chosen = signal(false);
   const ids = new Map();
@@ -458,7 +458,7 @@ mount(() => {
 fn data_menu_ids_keep_focused_row_when_items_reorder() -> Result<(), String> {
     let source = r#"
 import {mount, View, Text, signal} from 'nsh';
-import {DropdownMenu} from 'astryx-nsh';
+import {DropdownMenu} from 'astryx-nsh/native';
 mount(() => {
   const flipped = signal(false), alpha = signal(0), beta = signal(0);
   const first = {id: 'alpha', label: 'Alpha action', hasCloseOnSelect: false,
@@ -493,7 +493,7 @@ mount(() => {
 fn menu_icon_fields_resolve_semantic_names_and_preserve_custom_nodes() -> Result<(), String> {
     let source = r#"
 import {mount, View, Text} from 'nsh';
-import {DropdownMenu, DropdownMenuItem} from 'astryx-nsh';
+import {DropdownMenu, DropdownMenuItem} from 'astryx-nsh/native';
 mount(() => View({children: [
   DropdownMenu({button: {label: 'Data icons'}, items: [
     {id: 'known', label: 'Known data', icon: 'search'},
@@ -576,7 +576,7 @@ fn compound_menu_content_fields_render_primitive_react_nodes() -> Result<(), Str
     let source = r#"
 import {mount} from 'nsh';
 import {DropdownMenu, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuRadioGroup,
-  DropdownMenuRadioItem, DropdownMenuSubMenu, DropdownMenuGroup} from 'astryx-nsh';
+  DropdownMenuRadioItem, DropdownMenuSubMenu, DropdownMenuGroup} from 'astryx-nsh/native';
 mount(() => DropdownMenu({button: {label: 'Primitive menu'}, menuMaxHeight: 600,
   header: 'Root text header', footer: 'Root text footer', children: [
     'Root plain child',

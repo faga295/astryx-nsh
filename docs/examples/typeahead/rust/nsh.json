@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Typeahead",
+  "id": "dev.astryx.nsh.typeahead",
+  "rust": "../../settings",
+  "root": "TypeaheadExample"
+}

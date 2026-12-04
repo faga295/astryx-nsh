@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Citation",
+  "id": "dev.astryx.nsh.citation",
+  "rust": "../../settings",
+  "root": "CitationExample"
+}

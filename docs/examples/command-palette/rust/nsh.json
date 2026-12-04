@@ -1,0 +1,6 @@
+{
+  "name": "Astryx CommandPalette",
+  "id": "dev.astryx.nsh.command-palette",
+  "rust": "../../settings",
+  "root": "CommandPaletteExample"
+}

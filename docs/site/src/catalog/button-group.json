@@ -1,0 +1,22 @@
+{
+  "id": "ButtonGroup",
+  "slug": "button-group/",
+  "rustExample": "examples/button-group/rust/example.rs",
+  "tsxExample": "examples/button-group/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Connect related buttons and give them one tab stop. Set orientation to choose the arrow keys.",
+      "keyboard": "Use the arrow keys, Home or End to move between enabled buttons.",
+      "notes": [
+        "A button inherits the group size when you omit its size. In Rust, the size builder accepts ButtonSize directly. If you construct ButtonProps or IconButtonProps by hand, use Prop::new(Some(size)) for an explicit size and Prop::new(None) to inherit."
+      ]
+    },
+    "zh": {
+      "description": "把相关按钮组成一组，整组占一个 Tab 焦点。orientation 决定切换焦点所用的方向键。",
+      "keyboard": "用方向键、Home 或 End 在可用按钮间移动。",
+      "notes": [
+        "按钮省略 size 时继承组的尺寸。Rust 的 size 构建方法直接接收 ButtonSize。手动构造 ButtonProps 或 IconButtonProps 时，使用 Prop::new(Some(size)) 指定尺寸，使用 Prop::new(None) 继承组尺寸。"
+      ]
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Grid",
+  "id": "dev.astryx.nsh.grid",
+  "rust": "../../settings",
+  "root": "GridExample"
+}

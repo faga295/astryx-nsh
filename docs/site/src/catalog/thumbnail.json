@@ -1,0 +1,16 @@
+{
+  "id": "Thumbnail",
+  "slug": "thumbnail/",
+  "rustExample": "examples/thumbnail/rust/example.rs",
+  "tsxExample": "examples/thumbnail/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show a square preview with an image, loading placeholder or fallback icon. Add onRemove to offer an independent removal button.",
+      "keyboard": "When onClick is present the preview is a button. Keyboard focus also reveals its remove control."
+    },
+    "zh": {
+      "description": "显示方形预览、加载占位或备用图标。传入 onRemove 可以显示独立的移除按钮。",
+      "keyboard": "传入 onClick 后预览可作为按钮，键盘焦点也会显示移除控件。"
+    }
+  }
+}

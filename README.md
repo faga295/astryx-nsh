@@ -39,6 +39,10 @@ Import from `"astryx-nsh"` in your TSX files. For a Rust application using the s
 astryx-nsh = { path = "/path/to/astryx-nsh" }
 ```
 
+When embedding a compiled TSX app in Rust, `astryx_nsh::package_ui_sets()` supplies the base controls and the installed package’s native UI set (`astryx-nsh/native`). Import Table hooks from `"astryx-nsh"` or `"astryx-nsh/Table"` in TSX.
+
+For a Web app that uses this entry, the pinned NSH packager loads the entire native module. Its generated site requires `blob:` and `'unsafe-inline'` in the script policy. Hosts that disallow inline scripts are an open compatibility issue.
+
 See [the component examples](docs/examples). Each component has a directly runnable TSX application. Its Rust example lives in the same directory and has its own NSH app entry.
 
 From the repository root, run `./scripts/setup` once, then launch the TSX or Rust Resize Handle example. NSH selects the native host for your OS. Pass `--target web` to try the TSX app in a browser.

@@ -1,8 +1,7 @@
 import type { JSX } from "nsh";
-import { Link, NativeRouterLink } from "astryx-nsh";
-import type { LinkComponentType, LinkProps } from "astryx-nsh";
-export { Link, LinkProvider } from "astryx-nsh";
-export type { LinkComponentType, LinkProps, LinkProviderProps } from "astryx-nsh";
+import { Link, NativeRouterLink, type LinkComponentType, type LinkProps } from "astryx-nsh/native";
+export { Link, LinkProvider } from "astryx-nsh/native";
+export type { LinkComponentType, LinkProps, LinkProviderProps } from "astryx-nsh/native";
 
 /** Resolve the renderer at the link's native owner, including a surrounding LinkProvider. */
 export function useLinkComponent(as?: LinkComponentType) {

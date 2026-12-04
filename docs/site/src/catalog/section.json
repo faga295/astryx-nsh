@@ -1,0 +1,16 @@
+{
+  "id": "Section",
+  "slug": "section/",
+  "rustExample": "examples/section/rust/example.rs",
+  "tsxExample": "examples/section/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Separate content into surfaces with optional edge dividers. Per-edge padding overrides axis padding.",
+      "keyboard": "The section preserves the reading and tab order of its content."
+    },
+    "zh": {
+      "description": "用分区组织内容，可在指定边缘绘制分隔线。单边内边距优先于轴向设置。",
+      "keyboard": "分区保留内部内容的朗读和焦点顺序。"
+    }
+  }
+}

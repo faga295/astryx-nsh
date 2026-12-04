@@ -1,11 +1,10 @@
 use super::{
-    chat_composer_input::ChatComposerInputHandle,
-    chat_tokens::ChatComposerToken,
-    node_content::{RetainedJsValue, retain_js_value},
+    chat_composer_input::ChatComposerInputHandle, chat_tokens::ChatComposerToken,
+    control_ref::ControlRef,
 };
-use crate::CallbackProp;
+
 use nsh_core::{
-    element::{Class, JsHost, JsIn, JsKind, JsOwned, PropError, Ret, TsTypes},
+    element::{Class, JsHost, JsIn, JsOwned, PropError, TsTypes},
     prelude::*,
 };
 
@@ -116,37 +115,8 @@ impl ChatEditorControl {
     }
 }
 
-#[derive(Clone)]
-struct RefUpdate {
-    target: Option<RetainedJsValue>,
-    control: Option<Instance<ChatEditorControl>>,
-}
-impl JsValue for RefUpdate {
-    fn ts_type(t: &mut TsTypes) -> String {
-        format!("{} | null", t.class(ChatEditorControl::DEF))
-    }
-    fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
-        Err(v.expected("an editor ref update"))
-    }
-    fn to_js<'a>(&self, h: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        let control = match &self.control {
-            Some(c) => c.clone().into_js(h)?,
-            None => JsOwned::new(h, h.null()),
-        };
-        if let Some(target) = &self.target {
-            let object = target.to_js(h)?;
-            h.set_field(object.get().raw(), "current", control.into_raw())?;
-            Ok(JsOwned::new(h, h.undefined()))
-        } else {
-            Ok(control)
-        }
-    }
-}
 #[derive(Clone, Debug, PartialEq)]
-pub struct ChatInputHandleRef {
-    target: Option<RetainedJsValue>,
-    handler: CallbackProp<RefUpdate>,
-}
+pub struct ChatInputHandleRef(ControlRef<ChatEditorControl>);
 impl JsValue for ChatInputHandleRef {
     fn ts_type(t: &mut TsTypes) -> String {
         let handle = t.class(ChatEditorControl::DEF);
@@ -156,39 +126,14 @@ impl JsValue for ChatInputHandleRef {
         "((handle: ChatComposerInputHandle | null) => void) | { current: ChatComposerInputHandle | null }".into()
     }
     fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
-        match v.kind() {
-            JsKind::Function => Ok(Self {
-                target: None,
-                handler: CallbackProp::from_js(v)?,
-            }),
-            JsKind::Object => {
-                let target = retain_js_value(v)?;
-                let dispatch = JsOwned::new(v.host(), v.host().new_function(Box::new(|| {}))?);
-                Ok(Self {
-                    target: Some(target),
-                    handler: CallbackProp::from_js(dispatch.get())?,
-                })
-            }
-            _ => Err(v.expected("a callback or mutable ref object")),
-        }
+        Ok(Self(ControlRef::from_js(v)?))
     }
     fn to_js<'a>(&self, h: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        if let Some(t) = &self.target {
-            t.to_js(h)
-        } else {
-            self.handler.to_js(h)
-        }
+        self.0.to_js(h)
     }
 }
 impl ChatInputHandleRef {
     pub(crate) fn attach(&self, editor: Option<ChatComposerInputHandle>) {
-        let update = RefUpdate {
-            target: self.target.clone(),
-            control: editor.map(ChatEditorControl::mounted),
-        };
-        let request = self.handler.call(update);
-        spawn(async move {
-            let _ = request.await;
-        });
+        self.0.attach(editor.map(ChatEditorControl::mounted));
     }
 }

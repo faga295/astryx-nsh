@@ -143,7 +143,7 @@ impl LinkClick {
     }
 }
 /// Deliver a routed link press to its native button owner.
-#[class]
+#[class(interface)]
 pub(crate) struct NativeLinkClick {
     click: LinkClick,
 }
@@ -347,7 +347,14 @@ pub(crate) fn NativeRouterLink(props: LinkProps, cx: Scope<NoEvent>) -> impl Int
     render_link(props, cx, true)
 }
 
+/// In-page navigation controls that follow a destination on unmodified Space.
+#[derive(Clone, Copy)]
+pub(super) struct FollowLinkOnSpace;
+
 fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl IntoElement {
+    super::typeahead_menu::warn_if_outside_custom_listbox();
+    let breadcrumb = use_context::<super::breadcrumbs::BreadcrumbCurrent>();
+    let follow_on_space = use_context::<FollowLinkOnSpace>().is_some();
     let provider = use_context::<Prop<LinkComponentType>>();
     let safe = computed(move || {
         props.href.get().is_none_or(|dest| dest.safe())
@@ -411,7 +418,11 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
         let focused = signal(false);
         effect(move || {
             if focused.get() && anchor() {
-                for key in ["space", "shift+space"] {
+                for &key in if follow_on_space {
+                    &["shift+space"][..]
+                } else {
+                    &["space", "shift+space"][..]
+                } {
                     on_key_with(
                         key,
                         KeyOptions {
@@ -444,13 +455,23 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                 }
             })
             .element_ref(&handle)
+            .when_some(breadcrumb, |view, current| {
+                view.accessibility_state(move || AccessibilityState {
+                    current: current.0.get(),
+                    ..Default::default()
+                })
+            })
             .when_some(popover.get(), |view, context| {
-                view.accessibility_controls(Some(context.panel))
-                    .accessibility_state(move || AccessibilityState {
-                        expanded: Some(context.open.get()),
-                        has_popup: true,
-                        ..Default::default()
-                    })
+                let disclosure = context.disclosure;
+                view.accessibility_controls(move || {
+                    disclosure.available.get().then_some(disclosure.target)
+                })
+                .accessibility_state(move || AccessibilityState {
+                    expanded: Some(context.open.get() && disclosure.available.get()),
+                    has_popup: disclosure.available.get(),
+                    busy: disclosure.busy.get(),
+                    ..Default::default()
+                })
             })
             .optional_label(name)
             .optional_hint(move || {

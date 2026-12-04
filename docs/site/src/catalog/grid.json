@@ -1,0 +1,16 @@
+{
+  "id": "Grid",
+  "slug": "grid/",
+  "rustExample": "examples/grid/rust/example.rs",
+  "tsxExample": "examples/grid/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Lay out fixed columns or responsive tracks. A full-width GridSpan starts a row spanning the grid.",
+      "keyboard": "Grid changes visual placement and preserves the keyboard order of its children."
+    },
+    "zh": {
+      "description": "使用固定列数或按可用宽度换行。GridSpan 可跨越全部列。",
+      "keyboard": "网格改变视觉位置，键盘焦点按照子项顺序移动。"
+    }
+  }
+}

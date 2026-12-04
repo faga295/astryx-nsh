@@ -1,0 +1,16 @@
+{
+  "id": "InfoTip",
+  "slug": "info-tip/",
+  "rustExample": "examples/info-tip/rust/example.rs",
+  "tsxExample": "examples/info-tip/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Attach a brief explanation to an information button. A press pins the help while the pointer moves away.",
+      "keyboard": "Focus previews the help. Space pins it, and Escape dismisses it."
+    },
+    "zh": {
+      "description": "用信息按钮说明字段含义。按下后可以移开指针继续阅读。",
+      "keyboard": "聚焦可预览提示，按空格固定，按 Escape 关闭。"
+    }
+  }
+}

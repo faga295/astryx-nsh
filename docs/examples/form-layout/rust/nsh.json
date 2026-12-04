@@ -1,0 +1,6 @@
+{
+  "name": "Astryx FormLayout",
+  "id": "dev.astryx.nsh.form-layout",
+  "rust": "../../settings",
+  "root": "FormLayoutExample"
+}

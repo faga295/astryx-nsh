@@ -231,7 +231,7 @@ fn javascript_definitions_and_upstream_symbol_hosts_preserve_icons_and_callback_
 -> Result<(), String> {
     let source = r#"
 import {mount, signal, View, Text} from 'nsh';
-import {List, ListItem, createSwipe} from 'astryx-nsh';
+import {List, ListItem, createSwipe} from 'astryx-nsh/native';
 mount(() => {
   const result = signal('No JavaScript swipe');
   const action = id => ({

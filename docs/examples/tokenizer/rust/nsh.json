@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Tokenizer",
+  "id": "dev.astryx.nsh.tokenizer",
+  "rust": "../../settings",
+  "root": "TokenizerExample"
+}

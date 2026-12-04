@@ -1,0 +1,16 @@
+{
+  "id": "FileInput",
+  "slug": "file-input/",
+  "rustExample": "examples/file-input/rust/example.rs",
+  "tsxExample": "examples/file-input/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Choose files using the system picker or drag them onto a dropzone. Validate file type, byte size and count before accepting a selection.",
+      "keyboard": "Activate the named field to open the picker. The clear button returns focus to the field. A cancelled picker preserves the current value."
+    },
+    "zh": {
+      "description": "用系统选择器选择文件，或将文件拖入投放区。接收选择前会核对文件类型、字节大小和数量。",
+      "keyboard": "激活字段打开选择器。清除按钮将焦点还给字段；取消选择会保留当前值。"
+    }
+  }
+}

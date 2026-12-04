@@ -1,0 +1,6 @@
+{
+  "name": "Astryx TableSelectionToolbar",
+  "id": "dev.astryx.nsh.table-selection-toolbar",
+  "rust": "../../settings",
+  "root": "TableSelectionToolbarExample"
+}

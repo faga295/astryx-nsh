@@ -80,7 +80,7 @@ fn js(source: &str) -> Result<Headless, String> {
 fn custom_theme_variants_keep_shell_content_and_tree_navigation() -> Result<(), String> {
     let mut app = js(r#"
 import {mount} from 'nsh';
-import {AppShell, TreeList} from 'astryx-nsh';
+import {AppShell, TreeList} from 'astryx-nsh/native';
 mount(() => AppShell({variant:'panel', children:TreeList({
     variant:'dotted', header:'Files', items:[{id:'x',label:'Report'}]
 })}));
@@ -93,7 +93,7 @@ mount(() => AppShell({variant:'panel', children:TreeList({
 fn js_navigation_and_menu_select_controlled_values() -> Result<(), String> {
     let mut app = js(r#"
 import {mount,signal,View,Text} from 'nsh';
-import {TabList,Tab,TabMenu} from 'astryx-nsh';
+import {TabList,Tab,TabMenu} from 'astryx-nsh/native';
 mount(()=>{const p=signal('a'), changes=signal(0);return View({children:[
     TabList({get value(){return p()},onChange:v=>{p.set(v);changes.set(changes()+1)},accessibilityLabel:'Folders',children:[
         Tab({value:'a',label:'Inbox'}),Tab({value:'b',label:'Sent',href:'https://example.org/sent'}),
@@ -118,7 +118,7 @@ mount(()=>{const p=signal('a'), changes=signal(0);return View({children:[
 #[test]
 fn js_tree_expands_with_arrows_skips_disabled_rows_and_preserves_selection() -> Result<(), String> {
     let mut app = js(r#"
-import {mount,signal,Text,View} from 'nsh';import {TreeList} from 'astryx-nsh';
+import {mount,signal,Text,View} from 'nsh';import {TreeList} from 'astryx-nsh/native';
 mount(()=>{const n=signal(0);return View({children:[
  TreeList({header:'Files',items:[{id:'p',label:'Folder',children:[
  {id:'x',label:'Blocked',isDisabled:true},{id:'a',label:'Notes',description:'Meeting notes',onClick:()=>n.set(n()+1)}]}]}),
@@ -156,7 +156,7 @@ mount(()=>{const n=signal(0);return View({children:[
 #[test]
 fn mobile_shell_requests_controlled_drawer_and_preserves_main() -> Result<(), String> {
     let mut app = js(r#"
-import {mount,signal,Text,View} from 'nsh';import {AppShell} from 'astryx-nsh';
+import {mount,signal,Text,View} from 'nsh';import {AppShell} from 'astryx-nsh/native';
 mount(()=>{const open=signal(false); return AppShell({banner:'Notice',topNav:'Studio',sideNav:'Folders',
 get mobileNav(){return {breakpoint:'2xl',isOpen:open(),onOpenChange:v=>open.set(v)}},
 children:Text({get children(){return open()?'Menu open':'Menu closed'}})});});
@@ -189,7 +189,7 @@ fn shell_composition_inputs() -> Result<(), String> {
         ),
     ] {
         let mut app = js(&format!(
-            "import {{mount,Text,View}} from 'nsh';import {{AppShell}} from 'astryx-nsh';mount(()=>AppShell({props}));"
+            "import {{mount,Text,View}} from 'nsh';import {{AppShell}} from 'astryx-nsh/native';mount(()=>AppShell({props}));"
         ))?;
         app.wait_for("Child").map_err(|e| format!("{name}: {e}"))?;
     }
@@ -200,7 +200,7 @@ fn shell_composition_inputs() -> Result<(), String> {
 fn script_consumers_dispatch_through_their_nearest_native_context() -> Result<(), String> {
     let mut app = js(r#"
 import {mount,signal,Text,View} from 'nsh';
-import {Button,AppShell,AppShellMobileContext,TabList,TabListContext,Tab} from 'astryx-nsh';
+import {Button,AppShell,AppShellMobileContext,TabList,TabListContext,Tab} from 'astryx-nsh/native';
 mount(()=>{ const value=signal('a'); return AppShell({
   sideNav:'Folders',mobileNav:{breakpoint:'2xl',hasToggle:false},
   children:[AppShellMobileContext({children:s=>Button({get label(){return s.isMobile?'Custom drawer':'Wide'},onClick:()=>s.openMobileNav()})}),
@@ -218,7 +218,7 @@ mount(()=>{ const value=signal('a'); return AppShell({
 #[test]
 fn breakpoint_equality_keeps_the_sidebar_and_resize_keeps_main_state() -> Result<(), String> {
     let mut app = js(r#"
-import {mount,signal,Text,View} from 'nsh';import {AppShell,Button} from 'astryx-nsh';
+import {mount,signal,Text,View} from 'nsh';import {AppShell,Button} from 'astryx-nsh/native';
 mount(()=>{const n=signal(0);return AppShell({sideNav:'Folders',mobileNav:{breakpoint:'md'},
 children:Button({get label(){return 'Count '+n()},onClick:()=>n.set(n()+1)})});});
 "#)?;
@@ -239,7 +239,7 @@ children:Button({get label(){return 'Count '+n()},onClick:()=>n.set(n()+1)})});}
 fn prop_collapse_returns_focus_to_the_parent_and_keeps_nested_controls_independent()
 -> Result<(), String> {
     let mut app = js(r#"
-import {mount,signal,Text,View} from 'nsh';import {TreeList,Button} from 'astryx-nsh';
+import {mount,signal,Text,View} from 'nsh';import {TreeList,Button} from 'astryx-nsh/native';
 mount(()=>{const expanded=signal(true), action=signal('ready');
  return View({children:[TreeList({header:'Files',get items(){return [
  {id:'p',label:'Folder',isExpanded:expanded(),onClick:()=>action.set('parent'),children:[
@@ -263,7 +263,7 @@ mount(()=>{const expanded=signal(true), action=signal('ready');
 #[test]
 fn typeahead_folds_accents_and_cycles_without_selecting() -> Result<(), String> {
     let mut app = js(r#"
-import {mount,signal,View,Text} from 'nsh';import {TreeList} from 'astryx-nsh';
+import {mount,signal,View,Text} from 'nsh';import {TreeList} from 'astryx-nsh/native';
 mount(()=>{const v=signal('none');return View({children:[
 TreeList({items:['First','Édition','Eagle'].map(s=>({id:s,label:s,onClick:()=>v.set(s)}))}),
 Text({get children(){return 'Chosen '+v()}})]})});
@@ -356,7 +356,7 @@ fn compiled_tsx_catalog_examples() -> Result<(), String> {
 #[test]
 fn cancelled_navigation_preserves_selection_and_destination() -> Result<(), String> {
     let mut app = js(r#"
-import {mount,signal,View,Text} from 'nsh';import {TabList,Tab} from 'astryx-nsh';
+import {mount,signal,View,Text} from 'nsh';import {TabList,Tab} from 'astryx-nsh/native';
 mount(()=>{const page=signal('first'), clicks=signal(0);return View({children:[
  TabList({get value(){return page()},onChange:v=>page.set(v),children:[
  Tab({value:'first',label:'First'}),Tab({value:'second',label:'Second',href:'https://example.org',
@@ -373,7 +373,7 @@ mount(()=>{const page=signal('first'), clicks=signal(0);return View({children:[
 #[test]
 fn a_top_navigation_node_remains_actionable_after_dismissing_its_drawer() -> Result<(), String> {
     let mut app = js(r#"
-import {mount,signal,Text} from 'nsh';import {AppShell,Button} from 'astryx-nsh';
+import {mount,signal,Text} from 'nsh';import {AppShell,Button} from 'astryx-nsh/native';
 mount(()=>{const clicks=signal(0);return AppShell({mobileNav:{breakpoint:'2xl'},
 topNav:Button({label:'Workspace',onClick:()=>clicks.set(clicks()+1)}),
 children:Text({get children(){return 'Visits '+clicks()}})});});
@@ -390,7 +390,7 @@ children:Text({get children(){return 'Visits '+clicks()}})});});
 #[test]
 fn a_folder_link_and_its_chevron_have_independent_actions() -> Result<(), String> {
     let mut app = js(r#"
-import {mount} from 'nsh';import {TreeList} from 'astryx-nsh';
+import {mount} from 'nsh';import {TreeList} from 'astryx-nsh/native';
 mount(()=>TreeList({items:[{id:'p',label:'Project',href:'https://example.org/project',
 children:[{id:'f',label:'File'}]}]}));
 "#)?;

@@ -2,6 +2,18 @@ use super::callback::CallbackProp;
 use crate::{NodeContent, SpacingStep, theme};
 use nsh_core::{element::layout_rtl, prelude::*};
 
+// At the ends of an HTML dialog, native Tab traversal may enter the browser chrome.
+pub(crate) fn focus_guard(redirect: impl Fn() + 'static) -> View {
+    view()
+        .absolute()
+        .top(px(0.))
+        .left(px(0.))
+        .size(px(1.))
+        .opacity(0.)
+        .focusable(true)
+        .on_focus(redirect)
+}
+
 /// Which automatic dismissal gestures a dialog accepts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
 pub enum DialogPurpose {
@@ -84,8 +96,13 @@ fn permits_backdrop(purpose: DialogPurpose, legacy: Option<bool>) -> bool {
 /// A controlled modal following Astryx's purpose-dependent dismissal policy.
 #[component]
 pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
+    let announcements = super::announcements::Announcements::provide_modal(move || {
+        props.is_open.get().unwrap_or_else(|| props.open.get()) && !props.is_inline.get()
+    });
+    super::table::reset_table_context();
+    provide_context(None::<super::form_layout::FormDefaults>);
     let header_name = signal(None::<SharedString>);
-    provide_context(DialogHeaderContext {
+    provide_context(DialogContext {
         is_inline: props.is_inline,
         name: header_name,
     });
@@ -118,6 +135,7 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
             let card = move || {
                 view()
                     .on_press(|| {})
+                    .role(AccessibilityRole::Group)
                     .focusable(false)
                     .style_with(move |style| {
                         let fullscreen = props.variant.get() == DialogVariant::Fullscreen;
@@ -194,6 +212,7 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                 if props.is_inline.get() {
                     return card().into_element();
                 }
+
                 nsh_base::dialog()
                     .animation(ModalAnimation::None)
                     .close_on_escape(false)
@@ -216,6 +235,7 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                         view()
                             .absolute()
                             .inset_0()
+                            .accessibility_elements_hidden(true)
                             .bg(AdaptiveColor::rgb(0, 0).opacity(0.45))
                             .on_press(move || {
                                 if permits_backdrop(
@@ -228,6 +248,7 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                             .focusable(false),
                     )
                     .child(card())
+                    .child(announcements.region())
                     .into_element()
             })
         },
@@ -247,9 +268,13 @@ mod tests {
 }
 
 #[derive(Clone, Copy)]
-struct DialogHeaderContext {
+struct DialogContext {
     is_inline: Prop<bool>,
     name: Signal<Option<SharedString>>,
+}
+
+pub(super) fn inline_context() -> Option<Prop<bool>> {
+    use_context::<DialogContext>().map(|dialog| dialog.is_inline)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
@@ -281,7 +306,7 @@ pub struct DialogHeaderProps {
 /// A heading and optional actions that name their parent Dialog.
 #[component]
 pub fn DialogHeader(props: DialogHeaderProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    let context = use_context::<DialogHeaderContext>();
+    let context = use_context::<DialogContext>();
     let heading = element_ref();
     let sync_name = move || {
         if let Some(context) = context {

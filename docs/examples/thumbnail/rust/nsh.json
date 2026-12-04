@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Thumbnail",
+  "id": "dev.astryx.nsh.thumbnail",
+  "rust": "../../settings",
+  "root": "ThumbnailExample"
+}

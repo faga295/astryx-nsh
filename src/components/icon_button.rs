@@ -10,8 +10,7 @@ pub struct IconButtonProps {
     #[prop(default)]
     pub variant: Prop<ButtonVariant>,
     /// Control height. Defaults to md.
-    #[prop(default)]
-    pub size: Prop<ButtonSize>,
+    pub size: Prop<Option<ButtonSize>>,
     /// Resting shadow. Defaults to none.
     #[prop(default)]
     pub elevation: Prop<ButtonElevation>,

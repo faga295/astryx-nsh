@@ -1,0 +1,16 @@
+{
+  "id": "Card",
+  "slug": "card/",
+  "rustExample": "examples/card/rust/example.rs",
+  "tsxExample": "examples/card/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Group related content on a padded surface. Fixed-height cards scroll when content overflows.",
+      "keyboard": "Overflowing cards can receive focus for scrolling. Controls inside retain their own keyboard behavior."
+    },
+    "zh": {
+      "description": "把相关内容放在有内边距的卡片中。设置固定高度后，溢出的内容可滚动。",
+      "keyboard": "内容溢出时可聚焦卡片滚动，内部控件保留各自的按键操作。"
+    }
+  }
+}
