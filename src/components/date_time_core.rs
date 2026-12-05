@@ -1,8 +1,9 @@
 //! Shared date, calendar grid, time, and datetime domain logic.
 use super::field::local;
-use chrono::{Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Weekday};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Weekday};
+use chrono_tz::Tz;
 use nsh_core::{
-    element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes},
+    element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes, locale_settings},
     prelude::*,
 };
 
@@ -107,7 +108,15 @@ pub struct CalendarWeek {
 }
 
 pub fn today_date() -> NaiveDate {
-    Local::now().date_naive()
+    let ms = nsh_core::time::unix_ms() as i64;
+    let instant = DateTime::from_timestamp_millis(ms)
+        .unwrap_or_else(|| DateTime::from_timestamp(0, 0).unwrap());
+    let tz: Tz = locale_settings()
+        .time_zone
+        .as_str()
+        .parse()
+        .unwrap_or(chrono_tz::UTC);
+    instant.with_timezone(&tz).date_naive()
 }
 
 pub fn parse_iso_date(input: &str) -> Option<NaiveDate> {

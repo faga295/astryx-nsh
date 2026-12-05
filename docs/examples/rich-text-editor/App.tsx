@@ -1,32 +1,34 @@
-import { useState } from "react";
+import { mount, signal, View } from "nsh";
 import {
   RichTextEditor,
-  RichTextEditorToolbar,
   RichTextEditorAutoLinkPlugin,
-  VStack,
+  RichTextEditorToolbar,
   Text,
+  VStack,
   editorStateJSONToMarkdown,
   markdownToEditorStateJSON,
 } from "astryx-nsh";
 
-export default function App() {
-  const [json, setJson] = useState(() =>
-    markdownToEditorStateJSON("Ship **clean** release notes."),
-  );
-
+function App() {
+  const initial = markdownToEditorStateJSON("Ship **clean** release notes.");
+  const json = signal(initial);
   return (
-    <VStack gap={3}>
-      <RichTextEditor
-        label="Release notes"
-        defaultValue={json}
-        toolbar={<RichTextEditorToolbar />}
-        plugins={<RichTextEditorAutoLinkPlugin />}
-        showPreview
-        onChange={setJson}
-      />
-      <Text size="small" color="secondary">
-        Markdown: {editorStateJSONToMarkdown(json)}
-      </Text>
-    </VStack>
+    <View class="p-6">
+      <VStack gap={3}>
+        <RichTextEditor
+          label="Release notes"
+          defaultValue={initial}
+          toolbar={<RichTextEditorToolbar />}
+          plugins={<RichTextEditorAutoLinkPlugin />}
+          showPreview
+          onChange={(next) => json.set(next)}
+        />
+        <Text size="sm" color="secondary">
+          {`Markdown: ${editorStateJSONToMarkdown(json())}`}
+        </Text>
+      </VStack>
+    </View>
   );
 }
+
+mount(App);

@@ -117,23 +117,18 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
         zoom.set(next.clamp(1.0, 3.0));
     };
 
-    effect(move || {
-        if !props.is_open.get() {
-            return;
-        }
-        collection_focus::bind("left", move || step(if layout_rtl() { 1 } else { -1 }));
-        collection_focus::bind("right", move || step(if layout_rtl() { -1 } else { 1 }));
-        collection_focus::bind("+", move || adjust_zoom(zoom.get_untracked() + 0.5));
-        collection_focus::bind("=", move || adjust_zoom(zoom.get_untracked() + 0.5));
-        collection_focus::bind("-", move || adjust_zoom(zoom.get_untracked() - 0.5));
-        collection_focus::bind("0", move || adjust_zoom(1.0));
-    });
-
     let host = cx.__host();
 
     when(
         move || props.is_open.get() && count.get() > 0,
         move || {
+            collection_focus::bind("left", move || step(if layout_rtl() { 1 } else { -1 }));
+            collection_focus::bind("right", move || step(if layout_rtl() { -1 } else { 1 }));
+            collection_focus::bind("plus", move || adjust_zoom(zoom.get_untracked() + 0.5));
+            collection_focus::bind("=", move || adjust_zoom(zoom.get_untracked() + 0.5));
+            collection_focus::bind("-", move || adjust_zoom(zoom.get_untracked() - 0.5));
+            collection_focus::bind("0", move || adjust_zoom(1.0));
+
             let current = computed(move || {
                 let list = items.get();
                 list.get(active_index.get()).cloned()

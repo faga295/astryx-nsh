@@ -1,25 +1,31 @@
-import { useState } from "react";
+import { mount, signal, View } from "nsh";
 import {
   RichTextEditor,
   RichTextEditorAutoLinkPlugin,
-  VStack,
   Text,
+  VStack,
 } from "astryx-nsh";
 
-export default function App() {
-  const [detected, setDetected] = useState<string | null>(null);
+function App() {
+  const detected = signal<string | null>(null);
   return (
-    <VStack gap={3}>
-      <RichTextEditor
-        label="Announcement"
-        placeholder="Type https://astryx.dev followed by a space…"
-        plugins={
-          <RichTextEditorAutoLinkPlugin onChange={(url) => setDetected(url ?? null)} />
-        }
-      />
-      <Text size="small" color="secondary">
-        Last auto-linked URL: {detected ?? "none"}
-      </Text>
-    </VStack>
+    <View class="p-6">
+      <VStack gap={3}>
+        <RichTextEditor
+          label="Announcement"
+          placeholder="Type https://astryx.dev followed by a space…"
+          plugins={
+            <RichTextEditorAutoLinkPlugin
+              onChange={(url) => detected.set(url ?? null)}
+            />
+          }
+        />
+        <Text size="sm" color="secondary">
+          {`Last auto-linked URL: ${detected() ?? "none"}`}
+        </Text>
+      </VStack>
+    </View>
   );
 }
+
+mount(App);

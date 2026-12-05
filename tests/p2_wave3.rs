@@ -63,19 +63,15 @@ mount(() => {
     app.wait_for("March 2026")?;
     app.wait_for("single=2026-03-10")?;
 
-    // Disabled date before min should not change value
     app.press("role:button[March 3, 2026]")?;
     app.wait_for("single=2026-03-10")?;
 
-    // Valid date selection
     app.press("role:button[March 18, 2026]")?;
     app.wait_for("single=2026-03-18")?;
 
-    // Imperative handle navigation
     app.press("role:button[Jump May]")?;
     app.wait_for("May 2026")?;
 
-    // Range selection respecting minRangeSpan=2 and maxRangeSpan=5
     app.press("role:button[June 10, 2026]")?;
     app.press("role:button[June 20, 2026]")?;
     app.wait_for("range=none")?;

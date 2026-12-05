@@ -45,14 +45,18 @@ impl JsValue for DateRangePreset {
     }
 
     fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
-        let label = SharedString::from_js(value.field("label")?.get())?;
-        let range_field = value.field("range")?.get();
+        let label_owned = value.field("label")?;
+        let label = SharedString::from_js(label_owned.get())?;
+        let range_owned = value.field("range")?;
+        let range_field = range_owned.get();
         let range = if !range_field.is_nullish() {
             DateRange::from_js(range_field)?
         } else {
+            let start_owned = value.field("start")?;
+            let end_owned = value.field("end")?;
             DateRange {
-                start: SharedString::from_js(value.field("start")?.get())?,
-                end: SharedString::from_js(value.field("end")?.get())?,
+                start: SharedString::from_js(start_owned.get())?,
+                end: SharedString::from_js(end_owned.get())?,
             }
         };
         Ok(Self { label, range })

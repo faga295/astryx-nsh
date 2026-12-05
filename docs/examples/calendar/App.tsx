@@ -1,23 +1,27 @@
-import { useState } from "react";
-import {
-  Calendar,
-  VStack,
-  Text,
-  type CalendarValue,
-} from "astryx-nsh";
+import { mount, signal, View } from "nsh";
+import { Calendar, Text, VStack, type CalendarValue } from "astryx-nsh";
 
-export default function App() {
-  const [date, setDate] = useState<CalendarValue>("2026-03-15");
+function App() {
+  const date = signal<CalendarValue>("2026-03-15");
   return (
-    <VStack gap={3}>
-      <Calendar
-        value={date}
-        hasWeekNumbers
-        onChange={setDate}
-      />
-      <Text size="small" color="secondary">
-        Selected: {typeof date === "string" ? date : `${date.start} – ${date.end}`}
-      </Text>
-    </VStack>
+    <View class="p-6">
+      <VStack gap={3}>
+        <Calendar
+          value={date()}
+          hasWeekNumbers
+          onChange={(next) => date.set(next)}
+        />
+        <Text size="sm" color="secondary">
+          {(() => {
+            const current = date();
+            return typeof current === "string"
+              ? `Selected: ${current}`
+              : `Selected: ${current.start} – ${current.end}`;
+          })()}
+        </Text>
+      </VStack>
+    </View>
   );
 }
+
+mount(App);

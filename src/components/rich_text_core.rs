@@ -154,7 +154,6 @@ fn parse_inline_nodes(input: &str) -> Vec<Value> {
     while i < bytes.len() {
         let rest = &input[i..];
 
-        // Markdown link: [label](url)
         if rest.starts_with('[')
             && let Some(close_bracket) = rest[1..].find(']')
         {
@@ -171,7 +170,6 @@ fn parse_inline_nodes(input: &str) -> Vec<Value> {
             }
         }
 
-        // Underline: <u>...</u>
         if rest.starts_with("<u>")
             && let Some(end) = rest[3..].find("</u>")
         {
@@ -181,7 +179,6 @@ fn parse_inline_nodes(input: &str) -> Vec<Value> {
             continue;
         }
 
-        // Bold: **...**
         if rest.starts_with("**")
             && let Some(end) = rest[2..].find("**")
             && end > 0
@@ -192,7 +189,6 @@ fn parse_inline_nodes(input: &str) -> Vec<Value> {
             continue;
         }
 
-        // Strikethrough: ~~...~~
         if rest.starts_with("~~")
             && let Some(end) = rest[2..].find("~~")
             && end > 0
@@ -203,7 +199,6 @@ fn parse_inline_nodes(input: &str) -> Vec<Value> {
             continue;
         }
 
-        // Inline code: `...`
         if rest.starts_with('`')
             && let Some(end) = rest[1..].find('`')
             && end > 0
@@ -214,7 +209,6 @@ fn parse_inline_nodes(input: &str) -> Vec<Value> {
             continue;
         }
 
-        // Italic: *...*
         if rest.starts_with('*')
             && !rest.starts_with("**")
             && let Some(end) = rest[1..].find('*')
@@ -249,7 +243,6 @@ pub fn markdown_to_editor_state_json(markdown: &str) -> String {
             continue;
         }
 
-        // Fenced code block
         if let Some(fence_rest) = trimmed.strip_prefix("```") {
             let lang = fence_rest.trim();
             i += 1;
@@ -274,7 +267,6 @@ pub fn markdown_to_editor_state_json(markdown: &str) -> String {
             continue;
         }
 
-        // Horizontal rule
         if trimmed == "---" || trimmed == "***" || trimmed == "___" {
             blocks.push(json!({
                 "type": "horizontalrule",
@@ -284,7 +276,6 @@ pub fn markdown_to_editor_state_json(markdown: &str) -> String {
             continue;
         }
 
-        // Heading (# .. ###)
         if let Some((tag, content)) = parse_heading_line(trimmed) {
             blocks.push(json!({
                 "children": parse_inline_nodes(content),
@@ -299,7 +290,6 @@ pub fn markdown_to_editor_state_json(markdown: &str) -> String {
             continue;
         }
 
-        // Blockquote
         if trimmed.starts_with("> ") || trimmed == ">" {
             let mut quote_lines = Vec::new();
             while i < lines.len() {
@@ -325,7 +315,6 @@ pub fn markdown_to_editor_state_json(markdown: &str) -> String {
             continue;
         }
 
-        // Unordered list
         if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
             let mut items = Vec::new();
             let mut value_idx = 1;
@@ -359,7 +348,6 @@ pub fn markdown_to_editor_state_json(markdown: &str) -> String {
             continue;
         }
 
-        // Ordered list
         if parse_ordered_item(trimmed).is_some() {
             let mut items = Vec::new();
             let mut value_idx = 1;
@@ -394,7 +382,6 @@ pub fn markdown_to_editor_state_json(markdown: &str) -> String {
             continue;
         }
 
-        // Paragraph
         blocks.push(json!({
             "children": parse_inline_nodes(line),
             "direction": "ltr",
@@ -640,7 +627,6 @@ fn auto_link_line(line: &str) -> (String, Vec<String>) {
     while i < line.len() {
         let rest = &line[i..];
 
-        // Preserve existing Markdown links [label](url)
         if rest.starts_with('[')
             && let Some(cb) = rest[1..].find(']')
             && rest[1 + cb + 1..].starts_with('(')
@@ -652,7 +638,6 @@ fn auto_link_line(line: &str) -> (String, Vec<String>) {
             continue;
         }
 
-        // Preserve inline code spans `...`
         if rest.starts_with('`')
             && let Some(end) = rest[1..].find('`')
         {
@@ -662,7 +647,6 @@ fn auto_link_line(line: &str) -> (String, Vec<String>) {
             continue;
         }
 
-        // Find the next protected marker (`[` or `` ` ``) so we only scan plain segments
         let seg_end = rest.find(['[', '`']).unwrap_or(rest.len());
         let segment = if seg_end == 0 {
             let ch = rest.chars().next().unwrap();

@@ -85,29 +85,28 @@ export function ComplexSelector<Value>(props: ComplexSelectorProps<Value>): JSX.
   };
 
   const close = () => setOpen(false);
-  const { value: _v, onChange: _oc, changeAction: _ca, children, renderTrigger, ...nativeProps } = props;
-
-  const customTrigger = renderTrigger
-    ? renderTrigger({
-        id: triggerId,
-        role: "combobox",
-        "aria-haspopup": "dialog",
-        "aria-expanded": open(),
-        "aria-controls": contentId,
-        "aria-label": props.label,
-        "aria-disabled": props.isDisabled ? "true" : undefined,
-        onClick: () => setOpen(!open()),
-      })
-    : undefined;
 
   return (
     <NativeComplexSelector
-      {...nativeProps}
+      {...(props as unknown as NativeComplexSelectorProps)}
       isLoading={isBusy()}
       isOpenControlled={open()}
       onOpenChange={(next) => setOpen(next)}
-      customTrigger={customTrigger}
-      content={children(currentValue(), commitValue, close, {
+      customTrigger={
+        props.renderTrigger
+          ? props.renderTrigger({
+              id: triggerId,
+              role: "combobox",
+              "aria-haspopup": "dialog",
+              "aria-expanded": open(),
+              "aria-controls": contentId,
+              "aria-label": props.label,
+              "aria-disabled": props.isDisabled ? "true" : undefined,
+              onClick: () => setOpen(!open()),
+            })
+          : undefined
+      }
+      content={props.children(currentValue(), commitValue, close, {
         isOpen: open(),
         isBusy: isBusy(),
         triggerId,

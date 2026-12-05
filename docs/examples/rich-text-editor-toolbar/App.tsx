@@ -1,25 +1,29 @@
-import { useState } from "react";
+import { mount, signal, View } from "nsh";
 import {
   RichTextEditor,
   RichTextEditorToolbar,
-  VStack,
   Text,
+  VStack,
   editorStateJSONToMarkdown,
 } from "astryx-nsh";
 
-export default function App() {
-  const [md, setMd] = useState("Format this line");
+function App() {
+  const md = signal("Format this line");
   return (
-    <VStack gap={3}>
-      <RichTextEditor
-        label="Summary"
-        defaultValue={md}
-        toolbar={<RichTextEditorToolbar />}
-        onChange={(json) => setMd(editorStateJSONToMarkdown(json))}
-      />
-      <Text size="small" color="secondary">
-        Output: {md}
-      </Text>
-    </VStack>
+    <View class="p-6">
+      <VStack gap={3}>
+        <RichTextEditor
+          label="Summary"
+          defaultValue="Format this line"
+          toolbar={<RichTextEditorToolbar />}
+          onChange={(json) => md.set(editorStateJSONToMarkdown(json))}
+        />
+        <Text size="sm" color="secondary">
+          {`Output: ${md()}`}
+        </Text>
+      </VStack>
+    </View>
   );
 }
+
+mount(App);

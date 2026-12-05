@@ -402,7 +402,6 @@ pub fn RichTextEditor(
         Option::<Arc<dyn Fn(Option<SharedString>) + Send + Sync>>::None,
     ));
 
-    // Sync controlled value prop when externally updated
     effect(move || {
         if let Some(ext) = props.value.get() {
             let decoded = decode_initial_markdown(Some(&ext));

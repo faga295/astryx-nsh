@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import {
   DateRangeInput as NativeDateRangeInput,
   type DateRange,
@@ -19,29 +18,36 @@ export interface DateRangeInputProps
   presets?: readonly DateRangePreset[];
 }
 
-export function DateRangeInput({ presets, ...rest }: DateRangeInputProps) {
-  const resolved = useMemo<NativeDateRangePreset[] | undefined>(() => {
-    if (!presets) return undefined;
-    return presets.map((preset) => {
-      if (typeof preset.getRange === "function") {
-        const range = preset.getRange();
-        return { label: preset.label, range, start: range.start, end: range.end };
-      }
-      if (preset.range) {
-        return {
-          label: preset.label,
-          range: preset.range,
-          start: preset.range.start,
-          end: preset.range.end,
-        };
-      }
+function resolvePresets(
+  presets: readonly DateRangePreset[] | undefined,
+): NativeDateRangePreset[] | undefined {
+  if (!presets) return undefined;
+  return presets.map((preset) => {
+    if (typeof preset.getRange === "function") {
+      const range = preset.getRange();
+      return { label: preset.label, range, start: range.start, end: range.end };
+    }
+    if (preset.range) {
       return {
         label: preset.label,
-        start: preset.start ?? "",
-        end: preset.end ?? "",
+        range: preset.range,
+        start: preset.range.start,
+        end: preset.range.end,
       };
-    });
-  }, [presets]);
+    }
+    return {
+      label: preset.label,
+      start: preset.start ?? "",
+      end: preset.end ?? "",
+    };
+  });
+}
 
-  return <NativeDateRangeInput {...rest} presets={resolved} />;
+export function DateRangeInput(props: DateRangeInputProps) {
+  return (
+    <NativeDateRangeInput
+      {...(props as NativeDateRangeInputProps)}
+      presets={resolvePresets(props.presets)}
+    />
+  );
 }
