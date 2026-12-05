@@ -75,6 +75,8 @@ pub struct DialogProps {
     pub padding: Prop<Option<SpacingStep>>,
     /// Accessible name when the optional built-in title is not used.
     pub label: Prop<Option<SharedString>>,
+    /// Accessibility role override (defaults to `dialog` when modal, `group` when inline).
+    pub role: Prop<Option<AccessibilityRole>>,
     /// Dialog content, including an optional DialogHeader.
     #[prop(default)]
     pub children: Prop<NodeContent>,
@@ -135,7 +137,23 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
             let card = move || {
                 view()
                     .on_press(|| {})
-                    .role(AccessibilityRole::Group)
+                    .role(move || {
+                        if props.is_inline.get() {
+                            props.role.get().unwrap_or(AccessibilityRole::Group)
+                        } else {
+                            AccessibilityRole::Group
+                        }
+                    })
+                    .optional_label(move || {
+                        if props.is_inline.get() {
+                            let label = props.label.get().unwrap_or_else(|| {
+                                header_name.get().unwrap_or_else(|| props.title.get())
+                            });
+                            (!label.is_empty()).then_some(label)
+                        } else {
+                            None
+                        }
+                    })
                     .focusable(false)
                     .style_with(move |style| {
                         let fullscreen = props.variant.get() == DialogVariant::Fullscreen;
@@ -214,6 +232,7 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                 }
 
                 nsh_base::dialog()
+                    .role(move || props.role.get().unwrap_or(AccessibilityRole::Dialog))
                     .animation(ModalAnimation::None)
                     .close_on_escape(false)
                     .close_on_backdrop_press(false)

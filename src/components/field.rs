@@ -1,11 +1,7 @@
 //! Label, help and validation shared by Astryx form controls.
 use super::icon::render_icon;
 use crate::{InputStatus, InputStatusType, NodeContent, theme};
-use nsh_core::{
-    NodeId,
-    element::{StyleRefinement, locale},
-    prelude::*,
-};
+use nsh_core::{NodeId, element::StyleRefinement, prelude::*};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
 pub enum FieldStatusPlacement {
@@ -142,7 +138,13 @@ pub(super) struct FieldParts {
     pub placement: Prop<FieldStatusPlacement>,
 }
 pub(super) fn local(en: &'static str, zh: &'static str) -> &'static str {
-    if locale().language() == "zh" { zh } else { en }
+    let active = super::i18n::current_locale();
+    let primary = active.split(['-', '_']).next().unwrap_or_default();
+    if primary.eq_ignore_ascii_case("zh") {
+        zh
+    } else {
+        en
+    }
 }
 
 pub(super) fn announce_busy(busy: impl Fn() -> bool + Copy + 'static) {

@@ -312,7 +312,10 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                     .border_1()
                     .rounded(px(10.))
                     .border_color(theme::border())
-                    .bg(color(props.syntax_theme.get().as_ref(), "background"));
+                    .bg(color(
+                        effective_syntax_theme(props.syntax_theme).as_ref(),
+                        "background",
+                    ));
             }
             style
         })
@@ -348,7 +351,10 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                             .font_family("monospace")
                             .text_size(px(12.))
                             .text_color(move || {
-                                color(props.syntax_theme.get().as_ref(), "comment")
+                                color(
+                                    effective_syntax_theme(props.syntax_theme).as_ref(),
+                                    "comment",
+                                )
                             });
                         if !collapsible.get() {
                             return view().flex_1().min_w(px(0.)).child(title_node);
@@ -525,8 +531,16 @@ fn controls(props: &CodeBlockProps, cx: Scope<CodeBlockEvent>) -> View {
             },
         ))
 }
+fn effective_syntax_theme(
+    explicit: Prop<Option<SyntaxThemeDefinition>>,
+) -> Option<SyntaxThemeDefinition> {
+    explicit
+        .get()
+        .or_else(super::syntax_theme::current_syntax_theme)
+}
+
 fn body(props: &CodeBlockProps, rows: &[Row], tokens: &[TokenLine]) -> View {
-    let theme = props.syntax_theme.get();
+    let theme = effective_syntax_theme(props.syntax_theme);
     let theme = theme.as_ref();
     let size = if props.size.get() == CodeBlockSize::Sm {
         12.

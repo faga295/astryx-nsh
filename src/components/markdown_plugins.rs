@@ -1025,6 +1025,7 @@ fn has_native_math(node: &JsonValue) -> bool {
 pub(crate) struct SyntaxPalette {
     is_dark: bool,
     tokens: Option<std::sync::Arc<nsh_core::element::Tokens>>,
+    syntax_theme: Option<crate::SyntaxThemeDefinition>,
 }
 
 impl SyntaxPalette {
@@ -1032,6 +1033,7 @@ impl SyntaxPalette {
         Self {
             is_dark: dark(),
             tokens: Some(nsh_core::element::tokens()),
+            syntax_theme: super::syntax_theme::current_syntax_theme(),
         }
     }
 
@@ -1040,6 +1042,7 @@ impl SyntaxPalette {
         Self {
             is_dark,
             tokens: None,
+            syntax_theme: None,
         }
     }
 
@@ -1058,11 +1061,14 @@ impl SyntaxPalette {
             "punctuation" => "punctuation",
             _ => return None,
         };
-        let adaptive = self
-            .tokens
-            .as_ref()
-            .and_then(|tokens| tokens.color(&format!("astryx-syntax-{canonical}")))
-            .unwrap_or_else(|| super::code_block::palette::fallback_syntax_color(canonical));
+        let adaptive = if let Some(theme) = self.syntax_theme.as_ref() {
+            super::code_block::palette::color(Some(theme), canonical)
+        } else {
+            self.tokens
+                .as_ref()
+                .and_then(|tokens| tokens.color(&format!("astryx-syntax-{canonical}")))
+                .unwrap_or_else(|| super::code_block::palette::fallback_syntax_color(canonical))
+        };
         let rgba = nsh_core::color::Rgba::from(if self.is_dark {
             adaptive.dark
         } else {

@@ -79,6 +79,7 @@ fn package_surface_hides_runtime_bridges_and_covers_all_public_native_controls()
         "NativeRendererBridge",
         "MarkdownDiagnostics",
         "NativeRouterLink",
+        "NativeLayerSurface",
         "ComponentIconProvider",
         "TableRowStatusMarker",
         "ColumnSettingsTransform",

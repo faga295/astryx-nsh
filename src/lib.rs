@@ -3,6 +3,7 @@ mod components;
 pub mod theme;
 
 pub use components::action_group::*;
+pub use components::alert_dialog::*;
 pub use components::app_shell::*;
 pub use components::aspect_ratio::*;
 pub use components::avatar::*;
@@ -95,6 +96,7 @@ pub use components::heading::{
     Heading, HeadingColor, HeadingElement, HeadingLevel, HeadingProps, HeadingType,
 };
 pub use components::hover_layer::*;
+pub use components::i18n::*;
 pub use components::icon::{
     ComponentIconProvider, ComponentIconProviderProps, Icon, IconColor, IconElement, IconProps,
     IconSize, ThemeIconRequest,
@@ -109,6 +111,10 @@ pub use components::input_group::{
 pub use components::interactive_card::*;
 pub use components::item::*;
 pub use components::kbd::*;
+pub use components::layer::{
+    LayerAlignment, LayerInset, LayerProvider, LayerProviderElement, LayerProviderProps,
+    LayerToastConfig, LayerToastInset, LayerToastPosition, layer_provider,
+};
 pub use components::layout::*;
 pub use components::lightbox::*;
 pub use components::link::{
@@ -137,6 +143,7 @@ pub use components::markdown_plugins::{
     MarkdownPlugins, MarkdownTokenizerInput, MarkdownTransformContext,
 };
 pub use components::markdown_renderers::*;
+pub use components::media_theme::*;
 pub use components::metadata_list::*;
 pub use components::mobile_nav::*;
 pub use components::more_menu::*;
@@ -192,6 +199,7 @@ pub use components::stack::{
 pub use components::status_dot::*;
 pub use components::stepper::*;
 pub use components::switch::*;
+pub use components::syntax_theme::*;
 pub use components::tab_list::*;
 pub use components::tab_panel::*;
 pub use components::table::*;
@@ -560,8 +568,14 @@ fn native(registry: &mut Registry) {
         .register::<InputGroupText>()
         .register::<Item>()
         .register::<CodeBlock>()
+        .register::<AlertDialog>()
         .register::<Dialog>()
         .register::<DialogHeader>()
+        .register::<InternationalizationProvider>()
+        .register::<LayerProvider>()
+        .register::<components::layer::NativeLayerSurface>()
+        .register::<MediaTheme>()
+        .register::<SyntaxTheme>()
         .register::<ContextMenu>()
         .register::<DropdownMenu>()
         .register::<DropdownMenuDivider>()
