@@ -1,0 +1,16 @@
+{
+  "id": "SelectableCard",
+  "slug": "selectable-card/",
+  "rustExample": "examples/selectable-card/rust/example.rs",
+  "tsxExample": "examples/selectable-card/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Choose an option using a card with a checkbox role. The owner supplies isSelected and accepts changes with onChange.",
+      "keyboard": "Tab focuses the card. Space requests selection. A nested control handles its own activation."
+    },
+    "zh": {
+      "description": "把卡片用作可勾选的选项。调用方提供 isSelected 并通过 onChange 更新选中状态。",
+      "keyboard": "用 Tab 聚焦卡片，空格请求切换选中状态。卡片内的控件可独立操作。"
+    }
+  }
+}

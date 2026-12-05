@@ -1,0 +1,6 @@
+{
+  "name": "Astryx MoreMenu",
+  "id": "dev.astryx.nsh.more-menu",
+  "rust": "../../settings",
+  "root": "MoreMenuExample"
+}

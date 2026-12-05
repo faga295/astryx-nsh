@@ -5,9 +5,16 @@
       "name": "astryx-nsh",
       "version": "0.1.0",
       "path": "../..",
-      "module": "astryx-nsh",
+      "module": "astryx-nsh/native",
       "exports": {
-        "astryx-nsh/Link": "src/components/link-helpers.tsx"
+        "astryx-nsh": "src/index.ts",
+        "astryx-nsh/CommandPalette": "src/components/command-palette.tsx",
+        "astryx-nsh/Link": "src/components/link-helpers.tsx",
+        "astryx-nsh/PowerSearch": "src/components/power-search.tsx",
+        "astryx-nsh/Table": "src/components/table/index.ts",
+        "astryx-nsh/Theme": "src/components/theme.tsx",
+        "astryx-nsh/Tokenizer": "src/components/search-menu.tsx",
+        "astryx-nsh/Typeahead": "src/components/search-menu.tsx"
       }
     }
   ]

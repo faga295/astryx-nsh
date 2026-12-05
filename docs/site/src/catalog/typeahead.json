@@ -1,0 +1,40 @@
+{
+  "id": "Typeahead",
+  "slug": "typeahead/",
+  "rustExample": "examples/typeahead/rust/example.rs",
+  "tsxExample": "examples/typeahead/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Search a source of suggestions and accept a single item. A new query invalidates earlier replies, including intermediate updates.",
+      "keyboard": "Type to search, move using Up or Down and press Enter to choose. Escape dismisses the results.",
+      "notes": [
+        "Replacing just the search source keeps the options and keyboard highlight in an open list. Late replies from the old source are discarded. Reopening an empty field with focus suggestions, pressing Down on a closed field with eligible text, or editing the query reads the new source.",
+        "With the same source and query, reopening the list reuses loaded choices and any request in flight. A reply received while the list is closed waits until the next open. On Web, the pinned host exposes the busy state on the input wrapper.",
+        "For a custom field surround, import BaseTypeahead from astryx-nsh/Typeahead and name the input with aria-label. The value marks the selected suggestion. Choosing an item clears the input and keeps focus there. Escape dismisses the list and preserves the query.",
+        "For BaseTypeahead input styles, inputXStyle is applied first, followed by xstyle and then style. All three accept Native Shell input styles. Set isFocusableDisabled to prevent typing. Web keeps the field in the Tab order. On macOS, the pinned native single-line input skips the read-only field on Tab and does not take programmatic focus. Add isDisabled to block opening the menu and choosing a suggestion.",
+        "When an edit is shorter than minQueryLength, the field calls the source’s optional cancel() once, even if no request is in flight. onChangeQuery runs first, then BaseTypeahead computes any local choices. A nonempty search calls cancel() just before search(), after any debounce. Dismissing the list also calls cancel(), even after results arrive. Clearing the field with hasEntriesOnFocus loads its focus suggestions.",
+        "For a separate popup anchor, pass its native view ref or an object with current to anchorRef. The menu follows the mounted view and uses its width as a minimum. Longer content can grow and menuWidth can request a wider popup within the viewport. A missing anchor falls back to the input.",
+        "Set auxiliaryData.group to name a group of suggestions. Ungrouped suggestions appear first, followed by groups in the order they first occur in the search results.",
+        "For an interactive popup, pass a menu with role \"dialog\", an accessible label, and render({query, close}). Call handleRef.current.open() to show it. The dialog can contain fields and actions, and close() dismisses it.",
+        "On Web, the combobox announces a listbox even when its popup is a dialog. After a separate button opens the dialog by keyboard, Escape returns focus to the search field.",
+        "In an installed app or the online editor, import Typeahead from astryx-nsh or astryx-nsh/Typeahead to wrap the result list with menu={role: \"listbox\", render}. Place listbox once between your header and hint. The renderer receives query, isBusy, isEmptySearch and close. The field keeps keyboard focus while the arrow keys move through the results. Both entries infer your item type from the search source."
+      ]
+    },
+    "zh": {
+      "description": "从数据源搜索建议并选择一项。输入新查询后，旧请求的返回值和中间更新会失效。",
+      "keyboard": "输入关键词搜索，用上下方向键移动，按回车选择，按 Escape 关闭结果。",
+      "notes": [
+        "仅替换搜索数据源时，已打开列表的选项和键盘高亮会保留，旧源迟到的结果会丢弃。空输入框重新打开聚焦建议、在已关闭且满足搜索条件的输入框按下方向键，或编辑查询时，会读取新源。",
+        "查询和数据源都相同时，重开列表会复用已加载的选项和进行中的请求。列表关闭期间返回的结果在下次打开时显示。在 Web 上，固定版宿主将忙碌状态标在输入框的外层元素上。",
+        "自定义输入框外观时，可从 astryx-nsh/Typeahead 导入 BaseTypeahead，用 aria-label 为输入框命名。value 标记当前选中的建议。选择后会清空输入并保留焦点，按 Escape 关闭列表会保留查询。",
+        "BaseTypeahead 输入框依次应用 inputXStyle、xstyle 和 style，同名属性以后者为准。三者都接受 Native Shell 输入框样式。设置 isFocusableDisabled 可禁止输入。Web 上仍可用 Tab 聚焦；在 macOS 上，固定版原生单行输入框会被 Tab 跳过，调用 focus() 也无法聚焦。同时设置 isDisabled 可禁止打开菜单和选择建议。",
+        "输入少于 minQueryLength 时，即使没有进行中的请求，输入框也会调用一次数据源提供的 cancel()。先通知 onChangeQuery，再取消，最后计算本地选项。常规搜索会在防抖等待结束后、调用 search() 前通知 cancel()。关闭列表也会通知 cancel()，即使结果已经返回。启用 hasEntriesOnFocus 时，清空输入会重新加载聚焦建议。",
+        "要把弹层定位到其他元素，可向 anchorRef 传入原生视图 ref 或含 current 的对象。菜单跟随该视图，并以其宽度为最小值。较长内容可以撑宽菜单，也可用 menuWidth 指定更大的宽度，最大宽度受视口限制。没有锚点时使用输入框。",
+        "在建议项的 auxiliaryData.group 中指定组名。未分组的建议排在最前，各组按首次出现在搜索结果中的顺序排列。",
+        "需要在弹层里放输入框或按钮时，传入 menu，设置 role 为 dialog，提供 label 和 render({query, close})。调用 handleRef.current.open() 打开，弹层内可通过 close() 关闭。",
+        "在 Web 上，对话框打开时组合框仍将弹层类型标为列表框。从外部按钮用键盘打开对话框后，按 Escape 会将焦点移回搜索框。",
+        "安装包和在线编辑器均可从 astryx-nsh 或 astryx-nsh/Typeahead 导入 Typeahead。可用 role 为 listbox 的 menu 自定义列表布局。在 render 中把 listbox 放在标题和提示之间一次。回调还会收到 query、isBusy、isEmptySearch 和 close。焦点保留在输入框，方向键可遍历结果。两个入口都能从搜索源推断业务项类型。"
+      ]
+    }
+  }
+}

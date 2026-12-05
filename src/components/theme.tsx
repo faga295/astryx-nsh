@@ -1,0 +1,101 @@
+import { View, type JSX } from "nsh";
+import { ComponentIconProvider, Icon, type IconSize } from "astryx-nsh/native";
+
+const iconNames = [
+  "close", "chevronDown", "chevronLeft", "chevronRight", "chevronsLeft", "chevronsRight",
+  "check", "success", "error", "warning", "info", "calendar", "clock", "externalLink",
+  "menu", "moreHorizontal", "search", "upload", "arrowUp", "arrowDown", "arrowsUpDown",
+  "funnel", "eyeSlash", "viewColumns", "copy", "checkDouble", "wrench", "stop", "microphone",
+] as const;
+type IconName = typeof iconNames[number];
+const points = { xsm: 12, sm: 16, md: 20, lg: 24 };
+
+type IconRequest<V extends string> = Readonly<{ size: IconSize; variant?: V }>;
+type SlotRequest<V extends string> = Partial<IconRequest<V>> & { readonly icon?: IconName | null };
+
+export interface ComponentIconSlotMap {
+  "table-row-expand": { readonly expanded: boolean };
+}
+export type ComponentIconMap<V extends string = never> = {
+  [K in keyof ComponentIconSlotMap]?: IconName | null | SlotRequest<V> |
+    ((state: ComponentIconSlotMap[K]) => SlotRequest<V> | null | undefined);
+};
+
+export interface IconTheme<V extends string = string> {
+  name: string;
+  iconVariants?: readonly V[];
+  icons?: Partial<Record<IconName, JSX.Element | ((request: IconRequest<V>) => JSX.Element)>>;
+  componentIcons?: ComponentIconMap<V>;
+}
+
+const themeRuntime = Symbol("astryx-theme");
+
+interface ThemeRuntime {
+  readonly customIcons: readonly IconName[];
+  renderIcon(request: { readonly name: string; readonly size: IconSize }): JSX.Element;
+  renderRowExpand(expanded: boolean): JSX.Element;
+}
+
+export function defineTheme<const V extends string = never>(theme: IconTheme<V>) {
+  const customIcons = theme.icons
+    ? iconNames.filter((name) => Object.hasOwn(theme.icons, name) && theme.icons[name] !== undefined)
+    : [];
+  const runtime: ThemeRuntime = {
+    customIcons,
+    renderIcon: ({ name, size }) =>
+      iconNames.includes(name as IconName)
+        ? renderArtwork(theme, name as IconName, size)
+        : null,
+    renderRowExpand: (expanded) => rowExpandIcon(theme, expanded),
+  };
+  return { ...theme, [themeRuntime]: runtime };
+}
+
+function renderArtwork<V extends string>(
+  theme: IconTheme<V>,
+  name: IconName,
+  size: IconSize,
+  variant?: V,
+): JSX.Element {
+  if (!theme.icons || !Object.hasOwn(theme.icons, name) || theme.icons[name] === undefined) {
+    return <Icon icon={name} size={size} />;
+  }
+  const art = theme.icons[name];
+  const selected = variant !== undefined && theme.iconVariants?.includes(variant) ? { size, variant } : { size };
+  return (
+    <View
+      style={{
+        width: points[size],
+        height: points[size],
+        flexShrink: 0,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      {typeof art === "function" ? art(selected) : art}
+    </View>
+  );
+}
+
+function rowExpandIcon<V extends string>(theme: IconTheme<V>, expanded: boolean): JSX.Element {
+  const entry = theme.componentIcons?.["table-row-expand"];
+  const request = typeof entry === "function" ? entry({expanded}) :
+    typeof entry === "string" ? {icon: entry} : entry;
+  if (request === null || request?.icon === null) return null;
+  const name = request?.icon && iconNames.includes(request.icon) ? request.icon : "chevronRight";
+  const size = request?.size && Object.hasOwn(points, request.size) ? request.size : "xsm";
+  return renderArtwork(theme, name, size, request?.variant);
+}
+
+/** Supply custom icon and component slot artwork within this subtree. */
+export function Theme(props: { theme: { readonly [themeRuntime]: ThemeRuntime }; children?: JSX.Element }) {
+  return (
+    <ComponentIconProvider
+      customIcons={props.theme[themeRuntime].customIcons}
+      renderIcon={(request) => () => props.theme[themeRuntime].renderIcon(request)}
+      renderRowExpand={(expanded) => () => props.theme[themeRuntime].renderRowExpand(expanded)}
+    >
+      {props.children}
+    </ComponentIconProvider>
+  );
+}

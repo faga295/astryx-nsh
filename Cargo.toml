@@ -17,6 +17,14 @@ path = "docs/site/declarations.rs"
 nsh-core = "=0.8.0"
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+icu_datetime = { version = "2.4", default-features = false, features = ["compiled_data", "unstable_chrono_0_4"] }
+icu_list = "2.4"
+icu_calendar = "2.4"
+icu_time = "2.4"
+icu_locale_core = "2.4"
+icu_experimental = "0.7"
 regress = { version = "0.12", default-features = false, features = ["std"] }
 markdown = { version = "1", features = ["serde"] }
 regex = "1"

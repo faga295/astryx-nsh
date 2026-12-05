@@ -473,7 +473,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             ctx.request(*next);
                         }
                     })
-                    .child(
+                    .child(super::table::layer_content(
                         view()
                             .native_id(&ctx.mobile_nav_id.get())
                             .element_ref(&drawer)
@@ -491,7 +491,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                     })
                                     .map(|c| c.render(cx.__host(), "drawer"))
                             })),
-                    )
+                    ))
             },
         ))
 }

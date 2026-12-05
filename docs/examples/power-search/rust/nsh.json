@@ -1,0 +1,6 @@
+{
+  "name": "Astryx PowerSearch",
+  "id": "dev.astryx.nsh.power-search",
+  "rust": "../../settings",
+  "root": "PowerSearchExample"
+}

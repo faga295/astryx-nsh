@@ -1,0 +1,16 @@
+{
+  "id": "SegmentedControl",
+  "slug": "segmented-control/",
+  "rustExample": "examples/segmented-control/rust/example.rs",
+  "tsxExample": "examples/segmented-control/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Present mutually exclusive display modes in a row. Use layout=\"fill\" to give each segment the same width.",
+      "keyboard": "Tab enters the radio group. Arrow keys move selection, skipping disabled segments."
+    },
+    "zh": {
+      "description": "把互斥选项排列在一行。用 layout=\"fill\" 让各选项等宽。",
+      "keyboard": "用 Tab 进入单选组，方向键切换选项并跳过禁用项。"
+    }
+  }
+}

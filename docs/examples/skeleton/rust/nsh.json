@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Skeleton",
+  "id": "dev.astryx.nsh.skeleton",
+  "rust": "../../settings",
+  "root": "SkeletonExample"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "Divider",
+  "slug": "divider/",
+  "rustExample": "examples/divider/rust/example.rs",
+  "tsxExample": "examples/divider/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Separate adjacent groups with a rule. Give a vertical divider a parent with a defined height.",
+      "keyboard": "The optional label appears between the two halves of the rule in reading order."
+    },
+    "zh": {
+      "description": "用分隔线划分相邻内容。垂直分隔线需要父容器提供高度。",
+      "keyboard": "可选标签位于两段线条之间，按内容顺序朗读。"
+    }
+  }
+}

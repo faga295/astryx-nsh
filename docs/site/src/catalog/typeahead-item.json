@@ -1,0 +1,16 @@
+{
+  "id": "TypeaheadItem",
+  "slug": "typeahead-item/",
+  "rustExample": "examples/typeahead-item/rust/example.rs",
+  "tsxExample": "examples/typeahead-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Render a suggestion with its icon and supporting description. An item with a custom element supplies its own content.",
+      "keyboard": "The combobox owns keyboard selection. The suggestion content adds no separate tab stop."
+    },
+    "zh": {
+      "description": "展示建议项的图标和描述。传入自定义 element 后可自行绘制内容。",
+      "keyboard": "键盘选择由组合框管理，建议项的内容不会额外占用 Tab 焦点。"
+    }
+  }
+}

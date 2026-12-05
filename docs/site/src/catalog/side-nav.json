@@ -1,0 +1,16 @@
+{
+  "id": "SideNav",
+  "slug": "side-nav/",
+  "rustExample": "examples/side-nav/rust/example.rs",
+  "tsxExample": "examples/side-nav/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Use sections and items to navigate a workspace. The collapse button changes the full sidebar into an icon rail.",
+      "keyboard": "Tab through items and activate the collapse button to switch the rail. Icon items retain their accessible names."
+    },
+    "zh": {
+      "description": "用分区和导航项组织工作区。收起按钮可将完整侧栏切换为图标栏。",
+      "keyboard": "用 Tab 遍历导航项，激活收起按钮可切换图标栏。图标保留可访问名称。"
+    }
+  }
+}

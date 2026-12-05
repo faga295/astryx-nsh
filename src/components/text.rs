@@ -461,8 +461,15 @@ pub(super) fn render_paragraph(
                         .pointer_events(PointerEvents::None)
                 },
             ));
+        let root = root.when_some(
+            heading.and_then(|h| h.id.get()),
+            super::outline::heading_target,
+        );
         text_root(root, props, full_text, truncated, trim, heading).into_element()
     } else {
+        let text = text.when_some(heading.and_then(|h| h.id.get()), |text, id| {
+            text.native_id(&id)
+        });
         text_root(text, props, full_text, truncated, trim, heading).into_element()
     }
 }
@@ -502,11 +509,6 @@ fn text_root<E: Interactive + Accessible>(
     let lines = move || effective_lines(props.max_lines.get(), props.has_capsize.get());
     let root = if props.text_as.get() == TextAs::P {
         root.web_element(WebElement::P)
-    } else {
-        root
-    };
-    let root = if let Some(id) = heading.and_then(|h| h.id.get()) {
-        root.native_id(&id)
     } else {
         root
     };

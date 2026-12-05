@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ToggleButton",
+  "id": "dev.astryx.nsh.toggle-button",
+  "rust": "../../settings",
+  "root": "ToggleButtonExample"
+}

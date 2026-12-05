@@ -21,26 +21,21 @@ pub enum BannerStatus {
 
 impl BannerStatus {
     fn background(self) -> AdaptiveColor {
-        let (token, light, dark) = match self {
-            Self::Info => ("astryx-info-muted", 0xb9d7ff, 0x88bcff),
-            Self::Warning => ("astryx-warning-muted", 0xfae19e, 0xe2b623),
-            Self::Error => return theme::danger_muted(),
-            Self::Success => ("astryx-success-muted", 0xbce0bb, 0x90ca90),
-        };
-        theme::adaptive(
-            token,
-            AdaptiveColor::new(rgb(light), rgb(dark).opacity(61.0 / 255.0)),
-        )
+        match self {
+            Self::Info => theme::info_muted(),
+            Self::Warning => theme::warning_muted(),
+            Self::Error => theme::danger_muted(),
+            Self::Success => theme::success_muted(),
+        }
     }
 
     fn foreground(self) -> AdaptiveColor {
-        let (token, light, dark) = match self {
-            Self::Info => ("astryx-on-info-muted", 0x003978, 0xa1caff),
-            Self::Warning => ("astryx-on-warning-muted", 0x4b3900, 0xeec448),
-            Self::Error => return theme::on_danger_muted(),
-            Self::Success => ("astryx-on-success-muted", 0x00490b, 0x90ca90),
-        };
-        theme::adaptive(token, AdaptiveColor::rgb(light, dark))
+        match self {
+            Self::Info => theme::on_info_muted(),
+            Self::Warning => theme::on_warning_muted(),
+            Self::Error => theme::on_danger_muted(),
+            Self::Success => theme::on_success_muted(),
+        }
     }
 
     fn icon_name(self) -> &'static str {

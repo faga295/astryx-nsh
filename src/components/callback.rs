@@ -1,4 +1,5 @@
 use std::{
+    any::TypeId,
     cell::{Cell, RefCell},
     collections::VecDeque,
     fmt,
@@ -7,14 +8,71 @@ use std::{
     rc::Rc,
 };
 
-use nsh_core::element::{
-    Arg, Callback, CallbackArgs, CallbackHandle, CallbackRet, JsHost, JsIn, JsOwned, JsValue,
-    PropError, TsTypes,
+use nsh_core::{
+    element::{
+        Arg, Callback, CallbackArgs, CallbackHandle, CallbackRet, Class, ClassDef, Instance,
+        JsHost, JsIn, JsOwned, JsRaw, JsValue, Member, MemberCall, MemberKind, PropError, Registry,
+        Ret, Thrown, TsTypes, spawn,
+    },
+    prelude::*,
 };
-#[cfg(not(target_arch = "wasm32"))]
-use nsh_core::prelude::*;
 
 type Reply<R> = Pin<Box<dyn Future<Output = Result<R, String>>>>;
+
+#[class(interface)]
+pub(crate) struct NativeFunctionBridge(Box<dyn Fn(&dyn JsHost) -> Result<JsRaw, Thrown>>);
+
+impl Class for NativeFunctionBridge {
+    const DEF: &'static ClassDef = &ClassDef {
+        name: "NativeFunctionBridge",
+        doc: "",
+        type_id: TypeId::of::<Self>,
+        type_name: std::any::type_name::<Self>,
+        interface: true,
+        members: &[Member {
+            name: "run",
+            doc: "",
+            kind: MemberKind::Method,
+            params: &[],
+            returns: None,
+            refs: |_| {},
+            overloads: &[],
+            call: MemberCall::Sync(|host| {
+                let instance = <Instance<Self> as Arg>::from_js(JsIn::new(host, host.this()))?;
+                instance.with(|bridge| (bridge.0)(host))
+            }),
+        }],
+    };
+}
+
+pub(crate) fn register_callback_types(registry: &mut Registry) {
+    registry.class::<NativeFunctionBridge>();
+}
+
+pub(crate) fn export_nullary_function<'a>(
+    host: &'a dyn JsHost,
+    invoke: impl Fn() + 'static,
+) -> Result<JsOwned<'a>, PropError> {
+    let instance = Instance::new(NativeFunctionBridge(Box::new(move |host| {
+        invoke();
+        Ok(host.undefined())
+    })))
+    .into_js(host)?;
+    super::js_method::bind_method(instance, "run")
+}
+
+pub(crate) fn export_unary_function<'a, A: Arg>(
+    host: &'a dyn JsHost,
+    invoke: impl Fn(A) + 'static,
+) -> Result<JsOwned<'a>, PropError> {
+    let instance = Instance::new(NativeFunctionBridge(Box::new(move |host| {
+        let arg = A::from_js(JsIn::new(host, host.arg(0)))?;
+        invoke(arg);
+        Ok(host.undefined())
+    })))
+    .into_js(host)?;
+    super::js_method::bind_method(instance, "run")
+}
 
 enum Callable<A, R> {
     Native(Box<dyn Fn(A) -> Reply<R>>),
@@ -64,10 +122,17 @@ impl<A: 'static, R: 'static> CallbackProp<A, R> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CallFrame {
+    Active,
+    Posted,
+}
+
 impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> CallbackProp<A, R> {
-    /// Module calls have an active JS frame. Component effects post to the engine.
-    pub(crate) fn call_in_frame(&self, immediate: bool, args: A) -> Reply<R> {
-        if immediate && let Callable::Script(callback, _) = &*self.0 {
+    pub(crate) fn call_in_frame(&self, frame: CallFrame, args: A) -> Reply<R> {
+        if frame == CallFrame::Active
+            && let Callable::Script(callback, _) = &*self.0
+        {
             let result = callback.call(args);
             return Box::pin(async move { result });
         }
@@ -129,20 +194,6 @@ impl Drop for CallbackGuard {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[class(interface)]
-struct CallbackDispatch {
-    invoke: Box<dyn Fn()>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[class]
-impl CallbackDispatch {
-    pub fn run(&self) {
-        (self.invoke)();
-    }
-}
-
 enum Synchronous<A, R> {
     Native(Box<dyn Fn(A) -> R>),
     Script {
@@ -185,7 +236,6 @@ impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> SyncCallbackProp<A, R>
     pub fn call(&self, args: A) -> Reply<R> {
         self.call_with_after(args, None)
     }
-    /// Dispatch while already inside the script caller's synchronous frame.
     pub(crate) fn call_script_now(&self, args: A) -> Option<Result<R, String>> {
         match &*self.0 {
             Synchronous::Script { callback, .. } => Some(callback.call(args)),
@@ -207,9 +257,6 @@ impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> SyncCallbackProp<A, R>
                 let dispatch = dispatch.clone();
                 let queue = queue.clone();
                 Box::pin(async move {
-                    // A never-polled future must not occupy a queue slot.
-                    // A dropped waiting future leaves a cancelled ticket for
-                    // its posted dispatcher to consume, preserving FIFO pairs.
                     let guard = CallbackGuard::new();
                     let result: Completion<R> = Rc::default();
                     queue
@@ -245,8 +292,6 @@ impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> JsValue for SyncCallba
                     return;
                 }
                 let called = queued_callback.call(args);
-                // Run while still in the native call frame: a Promise
-                // microtask must not change the already-made decision.
                 if let Some(after) = after {
                     after();
                 }
@@ -254,15 +299,7 @@ impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> JsValue for SyncCallba
             }
         });
         #[cfg(not(target_arch = "wasm32"))]
-        let bound = {
-            use nsh_core::element::{Instance, Ret};
-            let trampoline = Instance::new(CallbackDispatch { invoke }).into_js(value.host())?;
-            trampoline
-                .get()
-                .field("run")?
-                .get()
-                .invoke("bind", &[trampoline.get()])?
-        };
+        let bound = export_nullary_function(value.host(), invoke)?;
         #[cfg(target_arch = "wasm32")]
         let bound = JsOwned::new(value.host(), value.host().new_function(invoke)?);
         let dispatch = <Callback<()> as Arg>::from_js(bound.get())?;
@@ -286,8 +323,6 @@ impl<A: CallbackArgs + 'static, R: CallbackRet + 'static> JsValue for SyncCallba
     }
 }
 
-/// Routes a call from a JavaScript class method back to the component owner.
-/// Disposing the owner cancels both queued work and future calls.
 pub(crate) struct UiCommand<T>(Rc<dyn Fn(T)>);
 impl<T> Clone for UiCommand<T> {
     fn clone(&self) -> Self {
@@ -313,7 +348,7 @@ impl<T: 'static> UiCommand<T> {
             pending.borrow_mut().take();
         });
         let receiver = queue.clone();
-        nsh_core::element::spawn(async move {
+        spawn(async move {
             while let Some(value) = std::future::poll_fn(|cx| {
                 let mut state = receiver.borrow_mut();
                 let Some((items, waker)) = state.as_mut() else {
@@ -342,5 +377,64 @@ impl<T: 'static> UiCommand<T> {
     }
     pub(crate) fn send(&self, value: T) {
         (self.0)(value);
+    }
+}
+
+enum ActionKind {
+    Native(UiCommand<()>),
+    Script(CallbackProp),
+}
+
+/// An owner-scoped zero-argument action callable from both Rust and TSX.
+#[derive(Clone)]
+pub struct UiAction(Rc<ActionKind>);
+
+impl UiAction {
+    pub fn new(run: impl Fn() + 'static) -> Self {
+        Self(Rc::new(ActionKind::Native(UiCommand::new(move |()| run()))))
+    }
+
+    pub fn call(&self) {
+        match &*self.0 {
+            ActionKind::Native(command) => command.send(()),
+            ActionKind::Script(callback) => {
+                let reply = callback.call(());
+                spawn(async move {
+                    let _ = reply.await;
+                });
+            }
+        }
+    }
+}
+
+impl PartialEq for UiAction {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl fmt::Debug for UiAction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("UiAction")
+    }
+}
+
+impl JsValue for UiAction {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "() => void".into()
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        <CallbackProp as JsValue>::from_js(value).map(|cb| Self(Rc::new(ActionKind::Script(cb))))
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match &*self.0 {
+            ActionKind::Script(callback) => callback.to_js(host),
+            ActionKind::Native(command) => {
+                let command = command.clone();
+                export_nullary_function(host, move || command.send(()))
+            }
+        }
     }
 }

@@ -1,4 +1,5 @@
 //! Keep JavaScript renderer ownership while normalizing ReactNode primitives.
+mod observed;
 use super::node_content::{NodeContent, RetainedJsValue, retain_js_value};
 use nsh_core::{
     NodeId,
@@ -8,6 +9,7 @@ use nsh_core::{
     },
     prelude::*,
 };
+pub(crate) use observed::ObservedRenderer;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -15,6 +17,80 @@ use std::{
     rc::{Rc, Weak},
     task::{Poll, Waker},
 };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Arguments {
+    LiveProps,
+    ClassProps {
+        fields: &'static [&'static str],
+        method: &'static str,
+    },
+    Value,
+    Snapshot,
+    Observed,
+    Pair,
+}
+
+impl Arguments {
+    fn is_observed(self) -> bool {
+        matches!(self, Self::Observed | Self::ClassProps { .. })
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct Pair<A, B> {
+    first: A,
+    second: B,
+}
+impl<A: JsValue, B: JsValue> JsValue for Pair<A, B> {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "unknown".into()
+    }
+    fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
+        Ok(Self {
+            first: A::from_js(v.field("first")?.get())?,
+            second: B::from_js(v.field("second")?.get())?,
+        })
+    }
+    fn to_js<'a>(&self, h: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        let obj = JsOwned::new(h, h.new_object()?);
+        h.set_field(obj.get().raw(), "first", self.first.to_js(h)?.into_raw())?;
+        h.set_field(obj.get().raw(), "second", self.second.to_js(h)?.into_raw())?;
+        Ok(obj)
+    }
+}
+
+/// A content renderer accepting two positional arguments.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PairRenderer<A, B>(ContentRenderer<Pair<A, B>>);
+impl<A: JsValue + Clone + PartialEq + 'static, B: JsValue + Clone + PartialEq + 'static>
+    PairRenderer<A, B>
+{
+    pub fn new<E: IntoElement>(render: impl Fn(&A, &B) -> E + 'static) -> Self {
+        Self(ContentRenderer::new(move |pair: &Pair<A, B>| {
+            render(&pair.first, &pair.second)
+        }))
+    }
+    pub fn render(&self, host: NodeId, key: String, first: A, second: B) -> AnyElement {
+        self.0
+            .mount(host, key, Pair { first, second }, Arguments::Pair)
+    }
+}
+impl<A: JsValue, B: JsValue> JsValue for PairRenderer<A, B> {
+    fn ts_type(t: &mut TsTypes) -> String {
+        format!(
+            "((value: {}, detail: {}) => JSX.Element)",
+            A::ts_type(t),
+            B::ts_type(t)
+        )
+    }
+    fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
+        <ContentRenderer<Pair<A, B>> as JsValue>::from_js(v).map(Self)
+    }
+    fn to_js<'a>(&self, h: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        JsValue::to_js(&self.0, h)
+    }
+}
 
 /// A renderer whose text and number results become native text nodes.
 #[derive(Clone)]
@@ -47,11 +123,53 @@ impl<T: JsValue + Clone + PartialEq + 'static> ContentRenderer<T> {
         Self::Native(Renderer::new(render))
     }
     pub fn render(&self, host: NodeId, key: String, value: T) -> AnyElement {
+        self.mount(host, key, value, Arguments::LiveProps)
+    }
+    pub(crate) fn render_observed(&self, host: NodeId, key: String, value: T) -> AnyElement {
+        self.mount(host, key, value, Arguments::Observed)
+    }
+    /// Expose a native props object's getters and bound action to the live JS renderer.
+    pub(crate) fn render_class_props(
+        &self,
+        host: NodeId,
+        key: String,
+        props: impl Fn() -> T + 'static,
+        fields: &'static [&'static str],
+        method: &'static str,
+    ) -> AnyElement {
+        match self.clone() {
+            Self::Native(renderer) => {
+                dynamic(move || renderer.render(key.clone(), props())).into_element()
+            }
+            Self::Script(script) => content_render_host()
+                .key(format!("{key}:{}", script.identity()))
+                .source(move || {
+                    Some(RenderSource {
+                        arguments: Arguments::ClassProps { fields, method },
+                        script: script.clone(),
+                        value: ErasedValue(Rc::new(props())),
+                        host,
+                        key: key.clone(),
+                    })
+                })
+                .into_element(),
+        }
+    }
+    /// Pass a value directly to a renderer, preserving its scalar type or object identity.
+    pub fn render_value(&self, host: NodeId, key: String, value: T) -> AnyElement {
+        self.mount(host, key, value, Arguments::Value)
+    }
+    /// Re-evaluate a renderer that destructures immutable props when its inputs change.
+    pub(crate) fn render_snapshot(&self, host: NodeId, key: String, value: T) -> AnyElement {
+        self.mount(host, key, value, Arguments::Snapshot)
+    }
+    fn mount(&self, host: NodeId, key: String, value: T, arguments: Arguments) -> AnyElement {
         match self {
             Self::Native(renderer) => renderer.render(key, value).into_element(),
             Self::Script(script) => content_render_host()
                 .key(format!("{key}:{}", script.identity()))
                 .source(Some(RenderSource {
+                    arguments,
                     script: script.clone(),
                     value: ErasedValue(Rc::new(value)),
                     host,
@@ -69,21 +187,7 @@ impl<T: JsValue> JsValue for ContentRenderer<T> {
         )
     }
     fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
-        if value.kind() != nsh_core::element::JsKind::Function {
-            return Err(value.expected("a renderer function"));
-        }
-        let bridge = Instance::new(NativeRendererBridge).into_js(value.host())?;
-        let constructor = bridge.get().field("constructor")?;
-        let render = constructor.get().field("render")?;
-        let bridge = value
-            .host()
-            .callback(render.get().raw())
-            .ok_or_else(|| render.get().expected("renderer bridge"))?;
-        Ok(Self::Script(ScriptRenderer {
-            function: retain_js_value(value)?,
-            bridge,
-            adapter: None,
-        }))
+        Self::script(value, "render")
     }
     fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
         match self {
@@ -92,6 +196,27 @@ impl<T: JsValue> JsValue for ContentRenderer<T> {
                 "Native renderers cannot be exported as JavaScript".into(),
             )),
         }
+    }
+}
+
+impl<T> ContentRenderer<T> {
+    fn script(value: JsIn<'_>, method: &str) -> Result<Self, PropError> {
+        if value.kind() != nsh_core::element::JsKind::Function {
+            return Err(value.expected("a renderer function"));
+        }
+        let instance = Instance::new(NativeRendererBridge).into_js(value.host())?;
+        let constructor = instance.get().field("constructor")?;
+        let render = constructor.get().field(method)?;
+        let render = render.get();
+        let bridge = value
+            .host()
+            .callback(render.raw())
+            .ok_or_else(|| render.expected("renderer bridge"))?;
+        Ok(Self::Script(ScriptRenderer {
+            function: retain_js_value(value)?,
+            bridge,
+            adapter: None,
+        }))
     }
 }
 
@@ -151,6 +276,7 @@ impl fmt::Debug for ErasedValue {
 }
 #[derive(Clone, Debug, PartialEq)]
 struct RenderSource {
+    arguments: Arguments,
     script: ScriptRenderer,
     value: ErasedValue,
     host: NodeId,
@@ -205,7 +331,45 @@ impl JsValue for RenderPayload {
         // The user receives this live proxy itself. Nesting under `args`
         // would turn subsequent field reads into an obsolete snapshot.
         let value = self.source.value.0.render_js(host)?;
-        let fields = host.keys(value.get().raw())?;
+        let value = if let Arguments::ClassProps { fields, method } = self.source.arguments {
+            let props = JsOwned::new(host, host.new_object()?);
+            for &field in fields {
+                host.set_field(
+                    props.get().raw(),
+                    field,
+                    value.get().field(field)?.into_raw(),
+                )?;
+            }
+            let action = value.get().field(method)?;
+            let bound = super::js_method::invoke(action.get(), "bind", vec![value])?;
+            host.set_field(props.get().raw(), method, bound.into_raw())?;
+            props
+        } else {
+            value
+        };
+        let (value, fields, by_value) = match self.source.arguments {
+            Arguments::LiveProps => {
+                let fields = value.get().keys()?;
+                (value, fields, false)
+            }
+            _ => {
+                let envelope = JsOwned::new(host, host.new_object()?);
+                host.set_field(envelope.get().raw(), "__astryxArgument", value.into_raw())?;
+                (envelope, Vec::new(), true)
+            }
+        };
+        host.set_field(
+            value.get().raw(),
+            "__astryxPair",
+            (self.source.arguments == Arguments::Pair)
+                .to_js(host)?
+                .into_raw(),
+        )?;
+        host.set_field(
+            value.get().raw(),
+            "__astryxByValue",
+            by_value.to_js(host)?.into_raw(),
+        )?;
         host.set_field(
             value.get().raw(),
             "__astryxFields",
@@ -226,8 +390,7 @@ impl JsValue for RenderPayload {
 }
 /// Decoded while JavaScript's renderer owner is current.
 pub struct RendererCall {
-    callback: Callback<RetainedJsValue, NodeContent>,
-    value: RetainedJsValue,
+    invoke: Box<dyn FnOnce() -> Result<NodeContent, String>>,
     sink: u64,
 }
 impl JsValue for RendererCall {
@@ -243,9 +406,26 @@ impl JsValue for RendererCall {
         for field in fields {
             host.set_field(value.raw(), &field, value.field(&field)?.into_raw())?;
         }
+        type Value = crate::ChatToolCallData;
+        let callback = value.field("__astryxRenderer")?;
+        let arg = value.field("__astryxArgument")?;
+        let invoke: Box<dyn FnOnce() -> Result<NodeContent, String>> =
+            if value.field("__astryxPair")?.get().as_bool() == Some(true) {
+                let f: Callback<(Value, Value), NodeContent> = Arg::from_js(callback.get())?;
+                let a = <Value as JsValue>::from_js(arg.get().field("first")?.get())?;
+                let b = <Value as JsValue>::from_js(arg.get().field("second")?.get())?;
+                Box::new(move || f.call((a, b)))
+            } else {
+                let f: Callback<Value, NodeContent> = Arg::from_js(callback.get())?;
+                let argument = if value.field("__astryxByValue")?.get().as_bool() == Some(true) {
+                    <Value as JsValue>::from_js(arg.get())?
+                } else {
+                    Value::Script(retain_js_value(value)?)
+                };
+                Box::new(move || f.call(argument))
+            };
         Ok(Self {
-            callback: Arg::from_js(value.field("__astryxRenderer")?.get())?,
-            value: retain_js_value(value)?,
+            invoke,
             sink: JsValue::from_js(value.field("__astryxSink")?.get())?,
         })
     }
@@ -260,9 +440,19 @@ impl JsValue for RendererCall {
 pub struct NativeRendererBridge;
 #[class]
 impl NativeRendererBridge {
+    /// Bind evaluation of a render function to reads of its current record fields.
+    pub fn observe(payload: RetainedJsValue) -> observed::ObservedCall {
+        observed::ObservedCall(payload)
+    }
+
+    /// Read through the live renderer argument when a nested JSX expression runs.
+    pub fn observed_field(payload: RetainedJsValue, key: String) -> observed::ObservedField {
+        observed::ObservedField(payload, key)
+    }
+
     /// Evaluate under the renderer's owner and transfer its content to the UI task.
     pub fn render(call: RendererCall) -> Result<(), String> {
-        let result = call.callback.call(call.value)?;
+        let result = (call.invoke)()?;
         if let Some(sink) =
             SINKS.with(|sinks| sinks.borrow().get(&call.sink).and_then(Weak::upgrade))
             && !sink.closed.get()
@@ -277,6 +467,85 @@ impl NativeRendererBridge {
         }
         Ok(())
     }
+}
+
+/// Preserves text-entry focus across ContentRenderHost output replacements
+/// (e.g. custom editors that destructure `value` eagerly in their parameters).
+/// Thread-local because JS-mounted subtrees (`NodeContent::Script`) do not
+/// inherit Rust `provide_context` owners from `ContentRenderHost`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TextEntryFocusKey {
+    label: SharedString,
+    placeholder: Option<SharedString>,
+}
+
+impl TextEntryFocusKey {
+    pub(crate) fn new(label: SharedString, placeholder: Option<SharedString>) -> Self {
+        Self { label, placeholder }
+    }
+}
+
+thread_local! {
+    static NEXT_ENTRY_FOCUS_ID: Cell<u64> = const { Cell::new(0) };
+    static FOCUSED_TEXT_ENTRY: RefCell<Option<(u64, TextEntryFocusKey)>> = const { RefCell::new(None) };
+    static RESTORE_TEXT_ENTRY: RefCell<Option<(u64, TextEntryFocusKey)>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn alloc_text_entry_focus_id() -> u64 {
+    NEXT_ENTRY_FOCUS_ID.with(|next| {
+        let id = next.get() + 1;
+        next.set(id);
+        id
+    })
+}
+
+pub(crate) fn note_text_entry_focus(id: u64, key: TextEntryFocusKey) {
+    RESTORE_TEXT_ENTRY.with(|slot| {
+        slot.borrow_mut().take();
+    });
+    FOCUSED_TEXT_ENTRY.with(|slot| *slot.borrow_mut() = Some((id, key)));
+}
+
+pub(crate) fn note_text_entry_blur(id: u64) {
+    let restoring = RESTORE_TEXT_ENTRY.with(|slot| slot.borrow().is_some());
+    if restoring {
+        return;
+    }
+    FOCUSED_TEXT_ENTRY.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.as_ref().is_some_and(|(cur, _)| *cur == id) {
+            *slot = None;
+        }
+    });
+}
+
+fn arm_text_entry_focus_restore(sink: u64) {
+    let key = FOCUSED_TEXT_ENTRY.with(|slot| slot.borrow().as_ref().map(|(_, k)| k.clone()));
+    if let Some(key) = key {
+        RESTORE_TEXT_ENTRY.with(|slot| *slot.borrow_mut() = Some((sink, key)));
+    }
+}
+
+fn disarm_text_entry_focus_restore(sink: u64) {
+    RESTORE_TEXT_ENTRY.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.as_ref().is_some_and(|(s, _)| *s == sink) {
+            slot.take();
+        }
+    });
+}
+
+pub(crate) fn take_text_entry_focus_restore(id: u64, key: &TextEntryFocusKey) -> bool {
+    RESTORE_TEXT_ENTRY.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.as_ref().is_some_and(|(_, k)| k == key) {
+            let (_, restored) = slot.take().unwrap();
+            FOCUSED_TEXT_ENTRY.with(|focused| *focused.borrow_mut() = Some((id, restored)));
+            true
+        } else {
+            false
+        }
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Props)]
@@ -313,12 +582,18 @@ fn ContentRenderHost(props: ContentRenderHostProps) -> impl IntoElement {
         state
     });
     state.users.set(state.users.get() + 1);
+    let bridge = if initial.arguments.is_observed() {
+        observed::bridge(initial.script.bridge.clone())
+    } else {
+        initial.script.bridge.clone()
+    };
     let sink = state.sink;
     let content = signal(state.dispatch.last.borrow().clone());
     let revision = signal(state.revision.get());
     let dispatch = state.dispatch.clone();
     let disposed = state.clone();
     cleanup(move || {
+        disarm_text_entry_focus_restore(sink);
         disposed.users.set(disposed.users.get().saturating_sub(1));
         // after_render is unowned; cleanup's owner is already disposed.
         nsh_core::element::after_render(move || {
@@ -342,16 +617,19 @@ fn ContentRenderHost(props: ContentRenderHostProps) -> impl IntoElement {
                 }
             })
             .await;
+            arm_text_entry_focus_restore(sink);
             content.set(result);
         }
     });
     effect(move || {
-        let value = props.source.get().expect("renderer source").value;
+        let source = props.source.get().expect("renderer source");
+        let value = source.value;
         if state
             .previous
             .replace(Some(value.clone()))
             .is_some_and(|old| old != value)
-            && state.dispatch.scalar.get()
+            && !source.arguments.is_observed()
+            && (state.dispatch.scalar.get() || source.arguments == Arguments::Snapshot)
         {
             let next = state.revision.get() + 1;
             state.revision.set(next);
@@ -368,16 +646,15 @@ fn ContentRenderHost(props: ContentRenderHostProps) -> impl IntoElement {
                 .pointer_events(PointerEvents::None)
                 .child(dynamic(move || {
                     let source = props.source.get().expect("renderer source");
-                    Renderer::__js_fn("contentRenderer", source.host, source.script.bridge.clone())
-                        .render(
-                            format!(
-                                "{}:{}:{}",
-                                source.key,
-                                source.script.identity(),
-                                revision.get()
-                            ),
-                            RenderPayload { source, sink },
-                        )
+                    Renderer::__js_fn("contentRenderer", source.host, bridge.clone()).render(
+                        format!(
+                            "{}:{}:{}",
+                            source.key,
+                            source.script.identity(),
+                            revision.get()
+                        ),
+                        RenderPayload { source, sink },
+                    )
                 })),
         )
         .child(dynamic(move || {

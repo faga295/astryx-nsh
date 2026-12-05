@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ProgressBar",
+  "id": "dev.astryx.nsh.progress-bar",
+  "rust": "../../settings",
+  "root": "ProgressBarExample"
+}

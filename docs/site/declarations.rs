@@ -1,7 +1,8 @@
-//! Generate the same declaration used by both translations of the component pages.
+//! Generate TS declarations for the native Astryx UI set.
+use nsh_core::element::description::SetDescription;
+
 fn main() {
-    print!(
-        "{}",
-        nsh_core::element::declarations(&astryx_nsh::registry(), &[])
-    );
+    let registry = astryx_nsh::registry();
+    let set = SetDescription::of(&registry).expect("Astryx UI set");
+    print!("{}", set.declarations);
 }

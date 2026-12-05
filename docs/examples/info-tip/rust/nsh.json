@@ -1,0 +1,6 @@
+{
+  "name": "Astryx InfoTip",
+  "id": "dev.astryx.nsh.info-tip",
+  "rust": "../../settings",
+  "root": "InfoTipExample"
+}

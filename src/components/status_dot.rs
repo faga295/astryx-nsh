@@ -1,0 +1,89 @@
+use super::{chat::slot, field::tip, theme_variant::theme_variant};
+use crate::{NodeContent, theme};
+use nsh_core::{
+    element::{Animation, Timing, reduce_motion},
+    prelude::*,
+};
+
+theme_variant!(
+    StatusDotVariant,
+    StatusDotVariantMap,
+    Neutral,
+    Success = "success",
+    Warning = "warning",
+    Error = "error",
+    Accent = "accent",
+    Neutral = "neutral"
+);
+
+impl StatusDotVariant {
+    fn plate(&self) -> AdaptiveColor {
+        let (key, light, dark) = match self {
+            Self::Success => ("astryx-icon-success", 0x2f7d33, 0x90ca90),
+            Self::Warning => ("astryx-icon-warning", 0x836700, 0xeec448),
+            Self::Error => ("astryx-icon-error", 0xc0262c, 0xffaea7),
+            Self::Accent => return theme::accent(),
+            Self::Neutral => ("astryx-icon-secondary", 0x6a6a6a, 0x9e9e9e),
+            Self::Custom(name) => {
+                return theme::adaptive(
+                    &format!("astryx-status-dot-{name}"),
+                    theme::secondary_foreground(),
+                );
+            }
+        };
+        theme::adaptive(key, AdaptiveColor::rgb(light, dark))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct StatusDotProps {
+    pub variant: Prop<StatusDotVariant>,
+    /// Spoken name of the status.
+    pub label: Prop<SharedString>,
+    #[prop(default)]
+    pub is_pulsing: Prop<bool>,
+    pub tooltip: Prop<Option<SharedString>>,
+    pub icon: Prop<Option<NodeContent>>,
+}
+
+/// An eight-point status indicator with optional contrasting artwork.
+#[component]
+pub fn StatusDot(props: StatusDotProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let opacity = animated_value(1.);
+    effect(move || {
+        opacity.set(1.);
+        if props.is_pulsing.get() && !reduce_motion() {
+            let timing = Timing::new(1000., Easing::EaseInOut);
+            let pulse = Animation::sequence([
+                Animation::timing(&opacity, 0.5, timing),
+                Animation::timing(&opacity, 1., timing),
+            ])
+            .looped(None);
+            pulse.start();
+            cleanup(move || pulse.stop());
+        }
+    });
+    view()
+        .size(px(8.))
+        .rounded_full()
+        .self_start()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .overflow_hidden()
+        .role(AccessibilityRole::Image)
+        .label(props.label)
+        .bg(move || props.variant.get().plate())
+        .text_color(move || match props.variant.get() {
+            StatusDotVariant::Accent => theme::on_accent(),
+            _ => theme::surface(),
+        })
+        .bind_opacity(&opacity)
+        .tooltip(tip(move || props.tooltip.get().unwrap_or_default()))
+        .child(
+            view()
+                .size(px(8.))
+                .accessibility_elements_hidden(true)
+                .child(slot(props.icon, cx.__host(), "icon")),
+        )
+}

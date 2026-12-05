@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Outline",
+  "id": "dev.astryx.nsh.outline",
+  "rust": "../../settings",
+  "root": "OutlineExample"
+}

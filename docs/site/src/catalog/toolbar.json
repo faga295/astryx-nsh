@@ -1,0 +1,16 @@
+{
+  "id": "Toolbar",
+  "slug": "toolbar/",
+  "rustExample": "examples/toolbar/rust/example.rs",
+  "tsxExample": "examples/toolbar/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Place editor actions in the start, center or end of a named toolbar.",
+      "keyboard": "Arrow keys move between toolbar buttons. Tab moves outside the toolbar."
+    },
+    "zh": {
+      "description": "将编辑器操作放在工具栏的起始、中间或末尾位置，并为工具栏命名。",
+      "keyboard": "方向键在工具栏按钮间移动，Tab 离开工具栏。"
+    }
+  }
+}

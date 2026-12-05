@@ -99,7 +99,7 @@ fn directed_stacks_apply_axis_overrides_and_react_to_alignment_changes() -> Resu
 
     let source = r#"
 import {mount, signal, View} from 'nsh';
-import {Button, HStack, VStack} from 'astryx-nsh';
+import {Button, HStack, VStack} from 'astryx-nsh/native';
 mount(() => {
   const end = signal(false);
   const cell = id => View({testID:id, style:{width:10, height:10}});

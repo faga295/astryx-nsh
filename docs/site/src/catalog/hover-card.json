@@ -1,0 +1,16 @@
+{
+  "id": "HoverCard",
+  "slug": "hover-card/",
+  "rustExample": "examples/hover-card/rust/example.rs",
+  "tsxExample": "examples/hover-card/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Preview rich content beside its trigger. The preview stays open while the pointer is over it.",
+      "keyboard": "Tab to the trigger to open the preview. Escape requests dismissal. The label names its dialog."
+    },
+    "zh": {
+      "description": "在触发控件旁预览富内容。指针移到预览面板内时仍保持打开。",
+      "keyboard": "用 Tab 聚焦触发控件以打开预览，Escape 请求关闭。label 为预览对话框提供读屏名称。"
+    }
+  }
+}

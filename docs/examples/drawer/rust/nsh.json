@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Drawer",
+  "id": "dev.astryx.nsh.drawer",
+  "rust": "../../settings",
+  "root": "DrawerExample"
+}

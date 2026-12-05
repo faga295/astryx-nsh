@@ -1,0 +1,6 @@
+{
+  "name": "Astryx NumberInput",
+  "id": "dev.astryx.nsh.number-input",
+  "rust": "../../settings",
+  "root": "NumberInputExample"
+}

@@ -23,11 +23,11 @@ pub enum ScrollableAreaRole {
 }
 
 #[derive(Clone, Copy)]
-struct ContainerPadding {
-    inline_start: Memo<Points>,
-    inline_end: Memo<Points>,
-    block_start: Memo<Points>,
-    block_end: Memo<Points>,
+pub(super) struct ContainerPadding {
+    pub(super) inline_start: Memo<Points>,
+    pub(super) inline_end: Memo<Points>,
+    pub(super) block_start: Memo<Points>,
+    pub(super) block_end: Memo<Points>,
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]

@@ -1,0 +1,16 @@
+{
+  "id": "Badge",
+  "slug": "badge/",
+  "rustExample": "examples/badge/rust/example.rs",
+  "tsxExample": "examples/badge/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Mark an item with a short status, category or count. Place an icon before its label with the icon prop.",
+      "keyboard": "A badge is read with its surrounding content and adds no Tab stop."
+    },
+    "zh": {
+      "description": "用短标签显示状态、类别或数量。可用 icon 在文字前放置图标。",
+      "keyboard": "徽标跟随周围内容朗读，不占用 Tab 焦点。"
+    }
+  }
+}

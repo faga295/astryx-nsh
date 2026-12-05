@@ -1,0 +1,16 @@
+{
+  "id": "StatusDot",
+  "slug": "status-dot/",
+  "rustExample": "examples/status-dot/rust/example.rs",
+  "tsxExample": "examples/status-dot/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show a named status in an eight-point dot. Add a visible label or a distinct icon when statuses must be distinguished by sight.",
+      "keyboard": "Screen readers use label. Pulsing stops when reduced motion is enabled."
+    },
+    "zh": {
+      "description": "用带名称的圆点显示状态。需要凭视觉区分多种状态时，添加文字或不同的图标。",
+      "keyboard": "读屏使用 label。开启减少动态效果后，圆点保持静止。"
+    }
+  }
+}

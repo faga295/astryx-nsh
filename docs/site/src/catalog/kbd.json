@@ -1,0 +1,16 @@
+{
+  "id": "Kbd",
+  "slug": "kbd/",
+  "rustExample": "examples/kbd/rust/example.rs",
+  "tsxExample": "examples/kbd/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Display a shortcut as individual keycaps. Use mod for Command on native Apple hosts or Ctrl elsewhere. Use plus for the literal + key.",
+      "keyboard": "Assistive technology reads the entire chord once. Register the shortcut on the action that handles it."
+    },
+    "zh": {
+      "description": "把快捷键显示为一组键帽。原生苹果宿主将 mod 显示为 Command，其他宿主显示为 Ctrl。加号键写作 plus。",
+      "keyboard": "读屏按一个名称朗读整组按键。快捷键绑定由对应操作负责。"
+    }
+  }
+}

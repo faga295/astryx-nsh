@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Section",
+  "id": "dev.astryx.nsh.section",
+  "rust": "../../settings",
+  "root": "SectionExample"
+}

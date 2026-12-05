@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Card",
+  "id": "dev.astryx.nsh.card",
+  "rust": "../../settings",
+  "root": "CardExample"
+}

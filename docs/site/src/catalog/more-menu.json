@@ -1,0 +1,16 @@
+{
+  "id": "MoreMenu",
+  "slug": "more-menu/",
+  "rustExample": "examples/more-menu/rust/example.rs",
+  "tsxExample": "examples/more-menu/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Place secondary actions behind an ellipsis button. Its label also supplies the tooltip. Use isMenuOpen with onOpenChange to control the menu.",
+      "keyboard": "Focus the button and press Down to open the first action or Up to open the last. Escape closes the menu and returns focus to the trigger."
+    },
+    "zh": {
+      "description": "用省略号按钮收起次要操作。label 同时作为按钮名称和提示文字。可用 isMenuOpen 和 onOpenChange 控制开关。",
+      "keyboard": "聚焦按钮后按下箭头或上箭头打开菜单并分别定位到首项或末项。按 Escape 关闭菜单并把焦点还给按钮。"
+    }
+  }
+}

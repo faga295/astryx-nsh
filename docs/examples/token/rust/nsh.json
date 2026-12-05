@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Token",
+  "id": "dev.astryx.nsh.token",
+  "rust": "../../settings",
+  "root": "TokenExample"
+}

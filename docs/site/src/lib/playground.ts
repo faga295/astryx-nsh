@@ -1,7 +1,8 @@
 import { containModalFocus } from "./modal-focus";
 
 interface Player {
-  compileAndRun(source: string, name: string): Promise<string | null>;
+  compile(source: string, name: string): { code: string } | { error: string };
+  runModule(entry: string, options: { imports: Record<string, string> }): Promise<void>;
   setDark(dark: boolean): void;
 }
 
@@ -78,13 +79,21 @@ export async function initPlayground() {
     }
 
     const runtime = new URL("runtime/nsh.js", document.baseURI);
-    const { createPlayer }: PlayerModule = await import(/* @vite-ignore */ runtime.href);
+    const [{ createPlayer }, manifestResponse]: [PlayerModule, Response] = await Promise.all([
+      import(/* @vite-ignore */ runtime.href),
+      fetch(new URL("./imports.json", runtime)),
+    ]);
+    if (!manifestResponse.ok) throw new Error(`imports.json · ${manifestResponse.status}`);
+    const manifest: Record<string, string> = await manifestResponse.json();
     const player = await createPlayer(stage, {
       wasm: new URL("runtime/playground.wasm", document.baseURI).href,
       dark: currentAppearanceIsDark(),
       overlay: false,
       onError: showError,
     });
+    const imports = Object.fromEntries(
+      Object.entries(manifest).map(([specifier, asset]) => [specifier, new URL(asset, runtime).href]),
+    );
     const updateAppearance = () => player.setDark(currentAppearanceIsDark());
     window.addEventListener("astryx-appearance-change", updateAppearance);
     updateAppearance();
@@ -95,9 +104,19 @@ export async function initPlayground() {
       showError("");
       status.value = workbench.dataset.running ?? "";
       try {
-        const diagnostic = await player.compileAndRun(source.value, "App.tsx");
-        if (diagnostic) showError(diagnostic);
-        else if (error.hidden) status.value = workbench.dataset.ready ?? "";
+        const compiled = player.compile(source.value, "App.tsx");
+        if ("error" in compiled) {
+          showError(compiled.error);
+          return;
+        }
+        const module = new Blob([compiled.code, "\n//# sourceURL=App.tsx"], { type: "text/javascript" });
+        const entry = URL.createObjectURL(module);
+        try {
+          await player.runModule(entry, { imports });
+        } finally {
+          URL.revokeObjectURL(entry);
+        }
+        if (error.hidden) status.value = workbench.dataset.ready ?? "";
       } catch (err) {
         showError(err instanceof Error ? err.message : String(err));
       } finally {

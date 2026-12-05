@@ -1,0 +1,16 @@
+{
+  "id": "ProgressBar",
+  "slug": "progress-bar/",
+  "rustExample": "examples/progress-bar/rust/example.rs",
+  "tsxExample": "examples/progress-bar/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show a bounded quantity or an indeterminate activity. Mark values use the same units as the progress value.",
+      "keyboard": "The progress bar exposes its value to assistive technology. Tab reaches named marks. Indeterminate progress omits numeric bounds and marks."
+    },
+    "zh": {
+      "description": "显示有上限的进度或耗时未知的活动。标记与当前进度使用相同单位。",
+      "keyboard": "读屏可获取进度值。Tab 可以聚焦带名称的标记。进度未知时省略数值和标记。"
+    }
+  }
+}

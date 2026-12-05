@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Toolbar",
+  "id": "dev.astryx.nsh.toolbar",
+  "rust": "../../settings",
+  "root": "ToolbarExample"
+}

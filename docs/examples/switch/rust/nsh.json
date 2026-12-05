@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Switch",
+  "id": "dev.astryx.nsh.switch",
+  "rust": "../../settings",
+  "root": "SwitchExample"
+}

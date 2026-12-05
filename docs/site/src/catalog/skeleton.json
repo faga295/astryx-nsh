@@ -1,0 +1,16 @@
+{
+  "id": "Skeleton",
+  "slug": "skeleton/",
+  "rustExample": "examples/skeleton/rust/example.rs",
+  "tsxExample": "examples/skeleton/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Reserve the dimensions of content while it loads. Use index to stagger adjacent placeholders.",
+      "keyboard": "Skeletons are hidden from assistive technology. Reduced motion leaves them still."
+    },
+    "zh": {
+      "description": "在内容加载时预留其宽高。用 index 让相邻占位块依次开始动画。",
+      "keyboard": "占位块对读屏隐藏，开启减少动态效果后保持静止。"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "PowerSearch",
+  "slug": "power-search/",
+  "rustExample": "examples/power-search/rust/example.rs",
+  "tsxExample": "examples/power-search/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Build a query from named fields and operators. The owner receives each addition, edit or removal with its filter index. With presentation=\"bottom-sheet\", choose a field and set its value. Done applies the draft to the owner’s latest filters. In a custom value editor, bind the input to props.value in JSX to keep keyboard focus while typing. Destructuring value in the renderer currently remounts the input when its value changes. Use components[valueType].Token to customize the filter chips in both presentations. In the bottom sheet, pressing a chip opens Filters. A button supplied through endContent keeps its own action.",
+      "keyboard": "Type a field name, use Enter to open its editor, and activate Apply. Clear all announces “All filters removed” when the field is empty. When read-only filters remain, it announces “Editable filters removed”. In the bottom sheet, saving or canceling an edit returns focus to the filter row. Removing a filter focuses the nearest available remove button, or Add filter when none remain. Done returns focus to the search trigger. If the field becomes read-only while the picker is open, its field rows stay in the tab order. Unlock it to continue editing. Done while read-only closes the sheet and discards pending changes. Changes to resultCount are announced in the active filter sheet or in the dialog that contains the field. On a page, the shared live region announces them. The initial count is silent."
+    },
+    "zh": {
+      "description": "用字段和运算符组合查询。每次添加、编辑或删除都会把变更的筛选项索引交给调用方。使用 presentation=\"bottom-sheet\" 可打开底部面板。先选字段、设置值，再点“完成”，更改才会应用到调用方最新的筛选列表。 自定义值编辑器可以在 JSX 中把输入框的值绑定到 props.value，连续输入时会保留焦点。如果在渲染函数的参数里解构 value，当前实现会在值变化时重新挂载输入框。 通过 components[valueType].Token 可自定义两种展示方式中的筛选标签。在底部面板模式中，点标签会打开筛选列表，endContent 中的按钮可单独操作。",
+      "keyboard": "输入字段名称并按回车打开编辑器，选择“应用”保存筛选。清空后播报“已移除全部筛选条件”。若有只读筛选项，则保留这些项并播报“已移除可编辑的筛选条件”。 在底部面板，保存或取消编辑后，焦点回到该筛选行。移除筛选项后，焦点移到最近可用的移除按钮；没有可移除项时回到“添加筛选条件”。选择“完成”后，焦点回到搜索入口。 字段选择面板打开后切换为只读，焦点仍可移到各字段。解锁后可继续选择。只读时点“完成”会关闭面板并丢弃未提交的修改。 resultCount 变化时，会在当前筛选面板或容纳搜索框的对话框中播报。搜索框位于页面上时，由页面播报。首次显示的结果数保持静默。"
+    }
+  }
+}

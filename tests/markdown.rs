@@ -45,7 +45,7 @@ fn link_callbacks_only_cancel_on_synchronous_false_and_ignore_promises() -> Resu
     use nsh_engine::Bundle;
     let source = r#"
 import {mount, signal, View, Text} from 'nsh';
-import {Markdown} from 'astryx-nsh';
+import {Markdown} from 'astryx-nsh/native';
 mount(() => {
   const errors = signal(0), cancelled = signal(false);
   const onLinkError = () => errors.update(n => n + 1);

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx FileInput",
+  "id": "dev.astryx.nsh.file-input",
+  "rust": "../../settings",
+  "root": "FileInputExample"
+}

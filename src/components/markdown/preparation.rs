@@ -3,14 +3,15 @@ use super::{
     HEADING_NODE, LINK_NODE, MarkdownAutolink, MarkdownComponents, MarkdownDisplay, MarkdownProps,
     MarkdownSources, TABLE_NODE, destination,
 };
-use crate::components::markdown_plugins::{PreparedMarkdown, apply_markdown_plugins};
+use crate::components::callback::CallFrame;
+use crate::components::markdown_plugins::{
+    PreparedMarkdown, SyntaxPalette, apply_markdown_plugins,
+};
 use nsh_base::text_view::{
     Block, CustomNode, Document, Inline, MarkdownOptions, MarkdownPlugin, Parser,
 };
 use nsh_core::prelude::*;
 
-/// Snapshot reactive inputs before starting any plugin work. Plain documents
-/// publish synchronously so they are available during the initial render.
 pub(super) fn prepare_document(
     props: MarkdownProps,
     source: SharedString,
@@ -34,6 +35,11 @@ pub(super) fn prepare_document(
         publish(PreparedMarkdown::from(raw), None);
         return;
     }
+    let palette = if languages.0.is_empty() {
+        SyntaxPalette::default()
+    } else {
+        SyntaxPalette::ambient()
+    };
 
     spawn(async move {
         let display = match display {
@@ -43,11 +49,13 @@ pub(super) fn prepare_document(
         match apply_markdown_plugins(
             source,
             !streaming,
+            CallFrame::Posted,
             display.into(),
             &raw,
             plugins,
             inline,
             languages,
+            palette,
             |modified| parser.markdown(modified),
         )
         .await
@@ -94,7 +102,7 @@ impl MarkdownPlugin for ExplicitLinksOnly {
     }
 }
 
-fn document_parser(
+pub(super) fn document_parser(
     streaming: bool,
     autolink: Option<MarkdownAutolink>,
     display: MarkdownDisplay,

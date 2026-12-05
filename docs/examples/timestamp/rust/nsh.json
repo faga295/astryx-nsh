@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Timestamp",
+  "id": "dev.astryx.nsh.timestamp",
+  "rust": "../../settings",
+  "root": "TimestampExample"
+}

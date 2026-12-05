@@ -18,7 +18,7 @@ fn content_nodes_render_primitives_and_preserve_rich_children_when_scrolling_cha
     let mut app = start(
         r#"
 import {mount, signal, View, Text as NativeText} from 'nsh';
-import {Button, EmptyState, List, ListItem, Stack, StackItem, Text, Markdown} from 'astryx-nsh';
+import {Button, EmptyState, List, ListItem, Stack, StackItem, Text, Markdown} from 'astryx-nsh/native';
 mount(()=>{
   const scroll=signal(false), clicks=signal(0);
   function Stateful(){
@@ -67,7 +67,7 @@ fn chat_and_markdown_renderers_accept_plain_text_results() -> Result<(), String>
     let mut app = start(
         r#"
 import {mount, View} from 'nsh';
-import {ChatToolCalls, Markdown} from 'astryx-nsh';
+import {ChatToolCalls, Markdown} from 'astryx-nsh/native';
 mount(()=>View({children:[
   ChatToolCalls({calls:[{name:'String renderer call',resultDetail:'Fallback detail'}],renderStats:()=> 'Renderer stats string',renderResultDetail:()=> 'Renderer detail string'}),
   Markdown({children:'```\nsource\n```',components:{code:()=> 'Renderer code string'}}),
@@ -87,7 +87,7 @@ fn mixed_renderer_results_keep_order_live_props_state_and_cleanup() -> Result<()
     let mut app = start(
         r#"
 import {mount, signal, cleanup, View, Text} from 'nsh';
-import {Button, ChatToolCalls, Markdown} from 'astryx-nsh';
+import {Button, ChatToolCalls, Markdown} from 'astryx-nsh/native';
 mount(()=>{
   const updated=signal(false), visible=signal(true), made=signal(0), disposed=signal(0);
   const stats=item=>{

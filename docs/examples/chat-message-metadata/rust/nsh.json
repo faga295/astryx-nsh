@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ChatMessageMetadata",
+  "id": "dev.astryx.nsh.chat-message-metadata",
+  "rust": "../../settings",
+  "root": "ChatMessageMetadataExample"
+}

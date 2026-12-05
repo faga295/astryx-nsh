@@ -19,7 +19,7 @@ fn keyboard_navigation_skips_disabled_rows_and_preserves_typeahead_and_reopening
     let mut app = start(
         r#"
 import {mount, View, Text, signal} from 'nsh';
-import {DropdownMenu} from 'astryx-nsh';
+import {DropdownMenu} from 'astryx-nsh/native';
 mount(()=>{
   const chosen=signal('none'), actions=signal(0), opened=signal(false), requests=signal(0), cancelled=signal(0), pointer=signal(false), removed=signal(false), reordered=signal(false), reorderedPick=signal('none');
   const choose=name=>{chosen.set(name);actions.set(actions()+1);};
@@ -123,7 +123,7 @@ fn forced_presentations_override_idiom_and_regions_stay_outside_menu_scroll() ->
         format!(
             r#"
 import {{mount, View, Text, signal}} from 'nsh';
-import {{DropdownMenu, Button}} from 'astryx-nsh';
+import {{DropdownMenu, Button}} from 'astryx-nsh/native';
 mount(()=>{{
   const header=signal(0), footer=signal(0), item=signal(0);
   return View({{style:{{padding:40}},children:[DropdownMenu({{
@@ -198,7 +198,7 @@ fn submenu_flyout_and_drill_in_preserve_keyboard_return_and_hover_delay() -> Res
         format!(
             r#"
 import {{mount, View, Text, signal}} from 'nsh';
-import {{Button, DropdownMenu, DropdownMenuItem, DropdownMenuSubMenu}} from 'astryx-nsh';
+import {{Button, DropdownMenu, DropdownMenuItem, DropdownMenuSubMenu}} from 'astryx-nsh/native';
 mount(()=>{{
   const selected=signal(false), header=signal(0);
   return View({{children:[

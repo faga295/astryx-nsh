@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Divider",
+  "id": "dev.astryx.nsh.divider",
+  "rust": "../../settings",
+  "root": "DividerExample"
+}

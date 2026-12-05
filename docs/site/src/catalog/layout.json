@@ -1,0 +1,16 @@
+{
+  "id": "Layout",
+  "slug": "layout/",
+  "rustExample": "examples/layout/rust/example.rs",
+  "tsxExample": "examples/layout/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Arrange persistent header, footer and side panels around content. Choose auto height for an embedded layout.",
+      "keyboard": "Tab follows the header, start panel, content, end panel and footer in order."
+    },
+    "zh": {
+      "description": "在内容周围放置页头、页脚和侧栏。嵌入其他内容时可选择自动高度。",
+      "keyboard": "Tab 依次经过页头、起始侧栏、正文、末尾侧栏和页脚。"
+    }
+  }
+}

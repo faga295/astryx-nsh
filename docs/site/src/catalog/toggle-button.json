@@ -1,0 +1,16 @@
+{
+  "id": "ToggleButton",
+  "slug": "toggle-button/",
+  "rustExample": "examples/toggle-button/rust/example.rs",
+  "tsxExample": "examples/toggle-button/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Control the pressed state of an action such as bold formatting. Supply pressedChangeAction for an optimistic asynchronous change.",
+      "keyboard": "Use Space or Enter to request a change. The button announces its pressed state."
+    },
+    "zh": {
+      "description": "用受控按下状态表示加粗等操作。需要异步更新时可以传入 pressedChangeAction，等待期间先显示请求的状态。",
+      "keyboard": "用空格或回车请求切换状态，读屏会播报按钮是否已按下。"
+    }
+  }
+}

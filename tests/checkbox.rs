@@ -330,7 +330,7 @@ fn declarations_and_value_codec_preserve_upstream_contract() {
 fn semantic_label_icons_render_svg_without_replacing_custom_nodes() -> Result<(), String> {
     let source = r#"
 import {mount, signal, Text, View} from 'nsh';
-import {Button, CheckboxInput} from 'astryx-nsh';
+import {Button, CheckboxInput} from 'astryx-nsh/native';
 mount(() => {
   const icon = signal('search'), count = signal(0);
   const custom = Text({get children() { return `Custom icon:${count()}`; }});

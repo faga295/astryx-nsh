@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Badge",
+  "id": "dev.astryx.nsh.badge",
+  "rust": "../../settings",
+  "root": "BadgeExample"
+}

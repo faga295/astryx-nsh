@@ -70,7 +70,7 @@ fn rust_keyboard_roles_disabled_focus_and_cancelled_navigation() -> Result<(), S
 fn script_props_routing_names_and_loading() -> Result<(), String> {
     let source = r#"
 import {mount, signal, Text, View} from 'nsh';
-import {Icon, IconButton, Spinner, Link, LinkProvider} from 'astryx-nsh';
+import {Icon, IconButton, Spinner, Link, LinkProvider} from 'astryx-nsh/native';
 mount(() => {
   const n = signal(0);
   const route = {pathname: '/messages', state: {filter: 'unread'}};

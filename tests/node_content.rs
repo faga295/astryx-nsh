@@ -79,7 +79,7 @@ fn nested_jsx_retains_state_events_and_data_identity_and_disposes_replacements()
     let mut app = start(
         r#"
 import {mount, signal, cleanup, View, Text} from 'nsh';
-import {Button} from 'astryx-nsh';
+import {Button} from 'astryx-nsh/native';
 import {ContentProbe} from 'node-content-test';
 mount(() => {
   const version = signal(0), second = signal(false), visible = signal(true);
@@ -140,7 +140,7 @@ fn markdown_changes_render_functions_with_the_same_payload_without_remounting_st
     let mut app = start(
         r#"
 import {mount, signal, cleanup, View, Text} from 'nsh';
-import {Button, Markdown} from 'astryx-nsh';
+import {Button, Markdown} from 'astryx-nsh/native';
 mount(() => {
   const second = signal(false), refresh = signal(0);
   const a = signal(0), b = signal(0), disposed = signal(0);
@@ -177,7 +177,7 @@ fn chat_calls_keep_nested_content_and_distinguish_null_missing_and_cyclic_data()
     let mut app = start(
         r#"
 import {mount, signal, View, Text} from 'nsh';
-import {Button, ChatToolCalls} from 'astryx-nsh';
+import {Button, ChatToolCalls} from 'astryx-nsh/native';
 mount(() => {
   const clicked = signal(0);
   const data = {fn: () => 42}; data.self = data;

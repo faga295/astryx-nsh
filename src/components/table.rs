@@ -1,0 +1,846 @@
+mod binding;
+#[cfg(target_vendor = "apple")]
+mod collation;
+mod columns;
+mod column_settings;
+mod column_settings_state;
+pub(crate) use column_settings_state::ColumnSettingsActions;
+pub(crate) use column_settings::{ColumnSettingsTransform, ColumnSettingsTarget};
+mod context;
+use context::appearance;
+pub use context::*;
+mod context_actions;
+pub(crate) use context::host as context_host;
+mod widths;
+pub use widths::*;
+mod data;
+mod detail;
+pub use detail::*;
+mod infinite;
+pub use infinite::TableInfiniteScrollPlugin;
+mod grouped;
+pub use grouped::*;
+mod pager;
+pub use pager::*;
+mod pagination;
+pub use pagination::paginate_data;
+mod plugin_columns;
+pub use plugin_columns::{TableColumnTransformPlugin, TablePluginColumns};
+mod resize;
+pub use resize::{TableColumnResizePlugin, TableColumnWidths, UseTableColumnResizeConfig};
+mod row_index;
+pub use row_index::*;
+mod search_filters;
+mod row_status;
+pub use row_status::*;
+mod selection;
+pub use selection::*;
+mod sortable;
+pub use sortable::*;
+mod sticky;
+pub use sticky::*;
+mod tree;
+pub use tree::*;
+mod virtualization;
+use super::field::local;
+use crate::{NodeContent, theme};
+pub use data::*;
+use nsh_core::prelude::*;
+pub use virtualization::*;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, PropEnum)]
+pub enum TableDensity {
+    Compact,
+    #[default]
+    Balanced,
+    Spacious,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, PropEnum)]
+pub enum TableDividers {
+    #[default]
+    Rows,
+    Columns,
+    Grid,
+    None,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, PropEnum)]
+pub enum TableVerticalAlign {
+    #[default]
+    Middle,
+    Top,
+    Bottom,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, PropEnum)]
+pub enum TableTextOverflow {
+    #[default]
+    Wrap,
+    Truncate,
+}
+
+// Rust callers supply typed columns. The JS entry keeps the original array and
+// column objects so custom plugins receive the same values the caller passed.
+macro_rules! table_props {
+    ($($(#[$attr:meta])* $field:ident: $kind:ident$(<$value:ty>)?,)*) => {
+        #[derive(Clone, Debug, PartialEq, Props)]
+        pub struct TableProps {
+            pub columns: Prop<Option<Vec<TableColumn>>>,
+            $($(#[$attr])* pub $field: Prop<$kind$(<$value>)?>,)*
+        }
+
+        #[derive(Clone, Debug, PartialEq, Props)]
+        pub(crate) struct HostTableProps {
+            columns: Prop<Option<TablePluginColumns>>,
+            $($(#[$attr])* $field: Prop<$kind$(<$value>)?>,)*
+        }
+
+        impl From<TableProps> for HostTableProps {
+            fn from(props: TableProps) -> Self {
+                Self {
+                    columns: Prop::bind(move || props.columns.get().map(Into::into)),
+                    $($field: props.$field,)*
+                }
+            }
+        }
+    };
+}
+table_props! {
+    children: Option<NodeContent>,
+    data: Option<Vec<TableRecord>>,
+    id_key: Option<TableIdKey>,
+    /// Opt into row or column virtualization, or supply one capability per axis.
+    virtualization: Option<TableVirtualizationCapability>,
+    plugins: Option<TablePlugins>,
+    /// Logical index of the first row. Supplying it disables row windowing.
+    /// The pinned Native Shell cannot expose this offset to assistive technologies.
+    row_index_start: Option<u32>,
+    /// Logical total row count. Supplying it disables row windowing.
+    /// The pinned Native Shell exposes only the mounted rows to assistive technologies.
+    row_count: Option<i32>,
+    empty_state: Option<NodeContent>,
+    #[prop(default)]
+    density: TableDensity,
+    #[prop(default)]
+    dividers: TableDividers,
+    #[prop(default)]
+    is_striped: bool,
+    #[prop(default)]
+    has_hover: bool,
+    #[prop(default)]
+    vertical_align: TableVerticalAlign,
+    text_overflow: Option<TableTextOverflow>,
+    label: Option<SharedString>,
+}
+
+pub(crate) mod host {
+    use super::*;
+
+    pub(crate) struct Table;
+    impl Component for Table {
+        type Props = HostTableProps;
+        type Event = NoEvent;
+        const DOC: &'static str = <super::Table as Component>::DOC;
+
+        fn view(props: Self::Props, cx: Scope<NoEvent>) -> impl IntoElement {
+            table_view(props, cx)
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Appearance {
+    density: Prop<TableDensity>,
+    dividers: Prop<TableDividers>,
+    vertical: Prop<TableVerticalAlign>,
+    hover: Prop<bool>,
+    overflow: Prop<Option<TableTextOverflow>>,
+}
+impl Appearance {
+    fn cell_inset(self) -> f32 {
+        match self.density.get() {
+            TableDensity::Compact => 8.,
+            TableDensity::Balanced => 12.,
+            TableDensity::Spacious => 16.,
+        }
+    }
+
+    fn height(self) -> Points {
+        px(match self.density.get() {
+            TableDensity::Compact => 32.,
+            TableDensity::Balanced => 44.,
+            TableDensity::Spacious => 56.,
+        })
+    }
+}
+fn row(style: Appearance) -> nsh_core::element::View {
+    view()
+        .role(AccessibilityRole::Row)
+        .flex_row()
+        .min_w(px(0.))
+        .min_h(move || style.height())
+        .border_color(theme::border)
+        .style_when(
+            move || {
+                matches!(
+                    style.dividers.get(),
+                    TableDividers::Rows | TableDividers::Grid
+                )
+            },
+            |s| s.border_b_1(),
+        )
+        .hover(move |s| {
+            s.bg(move || {
+                if style.hover.get() {
+                    theme::neutral()
+                } else {
+                    AdaptiveColor::TRANSPARENT
+                }
+            })
+        })
+}
+fn cell(
+    style: Appearance,
+    heading: bool,
+    width: Option<TableColumnWidth>,
+    align: TableColumnAlign,
+) -> nsh_core::element::View {
+    let body = view()
+        .role(if heading {
+            AccessibilityRole::ColumnHeader
+        } else {
+            AccessibilityRole::Cell
+        })
+        .px(move || px(style.cell_inset()))
+        .py(move || px(style.cell_inset() - 4.))
+        .style_when(
+            move || {
+                matches!(
+                    style.dividers.get(),
+                    TableDividers::Columns | TableDividers::Grid
+                )
+            },
+            |s| s.border_r_1().border_color(theme::border),
+        )
+        .style_with(move |s| match style.vertical.get() {
+            TableVerticalAlign::Middle => s.justify_center(),
+            TableVerticalAlign::Top => s.justify_start(),
+            TableVerticalAlign::Bottom => s.justify_end(),
+        });
+    let body = match align {
+        TableColumnAlign::Start => body.items_start(),
+        TableColumnAlign::Center => body.items_center(),
+        TableColumnAlign::End => body.items_end(),
+    };
+    match width {
+        Some(w) if w.r#type == TableWidthType::Pixel => body.w(px(w.value.max(0.))).flex_shrink_0(),
+        Some(w) => body
+            .flex_1()
+            .flex_grow(w.value.max(0.))
+            .min_w(px(w.min_width.unwrap_or(DEFAULT_MIN_COLUMN_WIDTH).max(0.))),
+        None => body.flex_1().min_w(px(DEFAULT_FLEXIBLE_COLUMN_MIN_WIDTH)),
+    }
+}
+/// A semantic table rendered from explicit sections or records and column definitions.
+#[component]
+pub fn Table(props: TableProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    table_view(props.into(), cx)
+}
+
+fn table_view(props: HostTableProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let named_plugins = props.plugins;
+    let ordered = computed(move || named_plugins.get().map(TablePlugins::ordered));
+    let props = HostTableProps {
+        plugins: Prop::bind(move || ordered.get()),
+        ..props
+    };
+    let row_windowed = signal(false);
+    context::install(&props, row_windowed);
+    let style = Appearance {
+        density: props.density,
+        dividers: props.dividers,
+        vertical: props.vertical_align,
+        hover: props.has_hover,
+        overflow: props.text_overflow,
+    };
+    let pagination = computed(move || {
+        props
+            .plugins
+            .with(|plugins| plugins.as_ref().and_then(TablePlugins::pagination))
+    });
+    // Scope construction reads to the active branch. Appending or grouping rows
+    // must not recreate the scroll region that owns keyboard focus.
+    let virtualization = props.virtualization;
+    let body = move || table_content(props.clone(), cx, style, row_windowed);
+    let paged_body = body.clone();
+    when(
+        move || pagination.with(Option::is_some),
+        move || {
+            view()
+                .min_w(px(0.))
+                .style_when(
+                    move || virtualization.get().is_some(),
+                    |s| s.flex_1().min_h(px(0.)),
+                )
+                .child(pager::controls(pagination, TablePaginationPosition::Above))
+                .child(paged_body())
+                .child(pager::controls(pagination, TablePaginationPosition::Below))
+        },
+    )
+    .otherwise(body)
+}
+
+fn table_content(
+    props: HostTableProps,
+    cx: Scope<NoEvent>,
+    style: Appearance,
+    row_windowed: Signal<bool>,
+) -> impl IntoElement {
+    let (plugins, plugin_observers) = binding::install(props.plugins, cx.__host());
+    let props = HostTableProps { plugins, ..props };
+    let viewport = columns::InlineViewport::new();
+    let tree = tree::Tree::new(props.plugins);
+    let records = data::keyed_rows(props.data, props.id_key);
+    let has_data = computed(move || records.with(Option::is_some));
+    let loading = infinite::Loading::new(
+        props.plugins,
+        computed(move || props.data.with(Option::is_some)),
+    );
+    let records = computed(move || {
+        let rows = records.get().unwrap_or_default();
+        data::window_keys(rows, props.virtualization.with(Option::is_some))
+    });
+    let valid_ids = computed(move || records.with(|(_, valid)| *valid));
+    let row_count = computed(move || records.with(|(rows, _)| rows.len()));
+    let empty = computed(move || row_count.get() == 0);
+    let sort = computed(move || {
+        props
+            .plugins
+            .with(|plugins| plugins.as_ref().and_then(TablePlugins::sort))
+    });
+    let has_sort = computed(move || sort.with(Option::is_some));
+    let grouped = computed(move || {
+        props.plugins.with(|plugins| {
+            plugins
+                .as_ref()?
+                .0
+                .iter()
+                .rev()
+                .find_map(|(_, plugin)| match plugin {
+                    TablePlugin::Grouped(group) => Some(group.clone()),
+                    _ => None,
+                })
+        })
+    });
+    let has_groups = computed(move || grouped.with(Option::is_some));
+    let resize_config = computed(move || {
+        props.plugins.with(|all| {
+            all.as_ref()?.0.iter().rev().find_map(|(_, p)| match p {
+                TablePlugin::Resize(p) => Some(p.column_resize.clone()),
+                _ => None,
+            })
+        })
+    });
+    let has_resize = computed(move || resize_config.with(Option::is_some));
+    let layout_plugins = computed(move || {
+        let mut plugins = props.plugins.get().unwrap_or_default();
+        plugins.0.retain(|(_, plugin)| {
+            !matches!(
+                plugin,
+                TablePlugin::Sortable(_)
+                    | TablePlugin::Resize(_)
+                    | TablePlugin::Pagination(_)
+                    | TablePlugin::Tree(_)
+                    | TablePlugin::Grouped(_)
+                    | TablePlugin::Infinite(_)
+            )
+        });
+        plugins
+    });
+    let cols = computed(move || {
+        props.columns.get().unwrap_or_else(|| {
+            props
+                .data
+                .with(|d| data::generate_columns(d.as_deref().unwrap_or_default()).into())
+        })
+    });
+    let installed = plugin_columns::resolve(cols, layout_plugins, has_data);
+    let loading_width = signal(px(0.));
+    let rows_view = move || {
+        if !has_data.get() {
+            row_windowed.set(false);
+            return props
+                .children
+                .get()
+                .unwrap_or_default()
+                .render(cx.__host(), "children");
+        };
+        let loading_marker = loading.marker.get();
+        let (mut columns, plugins) = installed.get();
+        let (numbering, script_numbers) = plugins.row_index()
+            .filter(|_| columns.iter().any(|c| c.key.as_ref() == row_index::KEY && c.render_cell.is_none()))
+            .map_or((None, None), |(config, render)| (Some(config), render));
+        let selection = plugins.0.iter().rev().find_map(|(_, p)| match p {
+            TablePlugin::Selection(plugin) => Some(plugin.clone()),
+            _ => None,
+        });
+        let detail_plugin = plugins.0.iter().rev().find_map(|(_, p)| match p {
+            TablePlugin::Detail(plugin) => Some(plugin.clone()),
+            _ => None,
+        });
+        let tree_key = tree.key(&columns);
+        let capability = props.virtualization.get();
+        let admitted = detail_plugin.is_none()
+            && !has_groups.get()
+            && tree_key.is_none()
+            && style.overflow.get() != Some(TableTextOverflow::Wrap)
+            && columns.iter().all(|c| c.render_cell.is_none())
+            && valid_ids.get()
+            && numbering
+                .as_ref()
+                .is_none_or(|c| c.start_from.unwrap_or(1.) == 1.);
+        let pitch = capability
+            .and_then(|cap| cap.rows)
+            .filter(|c| {
+                !empty.get()
+                    && c.row_height.is_finite()
+                    && c.row_height > 0.
+                    && c.initial_viewport_height.is_finite()
+                    && c.initial_viewport_height > 0.
+                    && admitted
+                    && props.row_count.get().is_none()
+                    && props.row_index_start.get().is_none()
+            })
+            .map(|c| px(c.row_height));
+        if pitch.is_some()
+            && numbering.is_some()
+            && let Some(index_column) = columns
+                .iter_mut()
+                .find(|c| c.key.as_ref() == row_index::KEY)
+        {
+            let has_border = matches!(
+                style.dividers.get(),
+                TableDividers::Columns | TableDividers::Grid
+            );
+            index_column.width = Some(pixel(row_index::windowed_width(
+                row_count.get(),
+                style.cell_inset(),
+                has_border,
+            )));
+        }
+        let column_axis = capability.and_then(|cap| cap.columns);
+        let truncates = pitch.is_some() || column_axis.is_some();
+        row_windowed.set(pitch.is_some());
+        let has_row_status = plugins
+            .0
+            .iter()
+            .any(|(_, p)| matches!(p, TablePlugin::RowStatus(_)));
+        let pinned = sticky::Pinned::resolve(&columns, plugins);
+        let columns = columns::Columns::new(
+            columns,
+            viewport,
+            column_axis.map(|c| c.initial_viewport_width),
+            admitted,
+            pinned,
+            has_resize.get().then_some(resize_config),
+        );
+        let table_width = columns.width();
+        if loading_marker.is_some() {
+            let width = columns.width();
+            effect(move || loading_width.set(width()));
+        }
+        let sortable = has_sort.get();
+        let header = selection.clone();
+        let header_key = tree_key.clone();
+        let has_detail = detail_plugin.is_some();
+        let resize_surface = columns.resize_surface();
+        let mut head = row(style);
+        if let Some((_, hover)) = resize_surface {
+            head = head
+                .on_mouse_enter(move |_: &MouseEvent| hover.set(true))
+                .on_mouse_leave(move |_: &MouseEvent| hover.set(false));
+        }
+        let head = head.children(columns.cells(true, None, move |col| {
+            let align = col.align.unwrap_or_default();
+            let mut header_cell = cell(style, true, col.width.clone(), align);
+            let content = if has_detail && col.key.as_ref() == detail::KEY {
+                header_cell = header_cell
+                    .px(px(0.))
+                    .label(move || local("Row expansion", "行展开"));
+                view().into_element()
+            } else if has_row_status && col.key.as_ref() == row_status::KEY {
+                header_cell = header_cell.label(move || local("Row status", "行状态"));
+                view().into_element()
+            } else if col.key.as_ref() == selection::KEY
+                && let Some(plugin) = &header
+            {
+                header_cell = header_cell.px(px(0.));
+                plugin.selection_header.render_value(
+                    cx.__host(),
+                    "selection:header".into(),
+                    local("Select all rows", "选择所有行").into(),
+                )
+            } else {
+                let label = col.header.clone().unwrap_or_else(|| col.key.clone().into());
+                if sortable && let Some(key) = col.sortable.as_ref().and_then(|s| s.key(&col.key)) {
+                    sortable::header(sort, key, label, col.key.clone(), align, cx.__host())
+                } else {
+                    label.render(cx.__host(), format!("header:{}", col.key))
+                }
+            };
+            let content = if header_key.as_ref() == Some(&col.key) {
+                tree.header(style, content)
+            } else {
+                content
+            };
+            let host = cx.__host();
+            let line = match &col.render_header_after {
+                Some(after) => view()
+                    .flex_row()
+                    .items_center()
+                    .child(content)
+                    .child(after.render_value(
+                        host,
+                        format!("header-after:{}", col.key),
+                        col.key.clone(),
+                    ))
+                    .into_element(),
+                None => content,
+            };
+            let header_cell = header_cell.child(line);
+            match &col.render_header_below {
+                Some(below) => header_cell.child(view().w_full().child(below.render_value(
+                    host,
+                    format!("header-below:{}", col.key),
+                    col.key.clone(),
+                ))),
+                None => header_cell,
+            }
+        }));
+        let windowed = pitch.is_some() || columns.can_window();
+        let script_numbers = script_numbers.filter(|_| !windowed).map(signal);
+        let numbering = numbering.filter(|_| script_numbers.is_none());
+        let striped = props.is_striped;
+        let host = cx.__host();
+        let render = move |index: usize,
+                           row_data: &DataRow,
+                           numbers: Option<row_index::RowNumbers>,
+                           branch: Option<tree::TreeRow>,
+                           detail: Option<detail::DetailRow>| {
+            let id = row_data.id.clone();
+            if let (Some(plugin), Some(header)) = (grouped.get(), &row_data.item.group_header) {
+                return plugin.row(header, &id, style, viewport, host);
+            }
+            let item = row_data.item.clone();
+            let body = row(style).key(id.clone());
+            let body = if let Some(branch) = &branch {
+                branch.attach(body, tree, item.clone(), host)
+            } else {
+                body
+            };
+            let body = if let Some(detail) = detail {
+                detail.attach(body)
+            } else {
+                body
+            };
+            let tree_key = tree_key.clone();
+            let (body, selected) = if let Some(plugin) = &selection {
+                let (selected, observer) =
+                    selection::RowSelection::bind(plugin, item.clone(), host, &id);
+                (body.child(observer), Some(selected))
+            } else {
+                (body, None)
+            };
+            let highlight = selected.map(|s| s.highlighted);
+            let on_select = selection.as_ref().map(|p| p.on_select_item.clone());
+            body.style_when(
+                move || striped.get() && index % 2 == 1,
+                |s| s.bg(theme::neutral),
+            )
+            .accessibility_state(move || nsh_core::AccessibilityState {
+                selected: selected.is_some_and(|s| s.state.with(|v| v.selected)),
+                ..Default::default()
+            })
+            .style_when(
+                move || highlight.is_some_and(|s| s.get()),
+                |s| s.bg(selection::highlight_color),
+            )
+            .children(columns.cells(false, highlight, move |col| {
+                let mut body_cell = cell(
+                    style,
+                    false,
+                    col.width.clone(),
+                    col.align.unwrap_or_default(),
+                );
+                let value = if col.key.as_ref() == detail::KEY
+                    && let Some(detail) = detail
+                {
+                    return body_cell.px(px(0.)).child(detail.control(style, host, &id));
+                } else if col.key.as_ref() == selection::KEY
+                    && let (Some(selected), Some(handler)) = (selected, &on_select)
+                {
+                    body_cell = body_cell.px(px(0.));
+                    selected.checkbox(handler.clone(), item.clone())
+                } else if col.key.as_ref() == row_index::KEY
+                    && col.render_cell.is_none()
+                    && let Some(script) = script_numbers
+                {
+                    script.with(|renderer| renderer.render_snapshot(host, format!("row-index:{id}"), RowIndexCell {
+                        item: item.clone(), logical_index: index,
+                    }))
+                } else if col.key.as_ref() == row_index::KEY
+                    && col.render_cell.is_none()
+                    && let Some(numbers) = numbers
+                {
+                    text(move || numbers.label(index))
+                        .font_family("monospace")
+                        .text_size(px(12.))
+                        .text_color(theme::secondary_foreground)
+                        .into_element()
+                } else if let Some(render) = &col.render_cell {
+                    render.render_value(host, format!("row:{id}:col:{}", col.key), item.clone())
+                } else {
+                    text(item.display(&col.key))
+                        .style_when(
+                            move || {
+                                style
+                                    .overflow
+                                    .get()
+                                    .map_or(truncates, |mode| mode == TableTextOverflow::Truncate)
+                            },
+                            |s| s.truncate(),
+                        )
+                        .into_element()
+                };
+                let value = if let Some(branch) = &branch {
+                    let value = branch.selectable_content(value);
+                    if tree_key.as_ref() == Some(&col.key) {
+                        branch.cell(style, tree, item.clone(), value)
+                    } else {
+                        value
+                    }
+                } else {
+                    value
+                };
+                let value = if let Some(detail) = detail {
+                    detail.selectable(value)
+                } else {
+                    value
+                };
+                body_cell.child(value)
+            }))
+        };
+        if let Some(pitch) = pitch {
+            let block = element_ref();
+            let numbers = numbering.map(|cfg| row_index::RowNumbers::new(cfg, &[], true));
+            let render = std::rc::Rc::new(render);
+            let list = nsh_core::element::virtual_list(
+                move || row_count.get(),
+                move |at| {
+                    let render = render.clone();
+                    dynamic(move || {
+                        let index = at.index();
+                        records.with(|(rows, _)| {
+                            rows.get(index)
+                                .map(|r| render(index, r, numbers, None, None).min_h(pitch))
+                        })
+                    })
+                },
+            )
+            .role(AccessibilityRole::RowGroup)
+            .keys(move || {
+                records.with(|(rows, _)| rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>())
+            })
+            .estimated_item_size(pitch)
+            .header(head);
+            if loading_marker.is_some() {
+                return view()
+                    .role(AccessibilityRole::Table)
+                    .optional_label(props.label)
+                    .child(list.viewport(ListViewport::Parent))
+                    .into_element();
+            }
+            let content = list.flex_1().min_h(px(0.)).element_ref(&block);
+            return viewport
+                .scroll(table_width, props.label, Some(block), content)
+                .into_element();
+        }
+        let body = view()
+            .role(AccessibilityRole::RowGroup)
+            .child(dynamic(move || {
+                records.with(|(rows, _)| {
+                    let numbers = numbering
+                        .clone()
+                        .map(|cfg| row_index::RowNumbers::new(cfg, rows, windowed));
+                    let branches = tree.rows(rows);
+                    let mut children = Vec::with_capacity(rows.len());
+                    for (i, row) in rows.iter().enumerate() {
+                        let branch = branches.get(i).cloned().flatten();
+                        if let Some(plugin) = &detail_plugin
+                            && row.item.group_header.is_none()
+                        {
+                            let (detail, observer) =
+                                detail::DetailRow::bind(plugin, &row.item, host, &row.id);
+                            let body =
+                                render(i, row, numbers, branch, Some(detail)).child(observer);
+                            children.push(detail.menu(body));
+                            children.push(detail.panel(
+                                plugin,
+                                style,
+                                host,
+                                &row.id,
+                                i + 1 == rows.len(),
+                            ));
+                        } else {
+                            children.push(render(i, row, numbers, branch, None).into_element());
+                        }
+                    }
+                    children
+                })
+            }));
+        let mut content = view();
+        if let Some((height, _)) = resize_surface {
+            content = content.on_layout(move |bounds: &nsh_core::geometry::Bounds<Points>| {
+                height.set(bounds.size.height.0)
+            });
+        }
+        let content = content
+            .when(loading_marker.is_some(), |v| {
+                v.role(AccessibilityRole::Table).optional_label(props.label)
+            })
+            .child(view().role(AccessibilityRole::RowGroup).child(head))
+            .child(body)
+            .child(when(
+                move || {
+                    empty.get() && (!loading.busy.get() || props.empty_state.with(Option::is_some))
+                },
+                move || {
+                    props
+                        .empty_state
+                        .get()
+                        .unwrap_or_else(|| local("No data", "暂无数据").into())
+                        .render(cx.__host(), "emptyState")
+                },
+            ));
+        if loading_marker.is_some() {
+            return content.into_element();
+        }
+        let block = capability.map(|_| element_ref());
+        let content = if let Some(block) = block {
+            scroll()
+                .element_ref(&block)
+                .flex_1()
+                .min_h(px(0.))
+                .child(content)
+                .into_element()
+        } else {
+            content.into_element()
+        };
+        viewport
+            .scroll(table_width, props.label, block, content)
+            .into_element()
+    };
+    view()
+        .role(move || {
+            if loading.marker.with(Option::is_some) {
+                AccessibilityRole::None
+            } else {
+                AccessibilityRole::Table
+            }
+        })
+        .child(plugin_observers)
+        .child(tree.observer(props.data, cx.__host()))
+        .optional_label(move || {
+            if loading.marker.with(Option::is_some) {
+                None
+            } else {
+                props.label.get()
+            }
+        })
+        .style_when(
+            move || props.virtualization.get().is_some(),
+            |s| s.flex_1().min_h(px(0.)),
+        )
+        .min_w(px(0.))
+        .child(dynamic(move || {
+            let Some(marker) = loading.marker.get() else {
+                return dynamic(rows_view).into_element();
+            };
+            // The load command and its focus live across changes in the row
+            // render plan, including the first batch entering a virtual window.
+            let block = props.virtualization.with(Option::is_some).then(element_ref);
+            let contents = view().child(dynamic(rows_view)).child(loading.surface(
+                cx.__host(),
+                viewport,
+                row_windowed,
+            ));
+            let contents = if let Some(block) = block {
+                scroll()
+                    .test_id(&format!("{marker}-viewport"))
+                    .element_ref(&block)
+                    .flex_1()
+                    .min_h(px(0.))
+                    .child(contents)
+                    .into_element()
+            } else {
+                contents.into_element()
+            };
+            viewport
+                .scroll(move || loading_width.get(), props.label, block, contents)
+                .into_element()
+        }))
+}
+
+macro_rules! section {
+    ($name:ident,$props:ident) => {
+        #[derive(Clone, Debug, PartialEq, Props)]
+        pub struct $props {
+            pub children: Prop<NodeContent>,
+        }
+        #[component]
+        pub fn $name(props: $props, cx: Scope<NoEvent>) -> impl IntoElement {
+            view()
+                .role(AccessibilityRole::RowGroup)
+                .child(dynamic(move || {
+                    props.children.get().render(cx.__host(), "children")
+                }))
+        }
+    };
+}
+section!(TableHeader, TableHeaderProps);
+section!(TableBody, TableBodyProps);
+section!(TableFooter, TableFooterProps);
+#[derive(Clone, Debug, PartialEq, Props)]
+pub struct TableRowProps {
+    pub children: Prop<NodeContent>,
+    #[prop(default)]
+    pub is_header_row: Prop<bool>,
+}
+#[component]
+pub fn TableRow(props: TableRowProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    row(appearance())
+        .style_when(props.is_header_row, |s| s.font_weight(FontWeight::SEMIBOLD))
+        .child(dynamic(move || {
+            props.children.get().render(cx.__host(), "children")
+        }))
+}
+#[derive(Clone, Debug, PartialEq, Props)]
+pub struct TableCellProps {
+    pub children: Prop<Option<NodeContent>>,
+    #[prop(default = 1u32)]
+    pub col_span: Prop<u32>,
+}
+#[component]
+pub fn TableCell(props: TableCellProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    cell(appearance(), false, None, TableColumnAlign::Start)
+        .flex_grow(move || props.col_span.get().max(1) as f32)
+        .child(super::chat::slot(props.children, cx.__host(), "children"))
+}
+#[derive(Clone, Debug, PartialEq, Props)]
+pub struct TableHeaderCellProps {
+    pub children: Prop<Option<NodeContent>>,
+}
+#[component]
+pub fn TableHeaderCell(props: TableHeaderCellProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    cell(appearance(), true, None, TableColumnAlign::Start)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(super::chat::slot(props.children, cx.__host(), "children"))
+}

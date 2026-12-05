@@ -129,5 +129,18 @@ See https://example.com/review for the review log.
         """() => [...document.querySelectorAll('#stage [role="region"]')]
             .some(viewport => viewport.scrollLeft > 0)"""
     )
+    source.fill("""
+import {mount, Text, View} from 'nsh';
+import {Markdown, parseOutlineFromMarkdown, useOutlineFromMarkdown} from 'astryx-nsh';
+const body = ['> # Start', '# Start', '## Start', '# !!!'].join('\\n\\n');
+const describe = items => items.map(i => i.id + '/' + i.level).join(', ');
+mount(() => <View><Text>{describe(parseOutlineFromMarkdown(body))}</Text>
+  <Text>{describe(useOutlineFromMarkdown('# The "Best" way'))}</Text>
+  <Markdown>{body}</Markdown></View>);
+""")
+    page.locator("#run").click()
+    expect(stage.get_by_text("start/1, start-1/2, section/1", exact=True)).to_be_visible()
+    expect(stage.get_by_text("the-best-way/1", exact=True)).to_be_visible()
+    expect(stage.get_by_role("heading", name="Start", exact=True)).to_have_count(3)
     print("Markdown keyboard, clipboard, streaming, bilingual routing, linked images, and GFM passed")
     browser.close()

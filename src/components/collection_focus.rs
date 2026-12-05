@@ -106,6 +106,10 @@ impl CollectionFocus {
                     .outline_color(crate::theme::focus)
             })
     }
+    pub fn tab_stop(&self) -> Memo<Option<ElementRef>> {
+        self.stop
+    }
+
     pub fn take(&self, node: ElementRef) {
         self.last.set(Some(node));
     }

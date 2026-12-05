@@ -1,5 +1,10 @@
 mod fade;
+mod outline;
 mod preparation;
+pub(super) use outline::assign_root_heading_ids;
+pub use outline::{
+    OutlineFunctions, OutlineItem, ParseOutlineFromMarkdownOptions, parse_outline_from_markdown,
+};
 mod streaming;
 
 use super::markdown_plugins::{
@@ -430,6 +435,9 @@ fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEven
                 .gap(px(8.))
                 .role(AccessibilityRole::Header)
                 .accessibility_level(level)
+                .when_some(node.attributes.get("id"), |heading, id| {
+                    super::outline::heading_target(heading, id.clone().into())
+                })
                 .label(node.text.clone())
                 .child(
                     render_inline_block(&node.content, props, cx).classes(TextViewClasses {

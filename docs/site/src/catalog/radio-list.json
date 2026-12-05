@@ -1,0 +1,16 @@
+{
+  "id": "RadioList",
+  "slug": "radio-list/",
+  "rustExample": "examples/radio-list/rust/example.rs",
+  "tsxExample": "examples/radio-list/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Choose one value from a named group. Supply value and update it in onChange. Items accept descriptions and leading or trailing content.",
+      "keyboard": "Tab enters at the checked radio. Arrow keys request the next enabled option. The native host skips disabled controls during Tab traversal."
+    },
+    "zh": {
+      "description": "在一组命名选项中选择一项。调用方提供 value 并在 onChange 中更新。每项可添加说明、前置或后置内容。",
+      "keyboard": "Tab 定位到已选项，方向键请求选择下一个可用项。原生宿主在 Tab 遍历中跳过禁用控件。"
+    }
+  }
+}

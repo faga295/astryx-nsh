@@ -1,0 +1,16 @@
+{
+  "id": "ChatMessageMetadata",
+  "slug": "chat-message-metadata/",
+  "rustExample": "examples/chat-message-metadata/rust/example.rs",
+  "tsxExample": "examples/chat-message-metadata/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show a timestamp, footer and delivery state next to a chat message. Each slot is optional.",
+      "keyboard": "Delivery status has a spoken name. Metadata adds no tab stop of its own."
+    },
+    "zh": {
+      "description": "在消息旁显示时间、附注和送达状态，各项都可以省略。",
+      "keyboard": "送达状态带有读屏名称。消息附注本身不增加焦点停靠点。"
+    }
+  }
+}

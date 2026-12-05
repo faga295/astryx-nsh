@@ -64,7 +64,7 @@ pub enum ResizeController {
 }
 
 impl ResizeController {
-    fn props(&self) -> &ResizableProps {
+    pub(super) fn props(&self) -> &ResizableProps {
         match self {
             Self::Props(props) => props,
             Self::Region(region) => &region.props,

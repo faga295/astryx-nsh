@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Kbd",
+  "id": "dev.astryx.nsh.kbd",
+  "rust": "../../settings",
+  "root": "KbdExample"
+}

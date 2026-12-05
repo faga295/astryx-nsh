@@ -1,0 +1,16 @@
+{
+  "id": "Citation",
+  "slug": "citation/",
+  "rustExample": "examples/citation/rust/example.rs",
+  "tsxExample": "examples/citation/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Reference a document by title or number. The label variant can include a source image or a custom icon.",
+      "keyboard": "A linked reference receives keyboard focus. Its accessible name includes both the number and the title."
+    },
+    "zh": {
+      "description": "用标题或序号引用文档。标签样式可加入来源图像或自定义图标。",
+      "keyboard": "带链接的引用可用键盘聚焦，读屏名称包含序号和标题。"
+    }
+  }
+}

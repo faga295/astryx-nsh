@@ -21,7 +21,10 @@ if [[ "$(uname -s)" == Darwin ]]; then
   export AR_wasm32_unknown_unknown="${AR_wasm32_unknown_unknown:-$llvm/bin/llvm-ar}"
 fi
 cargo build --locked --target wasm32-unknown-unknown --profile web -p astryx-playground
-cp target/wasm32-unknown-unknown/web/astryx_playground.wasm "$public/runtime/playground.wasm"
+wasm_out="${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/web/astryx_playground.wasm"
+[[ -f "$wasm_out" ]] || wasm_out="target/wasm32-unknown-unknown/web/astryx_playground.wasm"
+cp "$wasm_out" "$public/runtime/playground.wasm"
+bun docs/site/build-playground-package.mjs "$public/runtime"
 # Publish the runtime and grammar from the crates selected by Cargo.lock.
 cargo metadata --locked --format-version=1 |
   python3 -c 'import json, pathlib, shutil, sys
@@ -36,5 +39,5 @@ apache_license = (packages["two-face"] / "LICENSE-APACHE").read_bytes()
 (output / "LICENSE-APACHE").write_bytes(b"NSH: Copyright 2026 Longbridge <https://longbridge.com>\n\n" + apache_license)
 shutil.copyfile(packages["two-face"] / "generated/syntaxes-fancy-newlines.bin", output / "nsh-syntaxes.bin")' "$public/runtime"
 cp docs/assets/icon.svg "$public/"
-cargo run --quiet --locked --example declarations > "$public/samples/api.d.ts"
+bun docs/site/build-api-declarations.mjs "$public/samples/api.d.ts"
 (cd docs/site && bun run build)

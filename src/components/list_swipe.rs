@@ -185,7 +185,7 @@ impl JsValue for JsReference {
 
 // QuickJS props decode outside Callback::call's native-class call frame. The
 // browser has synchronous callbacks there, but does not implement host.invoke.
-fn static_builtin<'a>(
+pub(super) fn static_builtin<'a>(
     object: JsIn<'a>,
     name: &str,
     args: &[JsIn<'a>],

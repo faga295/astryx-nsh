@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Tooltip",
+  "id": "dev.astryx.nsh.tooltip",
+  "rust": "../../settings",
+  "root": "TooltipExample"
+}

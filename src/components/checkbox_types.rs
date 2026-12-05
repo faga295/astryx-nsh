@@ -1,21 +1,14 @@
-//! Values and callback bridges shared by Rust and TSX CheckboxInput callers.
-
-use super::callback::CallbackGuard;
+use super::{
+    action_lifecycle::Cancellation,
+    callback::{CallbackProp, SyncCallbackProp},
+};
 use nsh_core::{
     element::{
-        Arg, CallbackArgs, CallbackHandle, Class, Instance, JsHost, JsIn, JsOwned, JsValue,
-        PropError, Ret, Settles, TsTypes,
+        Arg, Class, Instance, JsHost, JsIn, JsOwned, JsValue, PropError, Ret, Settles, TsTypes,
     },
     prelude::*,
 };
-use std::{
-    cell::{Cell, RefCell},
-    collections::VecDeque,
-    fmt,
-    future::Future,
-    pin::Pin,
-    rc::Rc,
-};
+use std::{fmt, future::Future};
 
 /// The controlled value of a CheckboxInput.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -111,26 +104,8 @@ impl CheckboxEventTarget {
     }
 }
 
-// The wrapper types below keep one Instance for the entire dispatch. Both
-// handlers therefore receive the same JS event and the same target object.
 mod events {
     use super::*;
-
-    // Internal trampoline; never exposed to app code or referenced by its
-    // public declarations. JsHost::wrap builds its class on first use.
-    #[cfg(not(target_arch = "wasm32"))]
-    #[class(interface)]
-    pub struct CheckboxCallbackDispatch {
-        pub invoke: Box<dyn Fn()>,
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[class]
-    impl CheckboxCallbackDispatch {
-        pub fn run(&self) {
-            (self.invoke)();
-        }
-    }
 
     /// A snapshot of the input. Native Shell has no HTMLInputElement.
     #[class(interface)]
@@ -164,24 +139,22 @@ mod events {
 
     /// A cancellable checkbox change. preventDefault skips changeAction.
     // NSH materializes interface getters as immutable own-property snapshots.
-    // This is a class so defaultPrevented stays live after preventDefault().
     #[class]
     pub struct CheckboxChangeEvent {
         pub target: Instance<CheckboxEventTarget>,
-        pub prevented: Cell<bool>,
-        pub action_prevented: Cell<Option<bool>>,
+        pub cancellation: Cancellation,
     }
 
     #[class]
     impl CheckboxChangeEvent {
         /// Cancels the action following onChange, without undoing caller state.
         pub fn prevent_default(&self) {
-            self.prevented.set(true);
+            self.cancellation.prevent();
         }
         /// Whether preventDefault has been called, including after dispatch.
         #[getter]
         pub fn default_prevented(&self) -> bool {
-            self.prevented.get()
+            self.cancellation.is_prevented()
         }
         /// The input snapshot for this event.
         #[getter]
@@ -226,29 +199,25 @@ impl CheckboxChangeEvent {
             target: Instance::new(events::CheckboxEventTarget {
                 snapshot: CheckboxEventTarget::new(checked.into(), name),
             }),
-            prevented: Cell::new(false),
-            action_prevented: Cell::new(None),
+            cancellation: Cancellation::default(),
         }))
     }
     pub fn prevent_default(&self) {
-        self.0.with(|event| event.prevented.set(true));
+        self.0.with(|event| event.cancellation.prevent());
     }
     pub fn default_prevented(&self) -> bool {
-        self.0.with(|event| event.prevented.get())
+        self.0.with(|event| event.cancellation.is_prevented())
     }
-    // Seal while still inside the onChange JS turn. Looking at the live flag
-    // after await would let a Promise microtask cancel an already-decided action.
-    fn seal_action(&self) {
-        self.0
-            .with(|event| event.action_prevented.set(Some(event.prevented.get())));
+    pub(crate) fn seal_action(&self) {
+        self.0.with(|event| event.cancellation.seal());
+    }
+    pub(crate) fn seal_callback(&self) -> Box<dyn FnOnce()> {
+        let event = self.clone();
+        Box::new(move || event.seal_action())
     }
     pub(crate) fn action_prevented(&self) -> bool {
-        self.0.with(|event| {
-            event
-                .action_prevented
-                .get()
-                .unwrap_or_else(|| event.prevented.get())
-        })
+        self.0
+            .with(|event| event.cancellation.is_action_prevented())
     }
     pub fn target(&self) -> CheckboxEventTarget {
         self.0
@@ -297,128 +266,25 @@ macro_rules! event_value {
 event_value!(CheckboxChangeEvent);
 event_value!(CheckboxFocusEvent);
 
-/// Register the event interfaces used in CheckboxInput callback signatures.
 pub(crate) fn register_checkbox_types(registry: &mut Registry) {
     registry
         .class::<events::CheckboxChangeEvent>()
         .class::<events::CheckboxFocusEvent>();
 }
 
-type Completion = Rc<RefCell<Option<Result<(), String>>>>;
-type AfterCallback = Option<Box<dyn FnOnce()>>;
-type SyncQueue<A> = Rc<RefCell<VecDeque<(A, Completion, AfterCallback, Rc<Cell<bool>>)>>>;
-
-/// Dispatches a void callback in a JS turn, ignoring any returned Promise as
-/// React does for onChange/onFocus/onBlur. call_async on the original callback
-/// would incorrectly await that Promise before allowing changeAction to run.
-struct JsSync<A> {
-    dispatch: Callback<()>,
-    queue: SyncQueue<A>,
-    original: Rc<dyn CallbackHandle>,
-}
-
-impl<A: CallbackArgs + 'static> JsSync<A> {
-    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
-        let original = value
-            .host()
-            .callback(value.raw())
-            .ok_or_else(|| value.expected("a function"))?;
-        let callback = <Callback<A> as Arg>::from_js(value)?;
-        let queue: SyncQueue<A> = Rc::new(RefCell::new(VecDeque::new()));
-        let pending = queue.clone();
-        let invoke: Box<dyn Fn()> = Box::new(move || {
-            let item = pending.borrow_mut().pop_front();
-            if let Some((args, result, after, cancelled)) = item {
-                if cancelled.get() {
-                    return;
-                }
-                let called = callback.call(args);
-                if let Some(after) = after {
-                    after();
-                }
-                *result.borrow_mut() = Some(called);
-            }
-        });
-        // QuickJS requires the context of a class's synchronous call for
-        // Callback::call. Bind the native method to enter that context.
-        #[cfg(not(target_arch = "wasm32"))]
-        let bound = {
-            let trampoline =
-                Instance::new(events::CheckboxCallbackDispatch { invoke }).into_js(value.host())?;
-            trampoline
-                .get()
-                .field("run")?
-                .get()
-                .invoke("bind", &[trampoline.get()])?
-        };
-        // The browser host allows call_now from its function callbacks and
-        // does not implement JsHost::invoke (so Function.bind is unavailable).
-        #[cfg(target_arch = "wasm32")]
-        let bound = JsOwned::new(value.host(), value.host().new_function(invoke)?);
-        let dispatch = <Callback<()> as Arg>::from_js(bound.get())?;
-        Ok(Self {
-            dispatch,
-            queue,
-            original,
-        })
-    }
-    async fn call(&self, args: A) -> Result<(), String> {
-        self.call_with_after(args, None).await
-    }
-    async fn call_with_after(&self, args: A, after: AfterCallback) -> Result<(), String> {
-        let guard = CallbackGuard::new();
-        let result = Rc::new(RefCell::new(None));
-        self.queue
-            .borrow_mut()
-            .push_back((args, result.clone(), after, guard.cancelled()));
-        // NSH drains JS microtasks before delivering this completion to Rust
-        // (nsh-js/src/host.rs:986-1000, run_posted -> run_jobs). Cancellation is sealed
-        // above before that drain. The following changeAction still begins in
-        // a subsequent bridge turn, unlike React's same-stack invocation.
-        self.dispatch.call_async(()).await?;
-        result
-            .borrow_mut()
-            .take()
-            .unwrap_or_else(|| Err("Checkbox callback was not dispatched".into()))
-    }
-    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        self.original
-            .value(host)
-            .map(|raw| JsOwned::new(host, raw))
-            .ok_or_else(|| PropError("Checkbox callback's JS host has stopped".into()))
-    }
-}
-
-enum ChangeHandlerKind {
-    Rust(Box<dyn Fn(bool, CheckboxChangeEvent)>),
-    Js(JsSync<(bool, CheckboxChangeEvent)>),
-}
-
 /// The onChange callback, called before changeAction.
-#[derive(Clone)]
-pub struct CheckboxChangeHandler(Rc<ChangeHandlerKind>);
+#[derive(Clone, PartialEq)]
+pub struct CheckboxChangeHandler(SyncCallbackProp<(bool, CheckboxChangeEvent)>);
 
 impl CheckboxChangeHandler {
     pub fn new(handler: impl Fn(bool, CheckboxChangeEvent) + 'static) -> Self {
-        Self(Rc::new(ChangeHandlerKind::Rust(Box::new(handler))))
+        Self(SyncCallbackProp::new(move |(checked, event)| {
+            handler(checked, event)
+        }))
     }
     pub async fn call(&self, checked: bool, event: CheckboxChangeEvent) -> Result<(), String> {
-        match &*self.0 {
-            ChangeHandlerKind::Rust(handler) => {
-                handler(checked, event.clone());
-                event.seal_action();
-                Ok(())
-            }
-            ChangeHandlerKind::Js(handler) => {
-                let decision = event.clone();
-                handler
-                    .call_with_after(
-                        (checked, event),
-                        Some(Box::new(move || decision.seal_action())),
-                    )
-                    .await
-            }
-        }
+        let seal = event.seal_callback();
+        self.0.call_with_after((checked, event), Some(seal)).await
     }
 }
 
@@ -430,49 +296,29 @@ impl JsValue for CheckboxChangeHandler {
         )
     }
     fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
-        Ok(Self(Rc::new(ChangeHandlerKind::Js(JsSync::from_js(
-            value,
-        )?))))
+        <SyncCallbackProp<_, _> as JsValue>::from_js(value).map(Self)
     }
     fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        match &*self.0 {
-            ChangeHandlerKind::Js(handler) => handler.to_js(host),
-            _ => Err(PropError(
-                "Rust checkbox callbacks cannot be exported as JS functions".into(),
-            )),
-        }
+        self.0.to_js(host)
     }
-}
-
-type ActionFuture = Pin<Box<dyn Future<Output = Result<(), String>>>>;
-enum ChangeActionKind {
-    Rust(Box<dyn Fn(bool, CheckboxChangeEvent) -> ActionFuture>),
-    Js {
-        callback: Callback<(bool, CheckboxChangeEvent), Settles>,
-        original: Rc<dyn CallbackHandle>,
-    },
 }
 
 /// A change action whose completion restores controlled rendering, including
 /// when the action throws or its Promise rejects.
-#[derive(Clone)]
-pub struct CheckboxChangeAction(Rc<ChangeActionKind>);
+#[derive(Clone, PartialEq)]
+pub struct CheckboxChangeAction(CallbackProp<(bool, CheckboxChangeEvent), Settles>);
 
 impl CheckboxChangeAction {
     pub fn new<F: Future<Output = Result<(), String>> + 'static>(
         action: impl Fn(bool, CheckboxChangeEvent) -> F + 'static,
     ) -> Self {
-        Self(Rc::new(ChangeActionKind::Rust(Box::new(
-            move |checked, event| Box::pin(action(checked, event)),
-        ))))
+        Self(CallbackProp::new(move |(checked, event)| {
+            let fut = action(checked, event);
+            async move { fut.await.map(|()| Settles) }
+        }))
     }
     pub async fn call(&self, checked: bool, event: CheckboxChangeEvent) -> Result<(), String> {
-        match &*self.0 {
-            ChangeActionKind::Rust(action) => action(checked, event).await,
-            ChangeActionKind::Js { callback, .. } => {
-                callback.call_async((checked, event)).await.map(|_| ())
-            }
-        }
+        self.0.call((checked, event)).await.map(|_| ())
     }
 }
 
@@ -484,49 +330,23 @@ impl JsValue for CheckboxChangeAction {
         )
     }
     fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
-        let original = value
-            .host()
-            .callback(value.raw())
-            .ok_or_else(|| value.expected("a function"))?;
-        Ok(Self(Rc::new(ChangeActionKind::Js {
-            callback: <Callback<(bool, CheckboxChangeEvent), Settles> as Arg>::from_js(value)?,
-            original,
-        })))
+        <CallbackProp<_, _> as JsValue>::from_js(value).map(Self)
     }
     fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        match &*self.0 {
-            ChangeActionKind::Js { original, .. } => original
-                .value(host)
-                .map(|raw| JsOwned::new(host, raw))
-                .ok_or_else(|| PropError("Checkbox callback's JS host has stopped".into())),
-            _ => Err(PropError(
-                "Rust checkbox callbacks cannot be exported as JS functions".into(),
-            )),
-        }
+        self.0.to_js(host)
     }
-}
-
-enum FocusHandlerKind {
-    Rust(Box<dyn Fn(CheckboxFocusEvent)>),
-    Js(JsSync<CheckboxFocusEvent>),
 }
 
 /// Receives the focus and blur events delivered by the native platform.
-#[derive(Clone)]
-pub struct CheckboxFocusHandler(Rc<FocusHandlerKind>);
+#[derive(Clone, PartialEq)]
+pub struct CheckboxFocusHandler(SyncCallbackProp<CheckboxFocusEvent>);
 
 impl CheckboxFocusHandler {
     pub fn new(handler: impl Fn(CheckboxFocusEvent) + 'static) -> Self {
-        Self(Rc::new(FocusHandlerKind::Rust(Box::new(handler))))
+        Self(SyncCallbackProp::new(handler))
     }
     pub async fn call(&self, event: CheckboxFocusEvent) -> Result<(), String> {
-        match &*self.0 {
-            FocusHandlerKind::Rust(handler) => {
-                handler(event);
-                Ok(())
-            }
-            FocusHandlerKind::Js(handler) => handler.call(event).await,
-        }
+        self.0.call(event).await
     }
 }
 
@@ -538,25 +358,23 @@ impl JsValue for CheckboxFocusHandler {
         )
     }
     fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
-        Ok(Self(Rc::new(FocusHandlerKind::Js(JsSync::from_js(value)?))))
+        <SyncCallbackProp<_, _> as JsValue>::from_js(value).map(Self)
     }
     fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        match &*self.0 {
-            FocusHandlerKind::Js(handler) => handler.to_js(host),
-            _ => Err(PropError(
-                "Rust checkbox callbacks cannot be exported as JS functions".into(),
-            )),
-        }
+        self.0.to_js(host)
     }
 }
 
-macro_rules! callback_traits {
+macro_rules! callback_debug {
     ($($name:ident),*) => {$(
-        impl PartialEq for $name { fn eq(&self, other: &Self) -> bool { Rc::ptr_eq(&self.0, &other.0) } }
-        impl fmt::Debug for $name { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(stringify!($name)) } }
+        impl fmt::Debug for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(stringify!($name))
+            }
+        }
     )*};
 }
-callback_traits!(
+callback_debug!(
     CheckboxChangeHandler,
     CheckboxChangeAction,
     CheckboxFocusHandler

@@ -2,6 +2,7 @@
 //! Parsing stays native; JavaScript callbacks run between commits.
 use super::callback::CallbackProp;
 use super::code_block::tokenizer::{Grammar, sticky_regex, tokenize_line};
+use super::js_method::symbol_field;
 use super::markdown_renderers::MarkdownRenderer;
 use super::node_content::{RetainedJsValue, retain_js_value};
 use nsh_base::text_view::{CustomNode, Document};
@@ -118,34 +119,6 @@ fn invoke_static<'a>(
     result.to_js(host)
 }
 
-/// Read registered symbol data without assuming symbols are enumerable strings.
-pub(crate) fn symbol_field<'a>(
-    value: JsIn<'a>,
-    name: &str,
-) -> Result<Option<JsOwned<'a>>, PropError> {
-    let object = value.field("constructor")?;
-    let symbols = invoke_static(object.get(), "getOwnPropertySymbols", &[value])?;
-    for index in 0..symbols.get().array_len()?.unwrap_or(0) {
-        let symbol = symbols.get().index(index)?;
-        if symbol
-            .get()
-            .field("description")?
-            .get()
-            .as_string()
-            .as_deref()
-            == Some(name)
-        {
-            let descriptor = invoke_static(
-                object.get(),
-                "getOwnPropertyDescriptor",
-                &[value, symbol.get()],
-            )?;
-            return descriptor.get().field("value").map(Some);
-        }
-    }
-    Ok(None)
-}
-
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct MarkdownExtensionProps {
     pub node: JsonValue,
@@ -177,6 +150,9 @@ impl MarkdownPlugin {
             heading_links: None,
             origin: None,
         }
+    }
+    pub(crate) fn has_outline_effect(&self) -> bool {
+        !self.syntax.is_empty() || self.transform.is_some() || self.heading_links.is_some()
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -671,7 +647,8 @@ pub struct PreparedMarkdown {
     heading_links: BTreeMap<String, String>,
 }
 impl From<Document> for PreparedMarkdown {
-    fn from(document: Document) -> Self {
+    fn from(mut document: Document) -> Self {
+        super::markdown::assign_root_heading_ids(&mut document);
         Self {
             document,
             ..Self::default()
@@ -1044,25 +1021,85 @@ fn has_native_math(node: &JsonValue) -> bool {
     }
 }
 
-/// Apply extensions to the parsed document and collect their renderer metadata.
+#[derive(Clone, Default)]
+pub(crate) struct SyntaxPalette {
+    is_dark: bool,
+    tokens: Option<std::sync::Arc<nsh_core::element::Tokens>>,
+}
+
+impl SyntaxPalette {
+    pub(crate) fn ambient() -> Self {
+        Self {
+            is_dark: dark(),
+            tokens: Some(nsh_core::element::tokens()),
+        }
+    }
+
+    #[cfg(test)]
+    fn with_dark(is_dark: bool) -> Self {
+        Self {
+            is_dark,
+            tokens: None,
+        }
+    }
+
+    fn token_hex(&self, kind: &str) -> Option<String> {
+        let canonical = match kind {
+            "keyword" => "keyword",
+            "type" | "class" => "type",
+            "string" | "char" | "inserted" => "string",
+            "number" | "boolean" | "constant" => "number",
+            "function" | "method" => "function",
+            "property" => "property",
+            "tag" => "tag",
+            "attribute" => "attribute",
+            "comment" => "comment",
+            "operator" => "operator",
+            "punctuation" => "punctuation",
+            _ => return None,
+        };
+        let adaptive = self
+            .tokens
+            .as_ref()
+            .and_then(|tokens| tokens.color(&format!("astryx-syntax-{canonical}")))
+            .unwrap_or_else(|| super::code_block::palette::fallback_syntax_color(canonical));
+        let rgba = nsh_core::color::Rgba::from(if self.is_dark {
+            adaptive.dark
+        } else {
+            adaptive.light
+        });
+        let channel = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        Some(format!(
+            "#{:02x}{:02x}{:02x}",
+            channel(rgba.r),
+            channel(rgba.g),
+            channel(rgba.b)
+        ))
+    }
+}
+
 pub(super) async fn apply_markdown_plugins(
     source: SharedString,
     is_final: bool,
+    frame: super::callback::CallFrame,
     display: SharedString,
     document: &Document,
     plugins: MarkdownPlugins,
     inline_plugins: MarkdownInlinePlugins,
     code_languages: MarkdownCodeLanguages,
+    palette: SyntaxPalette,
     parse: impl Fn(&str) -> Document,
 ) -> Result<PreparedMarkdown, String> {
     let mut native = serde_json::to_value(document).map_err(|e| e.to_string())?;
     if let Some((modified, extensions)) =
-        tokenize_syntax(&source, is_final, &display, &plugins).await?
+        tokenize_syntax(&source, is_final, &display, &plugins, frame).await?
     {
         native = serde_json::to_value(parse(&modified)).map_err(|e| e.to_string())?;
         install_syntax(&mut native, &extensions);
     }
-    if !plugins.0.is_empty() {
+    let has_source_lines = plugins.0.iter().any(|plugin| plugin.source_lines);
+    let needs_ast = has_source_lines || plugins.0.iter().any(|plugin| plugin.transform.is_some());
+    if needs_ast {
         let mut ast = serde_json::json!({"type":"root","children":native["blocks"].as_array().into_iter().flatten().cloned().map(|node| native_to_ast(node, false)).collect::<Vec<_>>()});
         let mut position_options = markdown::ParseOptions::gfm();
         let math_enabled = has_native_math(&native);
@@ -1085,7 +1122,9 @@ pub(super) async fn apply_markdown_plugins(
                     source_unchanged: unchanged,
                     origin: plugin.origin.clone(),
                 };
-                let next = transform.call((ast.clone(), context)).await?;
+                let next = transform
+                    .call_in_frame(frame, (ast.clone(), context))
+                    .await?;
                 if next["type"] != "root" || !next["children"].is_array() {
                     return Err(format!(
                         "Markdown plugin {} did not return a root",
@@ -1101,12 +1140,12 @@ pub(super) async fn apply_markdown_plugins(
             .unwrap()
             .iter()
             .cloned()
-            .map(|n| ast_to_native(n, false, plugins.0.iter().any(|plugin| plugin.source_lines)))
+            .map(|n| ast_to_native(n, false, has_source_lines))
             .collect::<Result<Vec<_>, _>>()?
             .into();
     }
     let mut renderers = BTreeMap::new();
-    prepare_extensions(&mut native, &plugins, &mut renderers).await?;
+    prepare_extensions(&mut native, &plugins, &mut renderers, frame).await?;
     let mut heading_links = BTreeMap::new();
     if let Some(config) = plugins
         .0
@@ -1121,9 +1160,16 @@ pub(super) async fn apply_markdown_plugins(
         );
     }
     apply_inline(&mut native, &inline_plugins, &mut renderers).await?;
-    apply_languages(&mut native, &code_languages).await?;
-    let document = serde_json::from_value(native)
+    apply_languages(&mut native, &code_languages, &palette, frame).await?;
+    let mut document = serde_json::from_value(native)
         .map_err(|e| format!("Invalid Markdown plugin output: {e}"))?;
+    if !plugins
+        .0
+        .iter()
+        .any(|plugin| plugin.heading_links.is_some())
+    {
+        super::markdown::assign_root_heading_ids(&mut document);
+    }
     Ok(PreparedMarkdown {
         document,
         renderers,
@@ -1135,6 +1181,7 @@ fn prepare_extensions<'a>(
     node: &'a mut JsonValue,
     plugins: &'a MarkdownPlugins,
     renderers: &'a mut BTreeMap<String, PreparedRenderer>,
+    frame: super::callback::CallFrame,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + 'a>> {
     Box::pin(async move {
         if node["type"] == "custom" && node["name"] == EXTENSION_NODE {
@@ -1146,7 +1193,11 @@ fn prepare_extensions<'a>(
                     let key = format!("extension:{}", renderers.len());
                     node["attributes"] = serde_json::json!({"pluginKey":key});
                     if let Some(to_text) = plugin.text_renderers.get(name) {
-                        node["text"] = to_text.call(extension.clone()).await?.to_string().into();
+                        node["text"] = to_text
+                            .call_in_frame(frame, extension.clone())
+                            .await?
+                            .to_string()
+                            .into();
                     }
                     renderers.insert(
                         key,
@@ -1161,12 +1212,12 @@ fn prepare_extensions<'a>(
         }
         if let Some(items) = node.as_array_mut() {
             for item in items {
-                prepare_extensions(item, plugins, renderers).await?;
+                prepare_extensions(item, plugins, renderers, frame).await?;
             }
         } else if let Some(map) = node.as_object_mut() {
             for (key, value) in map {
                 if key != "data" {
-                    prepare_extensions(value, plugins, renderers).await?;
+                    prepare_extensions(value, plugins, renderers, frame).await?;
                 }
             }
         }
@@ -1381,12 +1432,12 @@ impl MarkdownCodeLanguage {
     pub(crate) async fn tokens(
         &self,
         code: &str,
-        immediate: bool,
+        frame: super::callback::CallFrame,
     ) -> Result<Vec<MarkdownCodeToken>, String> {
         Ok(match &self.painter {
             CodePainter::Tokenize(callback) => {
                 callback
-                    .call_in_frame(immediate, (code.to_owned().into(), self.name.clone()))
+                    .call_in_frame(frame, (code.to_owned().into(), self.name.clone()))
                     .await?
             }
             CodePainter::Grammar(grammar) => tokenize_line(code, 0, code.len(), grammar),
@@ -1524,20 +1575,11 @@ impl JsValue for MarkdownCodeLanguages {
         self.0.to_js(host)
     }
 }
-fn token_color(kind: &str) -> Option<&'static str> {
-    match kind {
-        "keyword" | "operator" => Some("#8b4abd"),
-        "string" | "char" | "inserted" => Some("#267145"),
-        "number" | "boolean" | "constant" => Some("#a2461e"),
-        "function" | "method" => Some("#2e61a6"),
-        "type" | "class" | "tag" | "property" => Some("#a32864"),
-        "comment" => Some("#6c6c6c"),
-        _ => None,
-    }
-}
 fn apply_languages<'a>(
     node: &'a mut JsonValue,
     languages: &'a MarkdownCodeLanguages,
+    palette: &'a SyntaxPalette,
+    frame: super::callback::CallFrame,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + 'a>> {
     Box::pin(async move {
         if node["type"] == "codeBlock" {
@@ -1551,7 +1593,7 @@ fn apply_languages<'a>(
                 return Ok(());
             };
             let code = node["code"].as_str().unwrap_or("");
-            let mut tokens = language.tokens(code, false).await?;
+            let mut tokens = language.tokens(code, frame).await?;
             tokens.sort_by_key(|t| t.start);
             let mut content = Vec::new();
             let mut at = 0;
@@ -1567,7 +1609,7 @@ fn apply_languages<'a>(
                 if start > at {
                     content.push(serde_json::json!({"type":"text","text":&code[at..start]}));
                 }
-                if let Some(color) = token_color(&token.r#type) {
+                if let Some(color) = palette.token_hex(&token.r#type) {
                     content.push(serde_json::json!({"type":"textStyle","color":color,"content":[{"type":"text","text":&code[start..end]}]}));
                 } else {
                     content.push(serde_json::json!({"type":"text","text":&code[start..end]}));
@@ -1583,12 +1625,12 @@ fn apply_languages<'a>(
         }
         if let Some(items) = node.as_array_mut() {
             for item in items {
-                apply_languages(item, languages).await?;
+                apply_languages(item, languages, palette, frame).await?;
             }
         } else if let Some(map) = node.as_object_mut() {
             for (key, value) in map {
                 if key != "data" {
-                    apply_languages(value, languages).await?;
+                    apply_languages(value, languages, palette, frame).await?;
                 }
             }
         }
@@ -1596,17 +1638,15 @@ fn apply_languages<'a>(
     })
 }
 
-fn collect_code_ranges(node: &JsonValue, ranges: &mut Vec<(usize, usize)>) {
-    if matches!(node["type"].as_str(), Some("code" | "inlineCode" | "html")) {
-        if let (Some(start), Some(end)) = (
-            node["position"]["start"]["offset"].as_u64(),
-            node["position"]["end"]["offset"].as_u64(),
-        ) {
-            ranges.push((start as usize, end as usize));
+fn collect_code_ranges(node: &markdown::mdast::Node, ranges: &mut Vec<(usize, usize)>) {
+    use markdown::mdast::Node;
+    if matches!(node, Node::Code(_) | Node::InlineCode(_) | Node::Html(_)) {
+        if let Some(pos) = node.position() {
+            ranges.push((pos.start.offset, pos.end.offset));
         }
-    } else if let Some(children) = node["children"].as_array() {
+    } else if let Some(children) = node.children() {
         for child in children {
-            collect_code_ranges(child, ranges)
+            collect_code_ranges(child, ranges);
         }
     }
 }
@@ -1615,15 +1655,23 @@ async fn tokenize_syntax(
     is_final: bool,
     display: &str,
     plugins: &MarkdownPlugins,
+    frame: super::callback::CallFrame,
 ) -> Result<Option<(String, BTreeMap<String, JsonValue>)>, String> {
     if plugins.0.iter().all(|plugin| plugin.syntax.is_empty()) {
         return Ok(None);
     }
+    let has_prefix = plugins
+        .0
+        .iter()
+        .flat_map(|plugin| &plugin.syntax)
+        .flat_map(|syntax| &syntax.starts_with)
+        .any(|prefix| source.contains(prefix.as_ref()));
+    if !has_prefix {
+        return Ok(None);
+    }
     let mut skipped = Vec::new();
     if let Ok(parsed) = markdown::to_mdast(source, &markdown::ParseOptions::gfm()) {
-        if let Ok(parsed) = serde_json::to_value(parsed) {
-            collect_code_ranges(&parsed, &mut skipped)
-        }
+        collect_code_ranges(&parsed, &mut skipped);
     }
     let mut output = String::new();
     let mut extensions = BTreeMap::new();
@@ -1665,15 +1713,18 @@ async fn tokenize_syntax(
                     let end = (offset + syntax.max_span).min(source.encode_utf16().count());
                     let result = syntax
                         .tokenize
-                        .call(MarkdownTokenizerInput {
-                            source: source.to_owned().into(),
-                            offset,
-                            end,
-                            is_final,
-                            context: syntax.display.clone(),
-                            line_start: utf16_offset(source, line_start),
-                            column: source[line_start..at].encode_utf16().count(),
-                        })
+                        .call_in_frame(
+                            frame,
+                            MarkdownTokenizerInput {
+                                source: source.to_owned().into(),
+                                offset,
+                                end,
+                                is_final,
+                                context: syntax.display.clone(),
+                                line_start: utf16_offset(source, line_start),
+                                column: source[line_start..at].encode_utf16().count(),
+                            },
+                        )
                         .await?;
                     match result["status"].as_str() {
                         Some("no-match") => continue,
@@ -1839,14 +1890,25 @@ mod tests {
         inline: MarkdownInlinePlugins,
         languages: MarkdownCodeLanguages,
     ) -> PreparedMarkdown {
+        run_with_palette(source, plugins, inline, languages, SyntaxPalette::default())
+    }
+    fn run_with_palette(
+        source: &str,
+        plugins: MarkdownPlugins,
+        inline: MarkdownInlinePlugins,
+        languages: MarkdownCodeLanguages,
+        palette: SyntaxPalette,
+    ) -> PreparedMarkdown {
         ready(apply_markdown_plugins(
             source.to_owned().into(),
             true,
+            super::super::callback::CallFrame::Posted,
             "block".into(),
             &Parser::new().markdown(source),
             plugins,
             inline,
             languages,
+            palette,
             |source| Parser::new().markdown(source),
         ))
         .unwrap()
@@ -1917,13 +1979,40 @@ mod tests {
         };
         assert_eq!(code.code, "let 😀");
         assert_eq!(code.language.as_deref(), Some("Custom"));
-        assert!(matches!(&code.content[0], Inline::TextStyle { .. }));
+        assert!(
+            matches!(&code.content[0], Inline::TextStyle { color: Some(c), .. } if c == "#6b187c")
+        );
         assert_eq!(
             code.content
                 .iter()
                 .map(Inline::plain_text)
                 .collect::<String>(),
             code.code
+        );
+
+        let dark_language = MarkdownCodeLanguage::new(
+            "Custom",
+            vec!["custom".into()],
+            CallbackProp::sync(|_| {
+                vec![MarkdownCodeToken {
+                    r#type: "keyword".into(),
+                    start: 0,
+                    end: 3,
+                }]
+            }),
+        );
+        let dark_prepared = run_with_palette(
+            "```custom\nlet 😀\n```",
+            MarkdownPlugins::default(),
+            MarkdownInlinePlugins::default(),
+            MarkdownCodeLanguages(vec![dark_language]),
+            SyntaxPalette::with_dark(true),
+        );
+        let Block::CodeBlock(dark_code) = &dark_prepared.document.blocks[0] else {
+            panic!("missing dark code")
+        };
+        assert!(
+            matches!(&dark_code.content[0], Inline::TextStyle { color: Some(c), .. } if c == "#efa8ff")
         );
     }
     #[test]

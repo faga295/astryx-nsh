@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ButtonGroup",
+  "id": "dev.astryx.nsh.button-group",
+  "rust": "../../settings",
+  "root": "ButtonGroupExample"
+}

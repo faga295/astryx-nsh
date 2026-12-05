@@ -1,0 +1,22 @@
+{
+  "id": "MultiSelector",
+  "slug": "multi-selector/",
+  "rustExample": "examples/multi-selector/rust/example.rs",
+  "tsxExample": "examples/multi-selector/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Select multiple teams. Search narrows the options affected by Select all, and disabled options keep their prior selection.",
+      "keyboard": "Open the list, type to filter, then use the arrow keys and Enter to toggle an option. Escape dismisses the list.",
+      "notes": [
+        "Use renderTrigger to supply the opener. Spread its props onto your button so the selector can anchor the panel and return keyboard focus on Escape. A handleRef provides open(), close(), toggle() and isOpen()."
+      ]
+    },
+    "zh": {
+      "description": "选择多个团队。搜索后，全选仅作用于匹配的可用选项，禁用选项保留原有状态。",
+      "keyboard": "打开列表后输入关键词过滤，用方向键定位并按回车切换选择，按 Escape 关闭列表。",
+      "notes": [
+        "使用 renderTrigger 自定义触发按钮，将收到的 props 展开到按钮上，面板会以该按钮定位，按 Escape 后焦点回到按钮。handleRef 提供 open()、close()、toggle() 和 isOpen()。"
+      ]
+    }
+  }
+}

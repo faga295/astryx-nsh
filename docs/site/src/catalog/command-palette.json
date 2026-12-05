@@ -1,0 +1,36 @@
+{
+  "id": "CommandPalette",
+  "slug": "command-palette/",
+  "rustExample": "examples/command-palette/rust/example.rs",
+  "tsxExample": "examples/command-palette/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Search available commands. The palette reports the chosen command ID.",
+      "keyboard": "Press Down to highlight the first command and Enter to choose it.",
+      "notes": [
+        "Set auxiliaryData.group on commands to show named groups first, followed by ungrouped commands. For custom content, CommandPaletteGroup takes a heading and children.",
+        "Use CommandPaletteList and CommandPaletteItem for a named list of options. CommandPaletteFooter shows keyboard hints or your own children. Use CommandPaletteEmpty for a message or an action when a search finds no commands.",
+        "Give a standalone CommandPaletteItem an aria-label or accessibilityLabel when its name should differ from its content. If both are present, aria-label supplies the name. Its callback ref points to the option itself and can measure it. onMouseEnter provides the option as currentTarget, pointer type, local coordinates and modifier keys. className accepts Native Shell utility classes. The fixed host does not forward arbitrary DOM attributes such as id and data-kind on this component.",
+        "Set value to open the picker with a selected command. A modal palette scrolls the selected option into view. An inline palette keeps its initial scroll position. Hover moves the highlight without scrolling, and keyboard navigation reveals the active option. With renderItem, the rendered content provides the option’s accessible name.",
+        "While a search is pending, the palette filters the last completed results by label. The live region reports a result count or the empty message when the search finishes. With the pinned Native Shell, adjacent text blocks in a custom empty message can run together in that announcement.",
+        "In an installed app or the online editor, import CommandPalette and useCommandPaletteContext from astryx-nsh or astryx-nsh/CommandPalette. Both entries share the nearest palette, including when an input or footer imports the hook from the other entry. An input can call setSearch, setHighlightedIndex and selectItem. The hook returns null outside the palette. Its listId and getItemId expose Native Shell identifiers. On Web, use CommandPaletteInput for the rendered list and active-option accessibility links.",
+        "CommandPaletteInput calls onKeyDown before moving the highlight, selecting a command or closing the palette. Call event.preventDefault() inside the callback to cancel that action. onFocus and onBlur include the current search text in event.target.value. A custom TextInput in the input slot can bind onChange to ctx.setSearch and onKeyDown to ctx.onKeyDown. On Web, an IME arrow key reported only with legacy keyCode 229 can still move the highlight.",
+        "When using CommandPaletteInput from astryx-nsh/CommandPalette outside a palette, pass aria-label for its accessible name and aria-expanded for the popup state. Popup attributes such as aria-controls also select the combobox role. Inside a palette, the palette supplies the list, active option and expansion state. On Web, the pinned host does not forward standalone ID relationships, autocomplete or a dialog popup type to the input. A plain standalone input has the searchbox role on its wrapper and the textbox role on the editable field. On macOS, the native accessibility API reports a collapsed combobox when aria-expanded is omitted."
+      ]
+    },
+    "zh": {
+      "description": "搜索可用命令，选择后返回命令 ID。",
+      "keyboard": "按下方向键高亮第一条命令，再按回车执行。",
+      "notes": [
+        "在命令的 auxiliaryData.group 中指定组名，面板会先显示各组，再显示未分组的命令。自定义内容可用 CommandPaletteGroup 包裹，heading 提供可见标题和无障碍组名。",
+        "CommandPaletteList 和 CommandPaletteItem 可组合成有无障碍名称的选项列表。CommandPaletteFooter 默认显示快捷键，也可传入自定义内容。没有搜索结果时，可用 CommandPaletteEmpty 放置提示或重试按钮。",
+        "单独使用 CommandPaletteItem 时，可用 aria-label 或 accessibilityLabel 指定无障碍名称。两者同时存在时优先使用 aria-label，均省略时使用选项内容。回调 ref 指向选项本身，可用于测量。onMouseEnter 提供 currentTarget、指针类型、局部坐标和修饰键。className 接受 Native Shell 的样式类。固定版宿主不会在此组件上透传 id、data-kind 等 DOM 属性。",
+        "用 value 指定预选命令。模态面板打开时会滚动到预选项，内嵌面板则保留初始滚动位置。鼠标悬停只更新高亮，键盘导航会将高亮项滚动到可见区域。使用 renderItem 时，选项的无障碍名称取自实际渲染的内容。",
+        "搜索请求返回前，面板会按名称筛选上一次返回的结果。请求完成后，无障碍播报区域会显示结果数或空状态文字。使用当前固定版 Native Shell 时，自定义空状态里相邻的两段文字可能在播报中连在一起。",
+        "安装包和在线编辑器均可从 astryx-nsh 或 astryx-nsh/CommandPalette 导入 CommandPalette 和 useCommandPaletteContext。即使面板和自定义输入框、页脚使用不同入口，也能读取同一个面板的状态，并调用 setSearch、setHighlightedIndex 和 selectItem。在面板外调用会返回 null。listId 和 getItemId 提供 Native Shell 标识，Web 上可使用 CommandPaletteInput 将输入框与实际的列表和高亮选项关联。",
+        "CommandPaletteInput 会先调用 onKeyDown，再移动高亮、选择命令或关闭面板。在回调内调用 event.preventDefault() 可取消这次面板操作。onFocus 和 onBlur 的 event.target.value 包含当前搜索文字。在 input 插槽中使用自定义 TextInput 时，可将 onChange 绑定到 ctx.setSearch，将 onKeyDown 绑定到 ctx.onKeyDown。 在 Web 上，若输入法仅通过旧式 keyCode 229 标记方向键，该键仍可能移动高亮。",
+        "从 astryx-nsh/CommandPalette 单独使用 CommandPaletteInput 时，可用 aria-label 设置无障碍名称，用 aria-expanded 表示弹层是否展开。传入 aria-controls 等弹层属性也会让输入框使用组合框角色。在命令面板内，列表、高亮选项和展开状态由面板提供。当前固定版 Web 宿主无法把独立输入框的 ID 关联、自动补全模式或 dialog 弹层类型传给实际输入元素。普通独立输入框的外层具有 searchbox 角色，可编辑元素本身具有 textbox 角色。在 macOS 上，组合框省略 aria-expanded 时，系统无障碍接口会报告已收起。"
+      ]
+    }
+  }
+}

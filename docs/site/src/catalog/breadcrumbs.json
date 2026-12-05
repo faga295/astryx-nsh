@@ -1,0 +1,16 @@
+{
+  "id": "Breadcrumbs",
+  "slug": "breadcrumbs/",
+  "rustExample": "examples/breadcrumbs/rust/example.rs",
+  "tsxExample": "examples/breadcrumbs/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Link parent locations in order. A breadcrumb can open a menu of related pages. The last item announces the current page unless an item explicitly owns it.",
+      "keyboard": "Tab reaches links and menu buttons. Arrow keys navigate an open menu and Escape closes it."
+    },
+    "zh": {
+      "description": "按顺序链接上级位置。路径项可以打开相关页面菜单。没有明确指定当前页时，末项会标记为当前页。",
+      "keyboard": "Tab 聚焦链接和菜单按钮。菜单打开后用方向键导航，按 Escape 关闭。"
+    }
+  }
+}

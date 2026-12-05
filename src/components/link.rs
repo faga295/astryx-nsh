@@ -141,18 +141,10 @@ impl LinkClick {
             }
         }
     }
-}
-/// Deliver a routed link press to its native button owner.
-#[class]
-pub(crate) struct NativeLinkClick {
-    click: LinkClick,
-}
-#[class]
-impl NativeLinkClick {
-    /// Forward the supplied activation, or synthesize a keyboard activation.
-    pub fn activate(&self, event: Option<ButtonClickEvent>) {
+
+    fn activate(&self, event: Option<ButtonClickEvent>) {
         let event = event.unwrap_or_else(|| ButtonClickEvent::new(PressEvent::default()));
-        if let LinkClick::Button { sender, handler } = &self.click {
+        if let Self::Button { sender, handler } = self {
             if sender.is_closed() {
                 return;
             }
@@ -164,10 +156,11 @@ impl NativeLinkClick {
             }
             let _ = sender.send(RoutedButtonClick { event, handled });
         } else {
-            self.click.call(event);
+            self.call(event);
         }
     }
 }
+
 impl JsValue for LinkClick {
     fn ts_type(types: &mut TsTypes) -> String {
         ButtonClickHandler::ts_type(types)
@@ -176,27 +169,13 @@ impl JsValue for LinkClick {
         ButtonClickHandler::from_js(value).map(Self::Caller)
     }
     fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        use nsh_core::element::{Instance, Ret};
         if let Self::Caller(f) = self {
             return f.to_js(host);
         }
-        let bridge = Instance::new(NativeLinkClick {
-            click: self.clone(),
+        let click = self.clone();
+        super::callback::export_unary_function(host, move |event: Option<ButtonClickEvent>| {
+            click.activate(event);
         })
-        .into_js(host)?;
-        let method = bridge.get().field("activate")?;
-        match method.get().invoke("bind", &[bridge.get()]) {
-            Err(e) if e.0 == "`bind` cannot be called here" => {
-                let click = self.clone();
-                Ok(JsOwned::new(
-                    host,
-                    host.new_function(Box::new(move || {
-                        click.call(ButtonClickEvent::new(PressEvent::default()))
-                    }))?,
-                ))
-            }
-            result => result,
-        }
     }
 }
 
@@ -347,7 +326,14 @@ pub(crate) fn NativeRouterLink(props: LinkProps, cx: Scope<NoEvent>) -> impl Int
     render_link(props, cx, true)
 }
 
+/// In-page navigation controls that follow a destination on unmodified Space.
+#[derive(Clone, Copy)]
+pub(super) struct FollowLinkOnSpace;
+
 fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl IntoElement {
+    super::typeahead_menu::warn_if_outside_custom_listbox();
+    let breadcrumb = use_context::<super::breadcrumbs::BreadcrumbCurrent>();
+    let follow_on_space = use_context::<FollowLinkOnSpace>().is_some();
     let provider = use_context::<Prop<LinkComponentType>>();
     let safe = computed(move || {
         props.href.get().is_none_or(|dest| dest.safe())
@@ -411,7 +397,11 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
         let focused = signal(false);
         effect(move || {
             if focused.get() && anchor() {
-                for key in ["space", "shift+space"] {
+                for &key in if follow_on_space {
+                    &["shift+space"][..]
+                } else {
+                    &["space", "shift+space"][..]
+                } {
                     on_key_with(
                         key,
                         KeyOptions {
@@ -444,13 +434,23 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                 }
             })
             .element_ref(&handle)
+            .when_some(breadcrumb, |view, current| {
+                view.accessibility_state(move || AccessibilityState {
+                    current: current.0.get(),
+                    ..Default::default()
+                })
+            })
             .when_some(popover.get(), |view, context| {
-                view.accessibility_controls(Some(context.panel))
-                    .accessibility_state(move || AccessibilityState {
-                        expanded: Some(context.open.get()),
-                        has_popup: true,
-                        ..Default::default()
-                    })
+                let disclosure = context.disclosure;
+                view.accessibility_controls(move || {
+                    disclosure.available.get().then_some(disclosure.target)
+                })
+                .accessibility_state(move || AccessibilityState {
+                    expanded: Some(context.open.get() && disclosure.available.get()),
+                    has_popup: disclosure.available.get(),
+                    busy: disclosure.busy.get(),
+                    ..Default::default()
+                })
             })
             .optional_label(name)
             .optional_hint(move || {

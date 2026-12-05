@@ -1,21 +1,20 @@
+use super::action_lifecycle::{Cancellation, OptimisticAction};
 use super::callback::{CallbackProp, SyncCallbackProp};
 use super::node_content::NodeContent;
 use crate::theme;
 use nsh_base::{OpenChangeReason, TooltipEvent, tooltip};
 use nsh_core::element::{
-    Arg, Class, Instance, JsHost, JsIn, JsOwned, PropError, Ret, Settles, TsTypes,
+    Arg, Class, Instance, IntoProp, JsHost, JsIn, JsOwned, PropError, Ret, Settles, TsTypes,
 };
 use nsh_core::{
     AccessibilityState, BoxShadow, Color, LineHeight,
     element::{
-        Animation, StyleRefinement, Timing, announce_for_accessibility, dark, locale, measure_text,
-        open_url, os, reduce_motion,
+        Animation, StyleRefinement, Timing, dark, measure_text, open_url, os, reduce_motion,
     },
     open_url::check_url,
     platform::Os,
     prelude::*,
 };
-use std::cell::Cell;
 
 super::theme_variant::theme_variant!(
     ButtonVariant,
@@ -34,6 +33,27 @@ pub enum ButtonSize {
     #[default]
     Md,
     Lg,
+}
+
+// Keep reactive size handles accepted by the Button and IconButton builders.
+// An absent size is resolved against the enclosing action group at render time.
+#[doc(hidden)]
+pub struct InheritedButtonSize;
+
+macro_rules! size_handle {
+    ($($handle:ident),+) => {$(
+        impl IntoProp<Option<ButtonSize>, InheritedButtonSize> for $handle<ButtonSize> {
+            fn into_prop(self) -> Reactive<Option<ButtonSize>> {
+                self.into_reactive().map(Some)
+            }
+        }
+    )+};
+}
+size_handle!(Signal, ReadSignal, Memo, Prop);
+impl IntoProp<Option<ButtonSize>, InheritedButtonSize> for Reactive<ButtonSize> {
+    fn into_prop(self) -> Reactive<Option<ButtonSize>> {
+        self.map(Some)
+    }
 }
 
 impl ButtonSize {
@@ -69,23 +89,22 @@ mod click_events {
     #[class]
     pub struct ButtonClickEvent {
         pub press: PressEvent,
-        pub prevented: Cell<bool>,
-        pub action_prevented: Cell<Option<bool>>,
+        pub cancellation: Cancellation,
     }
     #[class]
     impl ButtonClickEvent {
         /// Skip the action following onClick when called synchronously.
         pub fn prevent_default(&self) {
-            self.prevented.set(true);
+            self.cancellation.prevent();
         }
         /// Whether preventDefault has been called on this event.
         pub fn is_default_prevented(&self) -> bool {
-            self.prevented.get()
+            self.cancellation.is_prevented()
         }
         /// Live cancellation state, including calls after dispatch.
         #[getter]
         pub fn default_prevented(&self) -> bool {
-            self.prevented.get()
+            self.cancellation.is_prevented()
         }
         /// Consecutive pointer clicks; zero for keyboard activation.
         #[getter]
@@ -132,17 +151,16 @@ impl ButtonClickEvent {
     pub(crate) fn new(press: PressEvent) -> Self {
         Self(Instance::new(click_events::ButtonClickEvent {
             press,
-            prevented: Cell::new(false),
-            action_prevented: Cell::new(None),
+            cancellation: Cancellation::default(),
         }))
     }
     /// Cancel the action when called synchronously by onClick.
     pub fn prevent_default(&self) {
-        self.0.with(|event| event.prevented.set(true));
+        self.0.with(|event| event.cancellation.prevent());
     }
     /// Whether cancellation has been requested on this event.
     pub fn default_prevented(&self) -> bool {
-        self.0.with(|event| event.prevented.get())
+        self.0.with(|event| event.cancellation.is_prevented())
     }
     /// The immutable native pointer or keyboard activation snapshot.
     pub fn press(&self) -> PressEvent {
@@ -152,20 +170,18 @@ impl ButtonClickEvent {
         &self,
         handler: &ButtonClickHandler,
     ) -> impl std::future::Future<Output = Result<(), String>> + use<> {
-        let decision = self.clone();
-        handler.call_with_after(self.clone(), Some(Box::new(move || decision.seal_action())))
+        handler.call_with_after(self.clone(), Some(self.seal_callback()))
     }
     pub(crate) fn seal_action(&self) {
-        self.0
-            .with(|event| event.action_prevented.set(Some(event.prevented.get())));
+        self.0.with(|event| event.cancellation.seal());
+    }
+    pub(crate) fn seal_callback(&self) -> Box<dyn FnOnce()> {
+        let event = self.clone();
+        Box::new(move || event.seal_action())
     }
     pub(crate) fn action_prevented(&self) -> bool {
-        self.0.with(|event| {
-            event
-                .action_prevented
-                .get()
-                .unwrap_or_else(|| event.prevented.get())
-        })
+        self.0
+            .with(|event| event.cancellation.is_action_prevented())
     }
 }
 impl PartialEq for ButtonClickEvent {
@@ -229,8 +245,7 @@ pub struct ButtonProps {
     #[prop(default)]
     pub variant: Prop<ButtonVariant>,
     /// Control height. Defaults to md.
-    #[prop(default)]
-    pub size: Prop<ButtonSize>,
+    pub size: Prop<Option<ButtonSize>>,
     /// Resting shadow. Defaults to none.
     #[prop(default)]
     pub elevation: Prop<ButtonElevation>,
@@ -283,6 +298,7 @@ pub enum ButtonEvent {
 /// An Astryx Neutral action or link with a caller-controlled loading state.
 #[component]
 pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
+    super::typeahead_menu::warn_if_outside_custom_listbox();
     render_button(props, cx)
 }
 
@@ -290,15 +306,32 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
 pub(super) struct SpinnerOwner;
 
 pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
+    render_button_with_toggle(props, cx, None)
+}
+
+pub(super) fn render_button_with_toggle(
+    props: ButtonProps,
+    cx: Scope<ButtonEvent>,
+    toggle: Option<super::toggle_button::ToggleState>,
+) -> impl IntoElement {
     provide_context(SpinnerOwner);
-    let pending = signal(0_u32);
-    let dispatching = signal(0_u32);
-    let loading = computed(move || props.is_loading.get() || pending.get() > 0);
+    let bar = use_context::<super::action_group::ActionGroup>();
+    let size = props.size;
+    let inherited = bar.as_ref().map(|group| group.size);
+    let size = move || {
+        size.get()
+            .or_else(|| inherited.map(|s| s.get()))
+            .unwrap_or_default()
+    };
+    let parent_disabled = bar.as_ref().map(|group| group.disabled);
+    let disabled =
+        computed(move || props.is_disabled.get() || parent_disabled.is_some_and(|p| p.get()));
+    let lifecycle = OptimisticAction::<()>::new();
+    let loading = computed(move || props.is_loading.get() || lifecycle.is_pending());
     let show_spinner = signal(false);
     effect(move || {
-        let delayed = pending.get() > 0 || props.is_interruptible.get();
+        let delayed = lifecycle.is_pending() || props.is_interruptible.get();
         if loading.get() && delayed && !reduce_motion() {
-            // Scoped timers are cancelled when loading ends or the button unmounts.
             drop(nsh_core::element::set_timeout(
                 std::time::Duration::from_millis(310),
                 move || show_spinner.set(true),
@@ -309,8 +342,8 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
     });
     let icon_only = computed(move || props.is_icon_only.get());
     let enabled = move || {
-        !props.is_disabled.get()
-            && ((!loading.get() && dispatching.get() == 0) || props.is_interruptible.get())
+        !disabled.get()
+            && ((!loading.get() && !lifecycle.is_active()) || props.is_interruptible.get())
     };
     let fill = move || props.variant.get().fill();
     let foreground = move || props.variant.get().foreground();
@@ -320,20 +353,25 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
             .get()
             .filter(|href| super::valid_destination(href))
     });
-    let is_link = move || !props.is_disabled.get() && destination.get().is_some();
+    let is_link = move || !disabled.get() && destination.get().is_some();
     let has_href = computed(move || enabled() && destination.get().is_some());
 
-    effect(move || {
-        if loading.get() {
-            let message = match untracked(locale).language() {
-                "zh" => "正在加载",
-                _ => "Loading",
-            };
-            announce_for_accessibility(message);
-        }
-    });
+    // A button initially mounted busy must expose the empty status region
+    // before publishing its first message to assistive technology.
+    let announcement_ready = signal(!loading.get_untracked());
+    if !announcement_ready.get_untracked() {
+        spawn(async move {
+            next_frame().await;
+            announcement_ready.set(true);
+        });
+    }
 
-    let handle = element_ref();
+    let stop = bar.as_ref().map(|g| g.focus.tab_stop());
+    let handle = bar.as_ref().map_or_else(element_ref, |g| {
+        g.focus.register(computed(|| false), disabled)
+    });
+    let member = bar.as_ref().map(|g| g.focus.clone());
+    let connected = bar.as_ref().and_then(|g| g.connected);
     let popover_trigger = use_context::<Option<super::popover::PopoverButtonContext>>()
         .flatten()
         .filter(|context| (context.claim)(cx.__host(), handle));
@@ -343,11 +381,12 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
         .as_ref()
         .and_then(|context| context.activate.clone());
     let focused = signal(false);
+    cleanup(move || super::search_handles::clear_focused_opener(handle));
     // Web retags the anchor when href changes. Restore focus in the same
     // commit, yielding to an explicit focus move made by the caller.
     effect(move || {
         has_href.get();
-        if os() == Os::Web && focused.get_untracked() && !props.is_disabled.get_untracked() {
+        if os() == Os::Web && focused.get_untracked() && !disabled.get_untracked() {
             handle.focus_back(handle);
         }
     });
@@ -370,8 +409,9 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
                 let action = props.click_action.get_untracked();
                 let guards_action = action.is_some();
                 if guards_action {
-                    dispatching.update(|count| *count += 1);
+                    lifecycle.begin_dispatch();
                 }
+                let next_pressed = toggle.map(|state| (state, state.next()));
                 let handler = props.click_handler.get_untracked();
                 let href = system.then(|| destination.get_untracked()).flatten();
                 let popover_activate = popover_activate.get();
@@ -387,10 +427,16 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
                         None => forwarded.unwrap_or(Ok(())),
                     };
                     if guards_action {
-                        dispatching.update(|count| *count = count.saturating_sub(1));
+                        lifecycle.end_dispatch();
                     }
                     if let Err(error) = result {
                         cx.emit(ButtonEvent::ActionError(error.into()));
+                        return;
+                    }
+                    if let Some((toggle, next)) = next_pressed {
+                        if let Err(error) = toggle.request(next, event.clone()).await {
+                            cx.emit(ButtonEvent::ActionError(error.into()));
+                        }
                         return;
                     }
                     if event.action_prevented() {
@@ -405,9 +451,7 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
                         drop(open_url(href.to_string()));
                     }
                     if let Some(action) = action {
-                        pending.update(|count| *count += 1);
-                        let result = action.call(event).await;
-                        pending.update(|count| *count = count.saturating_sub(1));
+                        let result = lifecycle.run_action((), action.call(event)).await;
                         if let Err(error) = result {
                             cx.emit(ButtonEvent::ActionError(error.into()));
                         }
@@ -452,7 +496,8 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
             .get()
             .filter(|message| !message.trim().is_empty())
     };
-    let tooltip_text = move || explicit_tooltip().unwrap_or_else(|| props.label.get());
+    let tooltip_visible =
+        move || tooltip_open.get() && (explicit_tooltip().is_some() || cut_label());
 
     let content = move || {
         view()
@@ -467,14 +512,12 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
             .child(when(
                 move || props.icon.get().is_some_and(is_renderable),
                 move || {
-                    provide_context(super::icon::IconSlotSize(computed(move || {
-                        match props.size.get() {
-                            ButtonSize::Sm | ButtonSize::Md => crate::IconSize::Sm,
-                            ButtonSize::Lg => crate::IconSize::Md,
-                        }
+                    provide_context(super::icon::IconSlotSize(computed(move || match size() {
+                        ButtonSize::Sm | ButtonSize::Md => crate::IconSize::Sm,
+                        ButtonSize::Lg => crate::IconSize::Md,
                     })));
                     NodeContent::place(props.icon, cx.__host(), "icon", move |slot| {
-                        slot.size(move || props.size.get().icon_size())
+                        slot.size(move || size().icon_size())
                             .flex_shrink_0()
                             .items_center()
                             .justify_center()
@@ -532,7 +575,8 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
             ))
     };
 
-    view()
+    member
+        .map_or_else(view, |group| group.row(handle))
         .element_ref(&handle)
         .role(move || {
             if router.get().is_some() {
@@ -544,21 +588,26 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
             }
         })
         .optional_label(move || router.get().is_none().then(|| props.label.get()))
-        .optional_hint(move || {
+        .optional_accessibility_description(move || {
             explicit_tooltip().filter(|tip| tip.trim() != props.label.get().trim())
         })
         .accessibility_state(move || AccessibilityState {
             busy: loading.get(),
+            pressed: toggle.map(|state| state.checked()),
             ..AccessibilityState::default()
         })
         .when_some(popover_trigger, |view, context| {
-            view.accessibility_controls(Some(context.panel))
-                .accessibility_state(move || AccessibilityState {
-                    busy: loading.get(),
-                    expanded: Some(context.open.get()),
-                    has_popup: true,
-                    ..Default::default()
-                })
+            let disclosure = context.disclosure;
+            view.accessibility_controls(move || {
+                disclosure.available.get().then_some(disclosure.target)
+            })
+            .accessibility_state(move || AccessibilityState {
+                busy: loading.get() || disclosure.busy.get(),
+                pressed: toggle.map(|state| state.checked()),
+                expanded: Some(context.open.get() && disclosure.available.get()),
+                has_popup: disclosure.available.get(),
+                ..Default::default()
+            })
         })
         .__link_href(move || {
             if has_href.get() && router.get().is_none() {
@@ -567,8 +616,8 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
                 None
             }
         })
-        .focusable(move || router.get().is_none())
-        .disabled(props.is_disabled)
+        .focusable(move || router.get().is_none() && stop.is_none_or(|s| s.get() == Some(handle)))
+        .disabled(disabled)
         .relative()
         .self_start()
         .items_center()
@@ -577,14 +626,23 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
             use nsh_core::{EdgeInsets, element::idiom, platform::Idiom};
             let extra =
                 if enabled() && icon_only.get() && matches!(idiom(), Idiom::Phone | Idiom::Pad) {
-                    (44. - props.size.get().height().0) / 2.
+                    (44. - size().height().0) / 2.
                 } else {
                     0.
                 };
             EdgeInsets::all(px(extra))
         })
-        .min_h(move || props.size.get().height())
+        .min_h(move || size().height())
         .rounded(px(10.0))
+        .app_class(move || {
+            connected.map(|axis| {
+                if axis.get() == nsh_core::geometry::Axis::Horizontal {
+                    "rounded-none first:rounded-s-lg last:rounded-e-lg".into()
+                } else {
+                    "rounded-none first:rounded-t-lg last:rounded-b-lg".into()
+                }
+            })
+        })
         .bg(fill)
         .text_color(foreground)
         .text_size(px(14.0))
@@ -594,7 +652,7 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
         .cursor(Cursor::Default)
         .style_with(move |s| {
             let s = if icon_only.get() {
-                let side = props.size.get().height();
+                let side = size().height();
                 let s = s.size(side).min_w(side).flex_shrink_0();
                 match props.width.get() {
                     Some(width) => s.w(Length::from(width)),
@@ -644,8 +702,14 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
                 })
         })
         .disabled_style(|s| s.opacity(0.5))
-        .on_focus(move || focused.set(true))
-        .on_blur(move || focused.set(false))
+        .on_focus(move || {
+            focused.set(true);
+            super::search_handles::note_focused_opener(handle);
+        })
+        .on_blur(move || {
+            focused.set(false);
+            super::search_handles::clear_focused_opener(handle);
+        })
         .on_press(move |press: &PressEvent| {
             if router.get_untracked().is_none() {
                 activate(ButtonClickEvent::new(*press), true, None);
@@ -653,9 +717,7 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
         })
         .tooltip(
             tooltip()
-                .open(move || {
-                    Some(tooltip_open.get() && (explicit_tooltip().is_some() || cut_label()))
-                })
+                .open(move || Some(tooltip_visible()))
                 .on_open_change(move |event: &TooltipEvent| {
                     if let TooltipEvent::OpenChange(open, reason) = event {
                         tooltip_open.set(
@@ -671,7 +733,20 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
                 .text_size(px(12.0))
                 .px(px(8.0))
                 .py(px(4.0))
-                .child(text(tooltip_text)),
+                .child(when(tooltip_visible, move || {
+                    text(move || explicit_tooltip().unwrap_or_else(|| props.label.get()))
+                })),
+        )
+        .child(
+            crate::visually_hidden(move || {
+                if loading.get() && announcement_ready.get() {
+                    super::field::local("Loading", "正在加载")
+                } else {
+                    ""
+                }
+            })
+            .role(AccessibilityRole::Summary)
+            .accessibility_live_region(nsh_core::LiveRegion::Polite),
         )
         .child(when(move || router.get().is_none(), content))
         .child(dynamic(move || {
@@ -746,6 +821,106 @@ fn is_renderable(content: NodeContent) -> bool {
         NodeContent::Empty | NodeContent::Bool(_) => false,
         NodeContent::Text(value) => !value.is_empty(),
         _ => true,
+    }
+}
+
+/// An action that remains discoverable by keyboard while it is unavailable.
+#[derive(Clone, Copy)]
+pub(crate) struct FocusableButton {
+    pub button: ElementRef,
+    pub disabled_stop: ElementRef,
+}
+
+impl FocusableButton {
+    pub fn new() -> Self {
+        Self::from_ref(element_ref())
+    }
+
+    pub fn from_ref(button: ElementRef) -> Self {
+        Self {
+            button,
+            disabled_stop: element_ref(),
+        }
+    }
+
+    pub fn target(self, disabled: bool) -> ElementRef {
+        if disabled && os() == Os::MacOs {
+            self.disabled_stop
+        } else {
+            self.button
+        }
+    }
+
+    pub fn wrap(
+        self,
+        button: ButtonElement,
+        disabled: impl Fn() -> bool + Copy + 'static,
+        activate: impl Fn() + 'static,
+    ) -> AnyElement {
+        let button = button.element_ref(&self.button).on_click(move || {
+            if !disabled() {
+                activate()
+            }
+        });
+        self.scope(disabled, |state| button.is_disabled(state).into_element())
+            .into_element()
+    }
+
+    pub fn wrap_trigger(self, trigger: View, disabled: impl Fn() -> bool + Copy + 'static) -> View {
+        self.scope(disabled, |state| {
+            trigger
+                .element_ref(&self.button)
+                .disabled(state)
+                .into_element()
+        })
+        .flex_1()
+    }
+
+    fn scope(
+        self,
+        disabled: impl Fn() -> bool + Copy + 'static,
+        make: impl FnOnce(Prop<bool>) -> AnyElement,
+    ) -> View {
+        let state = Prop::bind(move || os() != Os::Web && disabled());
+        let content = make(state);
+        match os() {
+            // The Web button inherits the group's disabled state and keeps its Tab stop.
+            Os::Web => view()
+                .role(move || {
+                    if disabled() {
+                        AccessibilityRole::Group
+                    } else {
+                        AccessibilityRole::None
+                    }
+                })
+                .disabled(disabled)
+                .disabled_style(|s| s.opacity(0.5))
+                .child(content),
+            Os::MacOs => {
+                // AppKit uses two key views for the same action. Transfer keyboard focus
+                // when a controlled update swaps the active key view under the user.
+                let inside = stored(false);
+                self.disabled_stop.on_focus_in(move || {
+                    inside.replace(true);
+                });
+                self.disabled_stop.on_focus_out(move || {
+                    inside.replace(false);
+                });
+                effect(move || {
+                    let stop = self.target(disabled());
+                    if inside.get() {
+                        after_answer(move || stop.focus());
+                    }
+                });
+                view()
+                    .element_ref(&self.disabled_stop)
+                    .focusable(disabled)
+                    .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
+                    .on_focus(move || self.button.set_accessibility_focus())
+                    .child(content)
+            }
+            _ => view().child(content),
+        }
     }
 }
 

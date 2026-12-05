@@ -88,7 +88,7 @@ fn script_exports_and_reactive_diff_consume_the_custom_language_and_legacy_overr
 -> Result<(), String> {
     let js = r#"
 import {mount, signal, View, Text} from 'nsh';
-import {CodeBlock, Button, createCodeLanguage, tokenize, tokenizeAsync, tokenizeStreaming, flatTokensToLines, SYNC_TOKENIZE_THRESHOLD, tokenTypes} from 'astryx-nsh';
+import {CodeBlock, Button, createCodeLanguage, tokenize, tokenizeAsync, tokenizeStreaming, flatTokensToLines, SYNC_TOKENIZE_THRESHOLD, tokenTypes} from 'astryx-nsh/native';
 const seen=signal('pending'), results=signal('waiting'), legacy=signal(false), visible=signal(true);
 const language=createCodeLanguage({name:'Demo',identifiers:['demo'],fileExtensions:['d'],fileNames:['DemoFile'],tokenize:(code,lang)=>{
   seen.set('callback '+JSON.stringify([code,lang]));
@@ -177,7 +177,7 @@ fn optional_languages_use_their_own_grammar_only_when_selected() {
 fn denied_clipboard_announces_failure_and_only_calls_error() -> Result<(), String> {
     let js = r#"
 import {mount, signal, Text, View} from 'nsh';
-import {CodeBlock} from 'astryx-nsh';
+import {CodeBlock} from 'astryx-nsh/native';
 mount(()=>{const outcome=signal('ready');return View({children:[CodeBlock({code:'x',
 onCopy:()=>outcome.set('unexpected success'),onCopyError:error=>outcome.set('refused: '+error)}),Text({get children(){return outcome()}})]});});"#;
     let bundle =
@@ -197,7 +197,7 @@ onCopy:()=>outcome.set('unexpected success'),onCopyError:error=>outcome.set('ref
 fn ranges_and_spans_paint_the_same_native_theme_and_keep_file_coordinates() -> Result<(), String> {
     let js = r#"
 import {mount, signal, View} from 'nsh';
-import {CodeBlock,Button} from 'astryx-nsh';
+import {CodeBlock,Button} from 'astryx-nsh/native';
 mount(()=>{const mode=signal('ranges');return View({style:{width:180},children:[
 CodeBlock({code:'+let example = 0',language:'rust',isDiff:true,hasLineNumbers:true,startLineNumber:41.9,hasCopyButton:false,isWrapped:true,
 hasLanguageLabel:false,size:'sm',maxHeight:'60px',container:'section',get highlightMode(){return mode()},

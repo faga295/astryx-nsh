@@ -14,8 +14,16 @@ use std::rc::Rc;
 pub(crate) struct PopoverButtonContext {
     pub claim: Rc<dyn Fn(nsh_core::NodeId, ElementRef) -> bool>,
     pub activate: Option<Rc<dyn Fn()>>,
-    pub panel: ElementRef,
+    pub disclosure: PopoverDisclosure,
     pub open: Memo<bool>,
+}
+
+/// A field may disclose a list inside the panel and temporarily become read-only.
+#[derive(Clone, Copy)]
+pub(crate) struct PopoverDisclosure {
+    pub target: ElementRef,
+    pub available: Memo<bool>,
+    pub busy: Memo<bool>,
 }
 
 /// Logical placement, mirrored with the current writing direction.
@@ -53,6 +61,32 @@ pub enum PopoverRole {
     #[default]
     Dialog,
     None,
+}
+
+pub(crate) fn compact_touch_viewport() -> bool {
+    !is_desktop() && (window().width.0 < 768. || window().height.0 < 500.)
+}
+
+pub(crate) fn latched_sheet_open(
+    open: impl Fn() -> bool + Copy + 'static,
+    presentation: impl Fn() -> PopoverPresentation + Copy + 'static,
+) -> Memo<bool> {
+    let requested = move || match presentation() {
+        PopoverPresentation::Popover => false,
+        PopoverPresentation::BottomSheet => true,
+        PopoverPresentation::Adaptive => compact_touch_viewport(),
+    };
+    let held = signal(None::<bool>);
+    effect(move || {
+        if open() {
+            if held.get_untracked().is_none() {
+                held.set(Some(requested()));
+            }
+        } else {
+            held.set(None);
+        }
+    });
+    computed(move || held.get().unwrap_or_else(requested))
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
@@ -342,24 +376,8 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
             own_open.set(next);
         }
     };
-    let requested_sheet = move || match props.presentation.get() {
-        PopoverPresentation::Popover => false,
-        PopoverPresentation::BottomSheet => true,
-        PopoverPresentation::Adaptive => {
-            !is_desktop() && (window().width.0 < 768. || window().height.0 < 500.)
-        }
-    };
-    let held_sheet = signal(None::<bool>);
-    effect(move || {
-        if open() {
-            if held_sheet.get_untracked().is_none() {
-                held_sheet.set(Some(requested_sheet()));
-            }
-        } else {
-            held_sheet.set(None);
-        }
-    });
-    let sheet = move || held_sheet.get().unwrap_or_else(requested_sheet);
+    let sheet_mode = latched_sheet_open(open, move || props.presentation.get());
+    let sheet = move || sheet_mode.get();
     let trigger_width = signal(px(0.));
     let trigger_text = signal(None::<SharedString>);
     let anchor = element_ref();
@@ -390,6 +408,14 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
     let trigger_bounds = stored(None::<Bounds<Points>>);
     let touch_start = stored(None::<(u32, Point<Points>)>);
     let focus_inside = stored(false);
+    let disclosure = use_context::<Option<PopoverDisclosure>>()
+        .flatten()
+        .unwrap_or_else(|| PopoverDisclosure {
+            target: panel,
+            available: computed(|| true),
+            busy: computed(|| false),
+        });
+    provide_context(None::<PopoverDisclosure>);
     panel.on_focus_in(move || {
         focus_inside.replace(true);
     });
@@ -485,9 +511,11 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                 after_answer(restore_trigger);
             }
             cleanup(move || {
-                if native_trigger.get() == Some(handle) {
-                    native_trigger.replace(None);
-                }
+                native_trigger.try_with(|current| {
+                    if *current == Some(handle) {
+                        *current = None;
+                    }
+                });
             });
             true
         });
@@ -498,7 +526,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                     request(!untracked(open), PopoverReason::TriggerPress);
                 }
             }) as Rc<dyn Fn()>),
-            panel,
+            disclosure,
             open: trigger_open,
         }));
     };
@@ -521,10 +549,11 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                     }));
                 });
             })
-            .accessibility_controls(Some(panel))
+            .accessibility_controls(move || disclosure.available.get().then_some(disclosure.target))
             .accessibility_state(move || AccessibilityState {
-                expanded: Some(open()),
-                has_popup: true,
+                expanded: Some(open() && disclosure.available.get()),
+                has_popup: disclosure.available.get(),
+                busy: disclosure.busy.get(),
                 ..Default::default()
             })
     };
@@ -756,7 +785,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                         .bg(theme::surface)
                         .text_color(theme::foreground)
                         .shadow_lg()
-                        .child(body());
+                        .child(super::table::layer_content(body()));
                     if !modal_panel() {
                         return layer.into_element();
                     }
@@ -814,7 +843,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                         request(*next, PopoverReason::Cancel);
                     }
                 })
-                .child(body())
+                .child(super::table::layer_content(body()))
         }))
 }
 

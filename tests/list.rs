@@ -129,7 +129,7 @@ fn edge_treatments_fall_back_without_a_participating_container() -> Result<(), S
 fn list_click_event_can_cancel_only_the_current_navigation() -> Result<(), String> {
     let source = r#"
 import {mount, signal, Text, View} from 'nsh';
-import {ListItem} from 'astryx-nsh';
+import {ListItem} from 'astryx-nsh/native';
 mount(() => {
   const calls = signal(0);
   return View({children: [

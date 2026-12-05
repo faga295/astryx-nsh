@@ -1,0 +1,16 @@
+{
+  "id": "Avatar",
+  "slug": "avatar/",
+  "rustExample": "examples/avatar/rust/example.rs",
+  "tsxExample": "examples/avatar/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show an image or derive initials from the first and last words of a name. Set fallbackSrc to try another image if the primary one fails.",
+      "keyboard": "A status dot contributes its name to the avatar. Use href or onClick for a focusable profile link or button."
+    },
+    "zh": {
+      "description": "显示头像图片，或从名称首尾两个词生成首字母。主图失败时可用 fallbackSrc 加载备用图片。",
+      "keyboard": "状态点的名称会加入头像的读屏名称。传入 href 或 onClick 可把头像作为可聚焦的链接或按钮。"
+    }
+  }
+}

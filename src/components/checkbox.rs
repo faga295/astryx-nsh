@@ -127,6 +127,24 @@ impl CheckboxInputApi {
 /// An Astryx controlled checkbox with cancellable changes and optimistic actions.
 #[component(methods = CheckboxInputApi)]
 pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    super::typeahead_menu::warn_if_outside_custom_listbox();
+    render_binary_input(props, cx, None, move |input, value| {
+        cx.methods(CheckboxInputApi { input, value })
+    })
+}
+
+pub(super) fn checkmark(size: impl Fn() -> Points + 'static) -> impl IntoElement {
+    svg(nsh_core::element::ImageSrc::svg_markup(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M8.5 2.5L4 7.5L1.5 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>"#))
+        .size(size)
+        .text_color(theme::on_accent)
+}
+
+pub(super) fn render_binary_input(
+    props: CheckboxInputProps,
+    cx: Scope<NoEvent>,
+    switch: Option<super::switch::SwitchLayout>,
+    register: impl FnOnce(ElementRef, Memo<CheckboxValue>),
+) -> impl IntoElement {
     use nsh_core::{
         AccessibilityState, Checked, KeyCapture, KeyEvent, LineHeight,
         element::{announce_for_accessibility, locale, spawn},
@@ -157,10 +175,7 @@ pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<NoEvent>) -> impl Into
     let armed = signal(false);
     let row_height = signal(px(24.));
     let handle = element_ref();
-    cx.methods(CheckboxInputApi {
-        input: handle,
-        value: computed(value),
-    });
+    register(handle, computed(value));
     let indicator_size = move || {
         px(if props.size.get() == CheckboxInputSize::Sm {
             20.
@@ -168,16 +183,9 @@ pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<NoEvent>) -> impl Into
             24.
         })
     };
-    let optionality = move || -> &'static str {
-        let zh = locale().language() == "zh";
-        if props.is_optional.get() {
-            if zh { "可选" } else { "Optional" }
-        } else if props.is_required.get() {
-            if zh { "必填" } else { "Required" }
-        } else {
-            ""
-        }
-    };
+    let form = super::form_layout::defaults();
+    let optionality =
+        move || super::field::marker(props.is_optional.get(), props.is_required.get(), form);
     let description = move || {
         let mut parts = Vec::new();
         if let Some(s) = props.description.get().filter(|s| !s.is_empty()) {
@@ -258,82 +266,140 @@ pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<NoEvent>) -> impl Into
             theme::surface()
         }
     };
-    let indicator = view()
-        .relative()
-        .size(indicator_size)
-        .flex_shrink_0()
-        .rounded(px(6.))
-        .items_center()
-        .justify_center()
-        .border_1()
-        .bg(move || if pressed.get() && !props.is_disabled.get() { theme::button_pressed(fill()) } else { fill() })
-        .project_hovered(hovered)
-        .hover(|s| {
-            s.bg(move || {
-                if props.is_disabled.get() {
+    let indicator = if switch.is_some() {
+        super::switch::track(
+            props.size,
+            props.is_disabled,
+            marked,
+            busy,
+            focused,
+            move || {
+                handle.focus();
+                activate();
+            },
+        )
+    } else {
+        view()
+            .relative()
+            .size(indicator_size)
+            .flex_shrink_0()
+            .rounded(px(6.))
+            .items_center()
+            .justify_center()
+            .border_1()
+            .bg(move || {
+                if pressed.get() && !props.is_disabled.get() {
+                    theme::button_pressed(fill())
+                } else {
                     fill()
-                } else {
-                    theme::button_overlay(fill(), "astryx-checkbox-hover", if pressed.get() { 0.1 } else if marked() { 0.15 } else { 0.05 })
                 }
             })
-        })
-        .border_color(move || {
-            if props.is_disabled.get() {
-                theme::adaptive("astryx-checkbox-disabled-border", AdaptiveColor::new(rgb(0).opacity(20. / 255.), rgb(0xffffff).opacity(26. / 255.)))
-            } else {
-                let border = if marked() {
-                    theme::accent()
-                } else {
+            .project_hovered(hovered)
+            .hover(|s| {
+                s.bg(move || {
+                    if props.is_disabled.get() {
+                        fill()
+                    } else {
+                        theme::button_overlay(
+                            fill(),
+                            "astryx-checkbox-hover",
+                            if pressed.get() {
+                                0.1
+                            } else if marked() {
+                                0.15
+                            } else {
+                                0.05
+                            },
+                        )
+                    }
+                })
+            })
+            .border_color(move || {
+                if props.is_disabled.get() {
                     theme::adaptive(
-                        "astryx-border-emphasized",
-                        AdaptiveColor::rgb(0xd4d4d4, 0x525252),
+                        "astryx-checkbox-disabled-border",
+                        AdaptiveColor::new(
+                            rgb(0).opacity(20. / 255.),
+                            rgb(0xffffff).opacity(26. / 255.),
+                        ),
                     )
-                };
-                if hovered.get() {
-                    theme::button_overlay(border, "astryx-checkbox-border-hover", if marked() { 0.15 } else { 0.20 })
                 } else {
-                    border
-                }
-            }
-        })
-        .opacity(move || if props.is_disabled.get() { 0.5_f32 } else { 1. })
-        .project_focused(focused)
-        .focus_visible(|s| {
-            s.outline(px(2.))
-                .outline_offset(px(2.))
-                .outline_color(theme::focus)
-        })
-        .accessibility_elements_hidden(true)
-        .child(when(busy, move || {
-            super::button::spinner_sized(px(10.), move || {
-                if marked() {
-                    theme::on_accent()
-                } else {
-                    theme::accent()
+                    let border = if marked() {
+                        theme::accent()
+                    } else {
+                        theme::adaptive(
+                            "astryx-border-emphasized",
+                            AdaptiveColor::rgb(0xd4d4d4, 0x525252),
+                        )
+                    };
+                    if hovered.get() {
+                        theme::button_overlay(
+                            border,
+                            "astryx-checkbox-border-hover",
+                            if marked() { 0.15 } else { 0.20 },
+                        )
+                    } else {
+                        border
+                    }
                 }
             })
-        }))
-        .child(when(
-            move || !busy() && value() == CheckboxValue::Indeterminate,
-            move || {
-                view()
-                    .w(move || indicator_size() / 2.)
-                    .h(px(2.))
-                    .rounded_full()
-                    .bg(theme::on_accent)
-            },
-        ))
-        .child(when(
-            move || !busy() && value() == CheckboxValue::Checked,
-            move || {
-                svg(nsh_core::element::ImageSrc::svg_markup(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M8.5 2.5L4 7.5L1.5 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>"#))
-                    .size(move || px(if props.size.get() == CheckboxInputSize::Sm { 12. } else { 14. }))
-                    .text_color(theme::on_accent)
-            },
-        ));
+            .opacity(move || if props.is_disabled.get() { 0.5_f32 } else { 1. })
+            .project_focused(focused)
+            .focus_visible(|s| {
+                s.outline(px(2.))
+                    .outline_offset(px(2.))
+                    .outline_color(theme::focus)
+            })
+            .accessibility_elements_hidden(true)
+            .child(when(busy, move || {
+                super::button::spinner_sized(px(10.), move || {
+                    if marked() {
+                        theme::on_accent()
+                    } else {
+                        theme::accent()
+                    }
+                })
+            }))
+            .child(when(
+                move || !busy() && value() == CheckboxValue::Indeterminate,
+                move || {
+                    view()
+                        .w(move || indicator_size() / 2.)
+                        .h(px(2.))
+                        .rounded_full()
+                        .bg(theme::on_accent)
+                },
+            ))
+            .child(when(
+                move || !busy() && value() == CheckboxValue::Checked,
+                move || {
+                    checkmark(move || {
+                        px(if props.size.get() == CheckboxInputSize::Sm {
+                            12.
+                        } else {
+                            14.
+                        })
+                    })
+                },
+            ))
+    };
+    let tooltip = move || {
+        if props.is_disabled.get()
+            && let Some(reason) = props.disabled_message.get().filter(|s| !s.is_empty())
+        {
+            return reason;
+        }
+        switch
+            .and_then(|layout| layout.tooltip.get())
+            .unwrap_or_default()
+    };
     let row = view()
         .element_ref(&handle)
-        .role(AccessibilityRole::Checkbox)
+        .role(if switch.is_some() {
+            AccessibilityRole::Switch
+        } else {
+            AccessibilityRole::Checkbox
+        })
         .label(move || {
             if optionality().is_empty() {
                 props.label.get()
@@ -360,6 +426,17 @@ pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<NoEvent>) -> impl Into
         .self_start()
         .max_w(relative(1.))
         .flex_row()
+        .style_with(move |mut s| {
+            if let Some(layout) = switch {
+                if layout.position.get() == super::switch::SwitchLabelPosition::Start {
+                    s = s.flex_row_reverse();
+                }
+                if layout.spacing.get() == super::switch::SwitchLabelSpacing::Spread {
+                    s = s.self_stretch().justify_between();
+                }
+            }
+            s
+        })
         .items_center()
         .gap(move || px(if props.is_label_hidden.get() { 0. } else { 8. }))
         .min_w(px(0.))
@@ -449,19 +526,14 @@ pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<NoEvent>) -> impl Into
         })
         .tooltip(
             nsh_base::tooltip()
-                .disabled(move || {
-                    !props.is_disabled.get()
-                        || props.disabled_message.get().is_none_or(|s| s.is_empty())
-                })
+                .disabled(move || tooltip().is_empty())
                 .rounded(px(8.))
                 .bg(theme::foreground)
                 .text_color(theme::surface)
                 .text_size(px(12.))
                 .px(px(8.))
                 .py(px(4.))
-                .child(text(move || {
-                    props.disabled_message.get().unwrap_or_default()
-                })),
+                .child(text(tooltip)),
         )
         .child(indicator)
         .child(when(
@@ -560,7 +632,7 @@ pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<NoEvent>) -> impl Into
                     .flex_row()
                     .gap(px(4.))
                     .bg(move || {
-                        status_colors(
+                        theme::input_status_colors(
                             props
                                 .status
                                 .get()
@@ -569,7 +641,7 @@ pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<NoEvent>) -> impl Into
                         .0
                     })
                     .text_color(move || {
-                        status_colors(
+                        theme::input_status_colors(
                             props
                                 .status
                                 .get()
@@ -627,30 +699,4 @@ fn status_icon(status: InputStatusType) -> nsh_core::element::ImageSrc {
     nsh_core::element::ImageSrc::svg_markup(&format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" clip-rule="evenodd" d="{path}"/></svg>"#
     ))
-}
-
-pub(super) fn status_colors(status: InputStatusType) -> (AdaptiveColor, AdaptiveColor) {
-    match status {
-        InputStatusType::Error => (theme::danger_muted(), theme::on_danger_muted()),
-        InputStatusType::Warning => (
-            theme::adaptive(
-                "astryx-warning-muted",
-                AdaptiveColor::new(rgb(0xfae19e), nsh_core::color::rgba(0xe2b6233d)),
-            ),
-            theme::adaptive(
-                "astryx-on-warning-muted",
-                AdaptiveColor::rgb(0x4b3900, 0xeec448),
-            ),
-        ),
-        InputStatusType::Success => (
-            theme::adaptive(
-                "astryx-success-muted",
-                AdaptiveColor::new(rgb(0xbce0bb), nsh_core::color::rgba(0x90ca903d)),
-            ),
-            theme::adaptive(
-                "astryx-on-success-muted",
-                AdaptiveColor::rgb(0x00490b, 0x90ca90),
-            ),
-        ),
-    }
 }

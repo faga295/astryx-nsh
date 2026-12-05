@@ -1,0 +1,18 @@
+{
+  "id": "Outline",
+  "slug": "outline/",
+  "rustExample": "examples/outline/rust/example.rs",
+  "tsxExample": "examples/outline/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Navigate to Astryx headings, Markdown headings, or custom panels. Wrap a custom panel in OutlineTarget and give it the matching outline item ID.",
+      "keyboard": "Tab to a section link and press Enter or Space to follow it. The active section is announced as the current location.",
+      "notes": ["Use parseOutlineFromMarkdown or useOutlineFromMarkdown to derive items from the same Markdown source and plugins.", "Pass scrollContainerRef to track the visible section relative to the top of the document panel."]
+    },
+    "zh": {
+      "description": "目录可以跳到 Astryx 标题、Markdown 标题和自定义面板。用 OutlineTarget 包裹面板，并将它的 id 设为对应目录项的 id。",
+      "keyboard": "用 Tab 移至目录链接，按 Enter 或空格跳转。辅助技术会将当前章节读为当前位置。",
+      "notes": ["用 parseOutlineFromMarkdown 或 useOutlineFromMarkdown 从相同的 Markdown 源文和插件生成目录项。", "传入 scrollContainerRef 后，目录会以正文面板顶部为基准，随手动滚动高亮当前章节。"]
+    }
+  }
+}

@@ -8,9 +8,7 @@ use super::{
 };
 use crate::{ButtonClickEvent, ButtonElevation, ButtonSize, ButtonVariant, button, theme};
 use nsh_base::OpenChangeReason;
-use nsh_core::element::{
-    Instance, JsHost, JsIn, JsOwned, JsValue, PropError, Ret, Settles, TsTypes,
-};
+use nsh_core::element::{JsHost, JsIn, JsOwned, JsValue, PropError, Settles, TsTypes};
 use nsh_core::{Checked, NodeId};
 use nsh_core::{
     element::{Renderer, Style, StyleRefinement, layout_rtl},
@@ -127,27 +125,19 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
     let context =
         MenuSurfaceContext::new(open, Rc::new(move |reason| request(false, reason)), None);
     provide_context(context.clone());
-    let compact_now = || !is_desktop() && (window().width.0 < 768. || window().height.0 < 500.);
-    let compact_at_open = signal(None::<bool>);
-    let compact_touch = computed(move || compact_at_open.get().unwrap_or_else(compact_now));
+    let compact_touch = super::popover::latched_sheet_open(
+        move || open.get(),
+        || crate::PopoverPresentation::Adaptive,
+    );
     provide_context(MenuOpening { compact_touch });
-    let requested_sheet = move || match props.presentation.get().unwrap_or_default() {
-        DropdownMenuPresentation::Popover => false,
-        DropdownMenuPresentation::BottomSheet => true,
-        DropdownMenuPresentation::Adaptive => compact_now(),
-    };
-    let held_sheet = signal(None::<bool>);
-    effect(move || {
-        if open.get() {
-            if held_sheet.get_untracked().is_none() {
-                held_sheet.set(Some(requested_sheet()));
-                compact_at_open.set(Some(compact_now()));
-            }
-        } else {
-            held_sheet.set(None);
-            compact_at_open.set(None);
-        }
-    });
+    let sheet_mode = super::popover::latched_sheet_open(
+        move || open.get(),
+        move || match props.presentation.get().unwrap_or_default() {
+            DropdownMenuPresentation::Popover => crate::PopoverPresentation::Popover,
+            DropdownMenuPresentation::BottomSheet => crate::PopoverPresentation::BottomSheet,
+            DropdownMenuPresentation::Adaptive => crate::PopoverPresentation::Adaptive,
+        },
+    );
     let panel = context.panel();
     let key_context = context.clone();
     let trigger_focused = signal(false);
@@ -322,7 +312,7 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
             move || {
                 let context = context.clone();
                 dynamic(move || {
-                    let sheet = held_sheet.get().unwrap_or_else(requested_sheet);
+                    let sheet = sheet_mode.get();
                     render_menu_surface(
                         context.clone(),
                         MenuSurfaceOptions {
@@ -393,10 +383,12 @@ struct MenuTriggerAccessibilityProps {
 #[component]
 fn MenuTriggerAccessibility(props: MenuTriggerAccessibilityProps) -> impl IntoElement {
     let context = use_context::<MenuTriggerAccessibilityContext>();
+    let breadcrumb = use_context::<super::breadcrumbs::BreadcrumbCurrent>();
     props.children.place(move |trigger| {
         trigger
             .accessibility_controls(context.as_ref().map(|context| context.panel))
             .accessibility_state(move || AccessibilityState {
+                current: breadcrumb.and_then(|c| c.0.get()),
                 expanded: Some(props.is_open.get()),
                 has_popup: true,
                 ..Default::default()
@@ -1136,20 +1128,20 @@ impl JsValue for DropdownMenuTriggerRef {
         Err(value.expected("the reference callback provided to renderTrigger"))
     }
     fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        let instance = Instance::new(NativeMenuTriggerRefBridge {
-            target: self.clone(),
-        })
-        .into_js(host)?;
-        let method = instance.get().field("attach")?;
-        match method.get().invoke("bind", &[instance.get()]) {
-            Ok(bound) => Ok(bound),
-            Err(error) if error.0 == "`bind` cannot be called here" => {
-                // The fixed Web host cannot capture the argument of an
-                // exported native closure. Keep the standard ref shape there.
-                Ok(JsOwned::new(host, host.new_function(Box::new(|| {}))?))
-            }
-            Err(error) => Err(error),
-        }
+        let target_ref = self.clone();
+        super::callback::export_unary_function(
+            host,
+            move |target: Option<NativeMenuTriggerTarget>| {
+                if !target_ref.0.closed.get() {
+                    target_ref.0.native.set(None);
+                    target_ref
+                        .0
+                        .host
+                        .set(target.as_ref().and_then(|target| target.1));
+                    target_ref.0.current.replace(target.map(|target| target.0));
+                }
+            },
+        )
     }
 }
 
@@ -1161,7 +1153,8 @@ impl JsValue for NativeMenuTriggerTarget {
     }
     fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
         let method = value.field("focus")?;
-        let focus = method.get().invoke("bind", &[value])?;
+        let target = super::node_content::retain_js_value(value)?.to_js(value.host())?;
+        let focus = super::js_method::invoke(method.get(), "bind", vec![target])?;
         Ok(Self(
             CallbackProp::from_js(focus.get())?,
             value.host().node(value.raw()),
@@ -1171,27 +1164,6 @@ impl JsValue for NativeMenuTriggerTarget {
         Err(PropError(
             "A trigger target is only accepted from its ref callback".into(),
         ))
-    }
-}
-
-/// Internal reference bridge for the actual native custom trigger.
-#[class]
-#[doc(hidden)]
-pub struct NativeMenuTriggerRefBridge {
-    target: DropdownMenuTriggerRef,
-}
-#[class]
-impl NativeMenuTriggerRefBridge {
-    /// Keep the focus method of the latest mounted control.
-    pub fn attach(&self, target: Option<NativeMenuTriggerTarget>) {
-        if !self.target.0.closed.get() {
-            self.target.0.native.set(None);
-            self.target
-                .0
-                .host
-                .set(target.as_ref().and_then(|target| target.1));
-            self.target.0.current.replace(target.map(|target| target.0));
-        }
     }
 }
 
@@ -1210,9 +1182,6 @@ pub struct DropdownMenuTriggerEvent {
 pub struct DropdownMenuTriggerAction(Rc<dyn Fn(Option<DropdownMenuTriggerEvent>)>);
 impl DropdownMenuTriggerAction {
     pub(crate) fn new(f: impl Fn(Option<DropdownMenuTriggerEvent>) + 'static) -> Self {
-        // Exported class methods and Web functions run outside the UI graph.
-        // Their only synchronous work is queueing a snapshot and waking this
-        // owner-bound task; retained JS functions become inert on cleanup.
         let command = super::callback::UiCommand::new(f);
         Self(Rc::new(move |event| command.send(event)))
     }
@@ -1251,46 +1220,12 @@ impl JsValue for DropdownMenuTriggerAction {
         })))
     }
     fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        let instance = Instance::new(NativeMenuTriggerBridge {
-            action: self.clone(),
-        })
-        .into_js(host)?;
-        let method = instance.get().field("activate")?;
-        match method.get().invoke("bind", &[instance.get()]) {
-            Ok(bound) => Ok(bound),
-            Err(error) if error.0 == "`bind` cannot be called here" => {
-                // Fixed Web hosts can export captured no-argument functions but
-                // discard their arguments. Native hosts bind the class method
-                // above, preserving the forwarded click and cancellation.
-                let action = self.clone();
-                Ok(JsOwned::new(
-                    host,
-                    host.new_function(Box::new(move || action.call()))?,
-                ))
-            }
-            Err(error) => Err(error),
-        }
+        let action = self.clone();
+        super::callback::export_unary_function(
+            host,
+            move |event: Option<DropdownMenuTriggerEvent>| action.call_event(event),
+        )
     }
-}
-
-/// Internal stateful bridge for native custom menu trigger callbacks.
-#[class]
-#[doc(hidden)]
-pub struct NativeMenuTriggerBridge {
-    action: DropdownMenuTriggerAction,
-}
-#[class]
-impl NativeMenuTriggerBridge {
-    /// Forward a click after the custom trigger's own synchronous processing.
-    pub fn activate(&self, event: Option<DropdownMenuTriggerEvent>) {
-        self.action.call_event(event);
-    }
-}
-
-pub(crate) fn register_menu_types(registry: &mut Registry) {
-    registry
-        .class::<NativeMenuTriggerBridge>()
-        .class::<NativeMenuTriggerRefBridge>();
 }
 
 /// A data row, divider (`type="divider"`), or section (`type="section"`).

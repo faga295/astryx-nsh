@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Table",
+  "id": "dev.astryx.nsh.table",
+  "rust": "../../settings",
+  "root": "TableExample"
+}
