@@ -114,6 +114,9 @@ pub struct TopNavHeadingProps {
 pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let host = cx.__host();
     let open = signal(false);
+    provide_context(super::nav_menu::NavHeadingCloseScope {
+        close: std::rc::Rc::new(move || open.set(false)),
+    });
 
     let title_block = move || {
         let mut col = view().gap(px(1.));
@@ -199,20 +202,21 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                 .role(PopoverRole::Dialog)
                 .label(Some(label.clone()))
                 .trigger(Some(NodeContent::new(move || {
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(6.))
-                        .px(px(6.))
-                        .py(px(4.))
-                        .rounded(px(6.))
-                        .focusable(true)
-                        .role(AccessibilityRole::Button)
-                        .label(label.clone())
-                        .child(make_row())
-                        .child(crate::icon("chevronDown").size(IconSize::Xsm))
+                    crate::button(label.clone())
+                        .variant(ButtonVariant::Ghost)
+                        .children(Some(NodeContent::new(move || {
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(make_row())
+                                .child(crate::icon("chevronDown").size(IconSize::Xsm))
+                        })))
                 })))
                 .children(Some(PopoverChildren::from(NodeContent::new(move || {
+                    provide_context(super::nav_menu::NavHeadingCloseScope {
+                        close: std::rc::Rc::new(move || open.set(false)),
+                    });
                     view().p(px(8.)).child(menu.render(host, "menu"))
                 }))))
                 .into_element()

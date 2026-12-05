@@ -357,9 +357,10 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
                                     move || props.items.get().is_none(),
                                     move || menu_children(props.children, cx.__host(), "children"),
                                 ))
-                                .child(render_options(
+                                .child(render_menu_options(
                                     Rc::new(move || props.items.get().unwrap_or_default()),
-                                    cx,
+                                    cx.__host(),
+                                    Rc::new(move |err| cx.emit(DropdownMenuEvent::ActionError(err))),
                                     "items".into(),
                                 ))
                                 .into_element()
@@ -404,7 +405,7 @@ fn menu_icon(content: Prop<Option<NodeContent>>, host: NodeId) -> AnyElement {
     })
 }
 
-fn menu_surface_style() -> Style {
+pub(crate) fn menu_surface_style() -> Style {
     Style::from(
         StyleRefinement::default()
             .p(px(4.))
@@ -418,8 +419,8 @@ fn menu_surface_style() -> Style {
 }
 
 #[derive(Clone, Copy)]
-struct MenuOpening {
-    compact_touch: Memo<bool>,
+pub(crate) struct MenuOpening {
+    pub(crate) compact_touch: Memo<bool>,
 }
 
 /// The surface used for a root dropdown menu.
@@ -1348,9 +1349,10 @@ fn option_icon(
     })
 }
 
-fn render_options(
+pub(crate) fn render_menu_options(
     items: Rc<dyn Fn() -> Vec<DropdownMenuOption>>,
-    cx: Scope<DropdownMenuEvent>,
+    host: NodeId,
+    on_error: Rc<dyn Fn(SharedString)>,
     path: String,
 ) -> AnyElement {
     each(
@@ -1384,10 +1386,12 @@ fn render_options(
                     }
                 })
             });
+            let on_error = on_error.clone();
             dynamic(move || {
                 let path = path.clone();
+                let on_error = on_error.clone();
                 let content = |field, suffix| {
-                    option_content(data, field, cx.__host(), format!("{path}:{suffix}"))
+                    option_content(data, field, host, format!("{path}:{suffix}"))
                 };
                 match kind.get() {
                     0 => dropdown_menu_divider().into_element(),
@@ -1402,9 +1406,10 @@ fn render_options(
                             },
                             "title",
                         ))
-                        .child(render_options(
+                        .child(render_menu_options(
                             Rc::new(move || data.get().items.unwrap_or_default()),
-                            cx,
+                            host,
+                            on_error,
                             path,
                         ))
                         .into_element(),
@@ -1414,15 +1419,16 @@ fn render_options(
                             |entry| entry.description.clone().unwrap_or_default(),
                             "description",
                         ))
-                        .icon(option_icon(data, cx.__host(), format!("{path}:icon")))
+                        .icon(option_icon(data, host, format!("{path}:icon")))
                         .end_content(content(
                             |entry| entry.end_content.clone().unwrap_or_default(),
                             "end",
                         ))
                         .is_disabled(move || data.get().is_disabled)
-                        .child(render_options(
+                        .child(render_menu_options(
                             Rc::new(move || data.get().items.unwrap_or_default()),
-                            cx,
+                            host,
+                            on_error,
                             path,
                         ))
                         .into_element(),
@@ -1432,7 +1438,7 @@ fn render_options(
                             |entry| entry.description.clone().unwrap_or_default(),
                             "description",
                         ))
-                        .icon(option_icon(data, cx.__host(), format!("{path}:icon")))
+                        .icon(option_icon(data, host, format!("{path}:icon")))
                         .end_content(content(
                             |entry| entry.end_content.clone().unwrap_or_default(),
                             "end",

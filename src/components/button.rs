@@ -305,6 +305,9 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
 #[derive(Clone, Copy)]
 pub(super) struct SpinnerOwner;
 
+#[derive(Clone, Copy)]
+pub(super) struct ButtonExpandedContext(pub Memo<bool>);
+
 pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
     render_button_with_toggle(props, cx, None)
 }
@@ -383,6 +386,7 @@ pub(super) fn render_button_with_toggle(
     });
     let member = bar.as_ref().map(|g| g.focus.clone());
     let connected = bar.as_ref().and_then(|g| g.connected);
+    let button_expanded = use_context::<ButtonExpandedContext>();
     let popover_trigger = use_context::<Option<super::popover::PopoverButtonContext>>()
         .flatten()
         .filter(|context| (context.claim)(cx.__host(), handle));
@@ -605,6 +609,7 @@ pub(super) fn render_button_with_toggle(
         .accessibility_state(move || AccessibilityState {
             busy: loading.get(),
             pressed: toggle.map(|state| state.checked()),
+            expanded: button_expanded.map(|state| state.0.get()),
             ..AccessibilityState::default()
         })
         .when_some(popover_trigger, |view, context| {

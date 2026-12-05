@@ -27,6 +27,7 @@ pub use components::center::*;
 pub use components::chat::{ChatDensity, ChatRequiredHandler};
 pub use components::chat_composer::*;
 pub use components::chat_composer_input::*;
+pub use components::chat_dictation::*;
 pub use components::chat_input_ref::{ChatEditorControl, ChatInputHandleRef};
 pub use components::chat_layout::*;
 pub use components::chat_message::*;
@@ -53,6 +54,7 @@ pub use components::collapsible::*;
 pub use components::command_palette::*;
 pub use components::complex_selector::*;
 pub use components::content_renderer::{ContentRenderer, PairRenderer};
+pub use components::context_menu::*;
 pub use components::date_input::*;
 pub use components::date_range_input::*;
 pub use components::date_time_core::*;
@@ -136,8 +138,15 @@ pub use components::markdown_plugins::{
 };
 pub use components::markdown_renderers::*;
 pub use components::metadata_list::*;
+pub use components::mobile_nav::*;
 pub use components::more_menu::*;
 pub use components::multi_selector::*;
+pub use components::nav_icon::{NavIcon, NavIconElement, NavIconProps};
+pub use components::nav_menu::{
+    NavHeadingMenu, NavHeadingMenuElement, NavHeadingMenuItem, NavHeadingMenuItemElement,
+    NavHeadingMenuItemProps, NavHeadingMenuProps, NavHeadingMenuSize, nav_heading_menu,
+    nav_heading_menu_item,
+};
 pub use components::navigation_context::*;
 pub use components::node_content::NodeContent;
 pub use components::number_input::*;
@@ -301,6 +310,11 @@ pub fn empty_state<M>(title: impl IntoProp<SharedString, M>) -> EmptyStateElemen
 /// A Lucide icon selected by its Astryx Neutral name.
 pub fn icon<M>(name: impl IntoProp<SharedString, M>) -> IconElement {
     components::icon::icon().icon(name)
+}
+
+/// Circular accent icon container for navigation headings.
+pub fn nav_icon<M>(icon: impl IntoProp<NodeContent, M>) -> NavIconElement {
+    components::nav_icon::nav_icon().icon(icon)
 }
 
 /// Square button with a required accessible name and decorative content.
@@ -521,6 +535,7 @@ fn native(registry: &mut Registry) {
         .register::<ChatComposer>()
         .register::<ChatComposerInput>()
         .register::<ChatComposerDrawer>()
+        .register::<ChatDictationButton>()
         .register::<ChatSendButton>()
         .register::<ChatComposerTokenElement>()
         .register::<ChatTokenizedText>()
@@ -547,6 +562,7 @@ fn native(registry: &mut Registry) {
         .register::<CodeBlock>()
         .register::<Dialog>()
         .register::<DialogHeader>()
+        .register::<ContextMenu>()
         .register::<DropdownMenu>()
         .register::<DropdownMenuDivider>()
         .register::<DropdownMenuItem>()
@@ -586,6 +602,11 @@ fn native(registry: &mut Registry) {
         .register::<TabPanel>()
         .register::<TreeList>()
         .register::<AppShell>()
+        .register::<MobileNav>()
+        .register::<MobileNavToggle>()
+        .register::<NavIcon>()
+        .register::<NavHeadingMenu>()
+        .register::<NavHeadingMenuItem>()
         .register::<TabList>()
         .register::<Tab>()
         .register::<TabMenu>()

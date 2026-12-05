@@ -8,6 +8,7 @@
       "module": "astryx-nsh/native",
       "exports": {
         "astryx-nsh": "src/index.ts",
+        "astryx-nsh/ChatDictation": "src/components/chat-dictation.tsx",
         "astryx-nsh/CommandPalette": "src/components/command-palette.tsx",
         "astryx-nsh/ComplexSelector": "src/components/complex-selector.tsx",
         "astryx-nsh/DateRangeInput": "src/components/date-range-input.tsx",
@@ -15,6 +16,7 @@
         "astryx-nsh/InputGroup": "src/components/input-group.tsx",
         "astryx-nsh/Lightbox": "src/components/lightbox.tsx",
         "astryx-nsh/Link": "src/components/link-helpers.tsx",
+        "astryx-nsh/NavMenu": "src/components/nav-menu.tsx",
         "astryx-nsh/PowerSearch": "src/components/power-search.tsx",
         "astryx-nsh/Table": "src/components/table/index.ts",
         "astryx-nsh/Theme": "src/components/theme.tsx",
