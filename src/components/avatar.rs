@@ -252,11 +252,11 @@ pub fn Avatar(props: AvatarProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let selected = computed(|| false);
     let interactive_disabled = computed(move || {
         props.click_handler.get().is_none()
-            && props
+            || props
                 .href
                 .get()
                 .filter(|s| super::valid_destination(s))
-                .is_none()
+                .is_some()
     });
     let focus_node = group
         .as_ref()

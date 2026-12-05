@@ -48,6 +48,27 @@ export type ComplexSelectorProps<Value> = Omit<
   renderTrigger?: (props: ComplexSelectorRenderTriggerProps) => JSX.Element;
 };
 
+const WRAPPER_ONLY_KEYS = new Set([
+  "value",
+  "onChange",
+  "changeAction",
+  "children",
+  "renderTrigger",
+]);
+
+function forwardNativeProps<Value>(
+  props: ComplexSelectorProps<Value>,
+): NativeComplexSelectorProps {
+  const out: Record<string, unknown> = {};
+  const descriptors = Object.getOwnPropertyDescriptors(props);
+  for (const key of Object.keys(descriptors)) {
+    if (!WRAPPER_ONLY_KEYS.has(key)) {
+      Object.defineProperty(out, key, descriptors[key]);
+    }
+  }
+  return out as NativeComplexSelectorProps;
+}
+
 export function ComplexSelector<Value>(props: ComplexSelectorProps<Value>): JSX.Element {
   const instanceId = ++nextComplexSelectorId;
   const triggerId = `astryx-complex-selector-${instanceId}-trigger`;
@@ -85,10 +106,11 @@ export function ComplexSelector<Value>(props: ComplexSelectorProps<Value>): JSX.
   };
 
   const close = () => setOpen(false);
+  const nativeProps = forwardNativeProps(props);
 
   return (
     <NativeComplexSelector
-      {...(props as unknown as NativeComplexSelectorProps)}
+      {...nativeProps}
       isLoading={isBusy()}
       isOpenControlled={open()}
       onOpenChange={(next) => setOpen(next)}

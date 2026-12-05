@@ -132,10 +132,22 @@ impl RichTextEditorCtx {
             let mut lines: Vec<&str> = current.lines().collect();
             if let Some(last) = lines.last_mut() {
                 let t = last.trim();
-                let updated = if t.starts_with(open)
-                    && t.ends_with(close)
-                    && t.len() >= open.len() + close.len()
-                {
+                let is_wrapped = match kind {
+                    InlineFormatKind::Italic => {
+                        let triple = t.starts_with("***") && t.ends_with("***") && t.len() >= 6;
+                        let single_only = t.starts_with('*')
+                            && t.ends_with('*')
+                            && !(t.starts_with("**") && t.ends_with("**"))
+                            && t.len() >= 2;
+                        triple || single_only
+                    }
+                    _ => {
+                        t.starts_with(open)
+                            && t.ends_with(close)
+                            && t.len() >= open.len() + close.len()
+                    }
+                };
+                let updated = if is_wrapped {
                     t[open.len()..t.len() - close.len()].to_owned()
                 } else {
                     format!("{open}{t}{close}")

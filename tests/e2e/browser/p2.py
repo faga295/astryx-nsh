@@ -88,5 +88,50 @@ with sync_playwright() as pw:
     stage.get_by_role("button", name="Bold", exact=True).click()
     expect(stage.get_by_text("Output: **Format this line**")).to_be_visible()
 
+    all_p2_slugs = [
+        "aspect-ratio",
+        "avatar-group",
+        "blockquote",
+        "timer",
+        "pagination",
+        "stepper",
+        "slider",
+        "carousel",
+        "toggle-button-group",
+        "bottom-sheet",
+        "lightbox",
+        "complex-selector",
+        "top-nav",
+        "top-nav-menu",
+        "top-nav-mega-menu",
+        "top-nav-mega-menu-featured-card",
+        "calendar",
+        "date-input",
+        "date-range-input",
+        "time-input",
+        "date-time-input",
+        "rich-text-view",
+        "rich-text-editor",
+        "rich-text-editor-toolbar",
+        "rich-text-editor-auto-link-plugin",
+    ]
+    for slug in all_p2_slugs:
+        errors = []
+        on_err = lambda err, bag=errors: bag.append(str(err))
+        page.on("pageerror", on_err)
+        page.goto(urljoin(site, f"en/{slug}/"))
+        page.wait_for_function(
+            "() => (document.querySelector('#stage')?.children.length ?? 0) > 0 || "
+            "(document.querySelector('main [role=alert]')?.textContent?.trim().length ?? 0) > 0",
+            timeout=20000,
+        )
+        alerts = [
+            text.strip()
+            for text in page.locator("main [role=alert]").all_inner_texts()
+            if text.strip()
+        ]
+        page.remove_listener("pageerror", on_err)
+        assert not alerts and not errors, f"{slug} failed: alerts={alerts} errors={errors}"
+
     browser.close()
-    print("p2 browser e2e passed")
+    print("p2 browser e2e passed (interactive + 25/25 pages zero alerts)")
