@@ -69,9 +69,10 @@ pub enum CheckboxInputSize {
 }
 
 /// The kind of input validation feedback.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
 pub enum InputStatusType {
     Warning,
+    #[default]
     Error,
     Success,
 }

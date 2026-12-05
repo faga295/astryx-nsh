@@ -23,6 +23,7 @@ pub use components::calendar::*;
 pub use components::callback::{CallbackProp, SyncCallbackProp, UiAction};
 pub use components::card::*;
 pub use components::carousel::*;
+pub use components::center::*;
 pub use components::chat::{ChatDensity, ChatRequiredHandler};
 pub use components::chat_composer::*;
 pub use components::chat_composer_input::*;
@@ -38,6 +39,7 @@ pub use components::checkbox::{
     Checkbox, CheckboxElement, CheckboxEvent, CheckboxInput, CheckboxInputApi,
     CheckboxInputElement, CheckboxInputProps, CheckboxProps, CheckboxSize,
 };
+pub use components::checkbox_list::*;
 pub use components::checkbox_types::*;
 pub use components::citation::*;
 pub use components::code::{Code, CodeColor, CodeDirection, CodeElement, CodeProps, CodeSize};
@@ -81,6 +83,9 @@ pub use components::empty_state::{
     EmptyState, EmptyStateElement, EmptyStateHeadingLevel, EmptyStateProps,
 };
 pub use components::field::{AutoCapitalize, *};
+pub use components::field_status::{
+    FieldStatus, FieldStatusElement, FieldStatusProps, FieldStatusVariant, field_status,
+};
 pub use components::file_input::*;
 pub use components::form_layout::*;
 pub use components::grid::*;
@@ -93,8 +98,14 @@ pub use components::icon::{
     IconSize, ThemeIconRequest,
 };
 pub use components::icon_button::{IconButton, IconButtonElement, IconButtonProps};
+pub use components::indicator::*;
 pub use components::info_tip::*;
+pub use components::input_group::{
+    InputGroup, InputGroupElement, InputGroupProps, InputGroupSize, InputGroupText,
+    InputGroupTextElement, InputGroupTextProps, input_group, input_group_text,
+};
 pub use components::interactive_card::*;
+pub use components::item::*;
 pub use components::kbd::*;
 pub use components::layout::*;
 pub use components::lightbox::*;
@@ -523,6 +534,16 @@ fn native(registry: &mut Registry) {
         .register::<ChatToolCalls>()
         .register::<Checkbox>()
         .register::<CheckboxInput>()
+        .register::<CheckboxList>()
+        .register::<CheckboxListItem>()
+        .register::<Center>()
+        .register::<FieldStatus>()
+        .register::<CheckboxIndicator>()
+        .register::<RadioIndicator>()
+        .register::<CheckIndicator>()
+        .register::<InputGroup>()
+        .register::<InputGroupText>()
+        .register::<Item>()
         .register::<CodeBlock>()
         .register::<Dialog>()
         .register::<DialogHeader>()

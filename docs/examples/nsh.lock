@@ -9,6 +9,11 @@
       "exports": {
         "astryx-nsh": "src/index.ts",
         "astryx-nsh/CommandPalette": "src/components/command-palette.tsx",
+        "astryx-nsh/ComplexSelector": "src/components/complex-selector.tsx",
+        "astryx-nsh/DateRangeInput": "src/components/date-range-input.tsx",
+        "astryx-nsh/Indicator": "src/components/indicator.tsx",
+        "astryx-nsh/InputGroup": "src/components/input-group.tsx",
+        "astryx-nsh/Lightbox": "src/components/lightbox.tsx",
         "astryx-nsh/Link": "src/components/link-helpers.tsx",
         "astryx-nsh/PowerSearch": "src/components/power-search.tsx",
         "astryx-nsh/Table": "src/components/table/index.ts",

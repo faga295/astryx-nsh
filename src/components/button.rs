@@ -316,16 +316,27 @@ pub(super) fn render_button_with_toggle(
 ) -> impl IntoElement {
     provide_context(SpinnerOwner);
     let bar = use_context::<super::action_group::ActionGroup>();
+    let input_group = use_context::<super::input_group::InputGroupState>();
     let size = props.size;
     let inherited = bar.as_ref().map(|group| group.size);
     let size = move || {
         size.get()
             .or_else(|| inherited.map(|s| s.get()))
+            .or_else(|| {
+                input_group.map(|group| match group.size.get() {
+                    crate::FieldSize::Sm => ButtonSize::Sm,
+                    crate::FieldSize::Md => ButtonSize::Md,
+                    crate::FieldSize::Lg => ButtonSize::Lg,
+                })
+            })
             .unwrap_or_default()
     };
     let parent_disabled = bar.as_ref().map(|group| group.disabled);
-    let disabled =
-        computed(move || props.is_disabled.get() || parent_disabled.is_some_and(|p| p.get()));
+    let disabled = computed(move || {
+        props.is_disabled.get()
+            || parent_disabled.is_some_and(|p| p.get())
+            || input_group.is_some_and(|g| g.disabled.get())
+    });
     let lifecycle = OptimisticAction::<()>::new();
     let loading = computed(move || props.is_loading.get() || lifecycle.is_pending());
     let show_spinner = signal(false);
