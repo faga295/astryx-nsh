@@ -559,7 +559,12 @@ pub struct SideNavHeadingProps {
 }
 #[component]
 pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let host = cx.__host();
     let nav = use_context::<Collapse>();
+    let open = signal(false);
+    provide_context(super::nav_menu::NavHeadingCloseScope {
+        close: std::rc::Rc::new(move || open.set(false)),
+    });
     let line =
         move |title: Prop<Option<SharedString>>, href: Prop<Option<LinkDestination>>, heading| {
             dynamic(move || {
@@ -577,28 +582,62 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
                 })
             })
         };
-    view()
-        .flex_row()
-        .items_center()
-        .child(slot(props.icon, cx.__host(), "icon"))
-        .child(when(
-            move || !nav.is_some_and(|n| n.collapsed.get()),
-            move || {
-                view()
-                    .flex_1()
-                    .child(line(props.superheading, props.superheading_href, false))
-                    .child(line(
-                        Prop::bind(move || Some(props.heading.get())),
-                        props.heading_href,
-                        true,
-                    ))
-                    .child(line(props.subheading, props.subheading_href, false))
-                    .child(slot(
-                        props.header_end_content,
-                        cx.__host(),
-                        "headerEndContent",
-                    ))
-            },
-        ))
-        .child(slot(props.menu, cx.__host(), "menu"))
+    let make_row = move || {
+        view()
+            .flex_row()
+            .items_center()
+            .child(slot(props.icon, host, "icon"))
+            .child(when(
+                move || !nav.is_some_and(|n| n.collapsed.get()),
+                move || {
+                    view()
+                        .flex_1()
+                        .child(line(props.superheading, props.superheading_href, false))
+                        .child(line(
+                            Prop::bind(move || Some(props.heading.get())),
+                            props.heading_href,
+                            true,
+                        ))
+                        .child(line(props.subheading, props.subheading_href, false))
+                        .child(slot(
+                            props.header_end_content,
+                            host,
+                            "headerEndContent",
+                        ))
+                },
+            ))
+    };
+    dynamic(move || {
+        if let Some(menu) = props.menu.get() {
+            let label = props.heading.get();
+            crate::popover()
+                .is_open(move || Some(open.get()))
+                .on_open_change(move |next: &bool| open.set(*next))
+                .role(crate::PopoverRole::Dialog)
+                .label(Some(label.clone()))
+                .trigger(Some(NodeContent::new(move || {
+                    crate::button(label.clone())
+                        .variant(crate::ButtonVariant::Ghost)
+                        .children(Some(NodeContent::new(move || {
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(make_row())
+                                .child(crate::icon("chevronDown").size(crate::IconSize::Xsm))
+                        })))
+                })))
+                .children(Some(crate::PopoverChildren::from(NodeContent::new(
+                    move || {
+                        provide_context(super::nav_menu::NavHeadingCloseScope {
+                            close: std::rc::Rc::new(move || open.set(false)),
+                        });
+                        view().p(px(8.)).child(menu.render(host, "menu"))
+                    },
+                ))))
+                .into_element()
+        } else {
+            make_row().into_element()
+        }
+    })
 }

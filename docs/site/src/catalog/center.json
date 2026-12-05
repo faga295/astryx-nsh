@@ -1,0 +1,16 @@
+{
+  "id": "Center",
+  "slug": "center/",
+  "rustExample": "examples/center/rust/example.rs",
+  "tsxExample": "examples/center/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Align child content along both flex axes or a single axis. Accepts explicit size bounds, logical padding steps, and inline shrink-wrap sizing.",
+      "keyboard": "Center is a layout container and does not intercept keyboard focus or input from its children."
+    },
+    "zh": {
+      "description": "沿水平、垂直或双向弹性轴居中对齐子节点，支持宽高约束、逻辑内边距步进值以及行内收缩宽度。",
+      "keyboard": "Center 是纯布局容器，不会拦截子节点的键盘焦点或输入。"
+    }
+  }
+}

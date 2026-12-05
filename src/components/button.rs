@@ -305,6 +305,9 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
 #[derive(Clone, Copy)]
 pub(super) struct SpinnerOwner;
 
+#[derive(Clone, Copy)]
+pub(super) struct ButtonExpandedContext(pub Memo<bool>);
+
 pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
     render_button_with_toggle(props, cx, None)
 }
@@ -316,16 +319,27 @@ pub(super) fn render_button_with_toggle(
 ) -> impl IntoElement {
     provide_context(SpinnerOwner);
     let bar = use_context::<super::action_group::ActionGroup>();
+    let input_group = use_context::<super::input_group::InputGroupState>();
     let size = props.size;
     let inherited = bar.as_ref().map(|group| group.size);
     let size = move || {
         size.get()
             .or_else(|| inherited.map(|s| s.get()))
+            .or_else(|| {
+                input_group.map(|group| match group.size.get() {
+                    crate::FieldSize::Sm => ButtonSize::Sm,
+                    crate::FieldSize::Md => ButtonSize::Md,
+                    crate::FieldSize::Lg => ButtonSize::Lg,
+                })
+            })
             .unwrap_or_default()
     };
     let parent_disabled = bar.as_ref().map(|group| group.disabled);
-    let disabled =
-        computed(move || props.is_disabled.get() || parent_disabled.is_some_and(|p| p.get()));
+    let disabled = computed(move || {
+        props.is_disabled.get()
+            || parent_disabled.is_some_and(|p| p.get())
+            || input_group.is_some_and(|g| g.disabled.get())
+    });
     let lifecycle = OptimisticAction::<()>::new();
     let loading = computed(move || props.is_loading.get() || lifecycle.is_pending());
     let show_spinner = signal(false);
@@ -372,6 +386,7 @@ pub(super) fn render_button_with_toggle(
     });
     let member = bar.as_ref().map(|g| g.focus.clone());
     let connected = bar.as_ref().and_then(|g| g.connected);
+    let button_expanded = use_context::<ButtonExpandedContext>();
     let popover_trigger = use_context::<Option<super::popover::PopoverButtonContext>>()
         .flatten()
         .filter(|context| (context.claim)(cx.__host(), handle));
@@ -594,6 +609,7 @@ pub(super) fn render_button_with_toggle(
         .accessibility_state(move || AccessibilityState {
             busy: loading.get(),
             pressed: toggle.map(|state| state.checked()),
+            expanded: button_expanded.map(|state| state.0.get()),
             ..AccessibilityState::default()
         })
         .when_some(popover_trigger, |view, context| {

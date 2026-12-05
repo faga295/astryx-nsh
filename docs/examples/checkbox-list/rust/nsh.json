@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Checkbox List",
+  "id": "dev.astryx.nsh.checkbox.list",
+  "rust": "../../settings",
+  "root": "CheckboxListExample"
+}

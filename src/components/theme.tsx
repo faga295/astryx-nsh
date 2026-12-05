@@ -1,5 +1,50 @@
 import { View, type JSX } from "nsh";
-import { ComponentIconProvider, Icon, type IconSize } from "astryx-nsh/native";
+import {
+  ComponentIconProvider,
+  Icon,
+  MediaTheme,
+  type IconSize,
+  type MediaThemeFallback,
+  type MediaThemeMode,
+  type MediaThemeProps,
+} from "astryx-nsh/native";
+
+export { MediaTheme };
+export type { MediaThemeFallback, MediaThemeMode, MediaThemeProps };
+
+export {
+  SyntaxTheme,
+  allSyntaxPresets,
+  catppuccinLatte,
+  catppuccinMocha,
+  darkSyntaxPresets,
+  defineSyntaxTheme,
+  dracula,
+  githubDark,
+  githubLight,
+  lightSyntaxPresets,
+  monokai,
+  nord,
+  oneDarkPro,
+  oneLight,
+  solarizedLight,
+  syntaxThemeStyle,
+  syntaxThemeToCSS,
+  syntaxTokenDefaults,
+  tokyoNight,
+  tokyoNightLight,
+  useSyntaxTheme,
+  type DiffSyntaxThemeTokenKey,
+  type SyntaxThemeDefinition,
+  type SyntaxThemeInput,
+  type SyntaxThemeProps,
+  type SyntaxThemeTokenInput,
+  type SyntaxThemeTokenKey,
+  type SyntaxThemeTokenMap,
+  type SyntaxTokenName,
+  type SyntaxTokenValue,
+  type UseSyntaxThemeReturn,
+} from "astryx-nsh/SyntaxTheme";
 
 const iconNames = [
   "close", "chevronDown", "chevronLeft", "chevronRight", "chevronsLeft", "chevronsRight",
@@ -37,8 +82,9 @@ interface ThemeRuntime {
 }
 
 export function defineTheme<const V extends string = never>(theme: IconTheme<V>) {
-  const customIcons = theme.icons
-    ? iconNames.filter((name) => Object.hasOwn(theme.icons, name) && theme.icons[name] !== undefined)
+  const icons = theme.icons;
+  const customIcons = icons
+    ? iconNames.filter((name) => Object.hasOwn(icons, name) && icons[name] !== undefined)
     : [];
   const runtime: ThemeRuntime = {
     customIcons,
@@ -91,7 +137,7 @@ function rowExpandIcon<V extends string>(theme: IconTheme<V>, expanded: boolean)
 export function Theme(props: { theme: { readonly [themeRuntime]: ThemeRuntime }; children?: JSX.Element }) {
   return (
     <ComponentIconProvider
-      customIcons={props.theme[themeRuntime].customIcons}
+      customIcons={[...props.theme[themeRuntime].customIcons]}
       renderIcon={(request) => () => props.theme[themeRuntime].renderIcon(request)}
       renderRowExpand={(expanded) => () => props.theme[themeRuntime].renderRowExpand(expanded)}
     >

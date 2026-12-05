@@ -3,6 +3,7 @@ mod components;
 pub mod theme;
 
 pub use components::action_group::*;
+pub use components::alert_dialog::*;
 pub use components::app_shell::*;
 pub use components::aspect_ratio::*;
 pub use components::avatar::*;
@@ -23,9 +24,11 @@ pub use components::calendar::*;
 pub use components::callback::{CallbackProp, SyncCallbackProp, UiAction};
 pub use components::card::*;
 pub use components::carousel::*;
+pub use components::center::*;
 pub use components::chat::{ChatDensity, ChatRequiredHandler};
 pub use components::chat_composer::*;
 pub use components::chat_composer_input::*;
+pub use components::chat_dictation::*;
 pub use components::chat_input_ref::{ChatEditorControl, ChatInputHandleRef};
 pub use components::chat_layout::*;
 pub use components::chat_message::*;
@@ -38,6 +41,7 @@ pub use components::checkbox::{
     Checkbox, CheckboxElement, CheckboxEvent, CheckboxInput, CheckboxInputApi,
     CheckboxInputElement, CheckboxInputProps, CheckboxProps, CheckboxSize,
 };
+pub use components::checkbox_list::*;
 pub use components::checkbox_types::*;
 pub use components::citation::*;
 pub use components::code::{Code, CodeColor, CodeDirection, CodeElement, CodeProps, CodeSize};
@@ -51,6 +55,7 @@ pub use components::collapsible::*;
 pub use components::command_palette::*;
 pub use components::complex_selector::*;
 pub use components::content_renderer::{ContentRenderer, PairRenderer};
+pub use components::context_menu::*;
 pub use components::date_input::*;
 pub use components::date_range_input::*;
 pub use components::date_time_core::*;
@@ -81,6 +86,9 @@ pub use components::empty_state::{
     EmptyState, EmptyStateElement, EmptyStateHeadingLevel, EmptyStateProps,
 };
 pub use components::field::{AutoCapitalize, *};
+pub use components::field_status::{
+    FieldStatus, FieldStatusElement, FieldStatusProps, FieldStatusVariant, field_status,
+};
 pub use components::file_input::*;
 pub use components::form_layout::*;
 pub use components::grid::*;
@@ -88,14 +96,25 @@ pub use components::heading::{
     Heading, HeadingColor, HeadingElement, HeadingLevel, HeadingProps, HeadingType,
 };
 pub use components::hover_layer::*;
+pub use components::i18n::*;
 pub use components::icon::{
     ComponentIconProvider, ComponentIconProviderProps, Icon, IconColor, IconElement, IconProps,
     IconSize, ThemeIconRequest,
 };
 pub use components::icon_button::{IconButton, IconButtonElement, IconButtonProps};
+pub use components::indicator::*;
 pub use components::info_tip::*;
+pub use components::input_group::{
+    InputGroup, InputGroupElement, InputGroupProps, InputGroupSize, InputGroupText,
+    InputGroupTextElement, InputGroupTextProps, input_group, input_group_text,
+};
 pub use components::interactive_card::*;
+pub use components::item::*;
 pub use components::kbd::*;
+pub use components::layer::{
+    LayerAlignment, LayerInset, LayerProvider, LayerProviderElement, LayerProviderProps,
+    LayerToastConfig, LayerToastInset, LayerToastPosition, layer_provider,
+};
 pub use components::layout::*;
 pub use components::lightbox::*;
 pub use components::link::{
@@ -124,9 +143,17 @@ pub use components::markdown_plugins::{
     MarkdownPlugins, MarkdownTokenizerInput, MarkdownTransformContext,
 };
 pub use components::markdown_renderers::*;
+pub use components::media_theme::*;
 pub use components::metadata_list::*;
+pub use components::mobile_nav::*;
 pub use components::more_menu::*;
 pub use components::multi_selector::*;
+pub use components::nav_icon::{NavIcon, NavIconElement, NavIconProps};
+pub use components::nav_menu::{
+    NavHeadingMenu, NavHeadingMenuElement, NavHeadingMenuItem, NavHeadingMenuItemElement,
+    NavHeadingMenuItemProps, NavHeadingMenuProps, NavHeadingMenuSize, nav_heading_menu,
+    nav_heading_menu_item,
+};
 pub use components::navigation_context::*;
 pub use components::node_content::NodeContent;
 pub use components::number_input::*;
@@ -172,6 +199,7 @@ pub use components::stack::{
 pub use components::status_dot::*;
 pub use components::stepper::*;
 pub use components::switch::*;
+pub use components::syntax_theme::*;
 pub use components::tab_list::*;
 pub use components::tab_panel::*;
 pub use components::table::*;
@@ -290,6 +318,11 @@ pub fn empty_state<M>(title: impl IntoProp<SharedString, M>) -> EmptyStateElemen
 /// A Lucide icon selected by its Astryx Neutral name.
 pub fn icon<M>(name: impl IntoProp<SharedString, M>) -> IconElement {
     components::icon::icon().icon(name)
+}
+
+/// Circular accent icon container for navigation headings.
+pub fn nav_icon<M>(icon: impl IntoProp<NodeContent, M>) -> NavIconElement {
+    components::nav_icon::nav_icon().icon(icon)
 }
 
 /// Square button with a required accessible name and decorative content.
@@ -510,6 +543,7 @@ fn native(registry: &mut Registry) {
         .register::<ChatComposer>()
         .register::<ChatComposerInput>()
         .register::<ChatComposerDrawer>()
+        .register::<ChatDictationButton>()
         .register::<ChatSendButton>()
         .register::<ChatComposerTokenElement>()
         .register::<ChatTokenizedText>()
@@ -523,9 +557,26 @@ fn native(registry: &mut Registry) {
         .register::<ChatToolCalls>()
         .register::<Checkbox>()
         .register::<CheckboxInput>()
+        .register::<CheckboxList>()
+        .register::<CheckboxListItem>()
+        .register::<Center>()
+        .register::<FieldStatus>()
+        .register::<CheckboxIndicator>()
+        .register::<RadioIndicator>()
+        .register::<CheckIndicator>()
+        .register::<InputGroup>()
+        .register::<InputGroupText>()
+        .register::<Item>()
         .register::<CodeBlock>()
+        .register::<AlertDialog>()
         .register::<Dialog>()
         .register::<DialogHeader>()
+        .register::<InternationalizationProvider>()
+        .register::<LayerProvider>()
+        .register::<components::layer::NativeLayerSurface>()
+        .register::<MediaTheme>()
+        .register::<SyntaxTheme>()
+        .register::<ContextMenu>()
         .register::<DropdownMenu>()
         .register::<DropdownMenuDivider>()
         .register::<DropdownMenuItem>()
@@ -565,6 +616,11 @@ fn native(registry: &mut Registry) {
         .register::<TabPanel>()
         .register::<TreeList>()
         .register::<AppShell>()
+        .register::<MobileNav>()
+        .register::<MobileNavToggle>()
+        .register::<NavIcon>()
+        .register::<NavHeadingMenu>()
+        .register::<NavHeadingMenuItem>()
         .register::<TabList>()
         .register::<Tab>()
         .register::<TabMenu>()

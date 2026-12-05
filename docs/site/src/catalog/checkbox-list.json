@@ -1,0 +1,16 @@
+{
+  "id": "CheckboxList",
+  "slug": "checkbox-list/",
+  "rustExample": "examples/checkbox-list/rust/example.rs",
+  "tsxExample": "examples/checkbox-list/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Multi-select list of checkboxes composing Field and List. Supports controlled collection mode (value/onChange with optional async changeAction per-item spinners) as well as standalone CheckboxListItem rows with tri-state values.",
+      "keyboard": "Tab and Shift+Tab move between enabled checkboxes in the group. Space toggles the focused checkbox, and clicking the row label or description toggles the item unless disabled, read-only, or busy."
+    },
+    "zh": {
+      "description": "组合 Field 与 List 的多选复选框列表，支持受控集合模式（value/onChange 与按项展示加载态的异步 changeAction）以及带三态值的独立 CheckboxListItem。",
+      "keyboard": "Tab 和 Shift+Tab 在组内可用复选框间移动，空格键切换当前聚焦项；除禁用、只读或加载中状态外，点击行标签或描述同样会切换选中状态。"
+    }
+  }
+}

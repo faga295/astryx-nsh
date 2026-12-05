@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Chat Dictation Button",
+  "id": "dev.astryx.nsh.chat.dictation.button",
+  "rust": "../../settings",
+  "root": "ChatDictationButtonExample"
+}

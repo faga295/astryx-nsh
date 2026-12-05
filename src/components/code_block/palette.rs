@@ -11,7 +11,7 @@ pub struct SyntaxThemeDefinition {
     #[prop(rename = "__inputTokens", skip_none)]
     pub input_tokens: Option<nsh_core::JsonValue>,
 }
-pub(super) fn color(theme: Option<&SyntaxThemeDefinition>, key: &str) -> AdaptiveColor {
+pub(crate) fn color(theme: Option<&SyntaxThemeDefinition>, key: &str) -> AdaptiveColor {
     if let Some(value) = theme.and_then(|theme| theme.tokens.get(key)) {
         if value == "var(--color-syntax-punctuation)" && key != "punctuation" {
             return color(theme, "punctuation");

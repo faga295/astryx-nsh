@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Alert Dialog",
+  "id": "dev.astryx.nsh.alert.dialog",
+  "rust": "../../settings",
+  "root": "AlertDialogExample"
+}

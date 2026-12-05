@@ -1,0 +1,24 @@
+{
+  "id": "InternationalizationProvider",
+  "slug": "internationalization-provider/",
+  "rustExample": "examples/internationalization-provider/rust/example.rs",
+  "tsxExample": "examples/internationalization-provider/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Supplies BCP 47 locale, writing direction, calendar system, and translated message catalogs to descendant components.",
+      "keyboard": "InternationalizationProvider is a context provider and does not intercept keyboard focus.",
+      "notes": [
+        "When dir is omitted, text direction is derived from the locale language and explicit ISO 15924 script subtags via getLocaleDirection / get_locale_direction.",
+        "In TSX, useLocale, useDirection, useTranslator, and useCollator read the active provider context. overrides take precedence over messages along the BCP 47 fallback chain before built-in English defaults."
+      ]
+    },
+    "zh": {
+      "description": "向子树提供 BCP 47 语言标签、书写方向、历法系统以及消息目录上下文。",
+      "keyboard": "InternationalizationProvider 是上下文提供者，不会拦截子节点的键盘焦点。",
+      "notes": [
+        "未传 dir 时，会通过 getLocaleDirection / get_locale_direction 按语言主标签与显式 ISO 15924 文字子标签推导书写方向。",
+        "TSX 中可通过 useLocale、useDirection、useTranslator 和 useCollator 读取上下文；翻译按 BCP 47 回退链优先查找 overrides，再查找 messages，最后回退到内置英文文案。"
+      ]
+    }
+  }
+}

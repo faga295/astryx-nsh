@@ -1,0 +1,16 @@
+{
+  "id": "ChatDictationButton",
+  "slug": "chat-dictation-button/",
+  "rustExample": "examples/chat-dictation-button/rust/example.rs",
+  "tsxExample": "examples/chat-dictation-button/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Icon-only voice dictation toggle button for chat composers. Displays a microphone icon while idle and a 5-bar volume equalizer while listening, hiding by default when speech recognition is unavailable unless isHiddenWhenUnsupported is false.",
+      "keyboard": "Focus with Tab and toggle dictation with Enter or Space. The accessible label automatically switches between Start dictation and Stop dictation unless overridden by label; unsupported visible buttons remain disabled and skipped in Tab order."
+    },
+    "zh": {
+      "description": "用于聊天输入栏的语音听写图标按钮。空闲时显示麦克风图标，听写中展示 5 段实时音量均衡条；当运行时不支持语音识别时默认隐藏，设置 isHiddenWhenUnsupported 为 false 可改为显示禁用按钮。",
+      "keyboard": "通过 Tab 聚焦，按回车或空格开始或停止听写。未提供 label 时会自动在“开始语音输入”与“停止语音输入”之间切换无障碍名称；可见的未支持状态按钮保持禁用且不参与 Tab 顺序。"
+    }
+  }
+}

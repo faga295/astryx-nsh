@@ -90,6 +90,20 @@ struct ListSpacing {
     container: Option<ListContainerPadding>,
 }
 
+pub(crate) fn current_list_density() -> ListDensity {
+    use_context::<ListSpacing>()
+        .map(|spacing| spacing.density.get())
+        .unwrap_or_default()
+}
+
+pub(crate) fn provide_list_spacing(density: Prop<ListDensity>) {
+    provide_context(ListSpacing {
+        density,
+        edge: computed(|| ListEdge::Padded),
+        container: use_context::<ListContainerPadding>(),
+    });
+}
+
 #[derive(Clone, Copy)]
 struct ListHitAreas {
     refs: Stored<Vec<(nsh_core::NodeId, ElementRef)>>,

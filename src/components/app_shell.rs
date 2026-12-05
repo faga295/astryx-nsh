@@ -57,12 +57,12 @@ pub struct MobileNavConfig {
     pub default_is_mobile: bool,
 }
 #[derive(Clone, Debug, PartialEq)]
-pub enum MobileNav {
+pub enum AppShellMobileNav {
     Disabled,
     Config(MobileNavConfig),
     Content(NodeContent),
 }
-impl JsValue for MobileNav {
+impl JsValue for AppShellMobileNav {
     fn ts_type(types: &mut TsTypes) -> String {
         format!("false | {} | JSX.Element", MobileNavConfig::ts_type(types))
     }
@@ -95,7 +95,7 @@ pub struct AppShellProps {
     /// Inline navigation on wide screens and drawer content on narrow screens.
     pub side_nav: Prop<Option<NodeContent>>,
     /// Disable mobile navigation, configure it or supply your own content.
-    pub mobile_nav: Prop<Option<MobileNav>>,
+    pub mobile_nav: Prop<Option<AppShellMobileNav>>,
     /// Main content inset, in Astryx spacing steps.
     #[prop(default)]
     pub content_padding: Prop<SpacingStep>,
@@ -156,7 +156,7 @@ pub fn use_app_shell_mobile() -> MobileShellScope {
 #[component]
 pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let config = computed(move || match props.mobile_nav.get() {
-        Some(MobileNav::Config(c)) => c,
+        Some(AppShellMobileNav::Config(c)) => c,
         _ => MobileNavConfig::default(),
     });
     let mobile = computed(move || {
@@ -173,7 +173,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let enabled = computed(move || {
         !matches!(
             props.mobile_nav.get(),
-            Some(MobileNav::Disabled | MobileNav::Content(_))
+            Some(AppShellMobileNav::Disabled | AppShellMobileNav::Content(_))
         ) && (props.side_nav.get().is_some() || props.top_nav.get().is_some())
     });
     let auto_toggle = computed(move || config.get().has_toggle.unwrap_or(true));
@@ -283,7 +283,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
             && props.side_nav.get().is_none()
             && open.get()
     };
-    let drawer_node = move || matches!(props.mobile_nav.get(), Some(MobileNav::Content(_)));
+    let drawer_node = move || matches!(props.mobile_nav.get(), Some(AppShellMobileNav::Content(_)));
     view()
         .w_full()
         .style_when(fill, |s| s.flex_1().min_h(px(0.)))
@@ -438,7 +438,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
         )
         .child(when(drawer_node, move || {
             dynamic(move || match props.mobile_nav.get() {
-                Some(MobileNav::Content(c)) => Some(c.render(cx.__host(), "custom-mobile")),
+                Some(AppShellMobileNav::Content(c)) => Some(c.render(cx.__host(), "custom-mobile")),
                 _ => None,
             })
         }))

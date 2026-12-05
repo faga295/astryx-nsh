@@ -1,0 +1,16 @@
+{
+  "id": "NavHeadingMenu",
+  "slug": "nav-heading-menu/",
+  "rustExample": "examples/nav-heading-menu/rust/example.rs",
+  "tsxExample": "examples/nav-heading-menu/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Switcher menu container and items for TopNavHeading and SideNavHeading popovers. Supports sm, md, and lg sizing, leading icons, secondary descriptions, links, and disabled items.",
+      "keyboard": "ArrowUp and ArrowDown move roving focus across enabled items. Home and End jump to the first and last items, typing filters by label prefix, Enter or Space activates the focused item and closes the popover, and Escape dismisses the menu."
+    },
+    "zh": {
+      "description": "用于 TopNavHeading 和 SideNavHeading 弹出菜单的切换器容器及菜单项。支持 sm、md、lg 尺寸、前置图标、辅助说明、链接与禁用状态。",
+      "keyboard": "使用上下方向键在可用菜单项间移动漫游焦点，Home 和 End 跳至首尾项，键入字符按标签前缀快速定位，回车或空格激活当前项并关闭弹层，按 Escape 关闭菜单。"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "ContextMenu",
+  "slug": "context-menu/",
+  "rustExample": "examples/context-menu/rust/example.rs",
+  "tsxExample": "examples/context-menu/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Contextual menu anchored at the secondary-click or long-press coordinates inside its wrapped target. Supports both compound menuContent (ContextMenuItem, ContextMenuCheckboxItem, ContextMenuDivider, submenus) and data-driven items.",
+      "keyboard": "Open with secondary click, long press, or the platform context-menu shortcut. Once open, use Arrow Up/Down, Home, End, or typeahead to move across enabled items, Arrow Right/Left for submenus, Enter or Space to activate, and Escape to close and return focus to the trigger."
+    },
+    "zh": {
+      "description": "在被包裹的目标区域内按右键或长按坐标弹出的上下文菜单，支持复合式 menuContent（ContextMenuItem、ContextMenuCheckboxItem、ContextMenuDivider、子菜单）以及数据驱动的 items。",
+      "keyboard": "通过右键、长按或系统上下文菜单快捷键打开。打开后可用上下方向键、Home、End 或输入首字在可用项间移动，左右方向键进出子菜单，回车或空格触发，Escape 关闭并将焦点归还触发区域。"
+    }
+  }
+}

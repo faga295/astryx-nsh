@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Syntax Theme",
+  "id": "dev.astryx.nsh.syntax.theme",
+  "rust": "../../settings",
+  "root": "SyntaxThemeExample"
+}

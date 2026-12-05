@@ -1,0 +1,24 @@
+{
+  "id": "MobileNav",
+  "slug": "mobile-nav/",
+  "rustExample": "examples/mobile-nav/rust/example.rs",
+  "tsxExample": "examples/mobile-nav/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Full-height slide-out navigation drawer with a scrollable navigation landmark and responsive MobileNavToggle button for narrow viewports.",
+      "keyboard": "Tab moves through the close button and navigation items inside the open drawer. Pressing Escape, activating the close button, or pressing the backdrop dismisses the drawer.",
+      "notes": [
+        "Control standalone usage with isOpen and onOpenChange(next), or omit them inside AppShell to connect automatically with MobileNavToggle and the shell breakpoint.",
+        "width defaults to 320pt and clamps to 85% of the viewport width. side accepts start, end, or auto and mirrors automatically in right-to-left layouts."
+      ]
+    },
+    "zh": {
+      "description": "全高侧滑导航抽屉，内置可滚动导航地标，并可配合 MobileNavToggle 在窄视口下切换展开。",
+      "keyboard": "抽屉打开后，用 Tab 在关闭按钮与导航项之间移动；按 Escape、点击关闭按钮或点击遮罩背景均可关闭抽屉。",
+      "notes": [
+        "独立使用时通过 isOpen 和 onOpenChange(next) 受控；置于 AppShell 内并省略这两个属性时，会自动与 MobileNavToggle 及壳层断点联动。",
+        "width 默认 320 点并自动限制在视口宽度的 85% 以内；side 支持 start、end 与 auto，并在 RTL 布局下自动镜像。"
+      ]
+    }
+  }
+}

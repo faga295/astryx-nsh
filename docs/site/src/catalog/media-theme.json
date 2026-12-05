@@ -1,0 +1,24 @@
+{
+  "id": "MediaTheme",
+  "slug": "media-theme/",
+  "rustExample": "examples/media-theme/rust/example.rs",
+  "tsxExample": "examples/media-theme/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Applies high-contrast inverted surface tokens for controls placed over dark or light media, or restores the ambient theme with mode=\"off\" without remounting children.",
+      "keyboard": "MediaTheme is a theme scope container and does not intercept keyboard focus from its children.",
+      "notes": [
+        "mode accepts dark, light, auto, or off. When mode is auto, fallback (default dark) chooses the contrast side when media luminance cannot be sampled.",
+        "Because MediaTheme keeps a single wrapper across all mode changes, stateful descendants preserve local state when toggling between dark, light, and off."
+      ]
+    },
+    "zh": {
+      "description": "为叠放在深色或浅色媒体表面的控件提供高对比度反色主题令牌，并支持通过 mode=\"off\" 在不重新挂载子节点的前提下恢复环境主题。",
+      "keyboard": "MediaTheme 是主题作用域容器，不会拦截子节点的键盘焦点。",
+      "notes": [
+        "mode 支持 dark、light、auto 与 off；当 mode 为 auto 且无法采样媒体亮度时，使用 fallback（默认 dark）决定对比方向。",
+        "在所有模式切换过程中保持同一包装节点，因此子组件在 dark、light 与 off 之间切换时不会丢失本地状态。"
+      ]
+    }
+  }
+}

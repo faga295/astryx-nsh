@@ -9,17 +9,42 @@ pub(crate) fn adaptive(name: &str, fallback: AdaptiveColor) -> AdaptiveColor {
     nsh_core::element::tokens().color(name).unwrap_or(fallback)
 }
 
+fn media_side() -> Option<crate::components::media_theme::ResolvedMediaSide> {
+    crate::components::media_theme::current_media_side()
+}
+
 pub fn accent() -> AdaptiveColor {
-    named("astryx-accent", 0x1b1b1b, 0xf1f1f1)
+    use crate::components::media_theme::ResolvedMediaSide;
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::rgb(0xffffff, 0xffffff),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::rgb(0x111111, 0x111111),
+        None => named("astryx-accent", 0x1b1b1b, 0xf1f1f1),
+    }
 }
 pub fn on_accent() -> AdaptiveColor {
-    named("astryx-on-accent", 0xffffff, 0x111111)
+    use crate::components::media_theme::ResolvedMediaSide;
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::rgb(0x111111, 0x111111),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::rgb(0xffffff, 0xffffff),
+        None => named("astryx-on-accent", 0xffffff, 0x111111),
+    }
 }
 pub fn foreground() -> AdaptiveColor {
-    named("astryx-text", 0x000000, 0xffffff)
+    use crate::components::media_theme::ResolvedMediaSide;
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::rgb(0xffffff, 0xffffff),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::rgb(0x111111, 0x111111),
+        None => named("astryx-text", 0x000000, 0xffffff),
+    }
 }
 pub(crate) fn secondary_foreground() -> AdaptiveColor {
-    named("astryx-text-secondary", 0x474747, 0x9e9e9e)
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = named("astryx-text-secondary", 0x474747, 0x9e9e9e);
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
 }
 pub(crate) fn text_accent() -> AdaptiveColor {
     adaptive("astryx-text-accent", accent())
@@ -28,12 +53,18 @@ pub(crate) fn text_disabled() -> AdaptiveColor {
     named("astryx-text-disabled", 0x919191, 0x525252)
 }
 pub fn neutral() -> AdaptiveColor {
-    nsh_core::element::tokens()
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = nsh_core::element::tokens()
         .color("astryx-neutral")
         .unwrap_or(AdaptiveColor::new(
             rgb(0).opacity(15. / 255.),
             rgb(0xffffff).opacity(26. / 255.),
-        ))
+        ));
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
 }
 pub fn danger() -> AdaptiveColor {
     named("astryx-error", 0xc9303a, 0xff705d)
@@ -47,7 +78,13 @@ pub fn focus() -> AdaptiveColor {
         .unwrap_or_else(accent)
 }
 pub fn border() -> AdaptiveColor {
-    named("astryx-border", 0xd4d4d4, 0x525252)
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = named("astryx-border", 0xd4d4d4, 0x525252);
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
 }
 
 pub fn on_danger() -> AdaptiveColor {

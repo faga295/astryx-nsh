@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Field Status",
+  "id": "dev.astryx.nsh.field.status",
+  "rust": "../../settings",
+  "root": "FieldStatusExample"
+}

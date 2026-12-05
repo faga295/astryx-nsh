@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Media Theme",
+  "id": "dev.astryx.nsh.media.theme",
+  "rust": "../../settings",
+  "root": "MediaThemeExample"
+}

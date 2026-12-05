@@ -296,6 +296,25 @@ pub type TextEntryChangeHandler = SyncCallbackProp<(SharedString, TextEntryEvent
 pub type TextEntryChangeAction = CallbackProp<(SharedString, TextEntryEvent), Settles>;
 pub type TextEntryHandler = SyncCallbackProp<TextEntryEvent>;
 
+#[doc(hidden)]
+pub struct InheritedFieldSize;
+
+macro_rules! field_size_handle {
+    ($($handle:ident),+) => {$(
+        impl nsh_core::element::IntoProp<Option<FieldSize>, InheritedFieldSize> for $handle<FieldSize> {
+            fn into_prop(self) -> Reactive<Option<FieldSize>> {
+                self.into_reactive().map(Some)
+            }
+        }
+    )+};
+}
+field_size_handle!(Signal, ReadSignal, Memo, Prop);
+impl nsh_core::element::IntoProp<Option<FieldSize>, InheritedFieldSize> for Reactive<FieldSize> {
+    fn into_prop(self) -> Reactive<Option<FieldSize>> {
+        self.map(Some)
+    }
+}
+
 macro_rules! entry_props {
     ($name:ident { $($extra:tt)* }) => {
         field_props!($name {
@@ -318,8 +337,7 @@ macro_rules! entry_props {
             /// An icon name or native content at the beginning of the control.
             pub start_icon: Prop<Option<NodeContent>>,
             /// Select the control's height and padding.
-            #[prop(default)]
-            pub size: Prop<FieldSize>,
+            pub size: Prop<Option<FieldSize>>,
             /// Preserve focus and prevent changes to the value.
             #[prop(default)]
             pub is_read_only: Prop<bool>,
@@ -397,7 +415,7 @@ struct Entry {
     name: Prop<Option<SharedString>>,
     reason: Prop<Option<SharedString>>,
     icon: Prop<Option<NodeContent>>,
-    size: Prop<FieldSize>,
+    size: Prop<Option<FieldSize>>,
     readonly: Prop<bool>,
     loading: Prop<bool>,
     autofocus: Prop<bool>,
@@ -587,7 +605,19 @@ fn edit(
     control: ElementRef,
     host: nsh_core::NodeId,
 ) -> impl IntoElement {
-    let field = props.field;
+    let input_group = use_context::<super::input_group::InputGroupState>();
+    let mut field = props.field;
+    if let Some(group) = input_group {
+        let own_disabled = field.disabled;
+        field.disabled = Prop::bind(move || own_disabled.get() || group.disabled.get());
+    }
+    let effective_size = computed(move || {
+        props
+            .size
+            .get()
+            .or_else(|| input_group.map(|g| g.size.get()))
+            .unwrap_or_default()
+    });
     let multiline = matches!(editor, Editor::Area { .. });
     let owner = Owner::current();
     let composing = signal(false);
@@ -710,12 +740,12 @@ fn edit(
     let drag_start = stored(0_f32);
     let row_height = move || match editor {
         Editor::Area { rows, .. } => px(rows.get().max(1) as f32 * 20.
-            + if props.size.get() == FieldSize::Lg {
+            + if effective_size.get() == FieldSize::Lg {
                 16.
             } else {
                 8.
             }),
-        Editor::Line { .. } => props.size.get().height(),
+        Editor::Line { .. } => effective_size.get().height(),
     };
     let height = move || resized.get().map(px).unwrap_or_else(row_height);
     let host_focus_id = super::content_renderer::alloc_text_entry_focus_id();
@@ -759,10 +789,10 @@ fn edit(
         })
         .accessibility_state(move || AccessibilityState {
             invalid: field.invalid() || over_limit(),
-            disabled: field.disabled.get(),
             busy: busy(),
             ..Default::default()
         })
+        .disabled(field.disabled)
         .readonly(frozen)
         .auto_focus(move || restored_focus || props.autofocus.get())
         .keyboard_type(move || match props.mode.get() {

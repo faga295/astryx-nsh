@@ -1,15 +1,23 @@
 {
   "exports": {
     "astryx-nsh": "src/index.ts",
+    "astryx-nsh/AlertDialog": "src/components/alert-dialog.tsx",
+    "astryx-nsh/ChatDictation": "src/components/chat-dictation.tsx",
     "astryx-nsh/CommandPalette": "src/components/command-palette.tsx",
     "astryx-nsh/ComplexSelector": "src/components/complex-selector.tsx",
     "astryx-nsh/DateRangeInput": "src/components/date-range-input.tsx",
+    "astryx-nsh/Indicator": "src/components/indicator.tsx",
+    "astryx-nsh/InputGroup": "src/components/input-group.tsx",
+    "astryx-nsh/Layer": "src/components/layer.tsx",
     "astryx-nsh/Lightbox": "src/components/lightbox.tsx",
     "astryx-nsh/Link": "src/components/link-helpers.tsx",
+    "astryx-nsh/NavMenu": "src/components/nav-menu.tsx",
     "astryx-nsh/PowerSearch": "src/components/power-search.tsx",
+    "astryx-nsh/SyntaxTheme": "src/components/syntax-theme.tsx",
     "astryx-nsh/Table": "src/components/table/index.ts",
     "astryx-nsh/Theme": "src/components/theme.tsx",
     "astryx-nsh/Typeahead": "src/components/search-menu.tsx",
-    "astryx-nsh/Tokenizer": "src/components/search-menu.tsx"
+    "astryx-nsh/Tokenizer": "src/components/search-menu.tsx",
+    "astryx-nsh/i18n": "src/components/i18n.tsx"
   }
 }

@@ -1,0 +1,24 @@
+{
+  "id": "Layer",
+  "slug": "layer/",
+  "rustExample": "examples/layer/rust/example.rs",
+  "tsxExample": "examples/layer/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Overlay host configuration and anchored or fixed layer positioning via LayerProvider, useLayer, and depth-ordered Escape dismissal.",
+      "keyboard": "Pressing Escape or clicking outside dismisses the topmost layer when lightDismiss is enabled. Nested layers use LayerDepthProvider and useLayerDismissal so Escape closes one layer at a time.",
+      "notes": [
+        "Nested LayerProvider instances inherit the root provider's toast configuration and override inset only when explicitly supplied.",
+        "useLayer supports mode=\"context\" anchored to a trigger ref with placement, alignment, and offset, or mode=\"fixed\" positioned at explicit x and y coordinates."
+      ]
+    },
+    "zh": {
+      "description": "通过 LayerProvider 和 useLayer 配置浮层视口边距、Toast 位置，并渲染锚定或固定坐标浮层。",
+      "keyboard": "启用 lightDismiss 时，按 Escape 或点击浮层外部可关闭最顶层浮层。多层嵌套时，LayerDepthProvider 与 useLayerDismissal 确保每次 Escape 仅关闭最上层。",
+      "notes": [
+        "嵌套的 LayerProvider 会沿用根节点的 toast 配置，仅在显式传入 inset 时覆盖视口边距。",
+        "useLayer 支持锚定触发器 ref 的 mode=\"context\"（可配 placement、alignment 与 offset）以及按坐标定位的 mode=\"fixed\"。"
+      ]
+    }
+  }
+}
