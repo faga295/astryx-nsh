@@ -1,0 +1,16 @@
+{
+  "id": "FieldStatus",
+  "slug": "field-status/",
+  "rustExample": "examples/field-status/rust/example.rs",
+  "tsxExample": "examples/field-status/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Render validation feedback for error, warning, and success states in attached, detached, or tooltip styles. Announces non-empty messages to assistive technology when mounted or updated.",
+      "keyboard": "FieldStatus is not focusable. Error messages use an assertive live region, while warning and success messages announce politely. Pass id to connect it to a control."
+    },
+    "zh": {
+      "description": "以贴合（attached）、分离（detached）或提示（tooltip）样式展示错误、警告和成功校验反馈，并在挂载或消息更新时向辅助技术播报非空文案。",
+      "keyboard": "FieldStatus 不可聚焦。错误消息使用 assertive 实时区域，警告与成功消息使用 polite 播报；可通过 id 与表单控件关联。"
+    }
+  }
+}

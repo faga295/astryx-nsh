@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Center",
+  "id": "dev.astryx.nsh.center",
+  "rust": "../../settings",
+  "root": "CenterExample"
+}

@@ -1,0 +1,24 @@
+{
+  "id": "AlertDialog",
+  "slug": "alert-dialog/",
+  "rustExample": "examples/alert-dialog/rust/example.rs",
+  "tsxExample": "examples/alert-dialog/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Modal confirmation dialog for destructive or irreversible actions. Focus starts on Cancel, backdrop clicks are blocked, and confirming delegates closing to the caller.",
+      "keyboard": "Opening moves focus to Cancel so accidental Enter presses do not confirm. Tab moves between Cancel and the action button. Escape or Cancel calls onOpenChange(false).",
+      "notes": [
+        "onAction does not auto-close the dialog so asynchronous confirmations can toggle isActionLoading before closing.",
+        "Viewports narrower than 640pt stack the action button above Cancel at full width. In TSX, useImperativeAlertDialog provides show and hide helpers without manual open state."
+      ]
+    },
+    "zh": {
+      "description": "面向破坏性或不可逆操作的模态确认弹窗。打开时默认聚焦取消按钮、阻止点击遮罩关闭，并由调用方决定确认后何时关闭。",
+      "keyboard": "打开后焦点落在取消按钮以防止误触确认。Tab 在取消与操作按钮间切换，按 Escape 或激活取消按钮触发 onOpenChange(false)。",
+      "notes": [
+        "点击操作按钮触发 onAction 但不会自动关闭弹窗，便于异步流程在关闭前切换 isActionLoading。",
+        "视口窄于 640 点时操作按钮会全宽堆叠在取消按钮上方。TSX 中可使用 useImperativeAlertDialog 通过 show 和 hide 命令式唤起。"
+      ]
+    }
+  }
+}

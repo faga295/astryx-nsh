@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Mobile Nav",
+  "id": "dev.astryx.nsh.mobile.nav",
+  "rust": "../../settings",
+  "root": "MobileNavExample"
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Indicator",
+  "id": "dev.astryx.nsh.indicator",
+  "rust": "../../settings",
+  "root": "IndicatorExample"
+}

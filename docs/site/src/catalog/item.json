@@ -1,0 +1,16 @@
+{
+  "id": "Item",
+  "slug": "item/",
+  "rustExample": "examples/item/rust/example.rs",
+  "tsxExample": "examples/item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Universal row layout primitive with marker, startContent, label, description, and endContent slots. Supports stacked or inline text layouts, three density steps, interactive button or link semantics, and swipe actions.",
+      "keyboard": "Interactive rows (with onClick or href) participate in Tab order and activate on Enter or Space. Static and disabled rows are skipped. Selection maps to aria-selected on option, tab, row, and treeitem roles, and aria-current otherwise."
+    },
+    "zh": {
+      "description": "通用的行布局基础组件，提供 marker、startContent、label、description 和 endContent 插槽，支持堆叠或行内排版、三档密度、按钮或链接交互语义以及滑动操作。",
+      "keyboard": "带 onClick 或 href 的交互行参与 Tab 顺序，按回车或空格触发；静态行和禁用行会被跳过。选中态在 option、tab、row、treeitem 角色下映射为 aria-selected，其余场景映射为 aria-current。"
+    }
+  }
+}

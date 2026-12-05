@@ -1,0 +1,16 @@
+{
+  "id": "Indicator",
+  "slug": "indicator/",
+  "rustExample": "examples/indicator/rust/example.rs",
+  "tsxExample": "examples/indicator/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Decorative selection marks (CheckboxIndicator, RadioIndicator, and CheckIndicator) for custom selection controls. Supports sm and md sizes, disabled styling, and custom child overrides.",
+      "keyboard": "Indicators are non-focusable and hidden from assistive technology. The enclosing interactive control owns focus, keyboard toggling, and ARIA state."
+    },
+    "zh": {
+      "description": "用于自定义选择控件的装饰性状态指示器（CheckboxIndicator、RadioIndicator 与 CheckIndicator），支持 sm 与 md 尺寸、禁用态样式以及自定义子节点覆盖。",
+      "keyboard": "指示器本身不可聚焦且对辅助技术隐藏，键盘聚焦、切换与 ARIA 状态由外层交互控件负责。"
+    }
+  }
+}

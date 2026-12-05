@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Internationalization Provider",
+  "id": "dev.astryx.nsh.internationalization.provider",
+  "rust": "../../settings",
+  "root": "InternationalizationProviderExample"
+}

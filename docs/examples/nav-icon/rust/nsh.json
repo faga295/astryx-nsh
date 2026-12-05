@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Nav Icon",
+  "id": "dev.astryx.nsh.nav.icon",
+  "rust": "../../settings",
+  "root": "NavIconExample"
+}

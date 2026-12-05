@@ -1,0 +1,16 @@
+{
+  "id": "NavIcon",
+  "slug": "nav-icon/",
+  "rustExample": "examples/nav-icon/rust/example.rs",
+  "tsxExample": "examples/nav-icon/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Circular 32pt accent container that frames a 16pt icon or monogram in TopNavHeading and SideNavHeading slots.",
+      "keyboard": "NavIcon is a decorative visual container and does not receive keyboard focus."
+    },
+    "zh": {
+      "description": "32 点圆形强调色容器，用于在 TopNavHeading 和 SideNavHeading 槽位中展示 16 点图标或首字母标识。",
+      "keyboard": "NavIcon 是纯装饰容器，不接收键盘焦点。"
+    }
+  }
+}

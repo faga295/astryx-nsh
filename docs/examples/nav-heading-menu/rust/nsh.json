@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Nav Heading Menu",
+  "id": "dev.astryx.nsh.nav.heading.menu",
+  "rust": "../../settings",
+  "root": "NavHeadingMenuExample"
+}

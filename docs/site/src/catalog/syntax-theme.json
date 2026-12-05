@@ -1,0 +1,24 @@
+{
+  "id": "SyntaxTheme",
+  "slug": "syntax-theme/",
+  "rustExample": "examples/syntax-theme/rust/example.rs",
+  "tsxExample": "examples/syntax-theme/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Supplies a syntax highlighting token palette to descendant CodeBlock and Markdown code surfaces, with 12 built-in community presets and custom theme helpers.",
+      "keyboard": "SyntaxTheme is a theme provider and does not intercept keyboard focus from descendant code blocks.",
+      "notes": [
+        "Built-in presets include oneDarkPro, dracula, monokai, nord, tokyoNight, catppuccinMocha, githubDark, githubLight, solarizedLight, oneLight, catppuccinLatte, and tokyoNightLight (snake_case functions in Rust).",
+        "Use defineSyntaxTheme / define_syntax_theme for custom palettes, including [light, dark] tuples in TSX. An explicit syntaxTheme prop on CodeBlock overrides the surrounding SyntaxTheme."
+      ]
+    },
+    "zh": {
+      "description": "为子树中的 CodeBlock 和 Markdown 代码块提供语法高亮配色上下文，内置 12 套社区主题预设与自定义主题构造辅助函数。",
+      "keyboard": "SyntaxTheme 是主题提供者，不会拦截子代码块组件的键盘焦点。",
+      "notes": [
+        "内置 oneDarkPro、dracula、monokai、nord、tokyoNight、catppuccinMocha、githubDark、githubLight、solarizedLight、oneLight、catppuccinLatte 与 tokyoNightLight 预设（Rust 中为对应的 snake_case 函数）。",
+        "可通过 defineSyntaxTheme / define_syntax_theme 定义自定义色板（TSX 支持 [light, dark] 双色元组）；CodeBlock 上显式传入的 syntaxTheme 会覆盖外层 SyntaxTheme。"
+      ]
+    }
+  }
+}

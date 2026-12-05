@@ -82,8 +82,9 @@ interface ThemeRuntime {
 }
 
 export function defineTheme<const V extends string = never>(theme: IconTheme<V>) {
-  const customIcons = theme.icons
-    ? iconNames.filter((name) => Object.hasOwn(theme.icons, name) && theme.icons[name] !== undefined)
+  const icons = theme.icons;
+  const customIcons = icons
+    ? iconNames.filter((name) => Object.hasOwn(icons, name) && icons[name] !== undefined)
     : [];
   const runtime: ThemeRuntime = {
     customIcons,
@@ -136,7 +137,7 @@ function rowExpandIcon<V extends string>(theme: IconTheme<V>, expanded: boolean)
 export function Theme(props: { theme: { readonly [themeRuntime]: ThemeRuntime }; children?: JSX.Element }) {
   return (
     <ComponentIconProvider
-      customIcons={props.theme[themeRuntime].customIcons}
+      customIcons={[...props.theme[themeRuntime].customIcons]}
       renderIcon={(request) => () => props.theme[themeRuntime].renderIcon(request)}
       renderRowExpand={(expanded) => () => props.theme[themeRuntime].renderRowExpand(expanded)}
     >

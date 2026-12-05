@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Layer",
+  "id": "dev.astryx.nsh.layer",
+  "rust": "../../settings",
+  "root": "LayerExample"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "InputGroup",
+  "slug": "input-group/",
+  "rustExample": "examples/input-group/rust/example.rs",
+  "tsxExample": "examples/input-group/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Combine inputs, buttons, and static InputGroupText addons in a single labeled horizontal row. Propagates shared size and disabled state to nested controls and renders detached status feedback.",
+      "keyboard": "Tab and Shift+Tab move across each enabled input and button inside the group. Static InputGroupText addons are skipped during focus traversal, and disabling the group disables all nested controls."
+    },
+    "zh": {
+      "description": "将输入框、按钮与静态 InputGroupText 附加项组合在同一带标签的水平行中，自动向子控件透传尺寸与禁用状态，并展示分离式校验反馈。",
+      "keyboard": "Tab 和 Shift+Tab 在组内各可用输入框与按钮之间顺序切换；静态 InputGroupText 附加项不参与焦点遍历，禁用整组会同步禁用所有子控件。"
+    }
+  }
+}
