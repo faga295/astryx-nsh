@@ -309,8 +309,7 @@ pub fn scrollable_area<M>(label: impl IntoProp<SharedString, M>) -> ScrollableAr
 
 /// Render Markdown from a string or reactive source.
 pub fn markdown<M>(source: impl IntoProp<SharedString, M>) -> MarkdownElement {
-    let source = source.into_prop();
-    components::markdown::markdown().children(move || Some(source.get()))
+    components::markdown::markdown().children(source)
 }
 
 /// Themed static text.

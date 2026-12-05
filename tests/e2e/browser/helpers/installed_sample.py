@@ -14,7 +14,7 @@ def installed_sample(example, *, rtl=False, touch=False, browser_name="chromium"
     repo = Path(__file__).resolve().parents[4]
     site = os.environ.get("SITE_URL", "http://127.0.0.1:4173/").rstrip("/") + "/"
     with tempfile.TemporaryDirectory() as bundle, sync_playwright() as pw:
-        subprocess.run([repo / "scripts/nsh", "build", example, "-o", bundle],
+        subprocess.run(["nsh", "build", example, "-o", bundle],
                        cwd=repo, stdout=subprocess.DEVNULL, check=True)
         engine = getattr(pw, browser_name)
         executable = os.environ.get("CHROMIUM") if browser_name == "chromium" else None

@@ -88,8 +88,9 @@ See https://example.com/review for the review log.
         'import { Markdown } from "astryx-nsh";\n'
         'const selectedLink = signal("");\n'
         'mount(() => <Scroll class="flex-1">'
-        f'<Markdown source={{{json.dumps(content)}}} headingLevelStart={{3}} autolink="gfm" '
-        'onLinkPress={({ href }) => selectedLink.set(href)} />'
+        '<Markdown headingLevelStart={3} autolink="gfm" '
+        'onLinkClick={href => { selectedLink.set(href); return false; }}>'
+        f'{{{json.dumps(content)}}}</Markdown>'
         '<Text>{selectedLink()}</Text></Scroll>);'
     )
     page.locator("#run").click()
@@ -135,7 +136,7 @@ const body = ['> # Start', '# Start', '## Start', '# !!!'].join('\\n\\n');
 const describe = items => items.map(i => i.id + '/' + i.level).join(', ');
 mount(() => <View><Text>{describe(parseOutlineFromMarkdown(body))}</Text>
   <Text>{describe(useOutlineFromMarkdown('# The "Best" way'))}</Text>
-  <Markdown source={body} /></View>);
+  <Markdown>{body}</Markdown></View>);
 """)
     page.locator("#run").click()
     expect(stage.get_by_text("start/1, start-1/2, section/1", exact=True)).to_be_visible()

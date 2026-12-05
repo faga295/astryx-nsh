@@ -7,12 +7,14 @@ description = "Astryx Neutral controls for Native Shell"
 
 [workspace]
 members = ["docs/runtime", "docs/examples/settings"]
-exclude = [".local/nsh"]
 resolver = "3"
 
 [[example]]
 name = "declarations"
 path = "docs/site/declarations.rs"
+
+[workspace.dependencies]
+nsh-core = "=0.8.0"
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std"] }
@@ -30,11 +32,11 @@ serde_json = "1"
 tokio = { version = "1", features = ["sync"] }
 unicode-normalization = "0.1"
 unicode-segmentation = "1"
-nsh-core = "=0.6.0"
-nsh-base = { version = "=0.6.0", default-features = false }
+nsh-core.workspace = true
+nsh-base = { version = "=0.8.0", default-features = false }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-nsh-core = { version = "=0.6.0", features = ["svg"] }
+nsh-core = { workspace = true, features = ["svg"] }
 
 [profile.dev]
 debug = 0
@@ -44,14 +46,9 @@ inherits = "release"
 opt-level = "s"
 strip = true
 
-[patch.crates-io]
-nsh-core = { path = ".local/nsh/crates/nsh-core" }
-nsh-base = { path = ".local/nsh/crates/nsh-base" }
-nsh-platform-web = { path = ".local/nsh/crates/nsh-platform-web" }
-
 [dev-dependencies]
-nsh-core = { version = "=0.6.0", features = ["declarations"] }
+nsh-core = { workspace = true, features = ["declarations"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-nsh-engine = { path = ".local/nsh/crates/nsh-engine", default-features = false, features = ["js-core"] }
-nsh-testing = { path = ".local/nsh/crates/nsh-testing", default-features = false }
+nsh-engine = { version = "=0.8.0", default-features = false, features = ["js-core"] }
+nsh-testing = { version = "=0.8.0", default-features = false }

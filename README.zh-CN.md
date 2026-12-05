@@ -22,17 +22,17 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
 
 打开[本地文档](http://127.0.0.1:4173/)或 [Playground](http://127.0.0.1:4173/playground/)，浏览示例、编辑 TSX 并在浏览器中运行。两者均支持简体中文和英文。
 
-安装脚本会准备固定版本的 NSH 和 Rust 工具链。修改 Rust 或示例后，重新执行 `./scripts/site`。如需部署文档，将生成的 `dist/` 目录发布到静态托管平台，并让目录地址返回对应的 `index.html`。
+安装脚本按 `rust-toolchain.toml` 准备 Rust 环境，再从 crates.io 安装与 Cargo 锁定的 `nsh-core` 同版本的 CLI。修改 Rust 或示例后，重新执行 `./scripts/site`。如需部署文档，将生成的 `dist/` 目录发布到静态托管平台，并让目录地址返回对应的 `index.html`。
 
 ## 接入项目
 
 目前通过本地依赖接入。完成安装后，在 TSX 应用目录中执行：
 
 ```sh
-/path/to/astryx-nsh/scripts/nsh add --path /path/to/astryx-nsh
+nsh add --path /path/to/astryx-nsh
 ```
 
-随后即可在 TSX 文件中从 `"astryx-nsh"` 导入。使用同一 NSH checkout 的 Rust 应用，在 `Cargo.toml` 中添加：
+随后即可在 TSX 文件中从 `"astryx-nsh"` 导入。使用相同 NSH 版本的 Rust 应用，在 `Cargo.toml` 中添加：
 
 ```toml
 [dependencies]
@@ -45,11 +45,11 @@ Web 应用使用该入口时，固定版 NSH 打包器会加载整个原生模�
 
 完整用法见[组件示例](docs/examples)。每个组件都有可直接运行的 TSX 应用，Rust 示例放在同一个组件目录，并有自己的 NSH 启动入口。
 
-在仓库根目录运行一次 `./scripts/setup`，然后启动 Resize Handle 的 TSX 或 Rust 示例。NSH 默认选择当前系统的原生宿主。给 TSX 示例指定 `--target web` 可以在浏览器中运行。
+安装完成后，在仓库根目录运行以下命令即可启动 Resize Handle 的 TSX 或 Rust 示例。NSH 默认选择当前系统的原生宿主。给 TSX 示例指定 `--target web` 可以在浏览器中运行。
 
 ```sh
-./scripts/nsh run docs/examples/resize-handle
-./scripts/nsh run docs/examples/resize-handle/rust
+nsh run docs/examples/resize-handle
+nsh run docs/examples/resize-handle/rust
 ```
 
 ## Roadmap
@@ -65,9 +65,9 @@ Web 应用使用该入口时，固定版 NSH 打包器会加载整个原生模�
 ```sh
 cargo check --locked --workspace --all-targets
 cargo test --locked -p astryx-nsh
-./scripts/nsh check docs/examples
-./scripts/nsh check tests/e2e
-./scripts/nsh test tests/e2e/checkbox-bridge.test.ts
+nsh check docs/examples
+nsh check tests/e2e
+nsh test tests/e2e/checkbox-bridge.test.ts
 ./scripts/test-native tests/e2e/native/resize-handle/App.test.ts --target macos
 ./scripts/test-native tests/e2e/native/resize-handle/rust/example.test.ts --target macos
 ./scripts/test-native --target macos

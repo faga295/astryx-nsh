@@ -276,6 +276,7 @@ impl ResultList {
             .element_ref(&self.list)
             .role(AccessibilityRole::Listbox)
             .label(label)
+            .focusable(false)
             .max_h(px(300.))
             .p(px(4.))
             .bg(theme::surface)
