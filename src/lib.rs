@@ -13,6 +13,7 @@ pub use components::banner::{
     BannerStatus, CollapsibleConfig,
 };
 pub use components::blockquote::*;
+pub use components::bottom_sheet::*;
 pub use components::breadcrumbs::*;
 pub use components::button::{
     Button, ButtonClickEvent, ButtonClickHandler, ButtonElement, ButtonElevation, ButtonEvent,
@@ -47,6 +48,7 @@ pub use components::code_block::{
 };
 pub use components::collapsible::*;
 pub use components::command_palette::*;
+pub use components::complex_selector::*;
 pub use components::content_renderer::{ContentRenderer, PairRenderer};
 pub use components::dialog::{
     Dialog, DialogElement, DialogEvent, DialogHeader, DialogHeaderEdgeCompensation,
@@ -90,6 +92,7 @@ pub use components::info_tip::*;
 pub use components::interactive_card::*;
 pub use components::kbd::*;
 pub use components::layout::*;
+pub use components::lightbox::*;
 pub use components::link::{
     Link, LinkClick, LinkComponentType, LinkDownload, LinkElement, LinkProps, LinkProvider,
     LinkProviderElement, LinkProviderProps, LinkReferrerPolicy, LinkRenderProps, LinkTextType,
@@ -178,6 +181,7 @@ pub use components::toast::*;
 pub use components::toggle_button::*;
 pub use components::token::*;
 pub use components::tokenizer::*;
+pub use components::top_nav::*;
 pub use components::tree_list::*;
 pub use components::typeahead::*;
 pub use components::typeahead_item::*;
@@ -391,6 +395,17 @@ fn native(registry: &mut Registry) {
         .register::<Stepper>()
         .register::<Step>()
         .register::<Slider>()
+        .register::<BottomSheet>()
+        .register::<Lightbox>()
+        .class::<ComplexSelectorHandle>()
+        .register::<ComplexSelector>()
+        .register::<TopNav>()
+        .register::<TopNavHeading>()
+        .register::<TopNavItem>()
+        .register::<TopNavMenu>()
+        .register::<TopNavMegaMenu>()
+        .register::<TopNavMegaMenuItem>()
+        .register::<TopNavMegaMenuFeaturedCard>()
         .register::<Thumbnail>()
         .register::<MetadataList>()
         .register::<MetadataListItem>()

@@ -1,0 +1,16 @@
+{
+  "id": "TopNavMenu",
+  "slug": "top-nav-menu/",
+  "rustExample": "examples/top-nav-menu/rust/example.rs",
+  "tsxExample": "examples/top-nav-menu/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Dropdown menu trigger for TopNav displaying titled links or actions with optional descriptions and icons.",
+      "keyboard": "Activate the trigger button to open the menu popover and press Escape to close."
+    },
+    "zh": {
+      "description": "TopNav 下拉菜单触发器，在弹层中展示带标题、描述与图标的导航项。",
+      "keyboard": "激活触发按钮打开下拉菜单弹层，按 Escape 关闭。"
+    }
+  }
+}

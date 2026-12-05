@@ -1,0 +1,16 @@
+{
+  "id": "TopNavMegaMenu",
+  "slug": "top-nav-mega-menu/",
+  "rustExample": "examples/top-nav-mega-menu/rust/example.rs",
+  "tsxExample": "examples/top-nav-mega-menu/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Wide TopNav popover combining structured navigation items with an optional featured highlight panel.",
+      "keyboard": "Activate the trigger button to open the mega menu, Tab through items, and press Escape to close."
+    },
+    "zh": {
+      "description": "用于 TopNav 的宽幅巨型菜单弹层，可组合结构化导航项与侧边精选卡片。",
+      "keyboard": "激活触发按钮展开巨型菜单，使用 Tab 浏览各项，按 Escape 关闭。"
+    }
+  }
+}

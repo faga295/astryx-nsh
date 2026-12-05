@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Top Nav",
+  "id": "dev.astryx.nsh.top.nav",
+  "rust": "../../settings",
+  "root": "TopNavExample"
+}

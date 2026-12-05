@@ -1,0 +1,16 @@
+{
+  "id": "Lightbox",
+  "slug": "lightbox/",
+  "rustExample": "examples/lightbox/rust/example.rs",
+  "tsxExample": "examples/lightbox/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Fullscreen modal media viewer for single images or galleries, with zoom controls, captions, and the useLightbox hook.",
+      "keyboard": "Use Left and Right arrows to step through a gallery, +, -, and 0 to zoom, and Escape to close."
+    },
+    "zh": {
+      "description": "全屏模态媒体查看器，支持单图与画廊切换、缩放控制、说明文字以及 useLightbox 辅助钩子。",
+      "keyboard": "使用左右方向键切换画廊项，+、- 和 0 键控制缩放，Escape 键关闭预览。"
+    }
+  }
+}

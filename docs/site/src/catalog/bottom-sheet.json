@@ -1,0 +1,16 @@
+{
+  "id": "BottomSheet",
+  "slug": "bottom-sheet/",
+  "rustExample": "examples/bottom-sheet/rust/example.rs",
+  "tsxExample": "examples/bottom-sheet/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Present a bottom-anchored sheet with optional scrim, snap points, drag-to-dismiss grab handle, and Dialog-compatible dismissal rules.",
+      "keyboard": "Press Escape to dismiss when purpose is info or form. Required sheets stay open until an explicit action closes them."
+    },
+    "zh": {
+      "description": "从底部弹出的抽屉面板，支持遮罩、多档停靠高度、拖拽手柄以及与 Dialog 一致的关闭策略。",
+      "keyboard": "当 purpose 为 info 或 form 时可按 Escape 关闭；required 模式下需通过面板内显式操作关闭。"
+    }
+  }
+}

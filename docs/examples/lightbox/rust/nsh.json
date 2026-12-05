@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Lightbox",
+  "id": "dev.astryx.nsh.lightbox",
+  "rust": "../../settings",
+  "root": "LightboxExample"
+}

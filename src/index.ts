@@ -15,6 +15,7 @@ export {
   Badge,
   Banner,
   Blockquote,
+  BottomSheet,
   BreadcrumbItem,
   Breadcrumbs,
   Button,
@@ -134,6 +135,13 @@ export {
   Token,
   Toolbar,
   Tooltip,
+  TopNav,
+  TopNavHeading,
+  TopNavItem,
+  TopNavMegaMenu,
+  TopNavMegaMenuFeaturedCard,
+  TopNavMegaMenuItem,
+  TopNavMenu,
   TreeList,
   VStack,
   VisuallyHidden,
@@ -177,6 +185,9 @@ export type {
   BannerStatus,
   BaseTypeaheadRef,
   BlockquoteProps,
+  BottomSheetHeight,
+  BottomSheetProps,
+  BottomSheetSnapPoint,
   BreadcrumbItemProps,
   BreadcrumbsProps,
   BreadcrumbsVariant,
@@ -564,6 +575,15 @@ export type {
   TokenizerChangeType,
   ToolbarProps,
   TooltipProps,
+  TopNavHeadingProps,
+  TopNavItemProps,
+  TopNavMegaMenuFeaturedCardProps,
+  TopNavMegaMenuItemProps,
+  TopNavMegaMenuProps,
+  TopNavMenuItemData,
+  TopNavMenuProps,
+  TopNavProps,
+  TopNavRenderMode,
   TreeListDensity,
   TreeListItemData,
   TreeListProps,
@@ -641,6 +661,28 @@ export type BaseTypeaheadProps<T extends SearchableItem = SearchableItem> =
 export const BaseTypeahead = BaseField as <T extends SearchableItem = SearchableItem>(
   props: BaseTypeaheadProps<T>,
 ) => ReturnType<typeof BaseField>;
+
+export {
+  ComplexSelector,
+  type ComplexSelectorHandle,
+  type ComplexSelectorProps,
+  type ComplexSelectorRenderState,
+  type ComplexSelectorRenderTriggerProps,
+  type ComplexSelectorSize,
+  type ComplexSelectorStatus,
+  type ComplexSelectorVariant,
+} from "astryx-nsh/ComplexSelector";
+
+export {
+  Lightbox,
+  useLightbox,
+  type LightboxMedia,
+  type LightboxMediaType,
+  type LightboxProps,
+  type LightboxTriggerProps,
+  type UseLightboxOptions,
+  type UseLightboxReturn,
+} from "astryx-nsh/Lightbox";
 
 export {
   CommandPalette,

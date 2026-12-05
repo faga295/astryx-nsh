@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Bottom Sheet",
+  "id": "dev.astryx.nsh.bottom.sheet",
+  "rust": "../../settings",
+  "root": "BottomSheetExample"
+}

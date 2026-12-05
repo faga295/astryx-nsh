@@ -1,0 +1,16 @@
+{
+  "id": "TopNav",
+  "slug": "top-nav/",
+  "rustExample": "examples/top-nav/rust/example.rs",
+  "tsxExample": "examples/top-nav/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Application header bar with heading, start, center, and end navigation regions.",
+      "keyboard": "Tab moves across navigation links, buttons, and menu triggers inside the navigation landmark."
+    },
+    "zh": {
+      "description": "应用顶部导航栏，提供标题区以及起始、居中和尾部导航插槽。",
+      "keyboard": "在导航地标内通过 Tab 依次移动至各导航链接、按钮与菜单触发器。"
+    }
+  }
+}
