@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Time Input",
+  "id": "dev.astryx.nsh.time.input",
+  "rust": "../../settings",
+  "root": "TimeInputExample"
+}

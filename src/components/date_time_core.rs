@@ -1,0 +1,701 @@
+//! Shared date, calendar grid, time, and datetime domain logic.
+use super::field::local;
+use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Weekday};
+use chrono_tz::Tz;
+use nsh_core::{
+    element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes, locale_settings},
+    prelude::*,
+};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, JsObject)]
+pub struct DateRange {
+    pub start: SharedString,
+    pub end: SharedString,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DayOfWeek(pub u8);
+
+impl DayOfWeek {
+    pub const SUNDAY: Self = Self(0);
+    pub const MONDAY: Self = Self(1);
+
+    pub fn index(self) -> u8 {
+        self.0 % 7
+    }
+}
+
+impl JsValue for DayOfWeek {
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("DayOfWeek", |_| {
+            "export type DayOfWeek = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';".into()
+        })
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        if let Some(n) = value.as_number() {
+            if n.is_finite() && n.fract() == 0.0 && (0.0..=6.0).contains(&n) {
+                return Ok(Self(n as u8));
+            }
+            return Err(value.expected("a day of week (0-6 or 'sun'-'sat')"));
+        }
+        if let Some(s) = value.as_string() {
+            let day = match s.trim().to_ascii_lowercase().as_str() {
+                "sun" | "sunday" => 0,
+                "mon" | "monday" => 1,
+                "tue" | "tuesday" => 2,
+                "wed" | "wednesday" => 3,
+                "thu" | "thursday" => 4,
+                "fri" | "friday" => 5,
+                "sat" | "saturday" => 6,
+                _ => return Err(value.expected("a day of week (0-6 or 'sun'-'sat')")),
+            };
+            return Ok(Self(day));
+        }
+        Err(value.expected("a day of week (0-6 or 'sun'-'sat')"))
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        (self.index() as f64).to_js(host)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
+pub enum DateInputFormat {
+    Date,
+    #[default]
+    #[prop(rename = "date_long")]
+    DateLong,
+    #[prop(rename = "date_weekday")]
+    DateWeekday,
+    #[prop(rename = "system_date")]
+    SystemDate,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
+pub enum TimeHourFormat {
+    #[default]
+    #[prop(rename = "12h")]
+    H12,
+    #[prop(rename = "24h")]
+    H24,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, JsObject)]
+pub struct DateInputEntryError {
+    pub kind: SharedString,
+    pub text: SharedString,
+    pub date: Option<SharedString>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, JsObject)]
+pub struct TimeInputEntryError {
+    pub kind: SharedString,
+    pub text: SharedString,
+    pub value: Option<SharedString>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CalendarCell {
+    pub date: NaiveDate,
+    pub in_month: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CalendarWeek {
+    pub iso_week: u32,
+    pub days: [CalendarCell; 7],
+}
+
+pub fn today_date() -> NaiveDate {
+    let ms = nsh_core::time::unix_ms() as i64;
+    let instant = DateTime::from_timestamp_millis(ms)
+        .unwrap_or_else(|| DateTime::from_timestamp(0, 0).unwrap());
+    let tz: Tz = locale_settings()
+        .time_zone
+        .as_str()
+        .parse()
+        .unwrap_or(chrono_tz::UTC);
+    instant.with_timezone(&tz).date_naive()
+}
+
+pub fn parse_iso_date(input: &str) -> Option<NaiveDate> {
+    let trimmed = input.trim();
+    if trimmed.len() != 10 {
+        return None;
+    }
+    NaiveDate::parse_from_str(trimmed, "%Y-%m-%d").ok()
+}
+
+pub fn format_iso_date(date: NaiveDate) -> SharedString {
+    date.format("%Y-%m-%d").to_string().into()
+}
+
+pub fn parse_flexible_date(input: &str) -> Option<NaiveDate> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(d) = parse_iso_date(trimmed) {
+        return Some(d);
+    }
+    let normalized = trimmed.replace(['年', '月'], "-").replace('日', "");
+    for fmt in [
+        "%Y-%m-%d",
+        "%Y/%m/%d",
+        "%Y.%m.%d",
+        "%m/%d/%Y",
+        "%m-%d-%Y",
+        "%B %d, %Y",
+        "%b %d, %Y",
+        "%a, %b %d, %Y",
+        "%d %b %Y",
+        "%d %B %Y",
+    ] {
+        if let Ok(d) = NaiveDate::parse_from_str(&normalized, fmt) {
+            return Some(d);
+        }
+    }
+    None
+}
+
+pub fn format_date_display(date: NaiveDate, format: DateInputFormat) -> SharedString {
+    if format == DateInputFormat::SystemDate {
+        return format_iso_date(date);
+    }
+    let is_zh = nsh_core::element::locale().language() == "zh";
+    if is_zh {
+        let wd = zh_weekday_short(date.weekday());
+        return match format {
+            DateInputFormat::Date | DateInputFormat::DateLong => {
+                format!("{}年{}月{}日", date.year(), date.month(), date.day()).into()
+            }
+            DateInputFormat::DateWeekday => {
+                format!("{}年{}月{}日 {wd}", date.year(), date.month(), date.day()).into()
+            }
+            DateInputFormat::SystemDate => format_iso_date(date),
+        };
+    }
+    match format {
+        DateInputFormat::Date => format!(
+            "{} {}, {}",
+            en_month_short(date.month()),
+            date.day(),
+            date.year()
+        )
+        .into(),
+        DateInputFormat::DateLong => format!(
+            "{} {}, {}",
+            en_month_long(date.month()),
+            date.day(),
+            date.year()
+        )
+        .into(),
+        DateInputFormat::DateWeekday => format!(
+            "{}, {} {}, {}",
+            en_weekday_short(date.weekday()),
+            en_month_short(date.month()),
+            date.day(),
+            date.year()
+        )
+        .into(),
+        DateInputFormat::SystemDate => format_iso_date(date),
+    }
+}
+
+pub fn format_range_display(range: &DateRange, today: NaiveDate) -> SharedString {
+    let (Some(start), Some(end)) = (parse_iso_date(&range.start), parse_iso_date(&range.end))
+    else {
+        return format!("{} - {}", range.start, range.end).into();
+    };
+    let same_this_year = start.year() == end.year() && start.year() == today.year();
+    let is_zh = nsh_core::element::locale().language() == "zh";
+    let fmt = |d: NaiveDate| {
+        if is_zh {
+            if same_this_year {
+                format!("{}月{}日", d.month(), d.day())
+            } else {
+                format!("{}年{}月{}日", d.year(), d.month(), d.day())
+            }
+        } else if same_this_year {
+            format!("{} {}", en_month_short(d.month()), d.day())
+        } else {
+            format!("{} {}, {}", en_month_short(d.month()), d.day(), d.year())
+        }
+    };
+    format!("{} – {}", fmt(start), fmt(end)).into()
+}
+
+pub fn is_same_day(a: &str, b: &str) -> bool {
+    match (parse_iso_date(a), parse_iso_date(b)) {
+        (Some(da), Some(db)) => da == db,
+        _ => false,
+    }
+}
+
+pub fn is_date_in_range(date: &str, start: &str, end: &str) -> bool {
+    let (Some(d), Some(s), Some(e)) = (
+        parse_iso_date(date),
+        parse_iso_date(start),
+        parse_iso_date(end),
+    ) else {
+        return false;
+    };
+    let (lo, hi) = if s <= e { (s, e) } else { (e, s) };
+    d >= lo && d <= hi
+}
+
+pub fn get_week_number(date: &str) -> u32 {
+    parse_iso_date(date)
+        .map(|d| d.iso_week().week())
+        .unwrap_or(0)
+}
+
+pub fn clamp_date(date: NaiveDate, min: Option<NaiveDate>, max: Option<NaiveDate>) -> NaiveDate {
+    let mut out = date;
+    if let Some(lo) = min
+        && out < lo
+    {
+        out = lo;
+    }
+    if let Some(hi) = max
+        && out > hi
+    {
+        out = hi;
+    }
+    out
+}
+
+pub fn days_in_month(year: i32, month: u32) -> u32 {
+    let (ny, nm) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
+    NaiveDate::from_ymd_opt(ny, nm, 1)
+        .and_then(|d| d.pred_opt())
+        .map(|d| d.day())
+        .unwrap_or(30)
+}
+
+pub fn add_months(year: i32, month: u32, delta: i32) -> (i32, u32) {
+    let total = year * 12 + (month as i32 - 1) + delta;
+    let ny = total.div_euclid(12);
+    let nm = (total.rem_euclid(12) + 1) as u32;
+    (ny, nm)
+}
+
+pub fn shift_months(date: NaiveDate, delta: i32) -> NaiveDate {
+    let (ny, nm) = add_months(date.year(), date.month(), delta);
+    let day = date.day().min(days_in_month(ny, nm));
+    NaiveDate::from_ymd_opt(ny, nm, day).unwrap_or(date)
+}
+
+pub fn build_month_weeks(
+    year: i32,
+    month: u32,
+    week_starts_on: u8,
+    variable_rows: bool,
+) -> Vec<CalendarWeek> {
+    let first = NaiveDate::from_ymd_opt(year, month, 1)
+        .unwrap_or_else(|| NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
+    let first_dow = first.weekday().num_days_from_sunday() as u8;
+    let start_offset = ((first_dow as i32 - (week_starts_on % 7) as i32).rem_euclid(7)) as i64;
+    let grid_start = first - Duration::days(start_offset);
+    let month_days = days_in_month(year, month) as usize;
+    let row_count = if variable_rows {
+        (start_offset as usize + month_days).div_ceil(7)
+    } else {
+        6
+    };
+
+    let mut weeks = Vec::with_capacity(row_count);
+    for row in 0..row_count {
+        let mut days = [CalendarCell {
+            date: grid_start,
+            in_month: false,
+        }; 7];
+        for col in 0..7 {
+            let offset = (row * 7 + col) as i64;
+            let date = grid_start + Duration::days(offset);
+            days[col] = CalendarCell {
+                date,
+                in_month: date.year() == year && date.month() == month,
+            };
+        }
+        // ISO 8601 week number belongs to the Thursday of the row, approximated cleanly by day[3].
+        let iso_week = days[3].date.iso_week().week();
+        weeks.push(CalendarWeek { iso_week, days });
+    }
+    weeks
+}
+
+pub fn month_title(year: i32, month: u32) -> SharedString {
+    if nsh_core::element::locale().language() == "zh" {
+        format!("{year}年{month}月").into()
+    } else {
+        format!("{} {year}", en_month_long(month)).into()
+    }
+}
+
+pub fn weekday_headers(week_starts_on: u8) -> [(SharedString, SharedString); 7] {
+    const EN_SHORT: [&str; 7] = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+    const EN_LONG: [&str; 7] = [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+    ];
+    const ZH_SHORT: [&str; 7] = ["日", "一", "二", "三", "四", "五", "六"];
+    const ZH_LONG: [&str; 7] = [
+        "星期日",
+        "星期一",
+        "星期二",
+        "星期三",
+        "星期四",
+        "星期五",
+        "星期六",
+    ];
+    let is_zh = nsh_core::element::locale().language() == "zh";
+    let start = (week_starts_on % 7) as usize;
+    std::array::from_fn(|i| {
+        let idx = (start + i) % 7;
+        if is_zh {
+            (ZH_SHORT[idx].into(), ZH_LONG[idx].into())
+        } else {
+            (EN_SHORT[idx].into(), EN_LONG[idx].into())
+        }
+    })
+}
+
+pub fn is_day_disabled(
+    day: NaiveDate,
+    min: Option<NaiveDate>,
+    max: Option<NaiveDate>,
+    pending_start: Option<NaiveDate>,
+    min_range_span: Option<u32>,
+    max_range_span: Option<u32>,
+) -> bool {
+    if let Some(lo) = min
+        && day < lo
+    {
+        return true;
+    }
+    if let Some(hi) = max
+        && day > hi
+    {
+        return true;
+    }
+    if let Some(anchor) = pending_start
+        && day != anchor
+    {
+        let span = ((day - anchor).num_days().unsigned_abs() as u32) + 1;
+        if let Some(min_s) = min_range_span
+            && span < min_s
+        {
+            return true;
+        }
+        if let Some(max_s) = max_range_span
+            && span > max_s
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn is_range_valid(
+    range: &DateRange,
+    min: Option<NaiveDate>,
+    max: Option<NaiveDate>,
+    min_range_span: Option<u32>,
+    max_range_span: Option<u32>,
+) -> bool {
+    let (Some(start), Some(end)) = (parse_iso_date(&range.start), parse_iso_date(&range.end))
+    else {
+        return false;
+    };
+    let (lo, hi) = if start <= end {
+        (start, end)
+    } else {
+        (end, start)
+    };
+    if let Some(min_d) = min
+        && lo < min_d
+    {
+        return false;
+    }
+    if let Some(max_d) = max
+        && hi > max_d
+    {
+        return false;
+    }
+    let span = ((hi - lo).num_days().unsigned_abs() as u32) + 1;
+    if let Some(min_s) = min_range_span
+        && span < min_s
+    {
+        return false;
+    }
+    if let Some(max_s) = max_range_span
+        && span > max_s
+    {
+        return false;
+    }
+    true
+}
+
+pub fn parse_iso_time(input: &str) -> Option<NaiveTime> {
+    let trimmed = input.trim();
+    NaiveTime::parse_from_str(trimmed, "%H:%M:%S")
+        .or_else(|_| NaiveTime::parse_from_str(trimmed, "%H:%M"))
+        .ok()
+}
+
+pub fn format_iso_time(time: NaiveTime, has_seconds: bool) -> SharedString {
+    if has_seconds {
+        time.format("%H:%M:%S").to_string().into()
+    } else {
+        time.format("%H:%M").to_string().into()
+    }
+}
+
+pub fn format_display_time(
+    time: NaiveTime,
+    hour_format: TimeHourFormat,
+    has_seconds: bool,
+) -> SharedString {
+    match hour_format {
+        TimeHourFormat::H24 => format_iso_time(time, has_seconds),
+        TimeHourFormat::H12 => {
+            let (is_pm, hour12) = time.hour12();
+            let suffix = if is_pm { "PM" } else { "AM" };
+            if has_seconds {
+                format!(
+                    "{hour12}:{:02}:{:02} {suffix}",
+                    time.minute(),
+                    time.second()
+                )
+                .into()
+            } else {
+                format!("{hour12}:{:02} {suffix}", time.minute()).into()
+            }
+        }
+    }
+}
+
+pub fn parse_flexible_time(input: &str) -> Option<NaiveTime> {
+    let raw = input.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if let Some(t) = parse_iso_time(raw) {
+        return Some(t);
+    }
+    let upper = raw.to_ascii_uppercase();
+    let (is_am, is_pm, body) = if let Some(b) = upper.strip_suffix("AM") {
+        (true, false, b.trim())
+    } else if let Some(b) = upper.strip_suffix("PM") {
+        (false, true, b.trim())
+    } else {
+        (false, false, upper.as_str())
+    };
+
+    let parts: Vec<&str> = body.split(':').collect();
+    let (mut hour, minute, second) = match parts.as_slice() {
+        [h] if h.len() == 4 && h.chars().all(|c| c.is_ascii_digit()) => {
+            let hh = h[0..2].parse::<u32>().ok()?;
+            let mm = h[2..4].parse::<u32>().ok()?;
+            (hh, mm, 0)
+        }
+        [h] if is_am || is_pm => (h.parse::<u32>().ok()?, 0, 0),
+        [h, m] => (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?, 0),
+        [h, m, s] => (
+            h.parse::<u32>().ok()?,
+            m.parse::<u32>().ok()?,
+            s.parse::<u32>().ok()?,
+        ),
+        _ => return None,
+    };
+
+    if is_am || is_pm {
+        if !(1..=12).contains(&hour) {
+            return None;
+        }
+        if is_am && hour == 12 {
+            hour = 0;
+        } else if is_pm && hour < 12 {
+            hour += 12;
+        }
+    }
+    NaiveTime::from_hms_opt(hour, minute, second)
+}
+
+pub fn is_time_in_range(time: NaiveTime, min: Option<NaiveTime>, max: Option<NaiveTime>) -> bool {
+    if let Some(lo) = min
+        && time < lo
+    {
+        return false;
+    }
+    if let Some(hi) = max
+        && time > hi
+    {
+        return false;
+    }
+    true
+}
+
+pub fn adjust_time(
+    time: NaiveTime,
+    delta_minutes: i32,
+    min: Option<NaiveTime>,
+    max: Option<NaiveTime>,
+) -> NaiveTime {
+    let total_secs = time.num_seconds_from_midnight() as i64 + (delta_minutes as i64) * 60;
+    let candidate_secs = if min.is_none() && max.is_none() {
+        total_secs.rem_euclid(86_400)
+    } else {
+        let lo = min.map_or(0, |t| t.num_seconds_from_midnight() as i64);
+        let hi = max.map_or(86_399, |t| t.num_seconds_from_midnight() as i64);
+        total_secs.clamp(lo, hi)
+    };
+    NaiveTime::from_num_seconds_from_midnight_opt(candidate_secs as u32, 0).unwrap_or(time)
+}
+
+pub fn time_preset_options(
+    interval_minutes: u32,
+    min: Option<NaiveTime>,
+    max: Option<NaiveTime>,
+) -> Vec<NaiveTime> {
+    let step = interval_minutes.clamp(1, 60);
+    let mut out = Vec::new();
+    let mut mins = 0u32;
+    while mins < 24 * 60 {
+        if let Some(t) = NaiveTime::from_hms_opt(mins / 60, mins % 60, 0)
+            && is_time_in_range(t, min, max)
+        {
+            out.push(t);
+        }
+        mins += step;
+    }
+    out
+}
+
+pub fn parse_iso_datetime(input: &str) -> Option<NaiveDateTime> {
+    let trimmed = input.trim();
+    for fmt in [
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+    ] {
+        if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, fmt) {
+            return Some(dt);
+        }
+    }
+    None
+}
+
+pub fn format_iso_datetime(dt: NaiveDateTime, has_seconds: bool) -> SharedString {
+    if has_seconds {
+        dt.format("%Y-%m-%dT%H:%M:%S").to_string().into()
+    } else {
+        dt.format("%Y-%m-%dT%H:%M").to_string().into()
+    }
+}
+
+pub fn date_error_message(kind: &str) -> SharedString {
+    match kind {
+        "outOfRange" => local("Date is outside the allowed range", "日期超出允许范围").into(),
+        "unreadable" => local("Enter a valid date", "请输入有效日期").into(),
+        _ => local("Invalid date", "日期无效").into(),
+    }
+}
+
+pub fn time_error_message(kind: &str) -> SharedString {
+    match kind {
+        "outOfRange" => local("Time is outside the allowed range", "时间超出允许范围").into(),
+        "unreadable" => local("Enter a valid time", "请输入有效时间").into(),
+        _ => local("Invalid time", "时间无效").into(),
+    }
+}
+
+fn en_month_long(month: u32) -> &'static str {
+    match month {
+        1 => "January",
+        2 => "February",
+        3 => "March",
+        4 => "April",
+        5 => "May",
+        6 => "June",
+        7 => "July",
+        8 => "August",
+        9 => "September",
+        10 => "October",
+        11 => "November",
+        12 => "December",
+        _ => "",
+    }
+}
+
+fn en_month_short(month: u32) -> &'static str {
+    match month {
+        1 => "Jan",
+        2 => "Feb",
+        3 => "Mar",
+        4 => "Apr",
+        5 => "May",
+        6 => "Jun",
+        7 => "Jul",
+        8 => "Aug",
+        9 => "Sep",
+        10 => "Oct",
+        11 => "Nov",
+        12 => "Dec",
+        _ => "",
+    }
+}
+
+fn en_weekday_short(wd: Weekday) -> &'static str {
+    match wd {
+        Weekday::Sun => "Sun",
+        Weekday::Mon => "Mon",
+        Weekday::Tue => "Tue",
+        Weekday::Wed => "Wed",
+        Weekday::Thu => "Thu",
+        Weekday::Fri => "Fri",
+        Weekday::Sat => "Sat",
+    }
+}
+
+fn zh_weekday_short(wd: Weekday) -> &'static str {
+    match wd {
+        Weekday::Sun => "周日",
+        Weekday::Mon => "周一",
+        Weekday::Tue => "周二",
+        Weekday::Wed => "周三",
+        Weekday::Thu => "周四",
+        Weekday::Fri => "周五",
+        Weekday::Sat => "周六",
+    }
+}
+
+#[module]
+pub struct CalendarFunctions;
+
+#[module(flat)]
+impl CalendarFunctions {
+    pub fn is_same_day(a: String, b: String) -> bool {
+        is_same_day(&a, &b)
+    }
+
+    pub fn is_date_in_range(date: String, start: String, end: String) -> bool {
+        is_date_in_range(&date, &start, &end)
+    }
+
+    pub fn get_week_number(date: String) -> u32 {
+        get_week_number(&date)
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Rich Text View",
+  "id": "dev.astryx.nsh.rich.text.view",
+  "rust": "../../settings",
+  "root": "RichTextViewExample"
+}

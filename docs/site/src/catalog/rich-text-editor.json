@@ -1,0 +1,16 @@
+{
+  "id": "RichTextEditor",
+  "slug": "rich-text-editor/",
+  "rustExample": "examples/rich-text-editor/rust/example.rs",
+  "tsxExample": "examples/rich-text-editor/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Edit structured rich text with serialized Lexical JSON output, flush top toolbar slot, composable plugins, optional live preview, and imperative handle.",
+      "keyboard": "Focus the labeled editor surface to type or edit, tab through toolbar controls to apply inline or block formatting, and use Undo/Redo buttons to step history."
+    },
+    "zh": {
+      "description": "支持序列化 Lexical JSON 输出、顶部格式工具栏插槽、可组合插件、实时预览与命令式句柄的富文本编辑器。",
+      "keyboard": "聚焦带标签的编辑区域输入内容，按 Tab 切换工具栏按钮应用行内或块级格式，并可通过撤销/重做回溯历史。"
+    }
+  }
+}

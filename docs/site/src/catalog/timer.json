@@ -1,0 +1,16 @@
+{
+  "id": "Timer",
+  "slug": "timer/",
+  "rustExample": "examples/timer/rust/example.rs",
+  "tsxExample": "examples/timer/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Display a live elapsed duration in compact units or stopwatch clock format from a start timestamp or mount time.",
+      "keyboard": "Timer is a read-only status readout and does not take keyboard focus."
+    },
+    "zh": {
+      "description": "从指定起始时间戳或挂载时刻起实时显示已耗时，支持紧凑时长和秒表时钟两种格式。",
+      "keyboard": "Timer 为只读时长文本，不参与键盘焦点顺序。"
+    }
+  }
+}

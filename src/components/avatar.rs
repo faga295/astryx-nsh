@@ -17,7 +17,7 @@ pub enum AvatarSize {
     Points(f32),
 }
 impl AvatarSize {
-    fn points(self) -> f32 {
+    pub(super) fn points(self) -> f32 {
         match self {
             Self::Xsm => 20.,
             Self::Sm => 24.,
@@ -153,9 +153,17 @@ pub fn Avatar(props: AvatarProps, cx: Scope<NoEvent>) -> impl IntoElement {
         AvatarTooltip::Enabled(true) => named(),
         AvatarTooltip::Text(s) => Some(s),
     };
+    let group = use_context::<super::avatar_group::AvatarGroupContext>();
+    let group_size = group.as_ref().map(|g| g.size);
+    let group_shape = group.as_ref().map(|g| g.shape);
+    let group_overlap_memo = group.as_ref().map(|g| g.overlap);
+    let resolved_size = move || group_size.map_or_else(|| props.size.get(), |s| s.get());
+    let resolved_shape = move || group_shape.map_or_else(|| props.shape.get(), |s| s.get());
     let failed = signal(None::<ImageSrc>);
     let fallback_failed = signal(None::<ImageSrc>);
-    let pixels = move || props.size.get().points();
+    let pixels = move || resolved_size().points();
+    let in_group = group.is_some();
+    let group_overlap = move || group_overlap_memo.map_or(0., |o| o.get());
     let picture = move || {
         let plate = view()
             .size(move || px(pixels()))
@@ -163,8 +171,15 @@ pub fn Avatar(props: AvatarProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .items_center()
             .justify_center()
             .bg(theme::neutral)
+            .style_with(move |s| {
+                if in_group {
+                    s.border(px(2.)).border_color(theme::surface())
+                } else {
+                    s
+                }
+            })
             .rounded(move || {
-                px(match props.shape.get() {
+                px(match resolved_shape() {
                     AvatarShape::Circle => 9999.,
                     AvatarShape::Rounded => pixels() * 0.2,
                     AvatarShape::Square => 0.,
@@ -234,9 +249,22 @@ pub fn Avatar(props: AvatarProps, cx: Scope<NoEvent>) -> impl IntoElement {
             },
         ))
     };
+    let selected = computed(|| false);
+    let interactive_disabled = computed(move || {
+        props.click_handler.get().is_none()
+            || props
+                .href
+                .get()
+                .filter(|s| super::valid_destination(s))
+                .is_some()
+    });
+    let focus_node = group
+        .as_ref()
+        .map(|g| g.focus.register(selected, interactive_disabled));
+    let group_for_render = group.clone();
     dynamic(move || {
         if let Some(href) = props.href.get().filter(|s| super::valid_destination(s)) {
-            return crate::link(NodeContent::new(picture))
+            let link_el = crate::link(NodeContent::new(picture))
                 .href(Some(LinkDestination::Path(href)))
                 .link_as(props.link_as)
                 .target(props.target)
@@ -244,27 +272,40 @@ pub fn Avatar(props: AvatarProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .click_handler(props.click_handler)
                 .label(name)
                 .tooltip(tip)
-                .has_underline(false)
-                .into_element();
+                .has_underline(false);
+            return if in_group {
+                view()
+                    .ms(move || px(-group_overlap()))
+                    .child(link_el)
+                    .into_element()
+            } else {
+                link_el.into_element()
+            };
         }
-        let root = view()
+        let interactive = props.click_handler.get().is_some();
+        let root = if interactive {
+            if let (Some(g), Some(node)) = (&group_for_render, focus_node) {
+                g.focus.row(node)
+            } else {
+                view()
+                    .focusable(true)
+                    .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
+            }
+            .role(AccessibilityRole::Button)
+            .on_press(move |p: &PressEvent| {
+                super::interactive_card::activate(*p, props.click_handler.get_untracked(), None)
+            })
+        } else {
+            view()
+                .role(AccessibilityRole::Image)
+                .accessibility_elements_hidden(move || name().is_none())
+        };
+        root.ms(move || px(-group_overlap()))
             .optional_label(name)
             .self_start()
             .tooltip(super::field::tip(move || tip().unwrap_or_default()))
-            .child(picture());
-        if props.click_handler.get().is_some() {
-            root.focusable(true)
-                .role(AccessibilityRole::Button)
-                .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
-                .on_press(move |p: &PressEvent| {
-                    super::interactive_card::activate(*p, props.click_handler.get_untracked(), None)
-                })
-                .into_element()
-        } else {
-            root.role(AccessibilityRole::Image)
-                .accessibility_elements_hidden(move || name().is_none())
-                .into_element()
-        }
+            .child(picture())
+            .into_element()
     })
 }
 

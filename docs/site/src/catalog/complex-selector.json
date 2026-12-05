@@ -1,0 +1,16 @@
+{
+  "id": "ComplexSelector",
+  "slug": "complex-selector/",
+  "rustExample": "examples/complex-selector/rust/example.rs",
+  "tsxExample": "examples/complex-selector/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Field-integrated selector shell whose trigger opens a custom dialog popover surface for rich pickers and multi-part choices.",
+      "keyboard": "Activate the trigger or press ArrowDown to open the popover, then Escape to close and return focus."
+    },
+    "zh": {
+      "description": "带表单字段外观的选择器外壳，点击触发器打开自定义弹层以承载复杂面板选择。",
+      "keyboard": "激活触发器或按向下方向键打开弹层，按 Escape 关闭并返回焦点。"
+    }
+  }
+}

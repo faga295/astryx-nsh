@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Rich Text Auto Link Plugin",
+  "id": "dev.astryx.nsh.rich.text.editor.auto.link.plugin",
+  "rust": "../../settings",
+  "root": "RichTextEditorAutoLinkPluginExample"
+}

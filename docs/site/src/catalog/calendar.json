@@ -1,0 +1,16 @@
+{
+  "id": "Calendar",
+  "slug": "calendar/",
+  "rustExample": "examples/calendar/rust/example.rs",
+  "tsxExample": "examples/calendar/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Display a single-date or date-range month grid with min/max bounds, range span constraints, week numbers, and imperative month navigation.",
+      "keyboard": "Use Arrow keys to move by day or week, Home and End to jump to week edges, PageUp and PageDown to shift months (with Shift for years), and Enter or Space to select."
+    },
+    "zh": {
+      "description": "展示单日或日期范围选择月历网格，支持最小/最大日期边界、范围跨度约束、ISO 周数与命令式月份跳转。",
+      "keyboard": "使用方向键按天或按周移动，Home/End 跳至本周首尾，PageUp/PageDown 切换月份（按住 Shift 切换年份），Enter 或 Space 选中日期。"
+    }
+  }
+}

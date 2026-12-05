@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Slider",
+  "id": "dev.astryx.nsh.slider",
+  "rust": "../../settings",
+  "root": "SliderExample"
+}

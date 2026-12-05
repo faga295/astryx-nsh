@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Timer",
+  "id": "dev.astryx.nsh.timer",
+  "rust": "../../settings",
+  "root": "TimerExample"
+}

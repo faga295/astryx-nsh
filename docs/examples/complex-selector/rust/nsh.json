@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Complex Selector",
+  "id": "dev.astryx.nsh.complex.selector",
+  "rust": "../../settings",
+  "root": "ComplexSelectorExample"
+}

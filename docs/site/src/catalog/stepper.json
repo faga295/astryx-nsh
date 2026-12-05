@@ -1,0 +1,16 @@
+{
+  "id": "Stepper",
+  "slug": "stepper/",
+  "rustExample": "examples/stepper/rust/example.rs",
+  "tsxExample": "examples/stepper/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Track multi-step workflows horizontally or vertically with automatic completed, active, and status indicators.",
+      "keyboard": "When onStepClick is provided, enabled steps and compact summary controls are focusable buttons."
+    },
+    "zh": {
+      "description": "以横向或纵向展示多步骤流程进度，自动呈现已完成、当前步骤及状态指示。",
+      "keyboard": "传入 onStepClick 后，未禁用的步骤与紧凑摘要翻页按钮均支持键盘聚焦与激活。"
+    }
+  }
+}

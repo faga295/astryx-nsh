@@ -1,0 +1,16 @@
+{
+  "id": "DateInput",
+  "slug": "date-input/",
+  "rustExample": "examples/date-input/rust/example.rs",
+  "tsxExample": "examples/date-input/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Collect a single calendar date with typed entry validation, configurable display formats, clear action, and a Calendar popover.",
+      "keyboard": "Type a date and press Enter or blur to commit, or activate the calendar button to pick a date from the popover."
+    },
+    "zh": {
+      "description": "单日期表单输入控件，支持手动输入校验、多种日期展示格式、清空操作与日历弹层选择。",
+      "keyboard": "直接输入日期后按 Enter 或失焦提交，或激活右侧日历按钮从月历弹层选择。"
+    }
+  }
+}

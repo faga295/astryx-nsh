@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Rich Text Editor Toolbar",
+  "id": "dev.astryx.nsh.rich.text.editor.toolbar",
+  "rust": "../../settings",
+  "root": "RichTextEditorToolbarExample"
+}

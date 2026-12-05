@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Blockquote",
+  "id": "dev.astryx.nsh.blockquote",
+  "rust": "../../settings",
+  "root": "BlockquoteExample"
+}

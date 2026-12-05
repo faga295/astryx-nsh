@@ -1,0 +1,16 @@
+{
+  "id": "Blockquote",
+  "slug": "blockquote/",
+  "rustExample": "examples/blockquote/rust/example.rs",
+  "tsxExample": "examples/blockquote/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Render quoted text with a leading rule and optional attribution below the quotation.",
+      "keyboard": "Blockquote is a non-interactive content element; links or controls placed inside remain focusable."
+    },
+    "zh": {
+      "description": "以起始竖线和次要文字颜色展示引用内容，并可在下方附带出处说明。",
+      "keyboard": "Blockquote 本身不可聚焦，内部包含的链接或交互控件可正常参与键盘导航。"
+    }
+  }
+}

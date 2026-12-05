@@ -1,0 +1,16 @@
+{
+  "id": "TopNavMegaMenuFeaturedCard",
+  "slug": "top-nav-mega-menu-featured-card/",
+  "rustExample": "examples/top-nav-mega-menu-featured-card/rust/example.rs",
+  "tsxExample": "examples/top-nav-mega-menu-featured-card/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Standard promotional card for the TopNavMegaMenu featured slot with optional image, description, and CTA link.",
+      "keyboard": "Links or controls placed inside the featured card remain in normal Tab order."
+    },
+    "zh": {
+      "description": "用于 TopNavMegaMenu 精选槽位的推荐卡片，支持配图、说明文本和行动链接。",
+      "keyboard": "卡片内的链接与控件按常规 Tab 顺序聚焦。"
+    }
+  }
+}

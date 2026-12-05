@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Pagination",
+  "id": "dev.astryx.nsh.pagination",
+  "rust": "../../settings",
+  "root": "PaginationExample"
+}

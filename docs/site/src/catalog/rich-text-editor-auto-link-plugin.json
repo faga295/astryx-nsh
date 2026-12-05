@@ -1,0 +1,16 @@
+{
+  "id": "RichTextEditorAutoLinkPlugin",
+  "slug": "rich-text-editor-auto-link-plugin/",
+  "rustExample": "examples/rich-text-editor-auto-link-plugin/rust/example.rs",
+  "tsxExample": "examples/rich-text-editor-auto-link-plugin/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Automatically linkify bare HTTP(S) URLs and email addresses typed inside RichTextEditor while leaving code blocks and existing links untouched.",
+      "keyboard": "Type a URL or email address followed by whitespace or blur the editor to convert it into a sanitized link."
+    },
+    "zh": {
+      "description": "在 RichTextEditor 的 plugins 插槽中自动将裸 URL 与邮箱地址转为安全链接，并跳过代码块与已有链接。",
+      "keyboard": "在编辑器内输入 URL 或邮箱后输入空格/换行或失焦即可自动转换为安全链接。"
+    }
+  }
+}

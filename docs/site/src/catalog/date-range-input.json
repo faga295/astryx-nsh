@@ -1,0 +1,16 @@
+{
+  "id": "DateRangeInput",
+  "slug": "date-range-input/",
+  "rustExample": "examples/date-range-input/rust/example.rs",
+  "tsxExample": "examples/date-range-input/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Select a start and end date range inside a popover calendar with optional quick-select presets, span caps, and clear action.",
+      "keyboard": "Activate the field button to open the range calendar, choose a preset or pick start and end dates, and press Escape to close."
+    },
+    "zh": {
+      "description": "通过弹层范围月历选择起止日期区间，支持快捷预设范围、最小/最大跨度约束与一键清空。",
+      "keyboard": "激活触发按钮打开范围月历，可选择预设或依次点击起止日期，按 Escape 关闭弹层。"
+    }
+  }
+}

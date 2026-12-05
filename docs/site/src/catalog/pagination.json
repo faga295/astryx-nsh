@@ -1,0 +1,16 @@
+{
+  "id": "Pagination",
+  "slug": "pagination/",
+  "rustExample": "examples/pagination/rust/example.rs",
+  "tsxExample": "examples/pagination/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Navigate paged collections with page buttons, count summaries, compact text, dots, page input, or cursor controls.",
+      "keyboard": "Tab across navigation and page buttons; in the dots variant, Left, Right, Home, and End move focus and select pages."
+    },
+    "zh": {
+      "description": "为分页列表提供页码按钮、计数、紧凑文本、指示点、页码输入以及游标翻页等模式。",
+      "keyboard": "可用 Tab 在翻页按钮与页码间移动；在 dots 模式下支持左右方向键、Home 和 End 切换页码。"
+    }
+  }
+}
