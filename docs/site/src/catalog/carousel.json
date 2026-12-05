@@ -1,0 +1,16 @@
+{
+  "id": "Carousel",
+  "slug": "carousel/",
+  "rustExample": "examples/carousel/rust/example.rs",
+  "tsxExample": "examples/carousel/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Horizontal scroll strip with overflow navigation buttons, optional looping, and an imperative handleRef.",
+      "keyboard": "When content overflows, focus the scroll strip and use Left and Right arrows or the previous and next buttons."
+    },
+    "zh": {
+      "description": "带溢出翻页按钮、可选循环滚动与命令式 handleRef 控制的横向滚动容器。",
+      "keyboard": "内容溢出时可聚焦滚动区并使用左右方向键，或通过上一组、下一组按钮翻页。"
+    }
+  }
+}

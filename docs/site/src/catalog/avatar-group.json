@@ -1,0 +1,16 @@
+{
+  "id": "AvatarGroup",
+  "slug": "avatar-group/",
+  "rustExample": "examples/avatar-group/rust/example.rs",
+  "tsxExample": "examples/avatar-group/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Display overlapping avatars with shared size and shape, plus an optional +N overflow indicator.",
+      "keyboard": "Interactive avatars and overflow buttons share a single Tab stop and move focus with Left, Right, Home, and End."
+    },
+    "zh": {
+      "description": "将多个头像按统一尺寸和形状重叠排列，并可附加 +N 溢出指示项。",
+      "keyboard": "可交互的头像和溢出按钮共享单个 Tab 焦点，可通过左右方向键、Home 与 End 在组内移动焦点。"
+    }
+  }
+}

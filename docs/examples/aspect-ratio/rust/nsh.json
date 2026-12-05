@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Aspect Ratio",
+  "id": "dev.astryx.nsh.aspect.ratio",
+  "rust": "../../settings",
+  "root": "AspectRatioExample"
+}

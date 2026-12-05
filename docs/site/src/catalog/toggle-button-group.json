@@ -1,0 +1,16 @@
+{
+  "id": "ToggleButtonGroup",
+  "slug": "toggle-button-group/",
+  "rustExample": "examples/toggle-button-group/rust/example.rs",
+  "tsxExample": "examples/toggle-button-group/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Coordinate single or multiple pressed toggle buttons inside a named group with shared size and orientation.",
+      "keyboard": "Move across toggle buttons with Tab and press Space or Enter to toggle each item."
+    },
+    "zh": {
+      "description": "在命名分组内协调单选或多选切换按钮，并统一尺寸与排列方向。",
+      "keyboard": "使用 Tab 在组内按钮间移动，按空格或回车切换各按钮的按下状态。"
+    }
+  }
+}

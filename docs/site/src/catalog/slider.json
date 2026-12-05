@@ -1,0 +1,16 @@
+{
+  "id": "Slider",
+  "slug": "slider/",
+  "rustExample": "examples/slider/rust/example.rs",
+  "tsxExample": "examples/slider/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Select a single numeric value or a two-thumb range along a horizontal or vertical track with optional marks.",
+      "keyboard": "Arrow keys adjust by one step, PageUp and PageDown adjust by ten steps, and Home and End jump to min and max."
+    },
+    "zh": {
+      "description": "在横向或纵向轨道上选择单个数值或双滑块区间，支持刻度标记和自定义数值格式。",
+      "keyboard": "方向键按步长增减，PageUp/PageDown 按 10 倍步长调整，Home 和 End 跳至最小值或最大值。"
+    }
+  }
+}

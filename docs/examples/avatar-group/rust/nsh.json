@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Avatar Group",
+  "id": "dev.astryx.nsh.avatar.group",
+  "rust": "../../settings",
+  "root": "AvatarGroupExample"
+}

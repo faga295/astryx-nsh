@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Carousel",
+  "id": "dev.astryx.nsh.carousel",
+  "rust": "../../settings",
+  "root": "CarouselExample"
+}

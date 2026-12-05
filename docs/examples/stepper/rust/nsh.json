@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Stepper",
+  "id": "dev.astryx.nsh.stepper",
+  "rust": "../../settings",
+  "root": "StepperExample"
+}

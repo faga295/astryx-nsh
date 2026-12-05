@@ -1,0 +1,16 @@
+{
+  "id": "AspectRatio",
+  "slug": "aspect-ratio/",
+  "rustExample": "examples/aspect-ratio/rust/example.rs",
+  "tsxExample": "examples/aspect-ratio/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Maintain a fixed width-to-height ratio for media, frames, and placeholders. Supports rectangle and ellipse shapes with cover, contain, or center fitting.",
+      "keyboard": "AspectRatio is a layout container and does not intercept keyboard focus from its children."
+    },
+    "zh": {
+      "description": "为媒体、画框和占位区域维持固定的宽高比。支持矩形与椭圆裁切，以及 cover、contain 和 center 对齐方式。",
+      "keyboard": "AspectRatio 是纯布局容器，不会拦截子节点的键盘焦点。"
+    }
+  }
+}

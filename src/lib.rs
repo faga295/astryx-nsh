@@ -4,12 +4,15 @@ pub mod theme;
 
 pub use components::action_group::*;
 pub use components::app_shell::*;
+pub use components::aspect_ratio::*;
 pub use components::avatar::*;
+pub use components::avatar_group::*;
 pub use components::badge::*;
 pub use components::banner::{
     Banner, BannerCollapsible, BannerContainer, BannerElement, BannerEvent, BannerProps,
     BannerStatus, CollapsibleConfig,
 };
+pub use components::blockquote::*;
 pub use components::breadcrumbs::*;
 pub use components::button::{
     Button, ButtonClickEvent, ButtonClickHandler, ButtonElement, ButtonElevation, ButtonEvent,
@@ -17,6 +20,7 @@ pub use components::button::{
 };
 pub use components::callback::{CallbackProp, SyncCallbackProp, UiAction};
 pub use components::card::*;
+pub use components::carousel::*;
 pub use components::chat::{ChatDensity, ChatRequiredHandler};
 pub use components::chat_composer::*;
 pub use components::chat_composer_input::*;
@@ -123,6 +127,7 @@ pub use components::overflow_list::*;
 pub use components::overlay::{
     Overlay, OverlayElement, OverlayPosition, OverlayProps, OverlayScrim, OverlayShowOn, overlay,
 };
+pub use components::pagination::*;
 pub use components::popover::{
     LayerPlacement, Popover, PopoverChildren, PopoverElement, PopoverEvent, PopoverPresentation,
     PopoverProps, PopoverReason, PopoverRole, PopoverTriggerRenderProps, popover,
@@ -144,6 +149,7 @@ pub use components::segmented_control::*;
 pub use components::selector::*;
 pub use components::side_nav::*;
 pub use components::skeleton::*;
+pub use components::slider::*;
 pub use components::spinner::{
     Spinner, SpinnerElement, SpinnerProps, SpinnerShade, SpinnerSize, spinner,
 };
@@ -154,6 +160,7 @@ pub use components::stack::{
     h_stack, stack, stack_item, v_stack,
 };
 pub use components::status_dot::*;
+pub use components::stepper::*;
 pub use components::switch::*;
 pub use components::tab_list::*;
 pub use components::tab_panel::*;
@@ -165,6 +172,7 @@ pub use components::text::{
 };
 pub use components::text_entry::*;
 pub use components::thumbnail::*;
+pub use components::timer::*;
 pub use components::timestamp::*;
 pub use components::toast::*;
 pub use components::toggle_button::*;
@@ -317,6 +325,11 @@ pub fn text<M>(content: impl IntoProp<SharedString, M>) -> TextElement {
     components::text::text().content(content)
 }
 
+/// Live elapsed duration timer.
+pub fn timer() -> TimerElement {
+    components::timer::timer()
+}
+
 /// UI sets for a host that loads the package ES modules and their native controls.
 pub fn package_ui_sets() -> Vec<Registry> {
     vec![nsh_base::registry(), registry()]
@@ -366,6 +379,18 @@ fn native(registry: &mut Registry) {
         .register::<Citation>()
         .register::<Avatar>()
         .register::<AvatarStatusDot>()
+        .register::<AvatarGroup>()
+        .register::<AvatarGroupOverflow>()
+        .register::<AspectRatio>()
+        .register::<Blockquote>()
+        .register::<Timer>()
+        .class::<CarouselHandle>()
+        .register::<Carousel>()
+        .module::<PaginationFunctions>()
+        .register::<Pagination>()
+        .register::<Stepper>()
+        .register::<Step>()
+        .register::<Slider>()
         .register::<Thumbnail>()
         .register::<MetadataList>()
         .register::<MetadataListItem>()

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Toggle Button Group",
+  "id": "dev.astryx.nsh.toggle.button.group",
+  "rust": "../../settings",
+  "root": "ToggleButtonGroupExample"
+}
