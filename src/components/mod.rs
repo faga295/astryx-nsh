@@ -81,6 +81,8 @@ pub mod power_search;
 pub mod progress_bar;
 pub mod radio_list;
 pub mod resize_handle;
+pub mod rich_text;
+pub mod rich_text_core;
 pub mod scrollable_area;
 mod search_groups;
 pub mod search_handles;

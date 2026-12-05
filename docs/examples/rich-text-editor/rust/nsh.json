@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Rich Text Editor",
+  "id": "dev.astryx.nsh.rich.text.editor",
+  "rust": "../../settings",
+  "root": "RichTextEditorExample"
+}

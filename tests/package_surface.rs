@@ -111,6 +111,7 @@ fn package_surface_hides_runtime_bridges_and_covers_all_public_native_controls()
         "MultiSelectorHandle",
         "PowerSearchCustomEditorProps",
         "PowerSearchHandle",
+        "RichTextEditorHandle",
         "SearchContext",
         "SideNavImperativeCollapseHandle",
         "StaticSearchSource",

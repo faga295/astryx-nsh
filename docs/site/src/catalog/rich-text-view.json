@@ -1,0 +1,16 @@
+{
+  "id": "RichTextView",
+  "slug": "rich-text-view/",
+  "rustExample": "examples/rich-text-view/rust/example.rs",
+  "tsxExample": "examples/rich-text-view/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Render serialized Lexical editor state JSON as read-only document content with safe URL handling and configurable parse-error fallback.",
+      "keyboard": "Exposed as document content rather than a form field; links and interactive elements inside rendered blocks follow standard Tab navigation."
+    },
+    "zh": {
+      "description": "将序列化 Lexical 编辑器状态 JSON 渲染为只读文档内容，支持安全链接校验与解析错误兜底。",
+      "keyboard": "作为只读文档区域而非表单控件暴露给辅助技术；文档内链接按标准 Tab 顺序聚焦。"
+    }
+  }
+}

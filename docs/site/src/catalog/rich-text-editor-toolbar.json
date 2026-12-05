@@ -1,0 +1,16 @@
+{
+  "id": "RichTextEditorToolbar",
+  "slug": "rich-text-editor-toolbar/",
+  "rustExample": "examples/rich-text-editor-toolbar/rust/example.rs",
+  "tsxExample": "examples/rich-text-editor-toolbar/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Attach a flush top formatting toolbar to RichTextEditor with undo/redo, inline styles, block headings/lists/quotes, and a validated link popover.",
+      "keyboard": "Tab across toolbar buttons and activate with Enter or Space; the Link button opens a popover with URL validation."
+    },
+    "zh": {
+      "description": "挂载于 RichTextEditor 顶部的格式工具栏，提供撤销/重做、行内样式、标题/列表/引用块格式及带校验的链接弹层。",
+      "keyboard": "使用 Tab 在工具栏按钮间切换并用 Enter 或 Space 触发；点击链接按钮可展开带 URL 校验的弹层。"
+    }
+  }
+}

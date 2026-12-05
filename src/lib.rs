@@ -147,6 +147,8 @@ pub use components::resize_handle::{
     PillPlacement, ResizableProps, ResizableRegion, ResizeController, ResizeHandle,
     ResizeHandleElement, ResizeHandleEvent, ResizeHandlePosition, ResizeHandleProps,
 };
+pub use components::rich_text::*;
+pub use components::rich_text_core::*;
 pub use components::scrollable_area::{
     ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaProps,
     ScrollableAreaRole,
@@ -419,6 +421,12 @@ fn native(registry: &mut Registry) {
         .register::<DateRangeInput>()
         .register::<TimeInput>()
         .register::<DateTimeInput>()
+        .module::<RichTextFunctions>()
+        .class::<RichTextEditorHandle>()
+        .register::<RichTextView>()
+        .register::<RichTextEditor>()
+        .register::<RichTextEditorToolbar>()
+        .register::<RichTextEditorAutoLinkPlugin>()
         .register::<Thumbnail>()
         .register::<MetadataList>()
         .register::<MetadataListItem>()
