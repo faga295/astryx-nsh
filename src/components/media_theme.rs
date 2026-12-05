@@ -20,7 +20,6 @@ pub enum MediaThemeFallback {
     Light,
 }
 
-/// Resolved media luminance side active in a subtree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ResolvedMediaSide {
     Dark,
@@ -58,8 +57,6 @@ pub fn MediaTheme(props: MediaThemeProps, _cx: Scope<NoEvent>) -> impl IntoEleme
         }),
     });
     provide_context(MediaThemeScope(resolved));
-    // Keep a single wrapper node across all mode transitions (including `off`) so
-    // descendants preserve internal state and never remount.
     view()
         .text_color(theme::foreground)
         .child(Children::from(props.children))

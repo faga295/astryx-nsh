@@ -84,12 +84,10 @@ mount(() => {
 
     app.wait_for("Right-click data area")?;
 
-    // Disabled ContextMenu ignores right-click
     app.right_click("disabled-target")?;
     assert!(!app.screen().shows("Hidden action"));
     app.wait_for("Picked=none Compound=none Open= Disabled=0")?;
 
-    // Right-click data-driven ContextMenu -> opens, Escape closes
     app.right_click("data-target")?;
     app.wait_for("role:menu[File actions]")?;
     app.wait_for("Cut")?;
@@ -99,7 +97,6 @@ mount(() => {
     app.wait_for_gone("Cut", Duration::from_secs(2))?;
     app.wait_for("Picked=none Compound=none Open=true,false Disabled=0")?;
 
-    // Reopen and navigate with keyboard (skips disabled Blocked -> Copy -> End -> Paste)
     app.right_click("data-target")?;
     app.wait_for("Cut")?;
     app.press_key("down")?;
@@ -108,14 +105,12 @@ mount(() => {
     app.wait_for("Picked=Copy Compound=none Open=true,false,true,false Disabled=0")?;
     app.wait_for_gone("Cut", Duration::from_secs(2))?;
 
-    // Reopen and use End to reach Paste
     app.right_click("data-target")?;
     app.wait_for("Cut")?;
     app.press_key("end")?;
     app.press_key("return")?;
     app.wait_for("Picked=Paste Compound=none Open=true,false,true,false,true,false Disabled=0")?;
 
-    // Compound menuContent with triggerAs="span"
     app.right_click("compound-target")?;
     app.wait_for("Rename")?;
     app.wait_for("Delete")?;
@@ -196,25 +191,21 @@ mount(() => {
   const volume = signal(0.05);
   const bands = signal([0.05, 0.12, 0.18, 0.1, 0.04]);
 
-  // Safe fallback check mirroring useSpeechRecognition / useChatDictation on native/headless runtimes
   const hasBrowserSpeech =
     typeof globalThis.SpeechRecognition === 'function' ||
     typeof globalThis.webkitSpeechRecognition === 'function';
 
   return View({style: {padding: 16, gap: 12}, children: [
-    // Hidden by default when unsupported
     ChatDictationButton({
       label: 'Hidden mic',
       dictation: {isSupported: false, isListening: false},
     }),
-    // Visible but disabled when isHiddenWhenUnsupported is false
     ChatDictationButton({
       label: 'Disabled mic',
       isHiddenWhenUnsupported: false,
       dictation: {isSupported: false, isListening: false},
       onToggle: () => toggles.set(toggles() + 100),
     }),
-    // Interactive supported button transitioning idle <-> listening (and clipping volume >= 0.2)
     ChatDictationButton({
       size: 'sm',
       get dictation() {
@@ -246,10 +237,8 @@ mount(() => {
 
     app.wait_for("Toggles=0 Listening=false BrowserSpeech=false")?;
 
-    // Unsupported button with default isHiddenWhenUnsupported=true is not rendered
     assert!(!app.screen().matches("role:button[Hidden mic]")?);
 
-    // Unsupported button with isHiddenWhenUnsupported=false renders disabled and ignores press
     app.wait_for("role:button[Disabled mic]")?;
     assert!(
         app.screen()
@@ -259,7 +248,6 @@ mount(() => {
     let _ = app.press("role:button[Disabled mic]");
     app.wait_for("Toggles=0 Listening=false BrowserSpeech=false")?;
 
-    // Supported button starts idle with "Start dictation" label, toggles to "Stop dictation"
     app.wait_for("role:button[Start dictation]")?;
     assert!(
         !app.screen()
@@ -270,7 +258,6 @@ mount(() => {
     app.wait_for("Toggles=1 Listening=true BrowserSpeech=false")?;
     app.wait_for("role:button[Stop dictation]")?;
 
-    // Toggling again returns to idle
     app.press("role:button[Stop dictation]")?;
     app.wait_for("Toggles=2 Listening=false BrowserSpeech=false")?;
     app.wait_for("role:button[Start dictation]")?;
@@ -379,7 +366,6 @@ mount(() => {
 
     app.wait_for("Top=none Blocked=0 Standalone=none Closed=0")?;
 
-    // Verify size default minWidth (sm=160) and explicit minWidth override (280)
     let sm_bounds = app.screen().layout("sm-menu")?.unwrap().bounds;
     assert!(
         sm_bounds.size.width.0 >= 159.0,
@@ -393,7 +379,6 @@ mount(() => {
         custom_bounds.size.width.0
     );
 
-    // Disabled item exposes disabled state and ignores click
     assert!(
         app.screen()
             .accessibility_state("role:menuitem[Beta]")?
@@ -402,7 +387,6 @@ mount(() => {
     let _ = app.press("role:menuitem[Beta]");
     app.wait_for("Top=none Blocked=0 Standalone=none Closed=0")?;
 
-    // Open TopNavHeading popover, verify lg menu width (>= 240), disabled item ignored, enabled item closes popover
     app.press("role:button[Workspace]")?;
     app.wait_for("role:menuitem[Dashboard]")?;
     app.wait_for("role:menuitem[Analytics]")?;
@@ -414,18 +398,15 @@ mount(() => {
     let _ = app.press("role:menuitem[Restricted]");
     app.wait_for("Top=none Blocked=0 Standalone=none Closed=0")?;
 
-    // Click enabled item -> fires onClick and closes TopNavHeading popover via NavHeadingCloseScope
     app.press("role:menuitem[Analytics]")?;
     app.wait_for("Top=Analytics Blocked=0 Standalone=none Closed=0")?;
     app.wait_for_gone("role:menuitem[Dashboard]", Duration::from_secs(2))?;
 
-    // Reopen TopNavHeading popover and press Escape -> closes popover
     app.press("role:button[Workspace]")?;
     app.wait_for("role:menuitem[Dashboard]")?;
     app.press_key("escape")?;
     app.wait_for_gone("role:menuitem[Dashboard]", Duration::from_secs(2))?;
 
-    // Keyboard roving focus on standalone NavHeadingMenu: ArrowDown (skips disabled Beta -> Gamma), End (Delta), Home (Alpha), Escape
     app.press("role:menuitem[Alpha]")?;
     app.wait_for("Top=Analytics Blocked=0 Standalone=Alpha Closed=1")?;
     app.press_key("down")?;
@@ -446,7 +427,6 @@ mount(() => {
 #[test]
 fn mobile_nav_and_toggle_respond_to_app_shell_breakpoint_and_standalone_controls()
 -> Result<(), String> {
-    // 1. Inside AppShell: hidden on wide viewport, visible and toggles MobileNav on narrow viewport
     let mut config = EngineConfig::new(Bundle::source(
         r#"
 import {mount, View, Text, signal} from 'nsh';
@@ -485,11 +465,9 @@ mount(() => {
     };
     let mut app = Headless::start(config).map_err(|e| e.to_string())?;
 
-    // Wide viewport (>= 768): MobileNavToggle is hidden, Desktop Sidebar is visible
     app.wait_for("Desktop Sidebar")?;
     assert!(!app.screen().matches("role:button[Open navigation]")?);
 
-    // Narrow viewport (< 768): MobileNavToggle appears and toggles MobileNav
     app.set_viewport(size(px(400.0), px(700.0)))?;
     app.wait_for("role:button[Open navigation]")?;
     assert_eq!(
@@ -506,7 +484,6 @@ mount(() => {
     app.wait_for("role:button[Close navigation]")?;
     app.wait_for("Main Content Toggles=1")?;
 
-    // Close via close button
     app.press("role:button[Close navigation]")?;
     app.wait_for_gone("Drawer Nav Items", Duration::from_secs(2))?;
     assert_eq!(
@@ -516,13 +493,11 @@ mount(() => {
         Some(false)
     );
 
-    // Reopen and close via Escape
     app.press("role:button[Open navigation]")?;
     app.wait_for("Drawer Nav Items")?;
     app.press_key("escape")?;
     app.wait_for_gone("Drawer Nav Items", Duration::from_secs(2))?;
 
-    // 2. Standalone controlled MobileNav: header, navigation landmark, width clamp, close button & Escape
     let mut standalone_cfg = EngineConfig::new(Bundle::source(
         r#"
 import {mount, View, Text, signal} from 'nsh';
@@ -562,7 +537,6 @@ mount(() => {
     standalone.wait_for("Standalone Links")?;
     standalone.wait_for("role:header[Quick Jump]")?;
     standalone.wait_for("role:navigation[Quick Jump]")?;
-    // Drawer width (360) must be clamped to <= 85% of 320px (272px)
     let nav_bounds = standalone
         .screen()
         .layout("role:navigation[Quick Jump]")?
@@ -574,12 +548,10 @@ mount(() => {
         nav_bounds.size.width.0
     );
 
-    // Close via close button
     standalone.press("role:button[Close navigation]")?;
     standalone.wait_for("Open=false Closes=1")?;
     standalone.wait_for_gone("Standalone Links", Duration::from_secs(2))?;
 
-    // Reopen and close via Escape
     standalone.press("role:button[Reopen drawer]")?;
     standalone.wait_for("Standalone Links")?;
     standalone.press_key("escape")?;

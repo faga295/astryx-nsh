@@ -1,4 +1,3 @@
-"""Exercise the remaining 16 P2 examples through the published WASM playground."""
 import os
 from urllib.parse import urljoin
 

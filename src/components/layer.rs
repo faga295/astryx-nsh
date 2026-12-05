@@ -71,12 +71,6 @@ pub(crate) struct LayerContextScope {
     pub toast: Memo<LayerToastConfig>,
 }
 
-/// Read the nearest `LayerProvider` context, if present.
-#[allow(dead_code)]
-pub(crate) fn current_layer_context() -> Option<LayerContextScope> {
-    use_context::<LayerContextScope>()
-}
-
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct LayerProviderProps {
     /// Persistent viewport edge insets cleared by anchored layers and toasts.

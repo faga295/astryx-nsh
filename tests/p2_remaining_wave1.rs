@@ -77,7 +77,6 @@ mount(() => View({style: {width: 400}, children: [
 
     let both_box = app.screen().layout("center-both")?.unwrap().bounds;
     let both_child = app.screen().layout("child-both")?.unwrap().bounds;
-    // Centered on both axes inside 200x100: child (40x20) at (+80, +40)
     assert!(((both_child.origin.x.0 - both_box.origin.x.0) - 80.).abs() < 2.);
     assert!(((both_child.origin.y.0 - both_box.origin.y.0) - 40.).abs() < 2.);
 
@@ -91,12 +90,10 @@ mount(() => View({style: {width: 400}, children: [
     assert!((vert_child.origin.x.0 - vert_box.origin.x.0).abs() < 2.);
     assert!(((vert_child.origin.y.0 - vert_box.origin.y.0) - 40.).abs() < 2.);
 
-    // paddingInlineStart (6 * 4 = 24pt) overrides paddingInline (16pt) and padding (8pt)
     let pad_box = app.screen().layout("center-pad")?.unwrap().bounds;
     let pad_child = app.screen().layout("child-pad")?.unwrap().bounds;
     assert!(((pad_child.origin.x.0 - pad_box.origin.x.0) - 24.).abs() < 2.);
 
-    // isInline shrink-wraps to child width (60pt) instead of stretching to 400pt
     let inline_box = app.screen().layout("center-inline")?.unwrap().bounds;
     assert!((inline_box.size.width.0 - 60.).abs() < 2.);
     Ok(())
@@ -212,17 +209,13 @@ mount(() => View({children: [
     assert!((radio_sm.width.0 - 20.).abs() < 1. && (radio_sm.height.0 - 20.).abs() < 1.);
     assert!((radio_md.width.0 - 24.).abs() < 1. && (radio_md.height.0 - 24.).abs() < 1.);
 
-    // Unchecked CheckIndicator with no renderable children renders nothing
     assert!(app.screen().layout("check-off")?.is_none());
-    // Checked CheckIndicator renders 16x16 slot
     let check_on = app.screen().layout("check-on")?.unwrap().bounds.size;
     assert!((check_on.width.0 - 16.).abs() < 1. && (check_on.height.0 - 16.).abs() < 1.);
 
-    // Children override renders inside the indicator even when unchecked
     assert!(app.screen().layout("cb-override")?.is_some());
     assert!(app.screen().layout("check-override")?.is_some());
 
-    // Decorative indicators do not expose interactive roles
     assert!(!app.screen().matches("role:checkbox")?);
     assert!(!app.screen().matches("role:radio")?);
     Ok(())
@@ -241,7 +234,6 @@ import {
   IconButton,
 } from 'astryx-nsh/native';
 
-// Mirror the JS context contract exposed by astryx-nsh/InputGroup
 const GroupCtx = context(null);
 function Probe() {
   const ctx = GroupCtx();
@@ -322,8 +314,6 @@ mount(() => {
     app.wait_for("$")?;
     app.wait_for("text:https://")?;
 
-    // Inherited size="lg" -> 36pt inner height (38pt with 1pt border on input & stretched addon),
-    // 36pt on button & icon button; explicit size="sm" -> 28pt
     let prefix = app.screen().layout("prefix")?.unwrap().bounds.size;
     let amount_input = app.screen().layout("amount-input")?.unwrap().bounds.size;
     let inherited_btn = app.screen().layout("inherited-btn")?.unwrap().bounds.size;
@@ -351,11 +341,9 @@ mount(() => {
         icon_btn.height.0
     );
 
-    // Enabled button inside InputGroup works
     app.press("role:button[Apply]")?;
     app.wait_for("Clicks=1 Blocked=0 Amount=42")?;
 
-    // Disabled InputGroup propagates disabled state to nested TextInput and Button
     assert!(app.screen().accessibility_state("role:button[Blocked action]")?.disabled);
     assert!(app.screen().accessibility_state("role:textbox[Domain]")?.disabled);
     let _ = app.press("role:button[Blocked action]");
@@ -452,27 +440,22 @@ mount(() => {
         Some(Checked::False)
     );
 
-    // Trigger pending async changeAction on SMS
     app.press("role:checkbox[SMS]")?;
     app.wait_for("Selected=email,sms Actions=1 Standalone=indeterminate RO=a Dis=x")?;
     assert!(app.screen().accessibility_state("role:checkbox[SMS]")?.busy);
     assert!(!app.screen().accessibility_state("role:checkbox[Push]")?.busy);
 
-    // Re-toggling SMS while pending is blocked, while Push remains interactive
     app.press("role:checkbox[SMS]")?;
     app.press("role:checkbox[Push]")?;
     app.wait_for("Selected=email,sms,push Actions=2 Standalone=indeterminate RO=a Dis=x")?;
 
-    // Finish pending async action -> SMS clears busy
     app.press("role:button[Finish async]")?;
     app.wait_for("Selected=email,sms,push Actions=2 Standalone=indeterminate RO=a Dis=x")?;
     assert!(!app.screen().accessibility_state("role:checkbox[SMS]")?.busy);
 
-    // Pressing row description text delegates to toggling Email off
     app.press("text:Daily digest")?;
     app.wait_for("Selected=sms,push Actions=3 Standalone=indeterminate RO=a Dis=x")?;
 
-    // Standalone mode: indeterminate -> true -> false
     assert_eq!(
         app.screen().accessibility(Some("role:checkbox[Select all]"))?.unwrap().checked,
         Some(Checked::Mixed)
@@ -482,7 +465,6 @@ mount(() => {
     app.press("role:checkbox[Select all]")?;
     app.wait_for("Selected=sms,push Actions=3 Standalone=false RO=a Dis=x")?;
 
-    // Read-only and disabled lists block toggling
     app.press("role:checkbox[Locked Option]")?;
     let _ = app.press("role:checkbox[Unavailable Option]");
     assert!(app.screen().shows("Selected=sms,push Actions=3 Standalone=false RO=a Dis=x"));
@@ -561,7 +543,6 @@ mount(() => {
     app.wait_for("Clicks=0 Blocked=0")?;
     app.wait_for("Swipeable Row")?;
 
-    // Stacked puts description below label; inline places description to the right on the same row
     let s_label = app.screen().layout("stacked-label")?.unwrap().bounds;
     let s_desc = app.screen().layout("stacked-desc")?.unwrap().bounds;
     assert!(s_desc.origin.y.0 > s_label.origin.y.0);
@@ -571,21 +552,18 @@ mount(() => {
     assert!(i_desc.origin.x.0 > i_label.origin.x.0);
     assert!((i_desc.origin.y.0 - i_label.origin.y.0).abs() < 6.);
 
-    // Selection ARIA: role="option" gets aria-selected; button row gets aria-current instead
     let option_state = app.screen().accessibility_state("role:option[Selected Option]")?;
     assert!(option_state.selected);
     let current_state = app.screen().accessibility_state("role:button[Current Row]")?;
     assert!(!current_state.selected);
     assert!(current_state.current.is_some());
 
-    // Clickable row works; disabled row stays blocked
     app.press("role:button[Current Row]")?;
     app.wait_for("Clicks=1 Blocked=0")?;
     assert!(app.screen().accessibility_state("role:button[Disabled Row]")?.disabled);
     let _ = app.press("role:button[Disabled Row]");
     assert!(app.screen().shows("Clicks=1 Blocked=0"));
 
-    // Link row opens URL; preventDefault suppresses navigation
     app.press("role:link[Prevented Link]")?;
     assert!(app.screen().opened_urls().is_empty());
     app.press("role:link[Docs Link]")?;

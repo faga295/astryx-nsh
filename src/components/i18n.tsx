@@ -123,9 +123,7 @@ export function getLocaleDirection(locale: string): "ltr" | "rtl" {
           ? "rtl"
           : "ltr";
       }
-    } catch {
-      // Fall through to deterministic BCP 47 subtag parsing.
-    }
+    } catch {}
   }
 
   const parts = trimmed.split(/[-_]/).filter(Boolean);
@@ -145,9 +143,7 @@ function canonicalizeTag(locale: Locale): string {
   if (typeof Intl !== "undefined" && typeof Intl.Locale === "function") {
     try {
       return new Intl.Locale(locale).baseName;
-    } catch {
-      // Fall back to manual normalization below.
-    }
+    } catch {}
   }
   const parts = locale.trim().split(/[-_]/).filter(Boolean);
   return parts
@@ -230,7 +226,6 @@ function createTranslator(
   const chain = resolveLocaleChain(locale);
   const lookup: Record<string, string> = {};
 
-  // 1-2. Per-locale overrides (most specific to least specific).
   if (overrides) {
     for (const tag of chain) {
       const catalog = lookupCatalogForTag(overrides, tag);
@@ -244,7 +239,6 @@ function createTranslator(
     }
   }
 
-  // 3-4. Message catalogs (most specific to least specific).
   if (messages) {
     for (const tag of chain) {
       const catalog = lookupCatalogForTag(messages, tag);

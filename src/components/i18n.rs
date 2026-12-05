@@ -13,11 +13,9 @@ pub enum TextDirection {
 pub(crate) struct I18nContext {
     pub locale: Memo<SharedString>,
     pub direction: Memo<TextDirection>,
-    #[allow(dead_code)]
     pub calendar: Memo<SharedString>,
 }
 
-/// Scripts written right-to-left in Unicode / CLDR.
 const RTL_SCRIPTS: &[&str] = &[
     "adlm", "arab", "armi", "avst", "chrs", "cprt", "elym", "gara", "hatr", "hebr", "hung",
     "khar", "lydi", "mand", "mani", "mend", "merc", "mero", "narb", "nbat", "nkoo", "orkh",
@@ -25,7 +23,6 @@ const RTL_SCRIPTS: &[&str] = &[
     "sogo", "syrc", "thaa", "yezi",
 ];
 
-/// Primary language subtags whose default script is right-to-left.
 const RTL_LANGUAGES: &[&str] = &[
     "ar", "dv", "fa", "ha", "he", "iw", "khw", "ks", "ku", "ps", "sd", "syr", "ug", "ur", "yi",
 ];
@@ -41,7 +38,6 @@ pub fn get_locale_direction(locale: &str) -> TextDirection {
         return TextDirection::Ltr;
     };
 
-    // An explicit 4-letter ISO 15924 script subtag takes precedence over the language default.
     for subtag in parts {
         if subtag.len() == 4 && subtag.bytes().all(|b| b.is_ascii_alphabetic()) {
             let lower = subtag.to_ascii_lowercase();
@@ -61,17 +57,25 @@ pub fn get_locale_direction(locale: &str) -> TextDirection {
     }
 }
 
-/// Active locale from the nearest `InternationalizationProvider`, falling back to platform locale.
-pub(crate) fn current_locale() -> SharedString {
+/// Read the active locale from the nearest `InternationalizationProvider`, falling back to the host locale.
+pub fn current_locale() -> SharedString {
     use_context::<I18nContext>()
         .map(|ctx| ctx.locale.get())
         .unwrap_or_else(|| SharedString::from(nsh_core::element::locale().to_string()))
 }
 
-/// Active direction from the nearest `InternationalizationProvider`, if any.
-#[allow(dead_code)]
-pub(crate) fn current_direction() -> Option<TextDirection> {
-    use_context::<I18nContext>().map(|ctx| ctx.direction.get())
+/// Read the active text direction from the nearest `InternationalizationProvider`.
+pub fn current_direction() -> TextDirection {
+    use_context::<I18nContext>()
+        .map(|ctx| ctx.direction.get())
+        .unwrap_or_else(|| get_locale_direction(&current_locale()))
+}
+
+/// Read the active calendar system from the nearest `InternationalizationProvider`.
+pub fn current_calendar() -> SharedString {
+    use_context::<I18nContext>()
+        .map(|ctx| ctx.calendar.get())
+        .unwrap_or_else(|| SharedString::from("gregory"))
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]

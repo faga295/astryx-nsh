@@ -39,7 +39,6 @@ field_props!(CheckboxListProps {
     pub children: Prop<Children>,
 });
 
-/// Mode-aware state shared between CheckboxList and CheckboxListItem.
 #[derive(Clone, Copy)]
 struct CheckboxListState {
     controlled_values: Prop<Option<Vec<SharedString>>>,

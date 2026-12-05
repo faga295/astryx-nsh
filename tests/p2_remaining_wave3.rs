@@ -122,18 +122,15 @@ mount(() => {
 
     app.wait_for("Open=false Actions=0 Changes= ImpOpen=false ImpActions=0")?;
 
-    // Inline AlertDialog renders role:group rather than role:alertdialog
     app.wait_for("role:group[Inline preview]")?;
     assert!(!app.screen().matches("role:alertdialog[Inline preview]")?);
 
-    // Open modal AlertDialog
     app.press("Open alert")?;
     app.wait_for("role:alertdialog[Delete project?]")?;
     app.wait_for("This action cannot be undone.")?;
     app.wait_for("role:button[Cancel]")?;
     app.wait_for("role:button[Delete]")?;
 
-    // Desktop layout places Cancel to the left of Delete on the same row
     let cancel_box = app.screen().layout("role:button[Cancel]")?.unwrap().bounds;
     let delete_box = app.screen().layout("role:button[Delete]")?.unwrap().bounds;
     assert!(
@@ -141,29 +138,24 @@ mount(() => {
         "desktop AlertDialog should place Cancel left of Action: cancel={cancel_box:?} delete={delete_box:?}"
     );
 
-    // Backdrop click does NOT close AlertDialog (purpose=form)
     let _ = app.press_at("role:alertdialog[Delete project?]", point(px(4.0), px(4.0)));
     assert!(app.screen().matches("role:alertdialog[Delete project?]")?);
     app.wait_for("Open=true Actions=0 Changes= ImpOpen=false ImpActions=0")?;
 
-    // Action button fires callback and does NOT auto-close
     app.press("role:button[Delete]")?;
     app.wait_for("Open=true Actions=1 Changes= ImpOpen=false ImpActions=0")?;
     assert!(app.screen().matches("role:alertdialog[Delete project?]")?);
 
-    // Escape closes modal AlertDialog
     app.press_key("escape")?;
     app.wait_for_gone("role:alertdialog[Delete project?]", Duration::from_secs(2))?;
     app.wait_for("Open=false Actions=1 Changes=false ImpOpen=false ImpActions=0")?;
 
-    // Reopen and verify Cancel button closes modal AlertDialog
     app.press("Open alert")?;
     app.wait_for("role:alertdialog[Delete project?]")?;
     app.press("role:button[Cancel]")?;
     app.wait_for_gone("role:alertdialog[Delete project?]", Duration::from_secs(2))?;
     app.wait_for("Open=false Actions=1 Changes=false,false ImpOpen=false ImpActions=0")?;
 
-    // Imperative hook flow: show -> action does not auto-close -> Cancel closes
     app.press("Open imperative")?;
     app.wait_for("role:alertdialog[Discard draft?]")?;
     app.wait_for("Open=false Actions=1 Changes=false,false ImpOpen=true ImpActions=0")?;
@@ -219,7 +211,6 @@ mount(() => View({style: {width: 390, height: 640}, children: [
 #[test]
 fn internationalization_provider_direction_locale_resolution_and_native_children()
 -> Result<(), String> {
-    // 1. Rust get_locale_direction covers LTR, RTL languages, and explicit script subtags
     assert_eq!(get_locale_direction("en-US"), TextDirection::Ltr);
     assert_eq!(get_locale_direction("zh-CN"), TextDirection::Ltr);
     assert_eq!(get_locale_direction("ar"), TextDirection::Rtl);
@@ -231,8 +222,6 @@ fn internationalization_provider_direction_locale_resolution_and_native_children
     assert_eq!(get_locale_direction("dv-Thaa"), TextDirection::Rtl);
     assert_eq!(get_locale_direction("ku-Latn"), TextDirection::Ltr);
 
-    // 2. Native InternationalizationProvider switches localized labels in AlertDialog & Field,
-    //    and JS translator resolves overrides -> messages -> fallback chain + interpolation.
     let mut app = app(
         r#"
 import {mount, View, Text, signal} from 'nsh';
@@ -332,11 +321,9 @@ mount(() => {
     )?;
 
     app.wait_for("Resolved=E aí Ana!|Base PT|Page 3|missing.key|rtl|ltr")?;
-    // Under zh-CN, AlertDialog default Cancel button is localized to "取消" and Field optional to "Notes · 可选"
     app.wait_for("role:button[取消]")?;
     app.wait_for("Notes · 可选")?;
 
-    // Toggle to en-US -> AlertDialog default Cancel updates to "Cancel" and Field optional updates to "Notes · Optional"
     app.press("Toggle locale")?;
     app.wait_for("role:button[Cancel]")?;
     app.wait_for("Notes · Optional")?;
@@ -492,13 +479,11 @@ mount(() => {
 "#,
     )?;
 
-    // Nested LayerProvider preserves outer toast config and only overrides inset when provided
     app.wait_for("Outer:pos=topEnd,max=3,end=40")?;
     app.wait_for("InnerOverride:pos=topEnd,max=3,end=72")?;
     app.wait_for("InnerInherit:pos=topEnd,max=3,end=40")?;
     app.wait_for("CtxOpen=false FixedOpen=false Events=")?;
 
-    // Context layer opens and closes on Escape via lightDismiss
     app.press("Show context layer")?;
     app.wait_for("Context layer body")?;
     app.wait_for("CtxOpen=true FixedOpen=false Events=ctx:show")?;
@@ -506,7 +491,6 @@ mount(() => {
     app.wait_for_gone("Context layer body", Duration::from_secs(2))?;
     app.wait_for("CtxOpen=false FixedOpen=false Events=ctx:show,ctx:hide")?;
 
-    // Fixed layer opens with lightDismiss=false: Escape does NOT close, hide() closes
     app.press("Show fixed layer")?;
     app.wait_for("Fixed layer body")?;
     app.wait_for("CtxOpen=false FixedOpen=true Events=ctx:show,ctx:hide,fixed:show")?;
@@ -586,36 +570,29 @@ fn media_theme_modes_resolve_high_contrast_tokens_and_preserve_child_state() -> 
     config.environment.idiom = Idiom::Desktop;
     let mut app = Headless::start(config).map_err(|e| e.to_string())?;
 
-    // Initial dark mode resolves light-on-dark high-contrast tokens
     app.wait_for("fg=#ffffff accent=#ffffff on_accent=#111111")?;
     app.wait_for("Mounts=1 Count=0")?;
 
-    // Mutate child state
     app.press("Increment child")?;
     app.press("Increment child")?;
     app.wait_for("Mounts=1 Count=2")?;
 
-    // Switch dark -> off -> normal ambient tokens restored AND child did NOT remount
     app.press("Set off")?;
     app.wait_for("fg=#000000 accent=#1b1b1b on_accent=#ffffff")?;
     app.wait_for("Mounts=1 Count=2")?;
 
-    // Switch off -> light -> dark-on-light tokens AND still mounted once
     app.press("Set light")?;
     app.wait_for("fg=#111111 accent=#111111 on_accent=#ffffff")?;
     app.wait_for("Mounts=1 Count=2")?;
 
-    // Switch to auto with fallback=light -> resolves light tokens
     app.press("Set auto light")?;
     app.wait_for("fg=#111111 accent=#111111 on_accent=#ffffff")?;
     app.wait_for("Mounts=1 Count=2")?;
 
-    // Switch to auto with fallback=dark -> resolves dark tokens
     app.press("Set auto dark")?;
     app.wait_for("fg=#ffffff accent=#ffffff on_accent=#111111")?;
     app.wait_for("Mounts=1 Count=2")?;
 
-    // Switch back to dark -> child state & mount count remain untouched
     app.press("Set dark")?;
     app.wait_for("fg=#ffffff accent=#ffffff on_accent=#111111")?;
     app.wait_for("Mounts=1 Count=2")?;
@@ -649,7 +626,6 @@ fn SyntaxThemeScene() -> impl IntoElement {
 
 #[test]
 fn syntax_theme_presets_context_propagation_and_explicit_override() -> Result<(), String> {
-    // 1. Validate all 12 built-in Rust presets and define_syntax_theme diff defaults
     let presets: Vec<SyntaxThemeDefinition> = vec![
         one_dark_pro(),
         dracula(),
@@ -726,7 +702,6 @@ fn syntax_theme_presets_context_propagation_and_explicit_override() -> Result<()
         Some("transparent")
     );
 
-    // 2. SyntaxTheme propagates to CodeBlock via context; explicit CodeBlock syntaxTheme overrides
     let mut config = EngineConfig::new(windowed_root::<SyntaxThemeScene>());
     config.environment.os = Os::MacOs;
     config.environment.idiom = Idiom::Desktop;
@@ -758,7 +733,6 @@ fn syntax_theme_presets_context_propagation_and_explicit_override() -> Result<()
         "CodeBlock with explicit github_light should override ambient SyntaxTheme"
     );
 
-    // Switching SyntaxTheme reactively updates the inheriting CodeBlock while preserving override
     app.press("Use Nord")?;
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     loop {

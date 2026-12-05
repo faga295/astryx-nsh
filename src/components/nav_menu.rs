@@ -41,7 +41,6 @@ impl NavHeadingMenuSize {
     }
 }
 
-/// Close callback provided by TopNavHeading / SideNavHeading popovers.
 #[derive(Clone)]
 pub(crate) struct NavHeadingCloseScope {
     pub close: Rc<dyn Fn()>,

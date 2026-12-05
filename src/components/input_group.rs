@@ -1,5 +1,5 @@
 //! Connected horizontal input row with shared size, disabled state, and static addons.
-use super::field::{FieldLabelIds, FieldParts, field_label};
+use super::field::{FieldParts, field_label};
 use super::field_status::{FieldStatusVariant, field_status};
 use crate::{FieldSize, InputStatus, NodeContent, theme};
 use nsh_core::prelude::*;
@@ -7,13 +7,10 @@ use nsh_core::prelude::*;
 /// Alias matching the upstream InputGroup size type.
 pub type InputGroupSize = FieldSize;
 
-/// Shared state propagated from an InputGroup to nested controls.
 #[derive(Clone, Copy)]
 pub(crate) struct InputGroupState {
     pub size: Memo<FieldSize>,
     pub disabled: Memo<bool>,
-    #[allow(dead_code)]
-    pub label_id: Stored<SharedString>,
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -75,7 +72,6 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
     let state = InputGroupState {
         size: effective_size,
         disabled: effective_disabled,
-        label_id,
     };
     provide_context(state);
 
@@ -95,7 +91,6 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
         placement: Prop::new(crate::FieldStatusPlacement::Detached),
     };
 
-    let _ids = FieldLabelIds::default();
     let label = field_label()
         .input_id(format!("input-group-control-{host}"))
         .label(props.label)
