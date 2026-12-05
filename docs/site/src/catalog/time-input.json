@@ -1,0 +1,16 @@
+{
+  "id": "TimeInput",
+  "slug": "time-input/",
+  "rustExample": "examples/time-input/rust/example.rs",
+  "tsxExample": "examples/time-input/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Enter and adjust wall-clock times with 12h or 24h formatting, optional seconds, min/max bounds, and configurable arrow-key increments.",
+      "keyboard": "Type a time and press Enter or blur to commit, or press ArrowUp and ArrowDown to step by the configured minute increment."
+    },
+    "zh": {
+      "description": "用于输入与微调时钟时间，支持 12/24 小时制、可选秒数、最小/最大范围与可配置方向键步进。",
+      "keyboard": "输入时间后按 Enter 或失焦提交，或按上下方向键按指定分钟步长增减时间。"
+    }
+  }
+}

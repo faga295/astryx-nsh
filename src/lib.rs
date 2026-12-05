@@ -19,6 +19,7 @@ pub use components::button::{
     Button, ButtonClickEvent, ButtonClickHandler, ButtonElement, ButtonElevation, ButtonEvent,
     ButtonProps, ButtonSize, ButtonVariant,
 };
+pub use components::calendar::*;
 pub use components::callback::{CallbackProp, SyncCallbackProp, UiAction};
 pub use components::card::*;
 pub use components::carousel::*;
@@ -50,6 +51,10 @@ pub use components::collapsible::*;
 pub use components::command_palette::*;
 pub use components::complex_selector::*;
 pub use components::content_renderer::{ContentRenderer, PairRenderer};
+pub use components::date_input::*;
+pub use components::date_range_input::*;
+pub use components::date_time_core::*;
+pub use components::date_time_input::*;
 pub use components::dialog::{
     Dialog, DialogElement, DialogEvent, DialogHeader, DialogHeaderEdgeCompensation,
     DialogHeaderElement, DialogHeaderProps, DialogPosition, DialogProps, DialogPurpose,
@@ -175,6 +180,7 @@ pub use components::text::{
 };
 pub use components::text_entry::*;
 pub use components::thumbnail::*;
+pub use components::time_input::*;
 pub use components::timer::*;
 pub use components::timestamp::*;
 pub use components::toast::*;
@@ -406,6 +412,13 @@ fn native(registry: &mut Registry) {
         .register::<TopNavMegaMenu>()
         .register::<TopNavMegaMenuItem>()
         .register::<TopNavMegaMenuFeaturedCard>()
+        .module::<CalendarFunctions>()
+        .class::<CalendarHandle>()
+        .register::<Calendar>()
+        .register::<DateInput>()
+        .register::<DateRangeInput>()
+        .register::<TimeInput>()
+        .register::<DateTimeInput>()
         .register::<Thumbnail>()
         .register::<MetadataList>()
         .register::<MetadataListItem>()

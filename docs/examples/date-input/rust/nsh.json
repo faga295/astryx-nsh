@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Date Input",
+  "id": "dev.astryx.nsh.date.input",
+  "rust": "../../settings",
+  "root": "DateInputExample"
+}

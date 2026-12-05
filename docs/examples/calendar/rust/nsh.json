@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Calendar",
+  "id": "dev.astryx.nsh.calendar",
+  "rust": "../../settings",
+  "root": "CalendarExample"
+}

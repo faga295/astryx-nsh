@@ -1,0 +1,16 @@
+{
+  "id": "DateTimeInput",
+  "slug": "date-time-input/",
+  "rustExample": "examples/date-time-input/rust/example.rs",
+  "tsxExample": "examples/date-time-input/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Combine a calendar date picker with a time input and optional preset-time interval dropdown into a single ISO datetime field.",
+      "keyboard": "Edit or pick the date from the calendar popover, step the time with ArrowUp and ArrowDown, or open the preset time dropdown when timeOptionInterval is set."
+    },
+    "zh": {
+      "description": "将日期选择器与时间输入及可选预设时间下拉列表组合为统一的 ISO 日期时间表单字段。",
+      "keyboard": "可手动输入或通过日历弹层选择日期，在时间框内用上下方向键步进，或在配置 timeOptionInterval 时展开预设时间列表。"
+    }
+  }
+}
