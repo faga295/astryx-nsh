@@ -1,0 +1,169 @@
+---
+import type { ComponentApiModel } from "../lib/api-docs";
+import { copy } from "../lib/copy";
+import { formatInlineCodeHtml, highlightCode } from "../lib/highlight";
+import type { Locale } from "../lib/navigation";
+import CodeCard from "./CodeCard.astro";
+
+interface Props {
+  locale: Locale;
+  model: ComponentApiModel;
+}
+
+const { locale, model } = Astro.props;
+const t = copy[locale];
+const collapseTypes = model.types.length > 6;
+---
+
+<div class="api-reference">
+  {model.interfaces.map((iface) => (
+    <section class="api-interface">
+      <div class="api-iface-head">
+        <h3 id={`api-${iface.name.toLowerCase()}`} class="api-iface-title">
+          <span class="api-iface-kind">interface</span> {iface.name}
+        </h3>
+        {iface.extendsText && (
+          <span class="api-iface-extends">extends <code>{iface.extendsText}</code></span>
+        )}
+      </div>
+      {iface.description && (
+        <p class="api-iface-desc" set:html={formatInlineCodeHtml(iface.description)} />
+      )}
+      {iface.props.length > 0 && (
+        <div class="table-scroll">
+          <table class="props-table">
+            <thead>
+              <tr>
+                <th scope="col">{t.propCol}</th>
+                <th scope="col">{t.typeCol}</th>
+                <th scope="col">{t.defaultCol}</th>
+                <th scope="col">{t.descriptionCol}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {iface.props.map((prop) => (
+                <tr>
+                  <td class="prop-name-cell">
+                    <div class="prop-name-wrap">
+                      <code class="prop-name">{prop.name}</code>
+                      {prop.required && <span class="prop-badge-required">{t.required}</span>}
+                    </div>
+                  </td>
+                  <td class="prop-type-cell">
+                    <code class="prop-type" set:html={highlightCode(prop.type, "ts")} />
+                    {prop.resolvedValues && (
+                      <code
+                        class="prop-resolved"
+                        set:html={highlightCode(prop.resolvedValues, "ts")}
+                      />
+                    )}
+                  </td>
+                  <td class="prop-default-cell">
+                    {prop.defaultValue ? (
+                      <code class="prop-default">{prop.defaultValue}</code>
+                    ) : (
+                      <span class="prop-empty">-</span>
+                    )}
+                  </td>
+                  <td class="prop-desc-cell">
+                    {prop.description ? (
+                      <span set:html={formatInlineCodeHtml(prop.description)} />
+                    ) : (
+                      <span class="prop-empty">-</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  ))}
+
+  {model.helpers.length > 0 && (
+    <section class="api-declarations">
+      <h3 id="api-helpers" class="api-subhead">{t.helpersHeading}</h3>
+      <div class="table-scroll">
+        <table class="props-table">
+          <thead>
+            <tr>
+              <th scope="col">{t.nameCol}</th>
+              <th scope="col">{t.signatureCol}</th>
+              <th scope="col">{t.descriptionCol}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {model.helpers.map((helper) => (
+              <tr>
+                <td class="prop-name-cell">
+                  <div class="prop-name-wrap">
+                    <code class="prop-name">{helper.name}</code>
+                  </div>
+                </td>
+                <td class="prop-type-cell">
+                  <code
+                    class="prop-type"
+                    set:html={highlightCode(helper.signature ?? helper.code, "ts")}
+                  />
+                </td>
+                <td class="prop-desc-cell">
+                  {helper.description ? (
+                    <span set:html={formatInlineCodeHtml(helper.description)} />
+                  ) : (
+                    <span class="prop-empty">-</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )}
+
+  {model.types.length > 0 && (
+    <section class="api-declarations">
+      <h3 id="api-related-types" class="api-subhead">{t.typesHeading}</h3>
+      {collapseTypes ? (
+        <details class="api-types-details">
+          <summary class="api-types-summary">
+            <span>{t.showAllTypes.replace("{count}", String(model.types.length))}</span>
+            <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </summary>
+          <div class="api-types-body">
+            <div class="api-decl-list">
+              {model.types.map((decl) => (
+                <CodeCard
+                  code={decl.code}
+                  lang="ts"
+                  locale={locale}
+                  title={`${decl.kind} ${decl.name}`}
+                  compact
+                />
+              ))}
+            </div>
+          </div>
+        </details>
+      ) : (
+        <div class="api-decl-list">
+          {model.types.map((decl) => (
+            <CodeCard
+              code={decl.code}
+              lang="ts"
+              locale={locale}
+              title={`${decl.kind} ${decl.name}`}
+              compact
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  )}
+
+  <div class="api-dts-footer">
+    <a class="api-dts-link" href="samples/api.d.ts" download="astryx-nsh.d.ts">{t.downloadDts}</a>
+  </div>
+</div>

@@ -1,0 +1,53 @@
+---
+import { copy } from "../lib/copy";
+import { highlightCode, type HighlightLang } from "../lib/highlight";
+import type { Locale } from "../lib/navigation";
+
+interface Props {
+  code: string;
+  lang: HighlightLang;
+  locale: Locale;
+  title?: string;
+  compact?: boolean;
+}
+
+const { code, lang, locale, title, compact = false } = Astro.props;
+const t = copy[locale];
+const trimmed = code.trim();
+const highlighted = highlightCode(trimmed, lang);
+
+const langLabels: Record<HighlightLang, string> = {
+  tsx: "TSX",
+  ts: "TypeScript",
+  rust: "Rust",
+  sh: "Shell",
+  json: "JSON",
+};
+---
+
+<div class:list={["code-card", compact && "code-card-compact"]}>
+  <div class="code-card-head">
+    <div class="code-card-meta">
+      {title && <span class="code-card-title">{title}</span>}
+      <span class="code-card-lang">{langLabels[lang]}</span>
+    </div>
+    <button
+      type="button"
+      class="copy-btn"
+      data-copy-text={trimmed}
+      data-copy-label={t.copy}
+      data-copied-label={t.copied}
+      aria-label={t.copy}
+    >
+      <svg class="copy-icon copy-icon-idle" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+        <path d="M10.5 5.5V3.75A1.25 1.25 0 0 0 9.25 2.5h-5.5A1.25 1.25 0 0 0 2.5 3.75v5.5A1.25 1.25 0 0 0 3.75 10.5H5.5" />
+      </svg>
+      <svg class="copy-icon copy-icon-done" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+      </svg>
+      <span class="copy-btn-label">{t.copy}</span>
+    </button>
+  </div>
+  <pre class="code-card-pre"><code set:html={highlighted} /></pre>
+</div>

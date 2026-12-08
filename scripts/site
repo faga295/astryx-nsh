@@ -38,6 +38,5 @@ for asset in [*runtime.glob("browser/*.js"), runtime / "browser/LICENSES.txt"]:
 apache_license = (packages["two-face"] / "LICENSE-APACHE").read_bytes()
 (output / "LICENSE-APACHE").write_bytes(b"NSH: Copyright 2026 Longbridge <https://longbridge.com>\n\n" + apache_license)
 shutil.copyfile(packages["two-face"] / "generated/syntaxes-fancy-newlines.bin", output / "nsh-syntaxes.bin")' "$public/runtime"
-cp docs/assets/icon.svg "$public/"
 bun docs/site/build-api-declarations.mjs "$public/samples/api.d.ts"
 (cd docs/site && bun run build)

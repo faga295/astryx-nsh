@@ -1,0 +1,311 @@
+---
+import { copy } from "../lib/copy";
+import { formatInlineCodeHtml } from "../lib/highlight";
+import type { Locale } from "../lib/navigation";
+import CodeCard from "./CodeCard.astro";
+
+interface Props {
+  locale: Locale;
+  themeJson: string;
+}
+
+const { locale, themeJson } = Astro.props;
+const t = copy[locale];
+
+interface TokenRow {
+  token: string;
+  light: string;
+  dark: string;
+  roleEn: string;
+  roleZh: string;
+}
+
+const tokenRows: TokenRow[] = [
+  {
+    token: "astryx-accent",
+    light: "#1b1b1b",
+    dark: "#f1f1f1",
+    roleEn: "Primary buttons, checked indicators, active controls",
+    roleZh: "主按钮背景、选中指示器、激活控件",
+  },
+  {
+    token: "astryx-on-accent",
+    light: "#ffffff",
+    dark: "#111111",
+    roleEn: "Text and icons placed on accent fills",
+    roleZh: "主色填充上的文字与图标",
+  },
+  {
+    token: "astryx-text",
+    light: "#000000",
+    dark: "#ffffff",
+    roleEn: "Primary foreground text and icons",
+    roleZh: "主要文字与图标前景色",
+  },
+  {
+    token: "astryx-text-secondary",
+    light: "#474747",
+    dark: "#9e9e9e",
+    roleEn: "Supporting descriptions, captions, muted labels",
+    roleZh: "辅助说明、次要标签与弱化文本",
+  },
+  {
+    token: "astryx-text-accent",
+    light: "#1b1b1b",
+    dark: "#f1f1f1",
+    roleEn: "Emphasized text links and active labels (falls back to astryx-accent)",
+    roleZh: "强调文本与激活态标签（默认回退至 astryx-accent）",
+  },
+  {
+    token: "astryx-text-disabled",
+    light: "#919191",
+    dark: "#525252",
+    roleEn: "Disabled control text and placeholders",
+    roleZh: "禁用态文本与占位内容",
+  },
+  {
+    token: "astryx-surface",
+    light: "#ffffff",
+    dark: "#262626",
+    roleEn: "Elevated containers, dialogs, popovers, inputs",
+    roleZh: "浮层容器、对话框、弹层与输入框背景",
+  },
+  {
+    token: "astryx-border",
+    light: "#d4d4d4",
+    dark: "#525252",
+    roleEn: "Control borders, dividers, card outlines",
+    roleZh: "控件边框、分隔线与卡片描边",
+  },
+  {
+    token: "astryx-neutral",
+    light: "rgba(0, 0, 0, 0.06)",
+    dark: "rgba(255, 255, 255, 0.10)",
+    roleEn: "Secondary buttons, subtle fills, active nav items",
+    roleZh: "次级按钮、浅填充与当前导航高亮",
+  },
+  {
+    token: "astryx-overlay-hover",
+    light: "rgba(0, 0, 0, 0.05)",
+    dark: "rgba(255, 255, 255, 0.05)",
+    roleEn: "Hover state overlay blended over interactive fills",
+    roleZh: "悬停态叠加层，与控件底色混合",
+  },
+  {
+    token: "astryx-overlay-pressed",
+    light: "rgba(0, 0, 0, 0.10)",
+    dark: "rgba(255, 255, 255, 0.10)",
+    roleEn: "Pressed state overlay blended over interactive fills",
+    roleZh: "按压态叠加层，与控件底色混合",
+  },
+  {
+    token: "astryx-focus",
+    light: "#1b1b1b",
+    dark: "#f1f1f1",
+    roleEn: "Keyboard focus rings across interactive controls (falls back to astryx-accent)",
+    roleZh: "交互控件的键盘焦点轮廓色（默认回退至 astryx-accent）",
+  },
+  {
+    token: "astryx-info",
+    light: "#0074e2",
+    dark: "#6d9cfe",
+    roleEn: "Informational accents and status indicators",
+    roleZh: "信息提示与状态强调色",
+  },
+  {
+    token: "astryx-on-info",
+    light: "#ffffff",
+    dark: "#111111",
+    roleEn: "Text and icons on info fills (falls back to astryx-on-accent)",
+    roleZh: "信息强调底色上的文字与图标（默认回退至 astryx-on-accent）",
+  },
+  {
+    token: "astryx-info-muted",
+    light: "#b9d7ff",
+    dark: "rgba(136, 188, 255, 0.24)",
+    roleEn: "Info banner and badge backgrounds",
+    roleZh: "信息横幅与徽章柔和底色",
+  },
+  {
+    token: "astryx-on-info-muted",
+    light: "#003978",
+    dark: "#a1caff",
+    roleEn: "Text and icons on muted info surfaces",
+    roleZh: "柔和信息底色上的文字与图标",
+  },
+  {
+    token: "astryx-success",
+    light: "#198100",
+    dark: "#64af4c",
+    roleEn: "Positive states and completion indicators",
+    roleZh: "成功状态与完成指示色",
+  },
+  {
+    token: "astryx-on-success",
+    light: "#ffffff",
+    dark: "#111111",
+    roleEn: "Text and icons on success fills (falls back to astryx-on-accent)",
+    roleZh: "成功强调底色上的文字与图标（默认回退至 astryx-on-accent）",
+  },
+  {
+    token: "astryx-success-muted",
+    light: "#bce0bb",
+    dark: "rgba(144, 202, 144, 0.24)",
+    roleEn: "Success banner and validation backgrounds",
+    roleZh: "成功横幅与校验提示柔和底色",
+  },
+  {
+    token: "astryx-on-success-muted",
+    light: "#00490b",
+    dark: "#90ca90",
+    roleEn: "Text and icons on muted success surfaces",
+    roleZh: "柔和成功底色上的文字与图标",
+  },
+  {
+    token: "astryx-warning",
+    light: "#ffce2f",
+    dark: "#ffce2f",
+    roleEn: "Warning accents and caution indicators",
+    roleZh: "警告状态与注意指示色",
+  },
+  {
+    token: "astryx-on-warning",
+    light: "#111111",
+    dark: "#111111",
+    roleEn: "Text and icons on warning fills",
+    roleZh: "警告强调底色上的文字与图标",
+  },
+  {
+    token: "astryx-warning-muted",
+    light: "#fae19e",
+    dark: "rgba(226, 182, 35, 0.24)",
+    roleEn: "Warning banner and validation backgrounds",
+    roleZh: "警告横幅与校验提示柔和底色",
+  },
+  {
+    token: "astryx-on-warning-muted",
+    light: "#4b3900",
+    dark: "#eec448",
+    roleEn: "Text and icons on muted warning surfaces",
+    roleZh: "柔和警告底色上的文字与图标",
+  },
+  {
+    token: "astryx-error",
+    light: "#c9303a",
+    dark: "#ff705d",
+    roleEn: "Destructive focus rings and error accents",
+    roleZh: "错误提示与危险态焦点轮廓色",
+  },
+  {
+    token: "astryx-on-error",
+    light: "#ffffff",
+    dark: "#111111",
+    roleEn: "Text and icons on solid error fills",
+    roleZh: "错误强调底色上的文字与图标",
+  },
+  {
+    token: "astryx-error-muted",
+    light: "#ffc4be",
+    dark: "rgba(255, 152, 144, 0.24)",
+    roleEn: "Destructive buttons and error banners",
+    roleZh: "危险按钮与错误横幅柔和底色",
+  },
+  {
+    token: "astryx-on-error-muted",
+    light: "#76000c",
+    dark: "#ffaea7",
+    roleEn: "Text on muted destructive and error surfaces",
+    roleZh: "柔和错误底色上的文字前景色",
+  },
+];
+
+const runtimeSnippet = `import { setTheme } from "nsh";
+
+setTheme({
+  cssVars: {
+    light: { "astryx-accent": "#355538", "astryx-on-accent": "#ffffff" },
+    dark: { "astryx-accent": "#bbd9a9", "astryx-on-accent": "#152114" },
+  },
+});
+
+// Restore Astryx Neutral defaults
+setTheme(null);`;
+
+const componentThemeSnippet = `import { Text } from "nsh";
+import { Theme, defineTheme } from "astryx-nsh/Theme";
+import { Table } from "astryx-nsh/Table";
+
+const appTheme = defineTheme({
+  name: "compact-icons",
+  icons: {
+    chevronRight: ({ size }) => <Text>{size === "xsm" ? "▸" : "›"}</Text>,
+  },
+  componentIcons: {
+    "table-row-expand": ({ expanded }) => ({
+      icon: expanded ? "chevronDown" : "chevronRight",
+      size: "xsm",
+    }),
+  },
+});
+
+export function OrdersPanel() {
+  return (
+    <Theme theme={appTheme}>
+      <Table columns={[]} data={[]} />
+    </Theme>
+  );
+}`;
+---
+
+<section class="theme-section">
+  <h2 id="tokens">{t.themeTokensTitle}</h2>
+  <p set:html={formatInlineCodeHtml(t.themeTokensIntro)} />
+  <div class="table-scroll">
+    <table class="tokens-table">
+      <thead>
+        <tr>
+          <th scope="col">{t.tokenCol}</th>
+          <th scope="col">{t.lightCol}</th>
+          <th scope="col">{t.darkCol}</th>
+          <th scope="col">{t.roleCol}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {tokenRows.map((row) => (
+          <tr>
+            <td><code class="token-key">{row.token}</code></td>
+            <td>
+              <span class="swatch-cell">
+                <span class="swatch-dot" style={`background:${row.light};`} aria-hidden="true" />
+                <code class="swatch-hex">{row.light}</code>
+              </span>
+            </td>
+            <td>
+              <span class="swatch-cell">
+                <span class="swatch-dot swatch-dot-dark" style={`background:${row.dark};`} aria-hidden="true" />
+                <code class="swatch-hex">{row.dark}</code>
+              </span>
+            </td>
+            <td class="token-role">{locale === "en" ? row.roleEn : row.roleZh}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="theme-section">
+  <h2 id="config">{t.themeConfigTitle}</h2>
+  <CodeCard code={themeJson} lang="json" locale={locale} title="theme.json" />
+</section>
+
+<section class="theme-section">
+  <h2 id="runtime">{t.themeRuntimeTitle}</h2>
+  <CodeCard code={runtimeSnippet} lang="ts" locale={locale} title="App.tsx" />
+</section>
+
+<section class="theme-section">
+  <h2 id="component-theme">{t.themeComponentTitle}</h2>
+  <p set:html={formatInlineCodeHtml(t.themeComponentIntro)} />
+  <CodeCard code={componentThemeSnippet} lang="tsx" locale={locale} title="App.tsx" />
+</section>
