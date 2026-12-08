@@ -26,9 +26,17 @@ Setup installs the Rust toolchain and targets from `rust-toolchain.toml`, then i
 
 ## Use in your project
 
-The library is currently used as a local dependency. After setup, run the following from your TSX application's directory:
+Install `astryx-nsh` from crates.io in your TSX application's directory:
 
 ```sh
+nsh add astryx-nsh
+```
+
+Or install directly from GitHub, or from a local checkout during development:
+
+```sh
+nsh add github:faga295/astryx-nsh
+# local checkout
 nsh add --path /path/to/astryx-nsh
 ```
 
@@ -36,7 +44,7 @@ Import from `"astryx-nsh"` in your TSX files. For a Rust application using the s
 
 ```toml
 [dependencies]
-astryx-nsh = { path = "/path/to/astryx-nsh" }
+astryx-nsh = "0.1"
 ```
 
 When embedding a compiled TSX app in Rust, `astryx_nsh::package_ui_sets()` supplies the base controls and the installed package’s native UI set (`astryx-nsh/native`). Import Table hooks from `"astryx-nsh"` or `"astryx-nsh/Table"` in TSX.

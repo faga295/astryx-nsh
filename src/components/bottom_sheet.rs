@@ -14,8 +14,10 @@ pub enum BottomSheetHeight {
 }
 
 impl JsValue for BottomSheetHeight {
-    fn ts_type(_: &mut TsTypes) -> String {
-        "'hug' | 'capped' | 'tall' | number | string".into()
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("BottomSheetHeight", |_| {
+            "export type BottomSheetHeight = 'hug' | 'capped' | 'tall' | number | string;".into()
+        })
     }
     fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
         match v.as_string().as_deref() {
@@ -59,8 +61,10 @@ impl BottomSheetSnapPoint {
 }
 
 impl JsValue for BottomSheetSnapPoint {
-    fn ts_type(_: &mut TsTypes) -> String {
-        "number | string".into()
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("BottomSheetSnapPoint", |_| {
+            "export type BottomSheetSnapPoint = number | string;".into()
+        })
     }
     fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
         if let Some(n) = v.as_number() {

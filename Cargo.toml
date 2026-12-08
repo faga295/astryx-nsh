@@ -2,8 +2,22 @@
 name = "astryx-nsh"
 version = "0.1.0"
 edition = "2024"
-publish = false
+rust-version = "1.97"
+license = "MIT"
 description = "Astryx Neutral controls for Native Shell"
+readme = "README.md"
+repository = "https://github.com/faga295/astryx-nsh"
+keywords = ["nsh", "nshm", "ui", "astryx", "native-shell"]
+categories = ["gui"]
+include = [
+    "/Cargo.toml",
+    "/LICENSE",
+    "/README.md",
+    "/README.zh-CN.md",
+    "/nsh.json",
+    "/src/**/*",
+    "/docs/site/declarations.rs",
+]
 
 [workspace]
 members = ["docs/runtime", "docs/examples/settings"]

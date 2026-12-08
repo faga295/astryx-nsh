@@ -66,7 +66,7 @@ function forwardNativeProps<Value>(
       Object.defineProperty(out, key, descriptors[key]);
     }
   }
-  return out as NativeComplexSelectorProps;
+  return out as unknown as NativeComplexSelectorProps;
 }
 
 export function ComplexSelector<Value>(props: ComplexSelectorProps<Value>): JSX.Element {

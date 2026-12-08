@@ -664,7 +664,6 @@ export type {
   TopNavMenuItemData,
   TopNavMenuProps,
   TopNavProps,
-  TopNavRenderMode,
   TreeListDensity,
   TreeListItemData,
   TreeListProps,
@@ -674,6 +673,8 @@ export type {
   VisuallyHiddenProps,
   WebElement,
 } from "astryx-nsh/native";
+
+export type TopNavRenderMode = "default" | "mobile-bar" | "drawer";
 
 export {
   PowerSearch,

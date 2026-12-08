@@ -25,8 +25,10 @@ impl Default for SliderValue {
 }
 
 impl JsValue for SliderValue {
-    fn ts_type(_: &mut TsTypes) -> String {
-        "number | [number, number]".into()
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("SliderValue", |_| {
+            "export type SliderValue = number | [number, number];".into()
+        })
     }
     fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
         if let Some(n) = v.as_number() {

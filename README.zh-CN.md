@@ -26,9 +26,17 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
 
 ## 接入项目
 
-目前通过本地依赖接入。完成安装后，在 TSX 应用目录中执行：
+在 TSX 应用目录中直接从 crates.io 安装 `astryx-nsh`：
 
 ```sh
+nsh add astryx-nsh
+```
+
+也可以从 GitHub 安装，或在本地开发时通过路径依赖接入：
+
+```sh
+nsh add github:faga295/astryx-nsh
+# 本地源码目录
 nsh add --path /path/to/astryx-nsh
 ```
 
@@ -36,7 +44,7 @@ nsh add --path /path/to/astryx-nsh
 
 ```toml
 [dependencies]
-astryx-nsh = { path = "/path/to/astryx-nsh" }
+astryx-nsh = "0.1"
 ```
 
 在 Rust 中嵌入编译好的 TSX 应用时，可用 `astryx_nsh::package_ui_sets()` 注册基础控件和安装包的原生 UI 集 `astryx-nsh/native`。TSX 中可以从 `"astryx-nsh"` 或 `"astryx-nsh/Table"` 导入 Table 插件。

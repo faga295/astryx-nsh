@@ -67,7 +67,10 @@ pub enum StepIndicator {
 
 impl JsValue for StepIndicator {
     fn ts_type(t: &mut TsTypes) -> String {
-        format!("'auto' | 'number' | 'none' | {}", NodeContent::ts_type(t))
+        let node = NodeContent::ts_type(t);
+        t.declare("StepIndicator", move |_| {
+            format!("export type StepIndicator = 'auto' | 'number' | 'none' | {node};")
+        })
     }
     fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
         match v.as_string().as_deref() {

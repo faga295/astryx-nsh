@@ -47,8 +47,10 @@ pub enum PageRangeItem {
 }
 
 impl JsValue for PageRangeItem {
-    fn ts_type(_: &mut TsTypes) -> String {
-        "number | '...'".into()
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("PageRangeItem", |_| {
+            "export type PageRangeItem = number | '...';".into()
+        })
     }
     fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
         if let Some(n) = v.as_number() {
