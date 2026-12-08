@@ -92,13 +92,23 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 _ => hovered.get() || focused.get(),
             })
     });
+    let outer_media = super::media_theme::current_media_side();
+    let surface_height = signal(px(0.));
     let surface = move || {
+        let side = computed(move || match props.scrim.get() {
+            OverlayScrim::Dark => Some(super::media_theme::ResolvedMediaSide::Dark),
+            OverlayScrim::Light => Some(super::media_theme::ResolvedMediaSide::Light),
+            OverlayScrim::None => outer_media,
+        });
+        provide_context(super::media_theme::MediaThemeScope(side));
         view()
             .absolute()
             .left(px(0.))
             .right(px(0.))
             .gap(px(8.))
             .p(px(12.))
+            .text_color(theme::foreground)
+            .on_layout(move |b: &Bounds<Points>| surface_height.set(b.size.height))
             .style_with(move |mut s| {
                 s = match props.position.get() {
                     OverlayPosition::Fill => s.inset_0(),
@@ -134,6 +144,14 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .element_ref(&anchor)
         .relative()
         .overflow_hidden()
+        .text_color(theme::foreground)
+        .style_with(move |s| {
+            if props.position.get() != OverlayPosition::Fill && surface_height.get() > px(0.) {
+                s.min_h(surface_height.get())
+            } else {
+                s
+            }
+        })
         .on_mouse_enter(move |_: &nsh_core::MouseEvent| hovered.set(true))
         .on_mouse_leave(move |_: &nsh_core::MouseEvent| hovered.set(false))
         .child(slot(props.children, cx.__host(), "children"))

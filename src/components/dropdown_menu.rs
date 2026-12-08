@@ -166,6 +166,46 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
         }
     });
     provide_context(MenuTriggerAccessibilityContext { panel });
+    let opened_on_down = stored(false);
+    let claimed_trigger = Rc::new(std::cell::Cell::new(None::<ElementRef>));
+    let down_context = context.clone();
+    provide_context(Some(super::button::ButtonPressDownContext {
+        claim: Rc::new(move |handle: ElementRef| {
+            if claimed_trigger.get().is_some() {
+                return false;
+            }
+            claimed_trigger.set(Some(handle));
+            let claimed = claimed_trigger.clone();
+            cleanup(move || {
+                if claimed.get() == Some(handle) {
+                    claimed.set(None);
+                }
+            });
+            true
+        }),
+        on_down: Rc::new(move |press: &PressEvent| {
+            use nsh_core::{element::idiom, platform::Idiom};
+            if press.clicks == 0 || props.render_trigger.get_untracked().is_some() {
+                return;
+            }
+            let disabled = props
+                .button
+                .get_untracked()
+                .map(|button| button.is_disabled)
+                .unwrap_or_else(|| props.disabled.get_untracked());
+            if matches!(idiom(), Idiom::Phone | Idiom::Pad) || disabled {
+                return;
+            }
+            if open.get_untracked() {
+                opened_on_down.replace(false);
+                return;
+            }
+            opened_on_down.replace(true);
+            down_context.begin_pointer_drag();
+            request(true, OpenChangeReason::TriggerPress);
+            down_context.focus_menu();
+        }),
+    }));
     let focus_inside = stored(false);
     panel.on_focus_in(move || {
         focus_inside.replace(true);
@@ -178,6 +218,9 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
     let restore_ref = trigger_ref.clone();
     effect(move || {
         let shown = open.get();
+        if !shown {
+            opened_on_down.replace(false);
+        }
         if previous.replace(shown) && !shown && (focus_inside.get() || focus_context.owns_focus()) {
             if props.render_trigger.get_untracked().is_some() {
                 restore_ref.restore(panel);
@@ -209,6 +252,10 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
                         }
                         .into(),
                         on_click: DropdownMenuTriggerAction::new(move |event| {
+                            click_context.clear_pointer_drag();
+                            if opened_on_down.replace(false) {
+                                return;
+                            }
                             if untracked(|| open.try_get()).is_some_and(|shown| shown != next) {
                                 request(next, OpenChangeReason::TriggerPress);
                                 if next {
@@ -249,7 +296,14 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
         let has_chevron =
             props.has_chevron.get() && !config.is_icon_only && config.end_content.is_none();
         let click_context = trigger_context.clone();
-        button(config.label)
+        let is_disabled = move || {
+            props
+                .button
+                .get()
+                .map(|button| button.is_disabled)
+                .unwrap_or_else(|| props.disabled.get())
+        };
+        let trigger_btn = button(config.label)
             .element_ref(&anchor)
             .on_layout(move |bounds: &Bounds<Points>| {
                 trigger_width.set(bounds.size.width);
@@ -258,6 +312,10 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
                 });
             })
             .on_click_event(move |event| {
+                click_context.clear_pointer_drag();
+                if opened_on_down.replace(false) {
+                    return;
+                }
                 let next = !open.get_untracked();
                 request(next, OpenChangeReason::TriggerPress);
                 if next {
@@ -268,13 +326,7 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
                     }
                 }
             })
-            .is_disabled(move || {
-                props
-                    .button
-                    .get()
-                    .map(|button| button.is_disabled)
-                    .unwrap_or_else(|| props.disabled.get())
-            })
+            .is_disabled(is_disabled)
             .variant(config.variant)
             .size(config.size)
             .elevation(config.elevation)
@@ -302,8 +354,8 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
             })
             .when(has_chevron, |button| {
                 button.end_content(NodeContent::from("⌄"))
-            })
-            .into_element()
+            });
+        trigger_btn.into_element()
     });
     view()
         .child(menu_trigger_accessibility().is_open(open).children(trigger))

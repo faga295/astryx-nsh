@@ -308,6 +308,12 @@ pub(super) struct SpinnerOwner;
 #[derive(Clone, Copy)]
 pub(super) struct ButtonExpandedContext(pub Memo<bool>);
 
+#[derive(Clone)]
+pub(super) struct ButtonPressDownContext {
+    pub claim: std::rc::Rc<dyn Fn(ElementRef) -> bool>,
+    pub on_down: std::rc::Rc<dyn Fn(&PressEvent)>,
+}
+
 pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
     render_button_with_toggle(props, cx, None)
 }
@@ -387,6 +393,10 @@ pub(super) fn render_button_with_toggle(
     let member = bar.as_ref().map(|g| g.focus.clone());
     let connected = bar.as_ref().and_then(|g| g.connected);
     let button_expanded = use_context::<ButtonExpandedContext>();
+    let button_press_down = use_context::<Option<ButtonPressDownContext>>()
+        .flatten()
+        .filter(|context| (context.claim)(handle));
+    provide_context(None::<ButtonPressDownContext>);
     let popover_trigger = use_context::<Option<super::popover::PopoverButtonContext>>()
         .flatten()
         .filter(|context| (context.claim)(cx.__host(), handle));
@@ -651,13 +661,17 @@ pub(super) fn render_button_with_toggle(
         .min_h(move || size().height())
         .rounded(px(10.0))
         .app_class(move || {
-            connected.map(|axis| {
-                if axis.get() == nsh_core::geometry::Axis::Horizontal {
+            if let Some(axis) = connected {
+                Some(if axis.get() == nsh_core::geometry::Axis::Horizontal {
                     "rounded-none first:rounded-s-lg last:rounded-e-lg".into()
                 } else {
                     "rounded-none first:rounded-t-lg last:rounded-b-lg".into()
-                }
-            })
+                })
+            } else if input_group.is_some() {
+                Some("rounded-none first:rounded-s-lg last:rounded-e-lg -ms-[1px] first:ms-0".into())
+            } else {
+                None
+            }
         })
         .bg(fill)
         .text_color(foreground)
@@ -675,11 +689,16 @@ pub(super) fn render_button_with_toggle(
                     None => s,
                 }
             } else {
-                s.w(props.width.get().map_or(Length::Auto, Length::from))
+                let s = s
+                    .w(props.width.get().map_or(Length::Auto, Length::from))
                     .min_w(px(0.0))
                     .max_w(relative(1.0))
-                    .flex_shrink(1.0_f32)
-                    .px(px(12.0))
+                    .px(px(12.0));
+                if input_group.is_some() {
+                    s.flex_shrink_0()
+                } else {
+                    s.flex_shrink(1.0_f32)
+                }
             };
             props.elevation.get().style(s)
         })
@@ -725,6 +744,9 @@ pub(super) fn render_button_with_toggle(
         .on_blur(move || {
             focused.set(false);
             super::search_handles::clear_focused_opener(handle);
+        })
+        .when_some(button_press_down, |view, handler| {
+            view.on_press_down(move |press: &PressEvent| (handler.on_down)(press))
         })
         .on_press(move |press: &PressEvent| {
             if router.get_untracked().is_none() {

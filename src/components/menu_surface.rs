@@ -33,6 +33,7 @@ struct Shared {
     next: Cell<u64>,
     active: Signal<u64>,
     close: Close,
+    pointer_drag_open: Cell<bool>,
 }
 struct Level {
     id: u64,
@@ -81,6 +82,7 @@ impl MenuSurfaceContext {
                     next: Cell::new(1),
                     active: signal(0),
                     close: close.clone(),
+                    pointer_drag_open: Cell::new(false),
                 })
             });
         let id = shared.next.get();
@@ -171,9 +173,11 @@ impl MenuSurfaceContext {
             }
         });
         let lifecycle = context.clone();
+        let was_open = Cell::new(false);
         effect(move || {
             let first = !lifecycle.0.initialized.replace(true);
             if lifecycle.0.open.get() {
+                was_open.set(true);
                 if !lifecycle.0.passive_open.get() {
                     lifecycle.0.shared.active.set(lifecycle.0.id);
                 }
@@ -201,6 +205,9 @@ impl MenuSurfaceContext {
                 lifecycle.0.pointer_open.set(false);
                 lifecycle.0.passive_open.set(false);
                 lifecycle.0.tab_blur.set(false);
+                if was_open.replace(false) {
+                    lifecycle.0.shared.pointer_drag_open.set(false);
+                }
                 let closed = lifecycle.clone();
                 after_answer(move || {
                     if !closed.is_open() {
@@ -240,7 +247,17 @@ impl MenuSurfaceContext {
         });
     }
     pub(crate) fn close(&self, reason: OpenChangeReason) {
+        self.0.shared.pointer_drag_open.set(false);
         (self.0.shared.close)(reason);
+    }
+    pub(crate) fn begin_pointer_drag(&self) {
+        self.0.shared.pointer_drag_open.set(true);
+    }
+    pub(crate) fn clear_pointer_drag(&self) {
+        self.0.shared.pointer_drag_open.set(false);
+    }
+    pub(crate) fn take_pointer_drag(&self) -> bool {
+        self.0.shared.pointer_drag_open.replace(false)
     }
     /// Actions may remove their row before their callback continuation runs.
     pub(crate) fn with_root_owner<R>(&self, f: impl FnOnce() -> R) -> R {
@@ -763,6 +780,8 @@ impl MenuRow {
         });
         let tab = row.clone();
         let hover = row.clone();
+        let up_row = row.clone();
+        let activate_up = activate.clone();
         menu_row_visibility(view(), context)
             .element_ref(&node)
             .optional_label(label)
@@ -773,8 +792,19 @@ impl MenuRow {
                     row.hover();
                 }
             })
+            .on_mouse_up(move |event: &MouseEvent| {
+                if event.button == Some(nsh_core::MouseButton::Left)
+                    && !disabled()
+                    && let Some(row) = &up_row
+                    && row.context.take_pointer_drag()
+                {
+                    row.pressed();
+                    activate_up(PressEvent::default());
+                }
+            })
             .on_press(move |event: &PressEvent| {
                 if let Some(row) = &row {
+                    row.context.clear_pointer_drag();
                     row.pressed();
                 }
                 activate(*event);
@@ -841,7 +871,10 @@ pub(crate) fn render_menu_surface(
     } else {
         "Back"
     };
-    let room = signal(options.max_height);
+    let initial_room = options
+        .max_height
+        .min(px((window().height.0 - 16.).max(120.)));
+    let room = signal(initial_room);
     let dismiss = context.clone();
     let outside = context.clone();
     let panel = context.panel();
@@ -859,6 +892,7 @@ pub(crate) fn render_menu_surface(
         .bounces(false)
         .scrollbar(false)
         .min_h(px(0.))
+        .max_h(move || room.get())
         .flex_shrink(1.)
         .keyboard_taps(KeyboardTaps::Handled)
         .on_key_down(move |event: &KeyEvent| {
@@ -886,6 +920,8 @@ pub(crate) fn render_menu_surface(
     let content = view()
         .flex_col()
         .min_h(px(0.))
+        .max_h(move || room.get())
+        .overflow_hidden()
         .when(options.drill_in, |frame| {
             frame.child(
                 crate::button(back_label)
@@ -962,6 +998,7 @@ pub(crate) fn render_menu_surface(
         .inline_style(options.popup_style)
         .max_h(move || room.get())
         .max_w(relative(1.))
+        .overflow_hidden()
         .on_cancel(move || dismiss.leave(OpenChangeReason::Cancel));
     if !options.has_regions {
         popup = popup.on_press_outside(move |_: &Point<Points>| {
@@ -1004,7 +1041,7 @@ pub(crate) fn render_menu_surface(
             .offset(options.offset)
             .margin(options.margin)
             .on_position(move |position: &OverlayPosition| {
-                room.set(position.available.height.min(options.max_height))
+                room.set(position.available.height.min(options.max_height).max(px(80.)))
             });
         if let Some(width) = options.width {
             popup = popup.min_w(width);

@@ -136,10 +136,24 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
         }
     });
 
+    let frame_size = move || {
+        let (diameter, stroke) = props.size.get().geometry();
+        let tokens = nsh_core::element::tokens();
+        let diameter = tokens
+            .number("astryx-spinner-diameter")
+            .unwrap_or(diameter)
+            .max(0.);
+        let stroke = tokens
+            .number("astryx-spinner-stroke-width")
+            .unwrap_or(stroke)
+            .max(0.);
+        px(diameter + 2. * stroke)
+    };
     let progress = move || {
         view()
             .role(role)
             .label(name)
+            .size(frame_size)
             .flex_shrink_0()
             .child(dynamic(move || {
                 let (diameter, stroke) = props.size.get().geometry();
@@ -163,13 +177,11 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
     dynamic(move || {
         if !labeled.get() {
             return progress()
-                .self_start()
                 .accessibility_elements_hidden(props.accessibility_elements_hidden)
                 .into_element();
         }
         view()
             .items_center()
-            .self_start()
             .gap(px(8.))
             .flex_shrink_0()
             .accessibility_elements_hidden(props.accessibility_elements_hidden)
@@ -230,6 +242,8 @@ fn ring(diameter: f32, stroke: f32, fraction: f32, shade: Prop<SpinnerShade>) ->
     view()
         .relative()
         .size(px(frame))
+        .rounded_full()
+        .overflow_hidden()
         .flex_shrink_0()
         .accessibility_elements_hidden(true)
         .child(circle(true).opacity(move || match shade.get() {

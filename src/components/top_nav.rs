@@ -365,6 +365,9 @@ pub enum TopNavMenuEvent {
 #[component]
 pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl IntoElement {
     let open = signal(false);
+    let trigger_hovered = signal(false);
+    let panel_hovered = signal(false);
+    let hover_gen = signal(0u64);
     let host = cx.__host();
     let set_open = move |next: bool| {
         if open.get_untracked() != next {
@@ -372,23 +375,77 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
             cx.emit(TopNavMenuEvent::OpenChange(next));
         }
     };
+    let schedule_open = move || {
+        let next_gen = hover_gen.get_untracked().wrapping_add(1);
+        hover_gen.set(next_gen);
+        let delay = props.delay.get_untracked();
+        spawn(async move {
+            if delay > 0 {
+                timer(std::time::Duration::from_millis(u64::from(delay))).await;
+            }
+            if hover_gen.get_untracked() == next_gen && trigger_hovered.get_untracked() {
+                set_open(true);
+            }
+        });
+    };
+    let schedule_close = move || {
+        let next_gen = hover_gen.get_untracked().wrapping_add(1);
+        hover_gen.set(next_gen);
+        let delay = props.hide_delay.get_untracked();
+        spawn(async move {
+            if delay > 0 {
+                timer(std::time::Duration::from_millis(u64::from(delay))).await;
+            }
+            if hover_gen.get_untracked() == next_gen
+                && !trigger_hovered.get_untracked()
+                && !panel_hovered.get_untracked()
+            {
+                set_open(false);
+            }
+        });
+    };
 
     crate::popover()
         .is_open(move || Some(open.get()))
         .on_open_change(move |next: &bool| set_open(*next))
+        .is_modal(false)
+        .has_auto_focus(Some(false))
         .role(PopoverRole::Dialog)
         .label(move || Some(props.label.get()))
         .trigger(Some(NodeContent::new(move || {
-            crate::button(props.label)
-                .variant(ButtonVariant::Ghost)
-                .size(ButtonSize::Sm)
-                .icon(Some(NodeContent::new(|| {
-                    crate::icon("chevronDown").size(IconSize::Xsm)
-                })))
+            view()
+                .self_start()
+                .on_mouse_enter(move |_: &MouseEvent| {
+                    trigger_hovered.set(true);
+                    schedule_open();
+                })
+                .on_mouse_leave(move |_: &MouseEvent| {
+                    trigger_hovered.set(false);
+                    schedule_close();
+                })
+                .child(
+                    crate::button(props.label)
+                        .variant(ButtonVariant::Ghost)
+                        .size(ButtonSize::Sm)
+                        .end_content(Some(NodeContent::new(|| {
+                            crate::icon("chevronDown").size(IconSize::Xsm)
+                        }))),
+                )
         })))
         .children(Some(PopoverChildren::from(NodeContent::new(move || {
             let list = props.items.get();
-            let mut col = view().min_w(px(220.)).p(px(6.)).gap(px(2.));
+            let mut col = view()
+                .min_w(px(220.))
+                .p(px(6.))
+                .gap(px(2.))
+                .on_mouse_enter(move |_: &MouseEvent| {
+                    panel_hovered.set(true);
+                    hover_gen.set(hover_gen.get_untracked().wrapping_add(1));
+                })
+                .on_mouse_leave(move |_: &MouseEvent| {
+                    panel_hovered.set(false);
+                    schedule_close();
+                });
             for (idx, item) in list.into_iter().enumerate() {
                 let title = item.title.clone();
                 let desc = item.description.clone();
@@ -479,6 +536,9 @@ pub fn TopNavMegaMenu(
     cx: Scope<TopNavMegaMenuEvent>,
 ) -> impl IntoElement {
     let open = signal(false);
+    let trigger_hovered = signal(false);
+    let panel_hovered = signal(false);
+    let hover_gen = signal(0u64);
     let host = cx.__host();
     let set_open = move |next: bool| {
         if open.get_untracked() != next {
@@ -486,20 +546,63 @@ pub fn TopNavMegaMenu(
             cx.emit(TopNavMegaMenuEvent::OpenChange(next));
         }
     };
+    let schedule_open = move || {
+        let next_gen = hover_gen.get_untracked().wrapping_add(1);
+        hover_gen.set(next_gen);
+        let delay = props.delay.get_untracked();
+        spawn(async move {
+            if delay > 0 {
+                timer(std::time::Duration::from_millis(u64::from(delay))).await;
+            }
+            if hover_gen.get_untracked() == next_gen && trigger_hovered.get_untracked() {
+                set_open(true);
+            }
+        });
+    };
+    let schedule_close = move || {
+        let next_gen = hover_gen.get_untracked().wrapping_add(1);
+        hover_gen.set(next_gen);
+        let delay = props.hide_delay.get_untracked();
+        spawn(async move {
+            if delay > 0 {
+                timer(std::time::Duration::from_millis(u64::from(delay))).await;
+            }
+            if hover_gen.get_untracked() == next_gen
+                && !trigger_hovered.get_untracked()
+                && !panel_hovered.get_untracked()
+            {
+                set_open(false);
+            }
+        });
+    };
     provide_context(TopNavMegaClose(open));
 
     crate::popover()
         .is_open(move || Some(open.get()))
         .on_open_change(move |next: &bool| set_open(*next))
+        .is_modal(false)
+        .has_auto_focus(Some(false))
         .role(PopoverRole::Dialog)
         .label(move || Some(props.label.get()))
         .trigger(Some(NodeContent::new(move || {
-            crate::button(props.label)
-                .variant(ButtonVariant::Ghost)
-                .size(ButtonSize::Sm)
-                .icon(Some(NodeContent::new(|| {
-                    crate::icon("chevronDown").size(IconSize::Xsm)
-                })))
+            view()
+                .self_start()
+                .on_mouse_enter(move |_: &MouseEvent| {
+                    trigger_hovered.set(true);
+                    schedule_open();
+                })
+                .on_mouse_leave(move |_: &MouseEvent| {
+                    trigger_hovered.set(false);
+                    schedule_close();
+                })
+                .child(
+                    crate::button(props.label)
+                        .variant(ButtonVariant::Ghost)
+                        .size(ButtonSize::Sm)
+                        .end_content(Some(NodeContent::new(|| {
+                            crate::icon("chevronDown").size(IconSize::Xsm)
+                        }))),
+                )
         })))
         .children(Some(PopoverChildren::from(NodeContent::new(move || {
             view()
@@ -509,6 +612,14 @@ pub fn TopNavMegaMenu(
                 .gap(px(16.))
                 .min_w(px(360.))
                 .max_w(px(720.))
+                .on_mouse_enter(move |_: &MouseEvent| {
+                    panel_hovered.set(true);
+                    hover_gen.set(hover_gen.get_untracked().wrapping_add(1));
+                })
+                .on_mouse_leave(move |_: &MouseEvent| {
+                    panel_hovered.set(false);
+                    schedule_close();
+                })
                 .child(
                     view()
                         .flex_1()

@@ -156,13 +156,24 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         }
     });
     let height = signal(0_f32);
+    let fg = move || {
+        if props.kind.get() == ToastType::Error {
+            theme::on_danger()
+        } else {
+            theme::surface()
+        }
+    };
     let root = view()
         .element_ref(&anchor)
+        .self_start()
+        .min_w(px(240.))
+        .max_w(move || px((window().width.0 - 32.).clamp(200., 360.)))
         .flex_row()
         .items_center()
         .gap(px(10.))
         .p(px(12.))
         .rounded(px(10.))
+        .shadow_lg()
         .bg(move || {
             if props.kind.get() == ToastType::Error {
                 theme::danger()
@@ -170,7 +181,7 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
                 theme::foreground()
             }
         })
-        .text_color(theme::surface)
+        .text_color(fg)
         .accessibility_live_region(move || {
             if props.kind.get() == ToastType::Error {
                 nsh_core::LiveRegion::Assertive
@@ -199,6 +210,7 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
             }
         });
     root.child(dynamic(move || {
+        provide_context(theme::ForegroundOverride(fg()));
         if let Some(render) = props.render_content.get() {
             let value = ToastContentRenderProps(Instance::new(ToastContent {
                 body: props.body.get(),
