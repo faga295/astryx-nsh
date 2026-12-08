@@ -139,8 +139,17 @@ pub fn Badge(props: BadgeProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .child(dynamic(move || {
             let label = props.label.get();
             match super::text::scalar_text(&label) {
-                Some(value) => text(value).min_w(px(0.)).truncate().into_element(),
-                None => label.render(cx.__host(), "label"),
+                Some(value) => text(value)
+                    .min_w(px(0.))
+                    .flex_shrink(1.0_f32)
+                    .truncate()
+                    .into_element(),
+                None => view()
+                    .min_w(px(0.))
+                    .flex_shrink(1.0_f32)
+                    .overflow_hidden()
+                    .child(label.render(cx.__host(), "label"))
+                    .into_element(),
             }
         }))
 }

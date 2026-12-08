@@ -171,6 +171,7 @@ pub fn ComplexSelector(
             .justify_between()
             .gap(px(8.))
             .rounded(px(8.))
+            .text_color(theme::foreground)
             .style_with(move |s| {
                 let s = match variant {
                     ComplexSelectorVariant::Input => s
@@ -243,9 +244,13 @@ pub fn ComplexSelector(
             .label(move || Some(props.label.get()))
             .trigger(Some(NodeContent::new(trigger_control)))
             .children(Some(PopoverChildren::from(NodeContent::new(move || {
-                view().p(px(12.)).min_w(px(220.)).child(dynamic(move || {
-                    props.content.get().map(|c| c.render(host, "content"))
-                }))
+                view()
+                    .p(px(12.))
+                    .min_w(px(220.))
+                    .text_color(theme::foreground)
+                    .child(dynamic(move || {
+                        props.content.get().map(|c| c.render(host, "content"))
+                    }))
             }))))
     };
 
