@@ -6,7 +6,9 @@ use crate::{
 };
 use nsh_core::{
     AccessibilityState, AccessibilityValue, AutoFill, KeyboardType, SubmitBehavior,
-    element::{input, locale},
+    element::{KeyOptions, idiom, input, locale, on_key_with},
+    keymap::When,
+    platform::Idiom,
     prelude::*,
 };
 
@@ -156,6 +158,16 @@ fn error_message(kind: NumberErrorKind) -> &'static str {
 #[component]
 pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl IntoElement {
     let mut field = props.field();
+    let input_group = use_context::<super::input_group::InputGroupState>();
+    if let Some(group) = input_group {
+        let own_disabled = field.disabled;
+        field.disabled = Prop::bind(move || own_disabled.get() || group.disabled.get());
+    }
+    let effective_size = computed(move || {
+        input_group
+            .map(|g| g.size.get())
+            .unwrap_or_else(|| props.size.get())
+    });
     let limits = {
         let props = props.clone();
         computed(move || Limits::from_props(&props))
@@ -168,7 +180,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
     let last_live = signal(None);
     let composing = signal(false);
     let formatted = signal(SharedString::default());
-    let frozen = move || props.is_disabled.get() || props.is_read_only.get();
+    let frozen = move || field.disabled.get() || props.is_read_only.get();
     let host = cx.__host();
     let report = move |next: Option<NumberInputEntryError>| {
         if error.get_untracked() != next {
@@ -258,13 +270,62 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
             .or_else(|| props.value.get());
         limits.stepped(current, up)
     };
-    let step = move |up| {
-        if !frozen()
-            && let Some(next) = stepped(up)
-        {
+    let event = move |key: Option<&KeyEvent>| {
+        TextEntryEvent::snapshot(props.html_name.get(), display(), key, composing.get(), None)
+    };
+    let step_or_end_draft = move |up, end_when_blocked: bool| {
+        if frozen() {
+            return;
+        }
+        if let Some(next) = stepped(up) {
             write(Some(next));
+        } else if end_when_blocked && let Some(text) = draft.get_untracked() {
+            match limits.get().accept(&text) {
+                Ok(n) => write(n),
+                Err(_) => {
+                    draft.set(None);
+                    report(None);
+                }
+            }
         }
     };
+    let step = move |up| step_or_end_draft(up, false);
+    let dispatch_arrow = move |up: bool, key_event: KeyEvent| {
+        if composing.get_untracked() || field.disabled.get_untracked() {
+            return;
+        }
+        let e = event(Some(&key_event));
+        let job = props.on_key_down.get_untracked().map(|cb| cb.call(e.clone()));
+        spawn(async move {
+            if let Some(job) = job {
+                let _ = job.await;
+            }
+            if !e.default_prevented() {
+                step_or_end_draft(up, true);
+            }
+        });
+    };
+    // Native/Web text inputs swallow ArrowUp/ArrowDown editing keys unless bound
+    // via focused KeyOptions (matching Typeahead).
+    effect(move || {
+        if !focused.get() || composing.get() || field.disabled.get() {
+            return;
+        }
+        for (binding, key, up) in [("up", "ArrowUp", true), ("down", "ArrowDown", false)] {
+            let options = KeyOptions {
+                when: When::Always,
+                for_focus: true,
+                repeat: true,
+                ..Default::default()
+            };
+            on_key_with(binding, options, move |_| {
+                let mut key_event = KeyEvent::default();
+                key_event.key = key.into();
+                key_event.code = key.into();
+                dispatch_arrow(up, key_event);
+            });
+        }
+    });
     field.status = Prop::bind(move || {
         props.status.get().or_else(|| {
             error.get().map(|e| InputStatus {
@@ -273,9 +334,6 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
             })
         })
     });
-    let event = move |key: Option<&KeyEvent>| {
-        TextEntryEvent::snapshot(props.html_name.get(), display(), key, composing.get(), None)
-    };
     let notify = move |handler: Option<TextEntryHandler>, event| {
         if let Some(handler) = handler {
             let job = handler.call(event);
@@ -329,8 +387,14 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
         .submit_behavior(SubmitBehavior::Submit)
         .min_w(px(0.))
         .flex_1()
-        .text_color(theme::foreground)
-        .h(move || props.size.get().height())
+        .text_color(move || {
+            if error.get().is_some() {
+                theme::secondary_foreground()
+            } else {
+                theme::foreground()
+            }
+        })
+        .h(move || effective_size.get().height())
         .value(move || display().to_string())
         .placeholder(move || props.placeholder.get().unwrap_or_default().to_string())
         .on_composition_change(move |e: &nsh_core::element::Composition| composing.set(e.composing))
@@ -371,27 +435,21 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
             }
         })
         .on_key_down(move |key: &KeyEvent| {
-            if composing.get() || props.is_disabled.get() {
+            if composing.get() || field.disabled.get() {
+                return;
+            }
+            if matches!(key.key.as_ref(), "ArrowUp" | "ArrowDown" | "up" | "down")
+                && key.modifiers == Default::default()
+            {
                 return;
             }
             let e = event(Some(key));
-            let up = match key.key.as_ref() {
-                "ArrowUp" => Some(true),
-                "ArrowDown" => Some(false),
-                _ => None,
-            };
-            let up = up.filter(|_| key.modifiers == Default::default());
-            let job = props.on_key_down.get().map(|cb| cb.call(e.clone()));
-            spawn(async move {
-                if let Some(job) = job {
+            if let Some(cb) = props.on_key_down.get() {
+                let job = cb.call(e);
+                spawn(async move {
                     let _ = job.await;
-                }
-                if !e.default_prevented()
-                    && let Some(up) = up
-                {
-                    step(up);
-                }
-            });
+                });
+            }
         })
         .on_wheel(move |e: &nsh_core::WheelEvent| {
             let dy = e.delta.points(px(16.)).y.0;
@@ -400,7 +458,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
                 && props.is_wheel_enabled.get()
                 && e.modifiers == Default::default()
             {
-                step(dy < 0.);
+                step_or_end_draft(dy < 0., true);
             }
         });
     let stepper = move |up| {
@@ -426,14 +484,23 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
         .gap(px(4.))
         .items_center()
         .px(px(8.))
-        .rounded(px(5.))
+        .rounded(if input_group.is_some() {
+            px(0.)
+        } else {
+            px(8.)
+        })
         .border_1()
         .border_color(move || field.status_color())
+        .bg(theme::surface)
+        .text_color(theme::foreground)
         .child(super::chat::slot(props.start_icon, host, "startIcon"))
         .child(editor)
         .child(when(
             move || props.units.get().is_some(),
-            move || text(move || props.units.get().unwrap_or_default()),
+            move || {
+                text(move || props.units.get().unwrap_or_default())
+                    .text_color(theme::secondary_foreground)
+            },
         ))
         .child(when(
             move || props.has_clear.get() && !frozen() && !display().is_empty(),
@@ -449,8 +516,13 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
                     .child(crate::icon("close").size(crate::IconSize::Sm))
             },
         ))
+        .child(field.indicator())
         .child(when(
-            move || props.has_number_steppers.get() && !props.is_read_only.get(),
+            move || {
+                props.has_number_steppers.get()
+                    && !props.is_read_only.get()
+                    && !matches!(idiom(), Idiom::Phone | Idiom::Pad)
+            },
             move || view().child(stepper(true)).child(stepper(false)),
         ));
     field.wrap(

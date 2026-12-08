@@ -18,7 +18,7 @@ function App() {
       : undefined;
 
   return (
-    <View class="w-96 gap-4 p-6">
+    <View class="w-full max-w-96 gap-4 p-6">
       <View class="flex-row gap-2">
         <Button
           label="Small"

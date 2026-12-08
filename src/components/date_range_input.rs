@@ -182,6 +182,7 @@ pub fn DateRangeInput(
         .rounded(px(6.))
         .border_1()
         .border_color(move || field.status_color())
+        .text_color(theme::foreground)
         .bg(move || {
             if props.is_disabled.get() {
                 theme::neutral()
@@ -221,7 +222,11 @@ pub fn DateRangeInput(
                 })
                 .child(
                     text(display_label)
-                        .size(px(14.))
+                        .min_w(px(0.))
+                        .flex_shrink(1.0_f32)
+                        .whitespace_nowrap()
+                        .truncate()
+                        .text_size(px(14.))
                         .text_color(move || {
                             if effective_value().is_some() {
                                 theme::foreground()
@@ -258,6 +263,15 @@ pub fn DateRangeInput(
     let popover = crate::popover()
         .is_enabled(false)
         .is_open(move || Some(open.get()))
+        .width(move || {
+            Some(
+                super::calendar::intrinsic_width(
+                    props.number_of_months.get(),
+                    props.has_week_numbers.get(),
+                )
+                .into(),
+            )
+        })
         .placement(LayerPlacement::Below)
         .on_open_change(move |next: &bool| open.set(*next))
         .content(move || {

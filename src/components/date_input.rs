@@ -311,6 +311,7 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                 .items_center()
                 .justify_center()
                 .hover(move |h| if !frozen() { h.bg(theme::neutral) } else { h })
+                .text_color(theme::foreground)
                 .on_press(move || {
                     if !frozen() {
                         open.set(!open.get_untracked());
@@ -322,6 +323,15 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
     let popover = crate::popover()
         .is_enabled(false)
         .is_open(move || Some(open.get()))
+        .width(move || {
+            Some(
+                super::calendar::intrinsic_width(
+                    props.number_of_months.get(),
+                    props.has_week_numbers.get(),
+                )
+                .into(),
+            )
+        })
         .placement(LayerPlacement::Below)
         .on_open_change(move |next: &bool| open.set(*next))
         .content(move || {

@@ -261,6 +261,8 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
         }
     };
 
+    let day_refs = stored(std::collections::HashMap::<NaiveDate, ElementRef>::new());
+    let pending_focus = signal(None::<NaiveDate>);
     let move_focus = move |next: NaiveDate| {
         focused_day.set(next);
         let base = effective_visible();
@@ -269,7 +271,12 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
         let before_start = (next.year(), next.month()) < (base.year(), base.month());
         let after_end = (next.year(), next.month()) > (end_y, end_m);
         if before_start || after_end {
+            pending_focus.set(Some(next));
             navigate_to(next);
+        } else if let Some(target) = day_refs.with(|map| map.get(&next).copied()) {
+            after_answer(move || target.focus());
+        } else {
+            pending_focus.set(Some(next));
         }
     };
 
@@ -286,9 +293,11 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
     view()
         .role(AccessibilityRole::Group)
         .label(local("Calendar", "日历"))
+        .self_start()
         .app_class(props.class_name)
         .inline_style(props.style)
         .bg(theme::surface)
+        .text_color(theme::foreground)
         .rounded(px(8.))
         .p(px(12.))
         .gap(px(12.))
@@ -324,6 +333,7 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
             }
         })
         .child(dynamic(move || {
+            day_refs.with(|map| map.clear());
             let base = effective_visible();
             let months_count = props.number_of_months.get().clamp(1, 2);
             let week_start = props.week_starts_on.get().index();
@@ -495,10 +505,20 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                                 range_bounds().is_some_and(|(s, e)| day > s && day < e)
                             };
 
+                            let day_ref = element_ref();
+                            day_refs.with(|map| {
+                                map.insert(day, day_ref);
+                            });
+                            if pending_focus.get_untracked() == Some(day) {
+                                pending_focus.set(None);
+                                after_answer(move || day_ref.focus());
+                            }
                             row = row.child(
                                 view()
+                                    .element_ref(&day_ref)
                                     .role(AccessibilityRole::Button)
                                     .focusable(move || !disabled())
+                                    .on_focus(move || focused_day.set(day))
                                     .label(day_label)
                                     .accessibility_state(move || AccessibilityState {
                                         selected: is_endpoint(),
@@ -542,7 +562,8 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                                     })
                                     .child(
                                         text(day_num)
-                                            .size(px(13.))
+                                            .text_size(px(13.))
+                                            .whitespace_nowrap()
                                             .text_color(move || {
                                                 if is_endpoint() {
                                                     theme::on_accent()
@@ -566,4 +587,12 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                         .child(grid)
                 }))
         }))
+}
+
+/// Compact intrinsic width of a Calendar with the given month count and week-number column.
+pub(crate) fn intrinsic_width(months: u32, has_week_numbers: bool) -> Points {
+    let count = months.clamp(1, 2) as f32;
+    let month_w = 7. * 32. + 6. * 2. + if has_week_numbers { 30. } else { 0. };
+    let total = count * month_w + (count - 1.) * 16. + 24. + 2.;
+    px(total)
 }

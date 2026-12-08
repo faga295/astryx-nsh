@@ -251,6 +251,7 @@ pub fn DateTimeInput(
         .rounded(px(6.))
         .border_1()
         .border_color(move || field.status_color())
+        .text_color(theme::foreground)
         .bg(move || {
             if props.is_disabled.get() {
                 theme::neutral()
@@ -360,6 +361,15 @@ pub fn DateTimeInput(
     let date_popover = crate::popover()
         .is_enabled(false)
         .is_open(move || Some(cal_open.get()))
+        .width(move || {
+            Some(
+                super::calendar::intrinsic_width(
+                    props.number_of_months.get(),
+                    props.has_week_numbers.get(),
+                )
+                .into(),
+            )
+        })
         .placement(LayerPlacement::Below)
         .on_open_change(move |next: &bool| cal_open.set(*next))
         .content(move || {
@@ -398,6 +408,7 @@ pub fn DateTimeInput(
         .rounded(px(6.))
         .border_1()
         .border_color(move || field.status_color())
+        .text_color(theme::foreground)
         .bg(move || {
             if props.is_disabled.get() {
                 theme::neutral()
