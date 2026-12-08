@@ -3,8 +3,23 @@ import type { GetStaticPaths } from "astro";
 import AppearanceToggle from "../components/AppearanceToggle";
 import Documentation from "../components/Documentation.astro";
 import Playground from "../components/Playground.astro";
+import TableOfContents, { type TocItem } from "../components/TableOfContents.astro";
+import { getComponentApiModel } from "../lib/api-docs";
 import { copy } from "../lib/copy";
-import { components, guides, locales, pagePath, pages, type Locale, type Page } from "../lib/navigation";
+import { highlightCode } from "../lib/highlight";
+import {
+  componentTree,
+  getComponentGroup,
+  getPrevNext,
+  groupLabel,
+  guideNavEntries,
+  guides,
+  locales,
+  pagePath,
+  pages,
+  type Locale,
+  type Page,
+} from "../lib/navigation";
 import "../styles/site.css";
 
 export const getStaticPaths = (() =>
@@ -27,12 +42,85 @@ const language = locale === "en" ? "zh" : "en";
 const path = pagePath(locale, page.slug);
 const siteRoot = "../".repeat(path.split("/").length - 1) || "./";
 const title = page.kind === "component" ? page.id : t[page.id];
-const description = page.kind === "component" ? page.copy[locale].description :
-  page.id === "theme" ? t.themeIntro : page.id === "playground" ? t.playgroundIntro : t.installIntro;
-const navigation = [
-  { heading: t.guide, entries: Object.values(guides) },
-  { heading: t.components, entries: components },
-];
+const description =
+  page.kind === "component"
+    ? page.copy[locale].description
+    : page.id === "theme"
+      ? t.themeIntro
+      : page.id === "playground"
+        ? t.playgroundIntro
+        : page.id === "overview"
+          ? t.overviewIntro
+          : t.installIntro;
+
+const apiModel = component ? getComponentApiModel(component.id) : undefined;
+const group = component ? getComponentGroup(component.id) : undefined;
+const sectionLabel = component
+  ? group
+    ? `${t.components} / ${groupLabel(group, locale)}`
+    : t.components
+  : page.id === "overview"
+    ? t.components
+    : t.guide;
+
+const tocItems: TocItem[] = [];
+if (component && apiModel) {
+  tocItems.push({ id: "preview", label: t.preview });
+  if (
+    (component.copy[locale].notes?.length ?? 0) > 0 ||
+    (component.copy[locale].caveats?.length ?? 0) > 0
+  ) {
+    tocItems.push({ id: "usage", label: t.usage });
+  }
+  tocItems.push({ id: "keyboard", label: t.keys });
+  tocItems.push({ id: "api", label: t.api });
+  for (const iface of apiModel.interfaces) {
+    tocItems.push({ id: `api-${iface.name.toLowerCase()}`, label: iface.name, depth: 3 });
+  }
+  if (apiModel.helpers.length > 0) {
+    tocItems.push({
+      id: "api-helpers",
+      label: t.helpersHeading,
+      depth: 3,
+    });
+  }
+  if (apiModel.types.length > 0) {
+    tocItems.push({
+      id: "api-related-types",
+      label: t.typesHeading,
+      depth: 3,
+    });
+  }
+} else if (page.id === "home") {
+  tocItems.push(
+    { id: "install", label: t.stepApp },
+    { id: "quick-example", label: t.stepQuickExample },
+    { id: "explore", label: t.quickLinksTitle },
+    { id: "local-build", label: t.stepLocalBuild },
+  );
+} else if (page.id === "theme") {
+  tocItems.push(
+    { id: "tokens", label: t.themeTokensTitle },
+    { id: "config", label: t.themeConfigTitle },
+    { id: "runtime", label: t.themeRuntimeTitle },
+    { id: "component-theme", label: t.themeComponentTitle },
+  );
+} else if (page.id === "overview") {
+  for (const node of componentTree) {
+    if (node.kind === "group") {
+      tocItems.push({ id: `group-${node.id}`, label: groupLabel(node, locale) });
+    }
+  }
+  tocItems.push({ id: "group-standalone", label: t.standaloneLabel });
+}
+
+const hasToc = tocItems.length > 0;
+const { prev, next } = page.id === "playground" ? {} : getPrevNext(page);
+const pageTitle = (p: Page) => (p.kind === "component" ? p.id : t[p.id]);
+
+const isComponentsActive = page.kind === "component" || page.id === "overview";
+const highlightedTsxImport = apiModel ? highlightCode(apiModel.tsxImport, "ts") : "";
+const highlightedRustImport = apiModel ? highlightCode(apiModel.rustImport, "rust") : "";
 ---
 
 <!doctype html>
@@ -42,20 +130,52 @@ const navigation = [
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <base href={siteRoot} />
     <title>{title} · Astryx NSH</title>
-    <link rel="icon" href="icon.svg" />
     <script is:inline>
+      document.documentElement.classList.add("js");
       try {
         if (localStorage.getItem("appearance") === "dark") {
           document.documentElement.dataset.mode = "dark";
         }
-      } catch {}
+        const codeLang = localStorage.getItem("code-lang");
+        document.documentElement.dataset.codeLang = codeLang === "rust" ? "rust" : "tsx";
+      } catch {
+        document.documentElement.dataset.codeLang = "tsx";
+      }
     </script>
   </head>
   <body>
     <header class="flex items-center justify-between">
-      <a class="brand flex items-center gap-[8px]" href={pagePath(locale, "") || "./"}>
-        <img src="icon.svg" alt="" />Astryx <b>NSH</b>
-      </a>
+      <div class="header-left flex items-center gap-[20px]">
+        <a class="brand flex items-center gap-[8px]" href={pagePath(locale, "") || "./"}>
+          Astryx <b>NSH</b>
+        </a>
+        <nav class="top-nav" aria-label={locale === "en" ? "Primary navigation" : "主导航"}>
+          <a
+            href={pagePath(locale, guides.home.slug) || "./"}
+            aria-current={page.id === "home" ? "page" : undefined}
+          >
+            {t.home}
+          </a>
+          <a
+            href={pagePath(locale, guides.overview.slug) || "./"}
+            aria-current={isComponentsActive ? "page" : undefined}
+          >
+            {t.components}
+          </a>
+          <a
+            href={pagePath(locale, guides.theme.slug) || "./"}
+            aria-current={page.id === "theme" ? "page" : undefined}
+          >
+            {t.theme}
+          </a>
+          <a
+            href={pagePath(locale, guides.playground.slug) || "./"}
+            aria-current={page.id === "playground" ? "page" : undefined}
+          >
+            {t.playground}
+          </a>
+        </nav>
+      </div>
       <nav id="tools" class="flex items-center gap-[8px]">
         <a id="language" href={pagePath(language, page.slug) || "./"} lang={language === "en" ? "en" : "zh-CN"}>
           {locale === "en" ? "中文" : "English"}
@@ -63,34 +183,199 @@ const navigation = [
         <AppearanceToggle client:load darkLabel={t.dark} lightLabel={t.light} />
       </nav>
     </header>
-    <div class="layout">
-      <aside>
-        <nav id="nav" aria-label={t.navigation}>
-          {navigation.map(({ heading, entries }) => (
-            <>
-              <h2>{heading}</h2>
-              {entries.map((entry) => (
-                <a href={pagePath(locale, entry.slug) || "./"}
-                  aria-current={entry.id === page.id ? "page" : undefined}>
-                  {entry.kind === "component" ? entry.id : t[entry.id]}
-                </a>
-              ))}
-            </>
-          ))}
-        </nav>
+    <div class:list={["layout", hasToc ? "layout-with-toc" : "layout-wide"]}>
+      <aside class="sidebar">
+        <button type="button" id="nav-toggle" class="nav-mobile-toggle" aria-expanded="false" aria-controls="nav-panel">
+          <span class="nav-mobile-label">{t.menu} · {title}</span>
+          <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
+        <div id="nav-panel" class="nav-panel">
+          <div class="nav-search-wrap">
+            <div class="nav-search-box">
+              <svg class="nav-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m21 21-4.34-4.34" />
+                <circle cx="11" cy="11" r="8" />
+              </svg>
+              <input
+                id="nav-search"
+                type="search"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder={t.searchPlaceholder}
+                aria-label={t.searchComponents}
+              />
+              <kbd class="nav-search-kbd" aria-hidden="true">⌘K</kbd>
+            </div>
+          </div>
+          <nav id="nav" aria-label={t.navigation}>
+            <h2>{t.guide}</h2>
+            {guideNavEntries.map((entry) => (
+              <a
+                href={pagePath(locale, entry.slug) || "./"}
+                aria-current={entry.id === page.id ? "page" : undefined}
+              >
+                {t[entry.id]}
+              </a>
+            ))}
+            <h2>{t.components}</h2>
+            <a
+              href={pagePath(locale, guides.overview.slug) || "./"}
+              aria-current={page.id === "overview" ? "page" : undefined}
+            >
+              {t.overview}
+            </a>
+            {componentTree.map((node) => {
+              if (node.kind === "item") {
+                return (
+                  <a
+                    href={pagePath(locale, node.entry.slug) || "./"}
+                    aria-current={node.entry.id === page.id ? "page" : undefined}
+                    data-nav-component=""
+                    data-nav-search={`${node.entry.id} ${node.entry.copy[locale].description}`}
+                  >
+                    {node.entry.id}
+                  </a>
+                );
+              }
+              const containsCurrent = node.entries.some((entry) => entry.id === page.id);
+              const localizedGroup = groupLabel(node, locale);
+              return (
+                <details
+                  class="nav-group"
+                  data-group-id={node.id}
+                  data-group-label={`${node.label} ${node.labelZh}`}
+                  data-contains-current={containsCurrent ? "true" : undefined}
+                  open={containsCurrent}
+                >
+                  <summary class="nav-group-toggle">
+                    <span>{localizedGroup}</span>
+                    <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M6 9l6 6 6-6" />
+                    </svg>
+                  </summary>
+                  <div class="nav-group-items" role="group" aria-label={localizedGroup}>
+                    {node.entries.map((entry) => (
+                      <a
+                        href={pagePath(locale, entry.slug) || "./"}
+                        aria-current={entry.id === page.id ? "page" : undefined}
+                        data-nav-child=""
+                        data-nav-search={`${entry.id} ${entry.copy[locale].description} ${node.label} ${node.labelZh}`}
+                      >
+                        {entry.id}
+                      </a>
+                    ))}
+                  </div>
+                </details>
+              );
+            })}
+            <p id="nav-empty" class="nav-empty" hidden>{t.noMatches}</p>
+          </nav>
+        </div>
       </aside>
       <main>
-        <p id="section">{component ? t.components : t.guide}</p>
+        <p id="section">{sectionLabel}</p>
         <h1>{title}</h1>
         <p id="description">{description}</p>
-        {(component || page.id === "playground") && <Playground locale={locale} page={page.id} />}
-        <Documentation locale={locale} page={page} />
+        {component && apiModel && (
+          <div class="import-bar">
+            <div class="lang-switch" role="group" aria-label={t.codeLangLabel}>
+              <button
+                type="button"
+                class="import-tab"
+                data-set-code-lang="tsx"
+                aria-pressed="true"
+              >
+                {t.tsx}
+              </button>
+              <button
+                type="button"
+                class="import-tab"
+                data-set-code-lang="rust"
+                aria-pressed="false"
+              >
+                {t.rust}
+              </button>
+            </div>
+            <div class="import-bar-panels">
+              <div class="import-bar-panel" data-lang-panel="tsx">
+                <pre class="import-bar-code"><code set:html={highlightedTsxImport} /></pre>
+                {apiModel.subpath && <span class="import-subpath-pill">{apiModel.subpath}</span>}
+                <button
+                  type="button"
+                  class="copy-btn"
+                  data-copy-text={apiModel.tsxImport}
+                  data-copy-label={t.copy}
+                  data-copied-label={t.copied}
+                  aria-label={t.copy}
+                >
+                  <svg class="copy-icon copy-icon-idle" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+                    <path d="M10.5 5.5V3.75A1.25 1.25 0 0 0 9.25 2.5h-5.5A1.25 1.25 0 0 0 2.5 3.75v5.5A1.25 1.25 0 0 0 3.75 10.5H5.5" />
+                  </svg>
+                  <svg class="copy-icon copy-icon-done" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                  </svg>
+                  <span class="copy-btn-label">{t.copy}</span>
+                </button>
+              </div>
+              <div class="import-bar-panel" data-lang-panel="rust">
+                <pre class="import-bar-code"><code set:html={highlightedRustImport} /></pre>
+                <button
+                  type="button"
+                  class="copy-btn"
+                  data-copy-text={apiModel.rustImport}
+                  data-copy-label={t.copy}
+                  data-copied-label={t.copied}
+                  aria-label={t.copy}
+                >
+                  <svg class="copy-icon copy-icon-idle" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+                    <path d="M10.5 5.5V3.75A1.25 1.25 0 0 0 9.25 2.5h-5.5A1.25 1.25 0 0 0 2.5 3.75v5.5A1.25 1.25 0 0 0 3.75 10.5H5.5" />
+                  </svg>
+                  <svg class="copy-icon copy-icon-done" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                  </svg>
+                  <span class="copy-btn-label">{t.copy}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {(component || page.id === "playground") && (
+          <div id="preview" class="preview-section">
+            <Playground locale={locale} page={page.id} rustSample={component?.rustSample} />
+          </div>
+        )}
+        <Documentation locale={locale} page={page} apiModel={apiModel} />
+        {(prev || next) && (
+          <nav class="pager" aria-label={t.navigation}>
+            {prev ? (
+              <a class="pager-card pager-prev" href={pagePath(locale, prev.slug) || "./"}>
+                <span class="pager-dir">{t.previous}</span>
+                <span class="pager-title">{pageTitle(prev)}</span>
+              </a>
+            ) : <div />}
+            {next ? (
+              <a class="pager-card pager-next" href={pagePath(locale, next.slug) || "./"}>
+                <span class="pager-dir">{t.next}</span>
+                <span class="pager-title">{pageTitle(next)}</span>
+              </a>
+            ) : <div />}
+          </nav>
+        )}
       </main>
+      {hasToc && <TableOfContents locale={locale} items={tocItems} />}
     </div>
   </body>
 </html>
 
 <script>
+  import { initDocsUi } from "../lib/docs-ui";
   import { initPlayground } from "../lib/playground";
+  import { initSidebar } from "../lib/sidebar";
+  initSidebar();
+  initDocsUi();
   void initPlayground();
 </script>

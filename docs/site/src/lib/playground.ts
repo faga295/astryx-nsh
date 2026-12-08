@@ -30,6 +30,7 @@ export async function initPlayground() {
   if (!workbench) return;
 
   const source = workbench.querySelector<HTMLTextAreaElement>("#source");
+  const embeddedSource = workbench.dataset.source;
   const stage = workbench.querySelector<HTMLElement>("#stage");
   const run = workbench.querySelector<HTMLButtonElement>("#run");
   const reset = workbench.querySelector<HTMLButtonElement>("#reset");
@@ -37,45 +38,54 @@ export async function initPlayground() {
   const status = workbench.querySelector<HTMLOutputElement>("#status");
   const picker = workbench.querySelector<HTMLSelectElement>("#sample");
   const language = document.querySelector<HTMLAnchorElement>("#language");
-  if (!source || !stage || !run || !reset || !error || !status || !language) return;
+  if (!stage || !error || !status || !language) return;
+  if (!source && embeddedSource === undefined) return;
 
+  const isEditor = Boolean(source && run && reset);
+  const initialBlank = source ? source.defaultValue : "";
   const requested = new URLSearchParams(location.search).get("sample");
-  const sample = Array.from(picker?.options ?? []).find((option) => option.value === requested)?.value ?? "Blank";
+  let sample = Array.from(picker?.options ?? []).find((option) => option.value === requested)?.value ?? "Blank";
   const page = workbench.dataset.page;
   const draftPath = new URL(picker ? "playground/" : "./", document.baseURI).pathname;
-  const draftKey = `editor-draft:${draftPath}:${page}:${picker ? sample : page}`;
+  const makeDraftKey = (sampleName: string) =>
+    `editor-draft:${draftPath}:${page}:${picker ? sampleName : page}`;
+  let draftKey = makeDraftKey(sample);
+
+  const syncLanguageHref = (sampleName: string) => {
+    const url = new URL(language.href);
+    if (sampleName !== "Blank") url.searchParams.set("sample", sampleName);
+    else url.searchParams.delete("sample");
+    language.href = url.href;
+  };
 
   const showError = (message: string) => {
     error.hidden = !message;
     error.textContent = message;
-    if (message) status.value = workbench.dataset.failed ?? "";
+    if (message) {
+      status.value = workbench.dataset.failed ?? "";
+      status.dataset.state = "failed";
+    }
   };
 
   try {
     if (picker) {
-      const url = new URL(language.href);
-      if (sample !== "Blank") url.searchParams.set("sample", sample);
-      language.href = url.href;
+      syncLanguageHref(sample);
     }
 
-    const initial = picker && sample !== "Blank" ? await loadSample(sample) : source.defaultValue;
-    source.value = sessionStorage.getItem(draftKey) ?? initial;
-    sessionStorage.removeItem(draftKey);
-    source.readOnly = false;
-
+    let initial = embeddedSource ?? "";
     const saveDraft = () => {
+      if (!source) return;
       if (source.value !== initial) sessionStorage.setItem(draftKey, source.value);
+      else sessionStorage.removeItem(draftKey);
     };
-    language.addEventListener("click", saveDraft);
-    if (picker) {
-      picker.value = sample;
-      picker.disabled = false;
-      picker.addEventListener("change", () => {
-        saveDraft();
-        const url = new URL(location.href);
-        url.searchParams.set("sample", picker.value);
-        location.assign(url.href);
-      });
+
+    if (isEditor && source) {
+      initial = picker && sample !== "Blank" ? await loadSample(sample) : initialBlank;
+      source.value = sessionStorage.getItem(draftKey) ?? initial;
+      sessionStorage.removeItem(draftKey);
+      source.readOnly = false;
+      language.addEventListener("click", saveDraft);
+      if (picker) picker.value = sample;
     }
 
     const runtime = new URL("runtime/nsh.js", document.baseURI);
@@ -100,11 +110,13 @@ export async function initPlayground() {
     containModalFocus(stage);
 
     const compile = async () => {
-      run.disabled = reset.disabled = true;
+      if (run && reset) run.disabled = reset.disabled = true;
       showError("");
       status.value = workbench.dataset.running ?? "";
+      status.dataset.state = "running";
       try {
-        const compiled = player.compile(source.value, "App.tsx");
+        const code = source ? source.value : initial;
+        const compiled = player.compile(code, "App.tsx");
         if ("error" in compiled) {
           showError(compiled.error);
           return;
@@ -116,19 +128,66 @@ export async function initPlayground() {
         } finally {
           URL.revokeObjectURL(entry);
         }
-        if (error.hidden) status.value = workbench.dataset.ready ?? "";
+        if (error.hidden) {
+          status.value = workbench.dataset.ready ?? "";
+          status.dataset.state = "ready";
+        }
       } catch (err) {
         showError(err instanceof Error ? err.message : String(err));
       } finally {
-        run.disabled = reset.disabled = false;
+        if (run && reset) run.disabled = reset.disabled = false;
       }
     };
 
-    run.addEventListener("click", compile);
-    reset.addEventListener("click", () => {
-      source.value = initial;
-      void compile();
-    });
+    if (isEditor && source && run && reset) {
+      run.addEventListener("click", compile);
+      reset.addEventListener("click", () => {
+        source.value = initial;
+        void compile();
+      });
+      source.addEventListener("keydown", (event) => {
+        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+          event.preventDefault();
+          if (!run.disabled) void compile();
+        }
+      });
+
+      if (picker) {
+        let switchSeq = 0;
+        picker.disabled = false;
+        picker.addEventListener("change", async () => {
+          const nextSample = picker.value;
+          saveDraft();
+          sample = nextSample;
+          draftKey = makeDraftKey(sample);
+
+          const url = new URL(location.href);
+          if (sample !== "Blank") url.searchParams.set("sample", sample);
+          else url.searchParams.delete("sample");
+          history.replaceState(null, "", url.href);
+          syncLanguageHref(sample);
+
+          const seq = ++switchSeq;
+          run.disabled = reset.disabled = true;
+          showError("");
+          status.value = workbench.dataset.running ?? "";
+          status.dataset.state = "running";
+          try {
+            const nextInitial = sample === "Blank" ? initialBlank : await loadSample(sample);
+            if (seq !== switchSeq) return;
+            initial = nextInitial;
+            const saved = sessionStorage.getItem(draftKey);
+            source.value = saved ?? initial;
+            sessionStorage.removeItem(draftKey);
+            await compile();
+          } catch (err) {
+            if (seq !== switchSeq) return;
+            showError(err instanceof Error ? err.message : String(err));
+            run.disabled = reset.disabled = false;
+          }
+        });
+      }
+    }
     await compile();
   } catch (err) {
     showError(err instanceof Error ? err.message : String(err));

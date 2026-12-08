@@ -1,51 +1,220 @@
 ---
+import type { ComponentApiModel } from "../lib/api-docs";
 import { copy } from "../lib/copy";
-import { guides, pagePath, type Locale, type Page } from "../lib/navigation";
-import { readComponentApi, readSample } from "../lib/sources";
+import { formatInlineCodeHtml, formatKeyboardHtml } from "../lib/highlight";
+import { components, guides, pagePath, type Locale, type Page } from "../lib/navigation";
+import { readSample } from "../lib/sources";
+import ApiReference from "./ApiReference.astro";
+import CodeCard from "./CodeCard.astro";
+import ComponentsOverview from "./ComponentsOverview.astro";
+import ThemeTokens from "./ThemeTokens.astro";
 
 interface Props {
   locale: Locale;
   page: Page;
+  apiModel?: ComponentApiModel;
 }
 
-const { locale, page } = Astro.props;
+const { locale, page, apiModel } = Astro.props;
 const t = copy[locale];
 const component = page.kind === "component" ? page : undefined;
 const playground = pagePath(locale, guides.playground.slug);
+const notes = component?.copy[locale].notes ?? [];
+const caveats = component?.copy[locale].caveats ?? [];
+
+const rustInstallCode = `// Cargo.toml
+// [dependencies]
+// astryx-nsh = { path = "/path/to/astryx-nsh" }
+
+// Register Astryx controls and package UI sets in your host:
+let ui_sets = astryx_nsh::package_ui_sets();`;
+
+const tsxQuickExample = `import { mount, signal, Text, View } from "nsh";
+import { Button } from "astryx-nsh";
+
+function App() {
+  const count = signal(0);
+  return (
+    <View class="flex-row items-center gap-3 p-6">
+      <Button
+        variant="primary"
+        label="Add"
+        onClick={() => count.set(count() + 1)}
+      />
+      <Text>{\`Count: \${count()}\`}</Text>
+    </View>
+  );
+}
+
+mount(App);`;
+
+const rustQuickExample = `use astryx_nsh::{ButtonVariant, button};
+use nsh_core::prelude::*;
+
+pub fn scene() -> impl IntoElement {
+    let count = signal(0_u32);
+    view()
+        .child(
+            button("Add")
+                .variant(ButtonVariant::Primary)
+                .on_click(move || count.update(|n| *n += 1)),
+        )
+        .child(text(move || format!("Count: {}", count.get())))
+}`;
 ---
 
 <div id="article">
-  {component && (
+  {component && apiModel && (
     <>
-      <a class="action" href={playground + "?sample=" + component.id}>{t.edit}</a>
-      {component.copy[locale].notes?.map((note) => <p>{note}</p>)}
-      <h2>{t.keys}</h2>
-      {component.copy[locale].keyboard.map((paragraph) => <p>{paragraph}</p>)}
-      <h2>{t.example}</h2>
-      <pre>{readSample(component.rustSample).trim()}</pre>
-      <h2>{t.api}</h2>
-      <pre>{readComponentApi(component.id)}</pre>
-      <a href="samples/api.d.ts">astryx-nsh.d.ts</a>
+      {(notes.length > 0 || caveats.length > 0) && (
+        <section class="doc-section">
+          <h2 id="usage">{t.usage}</h2>
+          {notes.length > 0 && (
+            <ul class="notes-list">
+              {notes.map((note) => (
+                <li class="note-item" set:html={formatInlineCodeHtml(note)} />
+              ))}
+            </ul>
+          )}
+          {caveats.length > 0 && (
+            <details class="caveats-box">
+              <summary class="caveats-summary">
+                <span>{t.caveatsSummary.replace("{count}", String(caveats.length))}</span>
+                <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </summary>
+              <ul class="caveats-list">
+                {caveats.map((caveat) => (
+                  <li class="caveat-item" set:html={formatInlineCodeHtml(caveat)} />
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+      )}
+
+      <section class="doc-section">
+        <h2 id="keyboard">{t.keys}</h2>
+        <div class="keyboard-box">
+          {component.copy[locale].keyboard.map((paragraph) => (
+            <p set:html={formatKeyboardHtml(paragraph)} />
+          ))}
+        </div>
+      </section>
+
+      <section class="doc-section">
+        <h2 id="api">{t.api}</h2>
+        <ApiReference locale={locale} model={apiModel} />
+      </section>
     </>
   )}
+
+  {page.id === "overview" && <ComponentsOverview locale={locale} />}
+
   {page.id === "theme" && (
     <>
-      <p>{t.themeHelp}</p>
-      <pre>{readSample("theme.json").trim()}</pre>
-      <p>{t.tokenHelp}</p>
+      <p set:html={formatInlineCodeHtml(t.themeHelp)} />
       <a class="action" href={playground + "?sample=Theme"}>{t.edit}</a>
+      <ThemeTokens locale={locale} themeJson={readSample("theme.json").trim()} />
     </>
   )}
+
   {page.id === "home" && (
-    <>
-      <p>{t.install}</p>
-      <pre>{"./scripts/setup\n./scripts/site\npython3 -m http.server 4173 --bind 127.0.0.1 --directory dist"}</pre>
-      <p>{t.after}</p>
-      <pre>{"nsh run docs/examples/button"}</pre>
-      <p>{t.import}</p>
-      <pre>{"nsh add --path /path/to/astryx-nsh"}</pre>
-      <h2>{t.deploy}</h2>
-      <p>{t.deployHelp}</p>
-    </>
+    <div class="install-steps">
+      <section class="install-step">
+        <div class="install-step-head install-step-head-split">
+          <div class="install-step-title">
+            <span class="step-badge">1</span>
+            <h2 id="install">{t.stepApp}</h2>
+          </div>
+          <div class="lang-switch" role="group" aria-label={t.codeLangLabel}>
+            <button type="button" class="import-tab" data-set-code-lang="tsx" aria-pressed="true">
+              {t.tsx}
+            </button>
+            <button type="button" class="import-tab" data-set-code-lang="rust" aria-pressed="false">
+              {t.rust}
+            </button>
+          </div>
+        </div>
+        <div class="install-lang-panel" data-lang-panel="tsx">
+          <p set:html={formatInlineCodeHtml(t.stepAppTsx)} />
+          <CodeCard code="nsh add --path /path/to/astryx-nsh" lang="sh" locale={locale} title="Terminal" />
+        </div>
+        <div class="install-lang-panel" data-lang-panel="rust">
+          <p set:html={formatInlineCodeHtml(t.stepAppRust)} />
+          <CodeCard code={rustInstallCode} lang="rust" locale={locale} title="Cargo.toml · src/main.rs" />
+        </div>
+      </section>
+
+      <section class="install-step">
+        <div class="install-step-head install-step-head-split">
+          <div class="install-step-title">
+            <span class="step-badge">2</span>
+            <h2 id="quick-example">{t.stepQuickExample}</h2>
+          </div>
+          <div class="lang-switch" role="group" aria-label={t.codeLangLabel}>
+            <button type="button" class="import-tab" data-set-code-lang="tsx" aria-pressed="true">
+              {t.tsx}
+            </button>
+            <button type="button" class="import-tab" data-set-code-lang="rust" aria-pressed="false">
+              {t.rust}
+            </button>
+          </div>
+        </div>
+        <p>{t.stepQuickExampleIntro}</p>
+        <div class="install-lang-panel" data-lang-panel="tsx">
+          <CodeCard code={tsxQuickExample} lang="tsx" locale={locale} title="App.tsx" />
+        </div>
+        <div class="install-lang-panel" data-lang-panel="rust">
+          <CodeCard code={rustQuickExample} lang="rust" locale={locale} title="src/main.rs" />
+        </div>
+      </section>
+
+      <section class="doc-section">
+        <h2 id="explore">{t.quickLinksTitle}</h2>
+        <div class="quick-links-grid">
+          <a class="quick-link-card" href={pagePath(locale, guides.overview.slug) || "./"}>
+            <div class="quick-link-head">
+              <span class="quick-link-title">{t.components}</span>
+              <span class="overview-count">{t.quickOverviewCount.replace("{count}", String(components.length))}</span>
+            </div>
+            <span class="quick-link-desc">{t.quickOverviewDesc}</span>
+          </a>
+          <a class="quick-link-card" href={pagePath(locale, guides.theme.slug) || "./"}>
+            <span class="quick-link-title">{t.theme}</span>
+            <span class="quick-link-desc">{t.quickThemeDesc}</span>
+          </a>
+          <a class="quick-link-card" href={playground || "./"}>
+            <span class="quick-link-title">{t.playground}</span>
+            <span class="quick-link-desc">{t.quickPlaygroundDesc}</span>
+          </a>
+        </div>
+      </section>
+
+      <section class="doc-section">
+        <details id="local-build" class="install-contrib">
+          <summary class="install-contrib-summary">
+            <span>{t.stepLocalBuild}</span>
+            <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </summary>
+          <div class="install-contrib-body">
+            <p>{t.install}</p>
+            <CodeCard
+              code={"./scripts/setup\n./scripts/site\npython3 -m http.server 4173 --bind 127.0.0.1 --directory dist"}
+              lang="sh"
+              locale={locale}
+              title="Terminal"
+            />
+            <p>{t.after}</p>
+            <CodeCard code="nsh run docs/examples/button" lang="sh" locale={locale} title="Terminal" />
+            <h3 class="install-contrib-subhead">{t.deploy}</h3>
+            <p>{t.deployHelp}</p>
+          </div>
+        </details>
+      </section>
+    </div>
   )}
 </div>

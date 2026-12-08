@@ -2,7 +2,8 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { z } from "astro/zod";
 
 export const guides = {
-  home: { kind: "guide", id: "home", slug: "installation/" },
+  home: { kind: "guide", id: "home", slug: "" },
+  overview: { kind: "guide", id: "overview", slug: "components/" },
   theme: { kind: "guide", id: "theme", slug: "theme/" },
   playground: { kind: "guide", id: "playground", slug: "playground/" },
 } as const;
@@ -19,6 +20,7 @@ const localizedCopy = z.strictObject({
   keyboard: z.union([text, z.array(text).min(1)]).transform((paragraphs) =>
     typeof paragraphs === "string" ? [paragraphs] : paragraphs),
   notes: z.array(text).optional(),
+  caveats: z.array(text).optional(),
 });
 const docEntry = z.strictObject({
   id: z.string().regex(/^[A-Z][A-Za-z0-9]*$/),
@@ -75,6 +77,5 @@ export function loadCatalog(siteRoot: URL): ComponentDoc[] {
     return { kind: "component", ...entry, rustSample };
   });
 
-  if (!routes.has("")) throw new Error("catalog: one component must use the root route (an empty slug)");
   return components;
 }

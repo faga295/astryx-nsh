@@ -1,0 +1,35 @@
+---
+import { copy } from "../lib/copy";
+import type { Locale } from "../lib/navigation";
+
+export interface TocItem {
+  id: string;
+  label: string;
+  depth?: 2 | 3;
+}
+
+interface Props {
+  locale: Locale;
+  items: TocItem[];
+}
+
+const { locale, items } = Astro.props;
+const t = copy[locale];
+---
+
+{items.length > 0 && (
+  <aside class="toc" aria-label={t.onThisPage}>
+    <div class="toc-inner">
+      <p class="toc-title">{t.onThisPage}</p>
+      <ul class="toc-list">
+        {items.map((item) => (
+          <li class:list={["toc-item", item.depth === 3 && "toc-item-sub"]}>
+            <a class="toc-link" href={`#${item.id}`} data-toc-link={item.id}>
+              {item.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </aside>
+)}

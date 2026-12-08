@@ -1,0 +1,104 @@
+---
+import { copy } from "../lib/copy";
+import {
+  componentTree,
+  components,
+  groupLabel,
+  pagePath,
+  type ComponentDoc,
+  type Locale,
+} from "../lib/navigation";
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const t = copy[locale];
+
+interface OverviewSection {
+  id: string;
+  label: string;
+  searchLabel: string;
+  entries: ComponentDoc[];
+}
+
+const groupedSections: OverviewSection[] = [];
+const standaloneEntries: ComponentDoc[] = [];
+
+for (const node of componentTree) {
+  if (node.kind === "group") {
+    groupedSections.push({
+      id: `group-${node.id}`,
+      label: groupLabel(node, locale),
+      searchLabel: `${node.label} ${node.labelZh}`,
+      entries: node.entries,
+    });
+  } else {
+    standaloneEntries.push(node.entry);
+  }
+}
+
+if (standaloneEntries.length > 0) {
+  groupedSections.push({
+    id: "group-standalone",
+    label: t.standaloneLabel,
+    searchLabel: t.standaloneLabel,
+    entries: standaloneEntries,
+  });
+}
+
+const totalComponents = components.length;
+const totalFamilies = groupedSections.length;
+---
+
+<div class="overview-root">
+  <div class="overview-toolbar">
+    <p class="overview-stats">
+      <strong>{totalComponents}</strong> {t.overviewStats} <strong>{totalFamilies}</strong> {t.overviewGroupsLabel}
+    </p>
+    <div class="overview-filter-box">
+      <svg class="nav-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m21 21-4.34-4.34" />
+        <circle cx="11" cy="11" r="8" />
+      </svg>
+      <input
+        id="overview-filter"
+        type="search"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder={t.filterPlaceholder}
+        aria-label={t.searchComponents}
+      />
+    </div>
+  </div>
+
+  {groupedSections.map((section) => (
+    <section class="overview-section" data-overview-section="">
+      <div class="overview-section-head">
+        <h2 id={section.id}>{section.label}</h2>
+        <span class="overview-count">{section.entries.length}</span>
+      </div>
+      <div class="overview-grid">
+        {section.entries.map((entry) => (
+          <a
+            class="overview-card"
+            href={pagePath(locale, entry.slug) || "./"}
+            data-overview-card=""
+            data-overview-query={`${section.searchLabel} ${entry.id} ${entry.copy[locale].description}`}
+          >
+            <div class="overview-card-head">
+              <span class="overview-card-name">{entry.id}</span>
+              <svg class="overview-card-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 12 12 4M6 4h6v6" />
+              </svg>
+            </div>
+            <p class="overview-card-desc">{entry.copy[locale].description}</p>
+          </a>
+        ))}
+      </div>
+    </section>
+  ))}
+
+  <p id="overview-empty" class="nav-empty" hidden>{t.noMatches}</p>
+</div>

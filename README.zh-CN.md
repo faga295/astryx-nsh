@@ -1,5 +1,3 @@
-<img src="docs/assets/icon.svg" width="64" height="64" alt="Astryx NSH">
-
 # Astryx NSH
 
 **将 Astryx 设计带入原生界面。**

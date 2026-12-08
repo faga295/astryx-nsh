@@ -1,6 +1,6 @@
 {
   "id": "Button",
-  "slug": "",
+  "slug": "button/",
   "rustExample": "examples/button/rust/example.rs",
   "rustSample": "button.rs",
   "tsxExample": "examples/button/App.tsx",
