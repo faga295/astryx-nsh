@@ -679,6 +679,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .gap(px(6.))
         .px(px(8.))
         .min_h(move || props.size.get().height())
+        .text_color(theme::foreground)
         .role(move || {
             if props.has_search.get() && !props.is_read_only.get() {
                 AccessibilityRole::Button
@@ -904,6 +905,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                     .element_ref(&item_ref)
                                     .focusable(false)
                                     .role(AccessibilityRole::Option)
+                                    .text_color(theme::foreground)
                                     .label(move || data.get().title())
                                     .accessibility_state(move || AccessibilityState {
                                         selected: chosen(),

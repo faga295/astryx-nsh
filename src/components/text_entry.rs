@@ -969,10 +969,15 @@ fn edit(
     let control_box = view()
         .app_class(props.control_class)
         .inline_style(props.control_style)
-        .rounded(px(8.))
+        .rounded(if input_group.is_some() {
+            px(0.)
+        } else {
+            px(8.)
+        })
         .border(px(1.))
         .border_color(move || field.status_color())
         .bg(theme::surface)
+        .text_color(theme::foreground)
         .focus_within(|s| s.outline(px(2.)).outline_color(theme::focus()))
         .opacity(move || if field.disabled.get() { 0.55_f32 } else { 1. })
         .tooltip(tip(move || {

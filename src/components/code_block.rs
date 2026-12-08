@@ -291,11 +291,32 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
         });
         cleanup(move || task.cancel());
     });
+    let outer_media = super::media_theme::current_media_side();
+    let media_side = computed(move || {
+        if let Some(st) = effective_syntax_theme(props.syntax_theme)
+            && st.tokens.contains_key("background")
+        {
+            let bg = color(Some(&st), "background");
+            let light: nsh_core::color::Rgba = bg.light.into();
+            let dark: nsh_core::color::Rgba = bg.dark.into();
+            if light == dark {
+                let lum = 0.2126 * light.r + 0.7152 * light.g + 0.0722 * light.b;
+                return Some(if lum < 0.5 {
+                    super::media_theme::ResolvedMediaSide::Dark
+                } else {
+                    super::media_theme::ResolvedMediaSide::Light
+                });
+            }
+        }
+        outer_media
+    });
+    provide_context(super::media_theme::MediaThemeScope(media_side));
     let details = element_ref();
     let controls = move || controls(&props, cx);
     view()
         .min_w(px(0.))
         .overflow_hidden()
+        .text_color(theme::foreground)
         .style_with(move |style| {
             let mut style = style;
             if let Some(length) = props
@@ -350,12 +371,7 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                             .font_weight(FontWeight::MEDIUM)
                             .font_family("monospace")
                             .text_size(px(12.))
-                            .text_color(move || {
-                                color(
-                                    effective_syntax_theme(props.syntax_theme).as_ref(),
-                                    "comment",
-                                )
-                            });
+                            .text_color(theme::secondary_foreground);
                         if !collapsible.get() {
                             return view().flex_1().min_w(px(0.)).child(title_node);
                         }
@@ -382,6 +398,7 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                             })
                             .accessibility_controls(move || Some(details))
                             .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
+                            .text_color(theme::secondary_foreground)
                             .on_press(move || collapsed.update(|v| *v = !*v))
                             .child(
                                 icon(move || {
@@ -487,16 +504,7 @@ fn controls(props: &CodeBlockProps, cx: Scope<CodeBlockEvent>) -> View {
                 button(move || copy_label(state.get()))
                     .variant(ButtonVariant::Ghost)
                     .size(ButtonSize::Sm)
-                    .tooltip(move || {
-                        Some(
-                            copy_label(if state.get() == CopyState::Failed {
-                                CopyState::Failed
-                            } else {
-                                CopyState::Idle
-                            })
-                            .into(),
-                        )
-                    })
+                    .tooltip(move || Some(copy_label(state.get()).into()))
                     .icon(NodeContent::element(
                         icon(move || match state.get() {
                             CopyState::Idle => "copy",

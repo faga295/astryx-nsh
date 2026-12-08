@@ -29,7 +29,13 @@ pub fn on_accent() -> AdaptiveColor {
         None => named("astryx-on-accent", 0xffffff, 0x111111),
     }
 }
+#[derive(Clone, Copy)]
+pub(crate) struct ForegroundOverride(pub AdaptiveColor);
+
 pub fn foreground() -> AdaptiveColor {
+    if let Some(override_color) = use_context::<ForegroundOverride>() {
+        return override_color.0;
+    }
     use crate::components::media_theme::ResolvedMediaSide;
     match media_side() {
         Some(ResolvedMediaSide::Dark) => AdaptiveColor::rgb(0xffffff, 0xffffff),

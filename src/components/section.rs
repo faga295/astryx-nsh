@@ -105,6 +105,7 @@ pub fn Section(props: SectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
             })
         })
         .bg(move || props.variant.get().fill())
+        .text_color(theme::foreground)
         .style_with(move |s| {
             let mut s = container_size(
                 s,

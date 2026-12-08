@@ -184,6 +184,7 @@ pub(super) fn card_surface(
         .rounded(px(12.))
         .overflow_hidden()
         .bg(move || variant.get().fill())
+        .text_color(theme::foreground)
         .style_with(move |s| {
             let s = elevation.get().style(s);
             if variant.get() == CardVariant::Default {

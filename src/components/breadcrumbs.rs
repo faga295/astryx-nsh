@@ -90,6 +90,7 @@ pub fn Breadcrumbs(props: BreadcrumbsProps) -> impl IntoElement {
     });
     view()
         .role(AccessibilityRole::Navigation)
+        .text_color(crate::theme::foreground)
         .label(move || {
             props
                 .label
@@ -189,6 +190,7 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
             move || {
                 view()
                     .accessibility_elements_hidden(true)
+                    .text_color(crate::theme::secondary_foreground)
                     .child(dynamic(move || {
                         config.map(|p| p.separator.get().render(host, "separator"))
                     }))
@@ -235,6 +237,7 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
             }
             view()
                 .role(AccessibilityRole::Text)
+                .text_color(crate::theme::foreground)
                 .label(move || props.children.get().plain_text())
                 .accessibility_state(move || AccessibilityState {
                     current: current.get(),

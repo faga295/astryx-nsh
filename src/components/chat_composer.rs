@@ -174,6 +174,7 @@ pub fn ChatComposer(props: ChatComposerProps, cx: Scope<ChatComposerEvent>) -> i
     };
     view()
         .min_w(px(0.))
+        .text_color(theme::foreground)
         .child(status_bar(ChatStatusPosition::Top))
         .child(slot(props.drawer, host, "drawer"))
         .child(
@@ -397,6 +398,7 @@ pub fn ChatComposerDrawer(
     view()
         .rounded(px(8.))
         .bg(theme::neutral)
+        .text_color(theme::foreground)
         .child(when(
             move || props.count.get().is_some(),
             move || {
