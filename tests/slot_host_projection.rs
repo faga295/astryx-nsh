@@ -13,6 +13,15 @@ fn start(source: &str) -> Result<Headless, String> {
     Headless::start(config).map_err(|error| format!("start TSX slot projection test: {error}"))
 }
 
+fn start_desktop(source: &str) -> Result<Headless, String> {
+    let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.ui_sets = vec![astryx_nsh::registry()];
+    Headless::start(config)
+        .map_err(|error| format!("start desktop TSX slot projection test: {error}"))
+}
+
 #[test]
 fn table_selection_toolbar_projects_start_and_center_tsx_slots_with_reactivity()
 -> Result<(), String> {
@@ -480,7 +489,7 @@ mount(() => {
 #[test]
 fn typeahead_grouped_results_with_repeated_item_id_do_not_collide_on_element_tsx_slot()
 -> Result<(), String> {
-    let mut config = EngineConfig::new(Bundle::source(
+    let mut app = start_desktop(
         r#"
 import {mount, signal, View, Text} from 'nsh';
 import {Button, Typeahead} from 'astryx-nsh/native';
@@ -494,8 +503,8 @@ mount(() => {
     return Text({children: `GROUPED_ROW_${id}`});
   };
   const entries = [
-    { id: 'doc-1', label: 'Architecture', group: 'Recent', element: sharedRow },
-    { id: 'doc-1', label: 'Architecture', group: 'All documents', element: sharedRow },
+    { id: 'doc-1', label: 'Architecture', auxiliaryData: { group: 'Recent' }, element: sharedRow },
+    { id: 'doc-1', label: 'Architecture', auxiliaryData: { group: 'All documents' }, element: sharedRow },
   ];
   const source = {
     bootstrap: () => entries,
@@ -507,20 +516,281 @@ mount(() => {
     Text({get children() { return `GroupedRowMounts:${mounts()}`; }})
   ]});
 });
-"#
-        .to_owned(),
-    ));
-    config.environment.os = Os::MacOs;
-    config.environment.idiom = Idiom::Desktop;
-    config.ui_sets = vec![astryx_nsh::registry()];
-    let mut app = Headless::start(config)
-        .map_err(|error| format!("start grouped Typeahead slot projection test: {error}"))?;
+"#,
+    )?;
 
     app.wait_for("Open grouped typeahead")?;
     app.press("Open grouped typeahead")?;
+    app.wait_for("Recent")?;
+    app.wait_for("All documents")?;
     app.wait_for("GROUPED_ROW_1")?;
+    assert_eq!(app.screen().count("role:group")?, 2);
     assert_eq!(app.screen().count("role:option")?, 2);
     app.wait_for_within("GROUPED_ROW_2", Duration::from_secs(1))?;
     app.wait_for_within("GroupedRowMounts:2", Duration::from_secs(1))?;
+    Ok(())
+}
+
+#[test]
+fn tokenizer_multi_select_preserves_surviving_item_element_mounts_and_state() -> Result<(), String>
+{
+    let mut app = start_desktop(
+        r#"
+import {mount, signal, cleanup, View, Text} from 'nsh';
+import {Button, Tokenizer} from 'astryx-nsh/native';
+mount(() => {
+  const handle = {current: null};
+  const selected = signal([]);
+  const counts = {
+    Alpha: {mounts: signal(0), disposed: signal(0)},
+    Beta: {mounts: signal(0), disposed: signal(0)},
+    Gamma: {mounts: signal(0), disposed: signal(0)},
+  };
+  function makeRow(name) {
+    let localSeq = 0;
+    return () => {
+      const inst = ++localSeq;
+      const hovered = signal(false);
+      counts[name].mounts.update(n => n + 1);
+      cleanup(() => counts[name].disposed.update(n => n + 1));
+      return View({
+        onMouseEnter: () => hovered.set(true),
+        children: [
+          Text({get children() { return `${name}_INST_${inst}_PIN_${hovered()}`; }}),
+        ],
+      });
+    };
+  }
+  const entries = [
+    { id: 'alpha', label: 'Alpha', element: makeRow('Alpha') },
+    { id: 'beta', label: 'Beta', element: makeRow('Beta') },
+    { id: 'gamma', label: 'Gamma', element: makeRow('Gamma') },
+  ];
+  const source = {
+    bootstrap: () => entries,
+    search: () => entries,
+  };
+  return View({children: [
+    Button({label: 'Open tokenizer', onClick: () => handle.current.open()}),
+    Text({get children() {
+      return `Alpha:${counts.Alpha.mounts()}/${counts.Alpha.disposed()} Beta:${counts.Beta.mounts()}/${counts.Beta.disposed()} Gamma:${counts.Gamma.mounts()}/${counts.Gamma.disposed()}`;
+    }}),
+    Tokenizer({
+      label: 'Assignees',
+      get value() { return selected(); },
+      onChange: (items) => selected.set(items),
+      searchSource: source,
+      handleRef: handle,
+      hasEntriesOnFocus: true,
+      presentation: 'popover',
+      debounceMs: 0,
+    }),
+  ]});
+});
+"#,
+    )?;
+
+    app.wait_for("Open tokenizer")?;
+    app.press("Open tokenizer")?;
+    app.wait_for("Alpha_INST_1_PIN_false")?;
+    app.wait_for("Beta_INST_1_PIN_false")?;
+    app.wait_for("Gamma_INST_1_PIN_false")?;
+    app.wait_for("Alpha:1/0 Beta:1/0 Gamma:1/0")?;
+
+    app.hover("Beta_INST_1_PIN_false")?;
+    app.wait_for("Beta_INST_1_PIN_true")?;
+
+    app.press("Alpha_INST_1_PIN_false")?;
+    app.wait_for_gone("Alpha_INST_1_PIN_false", Duration::from_secs(2))?;
+    assert!(
+        app.screen().shows("Alpha:1/1 Beta:1/0 Gamma:1/0")
+            && app.screen().shows("Beta_INST_1_PIN_true")
+            && app.screen().shows("Gamma_INST_1_PIN_false"),
+        "surviving Tokenizer rows must not remount or lose state; screen was:\n{:?}",
+        app.screen().texts()
+    );
+    Ok(())
+}
+
+#[test]
+fn typeahead_progressive_search_preserves_surviving_item_element_mounts() -> Result<(), String> {
+    let mut app = start_desktop(
+        r#"
+import {mount, signal, cleanup, View, Text} from 'nsh';
+import {Typeahead} from 'astryx-nsh/native';
+mount(() => {
+  const betaMounts = signal(0);
+  const betaDisposed = signal(0);
+  let seq = 0;
+  let finishStream = null;
+  const betaRow = () => {
+    const inst = ++seq;
+    const hovered = signal(false);
+    betaMounts.update(n => n + 1);
+    cleanup(() => betaDisposed.update(n => n + 1));
+    return View({
+      onMouseEnter: () => hovered.set(true),
+      children: [Text({get children() { return `BETA_STREAM_INST_${inst}_PIN_${hovered()}`; }})],
+    });
+  };
+  const alphaRow = () => Text({children: 'ALPHA_STREAM_FINAL'});
+  const betaItem = { id: 'beta', label: 'Beta', auxiliaryData: { group: 'Members' }, element: betaRow };
+  const alphaItem = { id: 'alpha', label: 'Alpha', element: alphaRow };
+  const source = {
+    bootstrap: () => [],
+    search(query, context) {
+      context.update([betaItem]);
+      return new Promise(resolve => {
+        finishStream = () => resolve([betaItem, alphaItem]);
+      });
+    },
+  };
+  return View({children: [
+    View({onMouseEnter: () => finishStream && finishStream(), children: [Text({children: 'Finish stream'})]}),
+    Text({get children() { return `BetaStream:${betaMounts()}/${betaDisposed()}`; }}),
+    Typeahead({label: 'Directory', searchSource: source, debounceMs: 0}),
+  ]});
+});
+"#,
+    )?;
+
+    app.wait_for("Directory")?;
+    app.type_text("Directory", "a")?;
+    app.wait_for("BETA_STREAM_INST_1_PIN_false")?;
+    app.wait_for("BetaStream:1/0")?;
+
+    app.hover("BETA_STREAM_INST_1_PIN_false")?;
+    app.wait_for("BETA_STREAM_INST_1_PIN_true")?;
+
+    app.hover("Finish stream")?;
+    app.wait_for("ALPHA_STREAM_FINAL")?;
+    assert!(
+        app.screen().shows("BetaStream:1/0") && app.screen().shows("BETA_STREAM_INST_1_PIN_true"),
+        "progressive search must not remount surviving rows; screen was:\n{:?}",
+        app.screen().texts()
+    );
+    Ok(())
+}
+
+#[test]
+fn grouped_repeated_item_id_index_shift_does_not_steal_instance_across_groups() -> Result<(), String>
+{
+    let mut app = start_desktop(
+        r#"
+import {mount, signal, cleanup, View, Text} from 'nsh';
+import {Typeahead} from 'astryx-nsh/native';
+mount(() => {
+  let seq = 0;
+  let finishStream = null;
+  const mounts = signal(0);
+  const disposed = signal(0);
+  const sharedDocRow = () => {
+    const inst = ++seq;
+    const starred = signal(false);
+    mounts.update(n => n + 1);
+    cleanup(() => disposed.update(n => n + 1));
+    return View({
+      onMouseEnter: () => starred.set(true),
+      children: [
+        Text({get children() { return `DOC_INST_${inst}_STAR_${starred()}`; }}),
+      ],
+    });
+  };
+  const pinnedIntro = {
+    id: 'doc-0',
+    label: 'Intro',
+    auxiliaryData: { group: 'Pinned' },
+    element: () => Text({children: 'PINNED_INTRO_ROW'}),
+  };
+  const recentArch = {
+    id: 'doc-1',
+    label: 'Architecture',
+    auxiliaryData: { group: 'Recent' },
+    element: sharedDocRow,
+  };
+  const allArch = {
+    id: 'doc-1',
+    label: 'Architecture',
+    auxiliaryData: { group: 'All documents' },
+    element: sharedDocRow,
+  };
+  const source = {
+    bootstrap: () => [],
+    search(query, context) {
+      context.update([pinnedIntro, recentArch, allArch]);
+      return new Promise(resolve => {
+        finishStream = () => resolve([recentArch, allArch]);
+      });
+    },
+  };
+  return View({children: [
+    View({onMouseEnter: () => finishStream && finishStream(), children: [Text({children: 'Settle grouped stream'})]}),
+    Text({get children() { return `DocLifecycle:${mounts()}/${disposed()}`; }}),
+    Typeahead({label: 'Find doc', searchSource: source, debounceMs: 0}),
+  ]});
+});
+"#,
+    )?;
+
+    app.wait_for("Find doc")?;
+    app.type_text("Find doc", "arch")?;
+    app.wait_for("PINNED_INTRO_ROW")?;
+    app.wait_for("DOC_INST_1_STAR_false")?;
+    app.wait_for("DOC_INST_2_STAR_false")?;
+    app.wait_for("DocLifecycle:2/0")?;
+
+    let recent_y_before = app.screen().layout("text:Recent")?.unwrap().bounds.origin.y;
+    let all_y_before = app
+        .screen()
+        .layout("text:All documents")?
+        .unwrap()
+        .bounds
+        .origin
+        .y;
+    let inst1_y_before = app
+        .screen()
+        .layout("text:DOC_INST_1_STAR_false")?
+        .unwrap()
+        .bounds
+        .origin
+        .y;
+    let recent_inst = if inst1_y_before > recent_y_before && inst1_y_before < all_y_before {
+        1
+    } else {
+        2
+    };
+
+    app.hover(&format!("DOC_INST_{recent_inst}_STAR_false"))?;
+    let starred_marker = format!("DOC_INST_{recent_inst}_STAR_true");
+    app.wait_for(&starred_marker)?;
+
+    app.hover("Settle grouped stream")?;
+    app.wait_for_gone("PINNED_INTRO_ROW", Duration::from_secs(2))?;
+
+    let recent_y_after = app.screen().layout("text:Recent")?.unwrap().bounds.origin.y;
+    let all_y_after = app
+        .screen()
+        .layout("text:All documents")?
+        .unwrap()
+        .bounds
+        .origin
+        .y;
+    let starred_layout = app.screen().layout(&format!("text:{starred_marker}"))?;
+    assert!(
+        starred_layout.is_some(),
+        "Recent group's starred instance ({starred_marker}) disappeared; screen:\n{:?}",
+        app.screen().texts()
+    );
+    let starred_y_after = starred_layout.unwrap().bounds.origin.y;
+    assert!(
+        starred_y_after > recent_y_after && starred_y_after < all_y_after,
+        "All documents group (y={all_y_after:?}) stole Recent group's (y={recent_y_after:?}) instance {starred_marker} (y={starred_y_after:?}); screen:\n{:?}",
+        app.screen().texts()
+    );
+    assert!(
+        app.screen().shows("DocLifecycle:2/0"),
+        "surviving grouped instances must not remount or dispose; screen:\n{:?}",
+        app.screen().texts()
+    );
     Ok(())
 }

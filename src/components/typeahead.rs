@@ -304,6 +304,8 @@ impl ResultList {
             ))
             .child(dynamic(move || {
                 let rows = self.state.rows.get();
+                let trailing = self.state.trailing_entries.get();
+                let slot_keys = option_slot_keys(&rows, trailing);
                 let refs = rows.iter().map(|_| element_ref()).collect::<Vec<_>>();
                 self.refs.set(refs.clone());
                 let option = |index: usize, item: &SearchableItem| {
@@ -313,7 +315,7 @@ impl ResultList {
                         render.render_value(host, format!("option:{}", item.id), item.clone())
                     } else {
                         let mut item = item.clone();
-                        let scope = format!("option:{index}:{}", item.id);
+                        let scope = slot_keys[index].clone();
                         item.element = item
                             .element
                             .map(|element| element.with_host_scope(host, scope));
@@ -349,12 +351,41 @@ impl ResultList {
                 };
                 super::search_groups::grouped_options(
                     &rows,
-                    self.state.trailing_entries.get(),
+                    trailing,
                     super::search_groups::suggestion_group,
                     option,
                 )
             }))
     }
+}
+
+/// Stable, injective slot scopes for `ResultList` rows keyed by semantic identity
+/// `(is_trailing, group, item.id, occurrence_within_bucket)` rather than mutable flat index.
+fn option_slot_keys(rows: &[SearchableItem], trailing: usize) -> Vec<SharedString> {
+    let source_len = rows.len().saturating_sub(trailing);
+    let mut seen: std::collections::HashMap<(bool, Option<&str>, &str), usize> =
+        std::collections::HashMap::with_capacity(rows.len());
+    rows.iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let is_trailing = index >= source_len;
+            let group = (!is_trailing).then_some(item.group.as_deref()).flatten();
+            let id = item.id.as_ref();
+            let entry = seen.entry((is_trailing, group, id)).or_insert(0);
+            let occurrence = *entry;
+            *entry += 1;
+            let section = if is_trailing { "t" } else { "s" };
+            match group {
+                Some(group) => format!(
+                    "option:{section}:g{}:{group}:i{}:{id}:{occurrence}",
+                    group.len(),
+                    id.len(),
+                )
+                .into(),
+                None => format!("option:{section}:u:i{}:{id}:{occurrence}", id.len()).into(),
+            }
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy)]
