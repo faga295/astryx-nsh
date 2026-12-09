@@ -106,8 +106,14 @@ pub fn Section(props: SectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
             })
         })
         .bg(move || props.variant.get().fill())
-        .text_color(theme::foreground)
         .style_with(move |s| {
+            let s = if props.variant.get() != SectionVariant::Transparent
+                || !theme::inherits_surface_foreground()
+            {
+                s.text_color(theme::foreground())
+            } else {
+                s
+            };
             let mut s = container_size(
                 s,
                 props.width,

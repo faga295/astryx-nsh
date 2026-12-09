@@ -1941,7 +1941,7 @@ mod tests {
         );
         assert_eq!(prepared.document.plain_text(), "A😀B\n\nchanged");
         assert!(
-            matches!(&prepared.document.blocks[1],Block::Paragraph{content} if matches!(&content[0],Inline::Strong{..}))
+            matches!(&prepared.document.blocks[1], Block::Paragraph { content, .. } if matches!(&content[0], Inline::Strong { .. }))
         );
     }
     #[test]

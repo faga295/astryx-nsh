@@ -105,7 +105,10 @@ pub fn SegmentedControlItem(
         .checked(selected)
         .disabled(disabled)
         .accessibility_label(move || Some(props.label.get()))
-        .text_color(theme::foreground)
+        .style_when(
+            move || selected() || !theme::inherits_surface_foreground(),
+            |s| s.text_color(theme::foreground),
+        )
         .style_when(
             move || group.layout.get() == TabListLayout::Fill,
             |s| s.flex_1(),

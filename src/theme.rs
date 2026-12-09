@@ -32,11 +32,27 @@ pub fn on_accent() -> AdaptiveColor {
 #[derive(Clone, Copy)]
 pub(crate) struct ForegroundOverride(pub Option<Memo<Option<AdaptiveColor>>>);
 
+/// Marker context indicating that surfaces in this subtree explicitly set DOM
+/// `.text_color(...)`, so primary text and ghost/secondary controls inherit CSS
+/// `color` from their actual visual DOM surface (including across NSH 0.9.0
+/// JS render holders whose reactive `Owner` stays on the outer component host).
+#[derive(Clone, Copy)]
+struct InheritSurfaceForeground;
+
+pub(crate) fn enable_surface_foreground_inheritance() {
+    provide_context(InheritSurfaceForeground);
+}
+
+pub(crate) fn inherits_surface_foreground() -> bool {
+    use_context::<InheritSurfaceForeground>().is_some()
+}
+
 pub(crate) fn reset_foreground_override() {
     provide_context(ForegroundOverride(None));
 }
 
 pub(crate) fn provide_foreground_override(fg: Memo<AdaptiveColor>) {
+    enable_surface_foreground_inheritance();
     let wrapped = computed(move || Some(fg.get()));
     provide_context(ForegroundOverride(Some(wrapped)));
 }

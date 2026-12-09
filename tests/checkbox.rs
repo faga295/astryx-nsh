@@ -218,7 +218,7 @@ fn tristate_keyboard_preserves_disabled_semantics_and_nsh_focus_limit() -> Resul
     )?;
     app.hover("role:checkbox[Disabled]")?;
     app.wait_for("Managed by administrator")?;
-    app.press_key("escape")?;
+    app.press("role:checkbox[Mixed]")?;
     app.wait_for_gone(
         "Managed by administrator",
         std::time::Duration::from_secs(1),

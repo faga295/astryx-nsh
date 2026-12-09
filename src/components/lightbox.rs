@@ -178,6 +178,7 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                         .justify_between()
                         .child(
                             view()
+                                .z_index(1)
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
@@ -255,6 +256,8 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                         .child(
                             view()
                                 .flex_1()
+                                .min_h(px(0.))
+                                .overflow_hidden()
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
@@ -277,6 +280,9 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                 .child(
                                     view()
                                         .flex_1()
+                                        .min_h(px(0.))
+                                        .min_w(px(0.))
+                                        .overflow_hidden()
                                         .items_center()
                                         .justify_center()
                                         .on_press(|| {})
@@ -334,6 +340,7 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                             move || current.get().and_then(|m| m.caption).is_some(),
                             move || {
                                 view()
+                                    .z_index(1)
                                     .items_center()
                                     .pt(px(8.))
                                     .text_color(AdaptiveColor::rgb(0xffffff, 0xffffff))

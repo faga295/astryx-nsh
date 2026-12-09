@@ -516,7 +516,7 @@ fn controls(props: &CodeBlockProps, cx: Scope<CodeBlockEvent>) -> View {
                     ))
                     .is_icon_only(true)
                     .on_click(move || {
-                        let result = set_clipboard(code.get_untracked().to_string());
+                        let result = set_clipboard_text(code.get_untracked().to_string());
                         let next = generation.get_untracked().wrapping_add(1);
                         generation.set(next);
                         spawn(async move {

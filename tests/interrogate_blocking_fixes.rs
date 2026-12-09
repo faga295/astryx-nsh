@@ -2106,7 +2106,9 @@ fn repro_14_inverse_surface_scope_works_for_rust_tooltip_and_infotip() -> Result
             .w(px(600.))
             .h(px(400.))
             .p(px(20.))
-            .gap(px(16.))
+            .flex_row()
+            .items_start()
+            .gap(px(180.))
             .child(
                 astryx_nsh::tooltip()
                     .is_open(Some(true))
@@ -2798,7 +2800,7 @@ fn repro_24_media_theme_directly_inside_inverted_surfaces_preserves_media_fg() -
             r#"
 import {{mount, View}} from 'nsh';
 import {{Toast, Card, Tooltip, InfoTip, NavIcon, MediaTheme, Text as AstText}} from 'astryx-nsh/native';
-mount(() => View({{style: {{width: 700, height: 600, padding: 16, gap: 12}}, children: [
+mount(() => View({{style: {{width: 700, height: 600, padding: 16, gap: 32}}, children: [
   Toast({{
     type: 'info',
     body: View({{style: {{gap: 6}}, children: [
@@ -2807,18 +2809,20 @@ mount(() => View({{style: {{width: 700, height: 600, padding: 16, gap: 12}}, chi
       Card({{variant: 'transparent', children: MediaTheme({{mode: '{media_mode}', children: AstText({{children: 'TransCardMedia'}})}})}})
     ]}})
   }}),
-  Tooltip({{
-    isOpen: true,
-    content: MediaTheme({{mode: '{media_mode}', children: AstText({{children: 'DirectTipMedia'}})}}),
-    children: AstText({{children: 'TipHost'}})
-  }}),
-  InfoTip({{
-    label: 'OpenInfo',
-    content: MediaTheme({{mode: '{media_mode}', children: AstText({{children: 'DirectInfoMedia'}})}})
-  }}),
-  NavIcon({{
-    icon: MediaTheme({{mode: '{media_mode}', children: AstText({{children: 'DirectNavMedia'}})}})
-  }})
+  View({{style: {{flexDirection: 'row', alignItems: 'flex-start', gap: 140}}, children: [
+    Tooltip({{
+      isOpen: true,
+      content: MediaTheme({{mode: '{media_mode}', children: AstText({{children: 'DirectTipMedia'}})}}),
+      children: AstText({{children: 'TipHost'}})
+    }}),
+    InfoTip({{
+      label: 'OpenInfo',
+      content: MediaTheme({{mode: '{media_mode}', children: AstText({{children: 'DirectInfoMedia'}})}})
+    }}),
+    NavIcon({{
+      icon: MediaTheme({{mode: '{media_mode}', children: AstText({{children: 'DirectNavMedia'}})}})
+    }})
+  ]}})
 ]}}));
 "#
         );

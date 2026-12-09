@@ -137,6 +137,7 @@ pub fn parse_outline_from_markdown(
                 level,
                 content,
                 anchor: Some(id),
+                ..
             } = block
             else {
                 return None;

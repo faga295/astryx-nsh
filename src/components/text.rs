@@ -156,7 +156,12 @@ pub enum TextColor {
 impl TextColor {
     pub(super) fn resolve(self) -> Option<AdaptiveColor> {
         Some(match self {
-            Self::Primary => theme::foreground(),
+            Self::Primary => {
+                if theme::inherits_surface_foreground() {
+                    return None;
+                }
+                theme::foreground()
+            }
             Self::Secondary | Self::Placeholder => theme::secondary_foreground(),
             Self::Disabled => theme::text_disabled(),
             Self::Accent => theme::text_accent(),

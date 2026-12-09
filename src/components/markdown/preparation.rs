@@ -153,11 +153,12 @@ pub(super) fn finish_document(
 fn prepare_blocks(blocks: &mut [Block], heading_offset: u8, fade: &mut FadeCursor<'_>) {
     for block in blocks {
         match block {
-            Block::Paragraph { content } => prepare_inlines(content, fade, false),
+            Block::Paragraph { content, .. } => prepare_inlines(content, fade, false),
             Block::Heading {
                 level,
                 content,
                 anchor,
+                ..
             } => {
                 prepare_inlines(content, fade, false);
                 let label: String = content.iter().map(Inline::plain_text).collect();
@@ -385,7 +386,7 @@ impl Extensions<'_> {
                 None
             };
             match block {
-                Block::Paragraph { content } | Block::Heading { content, .. } => {
+                Block::Paragraph { content, .. } | Block::Heading { content, .. } => {
                     self.inlines(content)
                 }
                 Block::Blockquote { children, .. } => self.blocks(children),
@@ -420,7 +421,7 @@ impl Extensions<'_> {
             if let Some(lines) = source_lines {
                 match block {
                     Block::Custom(node) => node.attributes.extend(lines),
-                    Block::Paragraph { content } if content.len() == 1 => {
+                    Block::Paragraph { content, .. } if content.len() == 1 => {
                         if let Inline::Custom(node) = &mut content[0] {
                             if node.name == "astryx-image" {
                                 node.attributes.extend(lines);
@@ -593,7 +594,7 @@ mod tests {
             }
         }
         for block in &doc.blocks {
-            if let Block::Paragraph { content } = block {
+            if let Block::Paragraph { content, .. } = block {
                 collect(content, &mut numbers);
             }
         }
@@ -621,7 +622,7 @@ mod tests {
             &components,
             None,
         );
-        let [Block::Paragraph { content }] = doc.blocks.as_slice() else {
+        let [Block::Paragraph { content, .. }] = doc.blocks.as_slice() else {
             panic!("expected a paragraph")
         };
         let keys: Vec<_> = content
@@ -664,7 +665,7 @@ mod tests {
             let default = read_document(source, streaming, 0, None);
             let enabled = read_document(source, streaming, 0, Some(MarkdownAutolink::Gfm));
             let count_links = |document: Document| {
-                let [Block::Paragraph { content }] = document.blocks.as_slice() else {
+                let [Block::Paragraph { content, .. }] = document.blocks.as_slice() else {
                     panic!("expected one paragraph");
                 };
                 content
@@ -689,7 +690,7 @@ mod tests {
             document.plain_text(),
             "<em>literal</em> $10 and $20\n\nlocal file image description"
         );
-        let Block::Paragraph { content } = &document.blocks[1] else {
+        let Block::Paragraph { content, .. } = &document.blocks[1] else {
             panic!("expected a paragraph after the literal HTML");
         };
         assert!(

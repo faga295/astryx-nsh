@@ -48,7 +48,7 @@ impl TableGroupedRowsPlugin {
                 };
                 format!("{command} {}", key.get()).into()
             },
-            None,
+            Vec::new(),
             toggle.clone(),
         )
         .size(px(16.));

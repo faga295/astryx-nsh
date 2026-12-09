@@ -180,10 +180,17 @@ fn render_preview(
         focus_on_panel.set(false);
         request(false, p.hide_delay.get_untracked());
     });
+    let outer_inherits = theme::inherits_surface_foreground();
+    if label.is_none() {
+        theme::enable_surface_foreground_inheritance();
+    }
     let touch = matches!(idiom(), Idiom::Phone | Idiom::Pad);
     let trigger = view()
         .element_ref(&anchor)
         .self_start()
+        .when(label.is_none() && !outer_inherits, |v| {
+            v.text_color(theme::ambient_foreground)
+        })
         .style_when(
             move || matches!(p.indication.get(), HoverIndication::Enabled(true)),
             |s| s.underline(),

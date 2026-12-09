@@ -367,26 +367,18 @@ pub fn NavHeadingMenu(props: NavHeadingMenuProps, _cx: Scope<NoEvent>) -> impl I
                 );
             }
         }
-        for key in [
-            "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q",
-            "r", "s", "t", "u", "v", "w", "x", "y", "z", "0", "1", "2", "3", "4", "5", "6", "7",
-            "8", "9",
-        ] {
-            let f = key_focus.clone();
-            on_key_with(
-                key,
-                KeyOptions {
-                    when: When::NotEditing,
-                    repeat: false,
-                    ..Default::default()
-                },
-                move |k| {
-                    if let Some(ch) = k.chars().next() {
-                        f.type_ahead(ch);
-                    }
-                },
-            );
-        }
+        let f = key_focus.clone();
+        on_key_char(
+            KeyOptions {
+                repeat: false,
+                ..Default::default()
+            },
+            move |chars| {
+                for ch in chars.chars() {
+                    f.type_ahead(ch);
+                }
+            },
+        );
     });
 
     provide_context(NavHeadingMenuScope {
@@ -395,7 +387,6 @@ pub fn NavHeadingMenu(props: NavHeadingMenuProps, _cx: Scope<NoEvent>) -> impl I
         focus: focus.clone(),
     });
 
-    let typing_focus = focus;
     view()
         .element_ref(&root)
         .role(AccessibilityRole::Menu)
@@ -405,23 +396,6 @@ pub fn NavHeadingMenu(props: NavHeadingMenuProps, _cx: Scope<NoEvent>) -> impl I
                 .min_width
                 .get()
                 .unwrap_or_else(|| props.size.get().default_min_width().into())
-        })
-        .on_key_down(move |event: &KeyEvent| {
-            if event.repeat
-                || event.modifiers.cmd
-                || ((event.modifiers.ctrl || event.modifiers.alt) && !event.modifiers.alt_graph)
-            {
-                return;
-            }
-            let mut chars = event.key.chars();
-            if let Some(ch) = chars.next()
-                && chars.next().is_none()
-                && ch != ' '
-                && !ch.is_control()
-                && (!ch.is_ascii_alphanumeric() || event.modifiers.shift || event.modifiers.alt_graph)
-            {
-                typing_focus.type_ahead(ch);
-            }
         })
         .child(props.children)
 }

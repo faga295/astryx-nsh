@@ -633,7 +633,7 @@ fn table_content(
             let block = element_ref();
             let numbers = numbering.map(|cfg| row_index::RowNumbers::new(cfg, &[], true));
             let render = std::rc::Rc::new(render);
-            let list = nsh_core::element::virtual_list(
+            let list = nsh_core::element::list(
                 move || row_count.get(),
                 move |at| {
                     let render = render.clone();
@@ -647,9 +647,7 @@ fn table_content(
                 },
             )
             .role(AccessibilityRole::RowGroup)
-            .keys(move || {
-                records.with(|(rows, _)| rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>())
-            })
+            .key_at(move |i| records.with(|(rows, _)| rows.get(i).map(|r| r.id.clone())))
             .estimated_item_size(pitch)
             .header(head);
             if loading_marker.is_some() {

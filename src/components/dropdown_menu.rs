@@ -672,7 +672,7 @@ pub fn DropdownMenuItem(
                 } else if props.variant.get() == DropdownMenuItemVariant::Destructive {
                     theme::danger()
                 } else {
-                    theme::foreground()
+                    theme::ambient_foreground()
                 }),
             )
         })

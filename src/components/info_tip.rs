@@ -14,9 +14,27 @@ pub struct InfoTipProps {
 
 #[component]
 pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let outer_inherits = theme::inherits_surface_foreground();
+    theme::enable_surface_foreground_inheritance();
     let shown = signal(false);
     let pinned = signal(false);
     let tip = element_ref();
+    effect(move || {
+        if shown.get() {
+            on_key_with(
+                "escape",
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    repeat: false,
+                    ..Default::default()
+                },
+                move |_| {
+                    shown.set(false);
+                    pinned.set(false);
+                },
+            );
+        }
+    });
     let popup = nsh_base::tooltip()
         .open(move || Some(shown.get()))
         .on_open_change(move |event: &TooltipEvent| {
@@ -67,6 +85,9 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .p(px(2.))
         .rounded_full()
         .cursor_pointer()
+        .when(!outer_inherits, |v| {
+            v.text_color(theme::ambient_foreground)
+        })
         .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
         .on_press(move || {
             let next = !pinned.get_untracked();

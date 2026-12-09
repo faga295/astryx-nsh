@@ -81,7 +81,13 @@ pub fn Code(props: CodeProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .rounded(px(4.))
             .style_when(move || props.size.get().is_none(), |s| s.text_size(px(14.)))
             .style_with(move |style| match props.color.get() {
-                CodeColor::Primary => style.text_color(theme::foreground()),
+                CodeColor::Primary => {
+                    if theme::inherits_surface_foreground() {
+                        style
+                    } else {
+                        style.text_color(theme::foreground())
+                    }
+                }
                 CodeColor::Secondary => style.text_color(theme::secondary_foreground()),
                 CodeColor::Inherit => style,
             });

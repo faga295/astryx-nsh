@@ -367,7 +367,6 @@ pub(super) fn render_button_with_toggle(
             && ((!loading.get() && !lifecycle.is_active()) || props.is_interruptible.get())
     };
     let fill = move || props.variant.get().fill();
-    let foreground = move || props.variant.get().foreground();
     let destination = computed(move || {
         props
             .href
@@ -675,7 +674,10 @@ pub(super) fn render_button_with_toggle(
             }
         })
         .bg(fill)
-        .text_color(foreground)
+        .style_with(move |s| match props.variant.get().text_color() {
+            Some(color) => s.text_color(color),
+            None => s,
+        })
         .text_size(px(14.0))
         .line_height(LineHeight::Points(px(20.0)))
         .font_weight(FontWeight::MEDIUM)
@@ -1013,14 +1015,16 @@ impl ButtonVariant {
         }
     }
 
-    fn foreground(self) -> AdaptiveColor {
+    fn text_color(self) -> Option<AdaptiveColor> {
         match self {
-            Self::Primary => theme::on_accent(),
-            Self::Destructive => theme::on_danger_muted(),
-            Self::Secondary | Self::Ghost => theme::foreground(),
+            Self::Primary => Some(theme::on_accent()),
+            Self::Destructive => Some(theme::on_danger_muted()),
+            Self::Secondary | Self::Ghost => {
+                (!theme::inherits_surface_foreground()).then(theme::foreground)
+            }
             Self::Custom(name) => nsh_core::element::tokens()
                 .color(&format!("astryx-button-{name}-foreground"))
-                .unwrap_or_else(theme::foreground),
+                .or_else(|| (!theme::inherits_surface_foreground()).then(theme::foreground)),
         }
     }
 }

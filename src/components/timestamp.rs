@@ -306,7 +306,7 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
                                         )
                                         .on_click(
                                             move || {
-                                                let job = set_clipboard(value.clone());
+                                                let job = set_clipboard_text(value.clone());
                                                 spawn(async move {
                                                     let result = job.await;
                                                     announce_for_accessibility(

@@ -185,8 +185,14 @@ pub(super) fn card_surface(
         .rounded(px(12.))
         .overflow_hidden()
         .bg(move || variant.get().fill())
-        .text_color(theme::foreground)
         .style_with(move |s| {
+            let s = if variant.get() != CardVariant::Transparent
+                || !theme::inherits_surface_foreground()
+            {
+                s.text_color(theme::foreground())
+            } else {
+                s
+            };
             let s = elevation.get().style(s);
             if variant.get() == CardVariant::Default {
                 s.border_1().border_color(theme::border())
