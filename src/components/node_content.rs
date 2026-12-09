@@ -168,6 +168,8 @@ pub struct ScriptContent {
     is_function: bool,
     node_id: Option<NodeId>,
     focus: Option<CallbackProp>,
+    host: Option<NodeId>,
+    key_prefix: Option<SharedString>,
 }
 
 impl fmt::Debug for NodeContent {
@@ -192,7 +194,9 @@ impl PartialEq for NodeContent {
             (Self::List(a), Self::List(b)) => a == b,
             (Self::Empty, Self::Empty) => true,
             (Self::Native(a), Self::Native(b)) => Rc::ptr_eq(a, b),
-            (Self::Script(a), Self::Script(b)) => a.value == b.value,
+            (Self::Script(a), Self::Script(b)) => {
+                a.value == b.value && a.host == b.host && a.key_prefix == b.key_prefix
+            }
             _ => false,
         }
     }
@@ -238,6 +242,53 @@ impl NodeContent {
     }
     pub(crate) fn is_function(&self) -> bool {
         matches!(self, Self::Script(content) if content.is_function)
+    }
+    /// Bind JS-projected content to the outer host component that owns it,
+    /// preserving the outermost host across multi-level forwarding.
+    pub(crate) fn with_host(self, host: NodeId) -> Self {
+        match self {
+            Self::Script(mut content) => {
+                content.host.get_or_insert(host);
+                Self::Script(content)
+            }
+            Self::List(items) => {
+                Self::List(items.into_iter().map(|item| item.with_host(host)).collect())
+            }
+            other => other,
+        }
+    }
+    /// Bind JS-projected content to an outer host with a scope prefix so repeated
+    /// sibling child components under one host do not collide on slot keys.
+    pub(crate) fn with_host_scope(self, host: NodeId, scope: impl Into<SharedString>) -> Self {
+        self.bind_scope(host, &scope.into())
+    }
+    fn bind_scope(self, host: NodeId, scope: &SharedString) -> Self {
+        match self {
+            Self::Script(mut content) => {
+                content.host.get_or_insert(host);
+                content.key_prefix = Some(match content.key_prefix {
+                    Some(existing) => format!("{existing}:{scope}").into(),
+                    None => scope.clone(),
+                });
+                Self::Script(content)
+            }
+            Self::List(items) => Self::List(
+                items
+                    .into_iter()
+                    .map(|item| item.bind_scope(host, scope))
+                    .collect(),
+            ),
+            other => other,
+        }
+    }
+    pub(crate) fn forward(prop: Prop<Self>, host: NodeId) -> impl Fn() -> Self + Copy + 'static {
+        move || prop.get().with_host(host)
+    }
+    pub(crate) fn forward_opt(
+        prop: Prop<Option<Self>>,
+        host: NodeId,
+    ) -> impl Fn() -> Option<Self> + Copy + 'static {
+        move || prop.get().map(|content| content.with_host(host))
     }
     /// Place a named content input with a styled native wrapper when present.
     pub(crate) fn place(
@@ -296,9 +347,14 @@ impl NodeContent {
             }
             Self::Native(render) => render(),
             Self::Script(content) => {
+                let host = content.host.unwrap_or(host);
+                let key = match &content.key_prefix {
+                    Some(prefix) => format!("{prefix}:{key}:{}", content.value.identity()),
+                    None => format!("{key}:{}", content.value.identity()),
+                };
                 Renderer::__js_fn("nestedContent", host, content.renderer.clone())
                     .render(
-                        format!("{key}:{}", content.value.identity()),
+                        key,
                         NativeContentPayload {
                             content: content.value.clone(),
                         },
@@ -341,6 +397,8 @@ impl JsValue for NodeContent {
                     is_function: value.kind() == JsKind::Function,
                     node_id: value.host().node(value.raw()),
                     focus,
+                    host: None,
+                    key_prefix: None,
                 }))
             }
             _ => Err(value.expected("JSX content")),

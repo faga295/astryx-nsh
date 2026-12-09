@@ -312,7 +312,12 @@ impl ResultList {
                     let body = if let Some(render) = renderer.get() {
                         render.render_value(host, format!("option:{}", item.id), item.clone())
                     } else {
-                        crate::typeahead_item().item(item.clone()).into_element()
+                        let mut item = item.clone();
+                        let scope = format!("option:{}", item.id);
+                        item.element = item
+                            .element
+                            .map(|element| element.with_host_scope(host, scope));
+                        crate::typeahead_item().item(item).into_element()
                     };
                     let id = item.id.clone();
                     let is_selected = computed(move || {
