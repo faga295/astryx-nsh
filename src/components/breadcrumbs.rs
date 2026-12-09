@@ -237,8 +237,17 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
                         })
                     });
                 let menu_el = match menu {
-                    BreadcrumbMenu::Items(items) => trigger.items(Some(items)).into_element(),
-                    BreadcrumbMenu::Content(content) => trigger.children(content).into_element(),
+                    BreadcrumbMenu::Items(items) => trigger
+                        .items(Some(
+                            items
+                                .into_iter()
+                                .map(|item| item.with_host(host))
+                                .collect(),
+                        ))
+                        .into_element(),
+                    BreadcrumbMenu::Content(content) => trigger
+                        .children(content.with_host_scope(host, "menu"))
+                        .into_element(),
                 };
                 return view()
                     .min_w(px(0.))

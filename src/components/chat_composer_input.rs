@@ -733,11 +733,17 @@ pub fn ChatComposerInput(
         .child(input)
         .child(dynamic(move || {
             let text = value.get();
+            let host = cx.__host();
             api.badges
                 .get()
                 .into_iter()
                 .filter(|(_, token)| text.contains(token.value().as_ref()))
-                .map(|(id, token)| chat_composer_token_element().key(id).token(token))
+                .map(|(id, token)| {
+                    let scope = format!("badge:{id}");
+                    chat_composer_token_element()
+                        .key(id)
+                        .token(token.with_host_scope(host, scope))
+                })
                 .collect::<Vec<_>>()
         }))
         .child(dynamic(move || {

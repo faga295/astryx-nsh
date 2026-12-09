@@ -35,6 +35,23 @@ impl ChatComposerToken {
             Self::Custom(t) => &t.value,
         }
     }
+    pub(crate) fn with_host_scope(
+        self,
+        host: nsh_core::NodeId,
+        scope: impl Into<SharedString>,
+    ) -> Self {
+        let scope = scope.into();
+        match self {
+            Self::Badge(mut badge) => {
+                badge.label = badge.label.with_host_scope(host, scope.clone());
+                badge.icon = badge
+                    .icon
+                    .map(|icon| icon.with_host_scope(host, scope.clone()));
+                Self::Badge(badge)
+            }
+            Self::Custom(custom) => Self::Custom(custom),
+        }
+    }
 }
 impl JsValue for ChatComposerToken {
     fn ts_type(t: &mut TsTypes) -> String {
@@ -135,7 +152,8 @@ pub struct ChatTokenizedTextProps {
 }
 /// Replace literal token values in a message with their rendered content.
 #[component]
-pub fn ChatTokenizedText(props: ChatTokenizedTextProps) -> impl IntoElement {
+pub fn ChatTokenizedText(props: ChatTokenizedTextProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let host = cx.__host();
     view()
         .flex_row()
         .flex_wrap()
@@ -145,6 +163,7 @@ pub fn ChatTokenizedText(props: ChatTokenizedTextProps) -> impl IntoElement {
             let tokens = props.tokens.get();
             let mut rest = value.as_ref();
             let mut parts = Vec::new();
+            let mut token_index = 0usize;
             while let Some((offset, token)) = tokens
                 .iter()
                 .filter(|t| !t.value().is_empty())
@@ -161,9 +180,10 @@ pub fn ChatTokenizedText(props: ChatTokenizedTextProps) -> impl IntoElement {
                     .unwrap_or(token);
                 parts.push(
                     chat_composer_token_element()
-                        .token(last.clone())
+                        .token(last.clone().with_host_scope(host, format!("token:{token_index}")))
                         .into_element(),
                 );
+                token_index += 1;
                 rest = &rest[offset + token.value().len()..];
             }
             if !rest.is_empty() {

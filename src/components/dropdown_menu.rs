@@ -1466,6 +1466,19 @@ impl JsValue for DropdownMenuOption {
     }
 }
 
+impl DropdownMenuOption {
+    pub(crate) fn with_host(mut self, host: NodeId) -> Self {
+        self.label = self.label.with_host(host);
+        self.icon = self.icon.map(|content| content.with_host(host));
+        self.end_content = self.end_content.map(|content| content.with_host(host));
+        self.description = self.description.map(|content| content.with_host(host));
+        self.items = self
+            .items
+            .map(|items| items.into_iter().map(|item| item.with_host(host)).collect());
+        self
+    }
+}
+
 fn option_content(
     data: Memo<DropdownMenuOption>,
     field: fn(&DropdownMenuOption) -> NodeContent,
