@@ -388,7 +388,7 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
             .into_element()
     });
 
-    let _host = cx.__host();
+    let host = cx.__host();
     view()
         .rounded(px(6.))
         .bg(move || {
@@ -411,10 +411,16 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
             handle_toggle();
         })
         .child(
-            crate::list_item(props.label)
-                .description(move || props.description.get().unwrap_or_default())
+            crate::list_item(NodeContent::forward(props.label, host))
+                .description(move || {
+                    props
+                        .description
+                        .get()
+                        .map(|content| content.with_host(host))
+                        .unwrap_or_default()
+                })
                 .start_content(Some(checkbox))
-                .end_content(props.end_content)
+                .end_content(NodeContent::forward_opt(props.end_content, host))
                 .align(props.align)
                 .is_disabled(effective_disabled),
         )

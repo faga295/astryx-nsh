@@ -35,6 +35,7 @@ pub enum MoreMenuEvent {
 /// An icon-only overflow menu with the same interaction model as DropdownMenu.
 #[component]
 pub fn MoreMenu(props: MoreMenuProps, cx: Scope<MoreMenuEvent>) -> impl IntoElement {
+    let host = cx.__host();
     let fallback = NodeContent::new(|| icon("moreHorizontal"));
     dropdown_menu()
         .button(move || {
@@ -49,11 +50,26 @@ pub fn MoreMenu(props: MoreMenuProps, cx: Scope<MoreMenuEvent>) -> impl IntoElem
                 size: props.size.get(),
                 is_disabled: props.is_disabled.get(),
                 is_icon_only: true,
-                icon: Some(props.icon.get().unwrap_or_else(|| fallback.clone())),
+                icon: Some(
+                    props
+                        .icon
+                        .get()
+                        .map(|content| content.with_host(host))
+                        .unwrap_or_else(|| fallback.clone()),
+                ),
                 ..Default::default()
             })
         })
-        .items(move || Some(props.items.get()))
+        .items(move || {
+            Some(
+                props
+                    .items
+                    .get()
+                    .into_iter()
+                    .map(|item| item.with_host(host))
+                    .collect(),
+            )
+        })
         .has_chevron(false)
         .placement(props.placement)
         .alignment(props.alignment)

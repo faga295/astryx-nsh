@@ -84,6 +84,7 @@ pub fn TableSelectionToolbar(
             }
         });
     });
+    let host = cx.__host();
     when(
         move || props.selection.get().has_selection,
         move || {
@@ -95,8 +96,8 @@ pub fn TableSelectionToolbar(
                         .get()
                         .unwrap_or_else(|| local("Bulk actions", "批量操作").into())
                 })
-                .start_content(props.start_content)
-                .center_content(props.center_content)
+                .start_content(NodeContent::forward_opt(props.start_content, host))
+                .center_content(NodeContent::forward_opt(props.center_content, host))
                 .size(move || Some(props.size.get()))
                 .orientation(props.orientation)
                 .gap(props.gap)

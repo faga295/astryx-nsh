@@ -177,12 +177,13 @@ pub struct DrawerHeaderProps {
 }
 /// Name a drawer section and optionally provide an explicit close action.
 #[component]
-pub fn DrawerHeader(props: DrawerHeaderProps) -> impl IntoElement {
+pub fn DrawerHeader(props: DrawerHeaderProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let host = cx.__host();
     crate::dialog_header()
-        .title(move || Some(props.title.get()))
-        .subtitle(props.subtitle)
-        .start_content(props.start_content)
-        .end_content(props.end_content)
+        .title(move || Some(props.title.get().with_host(host)))
+        .subtitle(NodeContent::forward_opt(props.subtitle, host))
+        .start_content(NodeContent::forward_opt(props.start_content, host))
+        .end_content(NodeContent::forward_opt(props.end_content, host))
         .end_content_edge_compensation(props.end_content_edge_compensation)
         .has_divider(props.has_divider)
         .on_open_change(props.on_open_change)

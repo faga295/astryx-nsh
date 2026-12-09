@@ -317,7 +317,8 @@ pub struct AvatarStatusDotProps {
     pub icon: Prop<Option<NodeContent>>,
 }
 #[component]
-pub fn AvatarStatusDot(props: AvatarStatusDotProps) -> impl IntoElement {
+pub fn AvatarStatusDot(props: AvatarStatusDotProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let host = cx.__host();
     if let Some(AvatarStatus(status)) = use_context() {
         effect(move || status.set(props.label.get()));
         cleanup(move || {
@@ -326,6 +327,6 @@ pub fn AvatarStatusDot(props: AvatarStatusDotProps) -> impl IntoElement {
     }
     crate::status_dot()
         .variant(props.variant)
-        .icon(props.icon)
+        .icon(NodeContent::forward_opt(props.icon, host))
         .label(move || props.label.get().unwrap_or_default())
 }

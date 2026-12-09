@@ -447,12 +447,25 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                                             format!("option:{}", o.value),
                                             o.clone(),
                                         ),
-                                        (Choice::Option(o), None) => crate::selector_option()
-                                            .label(NodeContent::from(name.clone()))
-                                            .description(o.description.clone())
-                                            .icon(o.icon.clone())
-                                            .end_content(o.action.clone())
-                                            .into_element(),
+                                        (Choice::Option(o), None) => {
+                                            let host = cx.__host();
+                                            let scope: SharedString =
+                                                format!("option:{}", o.value).into();
+                                            crate::selector_option()
+                                                .label(NodeContent::from(name.clone()))
+                                                .description(
+                                                    o.description.clone().map(|content| {
+                                                        content.with_host_scope(host, scope.clone())
+                                                    }),
+                                                )
+                                                .icon(o.icon.clone().map(|content| {
+                                                    content.with_host_scope(host, scope.clone())
+                                                }))
+                                                .end_content(o.action.clone().map(|content| {
+                                                    content.with_host_scope(host, scope.clone())
+                                                }))
+                                                .into_element()
+                                        }
                                         _ => text(name.clone()).into_element(),
                                     };
                                     view()

@@ -472,8 +472,9 @@ pub struct TabMenuProps {
 
 /// A tab-strip trigger for a popup of mutually exclusive choices.
 #[component]
-pub fn TabMenu(props: TabMenuProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+pub fn TabMenu(props: TabMenuProps, cx: Scope<NoEvent>) -> impl IntoElement {
     use super::dropdown_menu::*;
+    let host = cx.__host();
     provide_context(NotifyOnReselect);
     let ctx = use_tab_list_context();
     let choice = computed(move || {
@@ -528,7 +529,12 @@ pub fn TabMenu(props: TabMenuProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                     dropdown_menu_radio_item()
                         .value(move || option.get().value)
                         .label(move || Some(NodeContent::from(option.get().label)))
-                        .icon(move || option.get().icon)
+                        .icon(move || {
+                            let opt = option.get();
+                            opt.icon.map(|icon| {
+                                icon.with_host_scope(host, format!("tab-menu:{}", opt.value))
+                            })
+                        })
                 },
             )),
     )
