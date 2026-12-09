@@ -834,8 +834,11 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                         && props.value.with(|v| v.iter().any(removable))
                 },
                 move || {
-                    crate::icon_button(move || local("Clear all", "全部清除"), "close")
-                        .on_click(clear)
+                    crate::icon_button(
+                        move || local("Clear all", "全部清除"),
+                        NodeContent::new(|| crate::icon("close")),
+                    )
+                    .on_click(clear)
                 },
             ))
             .child(field.indicator())

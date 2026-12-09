@@ -509,9 +509,9 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     && !disabled
                 {
                     let (icon_name, color) = match st {
-                        StepStatus::Success => ("checkCircle", IconColor::Success),
-                        StepStatus::Warning => ("alertTriangle", IconColor::Warning),
-                        StepStatus::Error => ("alertCircle", IconColor::Error),
+                        StepStatus::Success => ("success", IconColor::Success),
+                        StepStatus::Warning => ("warning", IconColor::Warning),
+                        StepStatus::Error => ("error", IconColor::Error),
                         StepStatus::Accent => ("check", IconColor::Accent),
                     };
                     view()

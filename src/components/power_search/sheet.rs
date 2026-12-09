@@ -694,7 +694,14 @@ pub(super) fn field(
                                         flow.begin_value(field, op, Some((i, filter.clone())))
                                     }
                                 }))
-                                .child(crate::icon_button(remove_name, "close").element_ref(&remove_ref).on_click(remove))
+                                .child(
+                                    crate::icon_button(
+                                        remove_name,
+                                        crate::NodeContent::new(|| crate::icon("close")),
+                                    )
+                                    .element_ref(&remove_ref)
+                                    .on_click(remove),
+                                )
                                 .into_element()
                         })
                         .collect::<Vec<_>>();

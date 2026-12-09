@@ -238,9 +238,11 @@ pub fn TabList(props: TabListProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     .when(!end, |v| v.left(px(0.)))
                     .top(px(0.))
                     .bottom(px(0.))
+                    .items_center()
                     .justify_center()
                     .px(px(4.))
                     .bg(theme::surface)
+                    .text_color(theme::foreground)
                     .role(AccessibilityRole::Button)
                     .focusable(false)
                     .label(if end { "Scroll right" } else { "Scroll left" })
@@ -259,7 +261,10 @@ pub fn TabList(props: TabListProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             true,
                         )
                     })
-                    .child(text(if end { "›" } else { "‹" }))
+                    .child(
+                        crate::icon(if end { "chevronRight" } else { "chevronLeft" })
+                            .size(crate::IconSize::Sm),
+                    )
             },
         )
     };
@@ -502,7 +507,7 @@ pub fn TabMenu(props: TabMenuProps, _cx: Scope<NoEvent>) -> impl IntoElement {
             .child(text(move || {
                 choice.get().map_or_else(|| props.label.get(), |o| o.label)
             }))
-            .child(text("⌄"))
+            .child(crate::icon("chevronDown").size(crate::IconSize::Xsm))
     };
     dropdown_menu().render_trigger(render).child(
         dropdown_menu_radio_group()

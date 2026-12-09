@@ -662,13 +662,14 @@ pub fn RichTextEditorToolbar(props: RichTextEditorToolbarProps) -> impl IntoElem
         }
     };
 
-    let format_btn = |glyph: &'static str,
-                      aria_label: &'static str,
-                      disabled_fn: Arc<dyn Fn() -> bool + Send + Sync>,
-                      on_click: Arc<dyn Fn() + Send + Sync>| {
+    let toolbar_btn = |content: AnyElement,
+                       aria_label: &'static str,
+                       disabled_fn: Arc<dyn Fn() -> bool + Send + Sync>,
+                       on_click: Arc<dyn Fn() + Send + Sync>| {
         let d1 = disabled_fn.clone();
         let d2 = disabled_fn.clone();
         let d3 = disabled_fn.clone();
+        let d4 = disabled_fn.clone();
         view()
             .role(AccessibilityRole::Button)
             .focusable(move || !d1())
@@ -682,6 +683,13 @@ pub fn RichTextEditorToolbar(props: RichTextEditorToolbarProps) -> impl IntoElem
             .rounded(px(4.))
             .items_center()
             .justify_center()
+            .text_color(move || {
+                if d4() {
+                    theme::text_disabled()
+                } else {
+                    theme::foreground()
+                }
+            })
             .hover(move |h| if !d3() { h.bg(theme::neutral) } else { h })
             .focus(|s| s.border_2().border_color(theme::focus))
             .on_press(move || {
@@ -689,11 +697,22 @@ pub fn RichTextEditorToolbar(props: RichTextEditorToolbarProps) -> impl IntoElem
                     on_click();
                 }
             })
-            .child(
-                crate::text(glyph)
-                    .size(TextSize::Small)
-                    .weight(TextWeight::Semibold),
-            )
+            .child(content)
+    };
+
+    let format_btn = |glyph: &'static str,
+                      aria_label: &'static str,
+                      disabled_fn: Arc<dyn Fn() -> bool + Send + Sync>,
+                      on_click: Arc<dyn Fn() + Send + Sync>| {
+        toolbar_btn(
+            crate::text(glyph)
+                .size(TextSize::Small)
+                .weight(TextWeight::Semibold)
+                .into_element(),
+            aria_label,
+            disabled_fn,
+            on_click,
+        )
     };
 
     let base_disabled: Arc<dyn Fn() -> bool + Send + Sync> = {
@@ -737,8 +756,8 @@ pub fn RichTextEditorToolbar(props: RichTextEditorToolbarProps) -> impl IntoElem
         let c1 = ctx.clone();
         let c2 = ctx.clone();
         row = row
-            .child(format_btn(
-                "↶",
+            .child(toolbar_btn(
+                crate::icon("undo").size(crate::IconSize::Sm).into_element(),
                 local("Undo", "撤销"),
                 can_undo_disabled,
                 Arc::new(move || {
@@ -747,8 +766,8 @@ pub fn RichTextEditorToolbar(props: RichTextEditorToolbarProps) -> impl IntoElem
                     }
                 }),
             ))
-            .child(format_btn(
-                "↷",
+            .child(toolbar_btn(
+                crate::icon("redo").size(crate::IconSize::Sm).into_element(),
                 local("Redo", "重做"),
                 can_redo_disabled,
                 Arc::new(move || {

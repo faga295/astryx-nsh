@@ -642,7 +642,11 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
         let clear = when(
             move || props.has_clear.get() && !frozen.get() && !selected.with(Vec::is_empty),
             move || {
-                crate::icon_button(move || local("Clear selection", "清除选择"), "close").on_click(
+                crate::icon_button(
+                    move || local("Clear selection", "清除选择"),
+                    NodeContent::new(|| crate::icon("close")),
+                )
+                .on_click(
                     move || {
                         commit(vec![], None);
                         trigger.focus();

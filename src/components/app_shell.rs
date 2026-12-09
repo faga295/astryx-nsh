@@ -327,11 +327,14 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                         ..Default::default()
                                     })
                                     .p(px(8.))
+                                    .items_center()
+                                    .justify_center()
+                                    .text_color(theme::foreground)
                                     .focus_visible(|s| {
                                         s.outline(px(2.)).outline_color(theme::focus)
                                     })
                                     .on_press(move || ctx.toggle_mobile_nav())
-                                    .child(text("☰"))
+                                    .child(crate::icon("menu").size(crate::IconSize::Sm))
                             },
                         ))
                         .child(when(

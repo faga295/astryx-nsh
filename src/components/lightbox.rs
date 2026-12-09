@@ -241,7 +241,7 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                             crate::icon_button(
                                                 local("Close lightbox", "关闭预览"),
                                                 NodeContent::new(|| {
-                                                    crate::icon("x").size(IconSize::Sm)
+                                                    crate::icon("close").size(IconSize::Sm)
                                                 }),
                                             )
                                             .variant(ButtonVariant::Secondary)

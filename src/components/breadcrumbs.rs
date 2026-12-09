@@ -1,10 +1,11 @@
 use super::{chat::slot, field::local, theme_variant::theme_variant};
 use crate::{
-    ButtonClickHandler, ButtonSize, ButtonVariant, DropdownMenuButtonProps, DropdownMenuOption,
-    LinkComponentType, LinkDestination, NodeContent, TextColor, TextType,
+    ButtonClickHandler, ButtonSize, DropdownMenuOption, DropdownMenuTriggerEvent,
+    DropdownMenuTriggerProps, LinkComponentType, LinkDestination, NodeContent, TextColor,
+    TextType, theme,
 };
 use nsh_core::{
-    AccessibilityCurrent, AccessibilityState,
+    AccessibilityCurrent, AccessibilityState, LineHeight,
     element::{JsHost, JsIn, JsOwned, OrderWatch, PropError, TsTypes, watch_order},
     prelude::*,
 };
@@ -196,20 +197,57 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
         ))
         .child(dynamic(move || {
             if let Some(menu) = props.menu.get() {
-                let trigger = crate::dropdown_menu().button(move || {
-                    Some(DropdownMenuButtonProps {
-                        label: props.children.get().plain_text().into(),
-                        children: Some(props.children.get()),
-                        icon: props.start_icon.get(),
-                        variant: ButtonVariant::Ghost,
-                        size: props.menu_size.get().unwrap_or(if supporting() {
-                            ButtonSize::Sm
-                        } else {
-                            ButtonSize::Md
-                        }),
-                        ..Default::default()
-                    })
-                });
+                let trigger_node = element_ref();
+                let render = move |trigger: &DropdownMenuTriggerProps| {
+                    trigger.trigger_ref.attach(trigger_node);
+                    let on_click = trigger.on_click.clone();
+                    view()
+                        .element_ref(&trigger_node)
+                        .role(AccessibilityRole::Button)
+                        .focusable(true)
+                        .cursor_pointer()
+                        .label(move || props.children.get().plain_text())
+                        .accessibility_state(AccessibilityState {
+                            expanded: Some(trigger.is_menu_open),
+                            has_popup: true,
+                            ..Default::default()
+                        })
+                        .flex_row()
+                        .items_center()
+                        .gap(px(4.))
+                        .px(px(4.))
+                        .h(move || {
+                            match props.menu_size.get().unwrap_or(if supporting() {
+                                ButtonSize::Sm
+                            } else {
+                                ButtonSize::Md
+                            }) {
+                                ButtonSize::Sm => px(24.),
+                                ButtonSize::Md => px(28.),
+                                ButtonSize::Lg => px(32.),
+                            }
+                        })
+                        .rounded(px(6.))
+                        .text_size(move || px(if supporting() { 12. } else { 14. }))
+                        .line_height(LineHeight::Points(px(20.)))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::secondary_foreground)
+                        .hover(|s| s.bg(theme::neutral).text_color(theme::foreground))
+                        .focus_visible(|s| {
+                            s.outline(px(2.))
+                                .outline_offset(px(2.))
+                                .outline_color(theme::focus)
+                        })
+                        .on_press(move |event: &PressEvent| {
+                            on_click.call_event(Some(DropdownMenuTriggerEvent {
+                                default_prevented: false,
+                                detail: Some(event.clicks as f64),
+                            }))
+                        })
+                        .child(content())
+                        .child(crate::icon("chevronDown").size(crate::IconSize::Xsm))
+                };
+                let trigger = crate::dropdown_menu().render_trigger(render);
                 return match menu {
                     BreadcrumbMenu::Items(items) => trigger.items(Some(items)).into_element(),
                     BreadcrumbMenu::Content(content) => trigger.children(content).into_element(),

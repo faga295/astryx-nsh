@@ -301,7 +301,9 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
                 }))
             })
             .when(has_chevron, |button| {
-                button.end_content(NodeContent::from("⌄"))
+                button.end_content(NodeContent::new(|| {
+                    crate::icon("chevronDown").size(crate::IconSize::Sm)
+                }))
             })
             .into_element()
     });
@@ -902,7 +904,16 @@ pub fn DropdownMenuSubMenu(
         .child(when(move || props.has_spinner.get(), || text("◌")))
         .child(when(
             move || !props.has_spinner.get(),
-            || text("›").accessibility_elements_hidden(true),
+            || {
+                crate::icon(move || {
+                    if layout_rtl() {
+                        "chevronLeft"
+                    } else {
+                        "chevronRight"
+                    }
+                })
+                .size(crate::IconSize::Sm)
+            },
         ));
     view().child(row).child(when(
         move || opened.get(),

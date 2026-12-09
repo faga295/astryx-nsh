@@ -435,7 +435,7 @@ pub fn DialogHeader(props: DialogHeaderProps, cx: Scope<NoEvent>) -> impl IntoEl
                         crate::button("Close dialog")
                             .is_icon_only(true)
                             .variant(crate::ButtonVariant::Ghost)
-                            .icon(NodeContent::element(text("×")))
+                            .icon(NodeContent::new(|| crate::icon("close")))
                             .on_click(move || {
                                 if let Some(callback) = props.on_open_change.get_untracked() {
                                     spawn(async move {

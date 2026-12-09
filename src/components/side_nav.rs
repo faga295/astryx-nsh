@@ -306,7 +306,9 @@ pub fn SideNavCollapseButton(
                     })
                 })
                 .px(px(6.))
+                .items_center()
                 .justify_center()
+                .text_color(theme::foreground)
                 .accessibility_state(move || AccessibilityState {
                     expanded: state().map(|s| !s.collapsed.get()),
                     ..Default::default()
@@ -320,12 +322,15 @@ pub fn SideNavCollapseButton(
                     props.children.get().map_or_else(
                         || {
                             crate::icon(move || {
-                                if state().is_some_and(|s| s.collapsed.get()) {
-                                    "chevron-right"
+                                if state().is_some_and(|s| s.collapsed.get())
+                                    != nsh_core::element::layout_rtl()
+                                {
+                                    "chevronRight"
                                 } else {
-                                    "chevron-left"
+                                    "chevronLeft"
                                 }
                             })
+                            .size(crate::IconSize::Sm)
                             .into_element()
                         },
                         |v| v.render(cx.__host(), "children"),
@@ -470,7 +475,7 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                             move || {
                                 crate::icon_button(
                                     move || format!("{} {}", local("Toggle", "展开或收起"), name()),
-                                    "chevron-down",
+                                    NodeContent::new(|| crate::icon("chevronDown")),
                                 )
                                 .is_disabled(props.is_disabled)
                                 .on_click(toggle)

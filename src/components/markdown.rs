@@ -454,8 +454,10 @@ fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEven
                             .variant(ButtonVariant::Ghost)
                             .size(ButtonSize::Sm)
                             .is_icon_only(true)
+                            .icon(crate::NodeContent::new(|| {
+                                crate::icon("externalLink").size(crate::IconSize::Sm)
+                            }))
                             .tooltip(copy_heading_label)
-                            .child(text("↗"))
                             .on_click(move || {
                                 drop(set_clipboard_text(href.clone()));
                             }),

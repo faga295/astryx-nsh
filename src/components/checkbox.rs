@@ -437,7 +437,7 @@ pub(super) fn render_binary_input(
             }
             s
         })
-        .items_center()
+        .items_start()
         .gap(move || px(if props.is_label_hidden.get() { 0. } else { 8. }))
         .min_w(px(0.))
         .on_layout(move |bounds: &Bounds<Points>| row_height.set(bounds.size.height))
@@ -547,6 +547,7 @@ pub(super) fn render_binary_input(
                         view()
                             .flex_row()
                             .items_center()
+                            .min_h(indicator_size)
                             .gap(px(4.))
                             .child(when(
                                 move || props.label_icon.get().is_some(),

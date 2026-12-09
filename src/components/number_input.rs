@@ -405,6 +405,9 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
         });
     let stepper = move |up| {
         view()
+            .items_center()
+            .justify_center()
+            .text_color(theme::foreground)
             .role(AccessibilityRole::Button)
             .label(move || {
                 format!(
@@ -419,7 +422,14 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
             })
             .disabled(move || frozen() || stepped(up).is_none())
             .on_press(move || step(up))
-            .child(text(if up { "▴" } else { "▾" }))
+            .child(
+                crate::icon(if up {
+                    "numberInput:stepperUp"
+                } else {
+                    "numberInput:stepperDown"
+                })
+                .size(crate::IconSize::Xsm),
+            )
     };
     let row = view()
         .flex_row()

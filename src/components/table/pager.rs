@@ -243,13 +243,16 @@ fn arrow(config: Config, next: bool) -> View {
                 });
             }
         })
-        .child(text(move || {
-            if next != nsh_core::element::layout_rtl() {
-                "›"
-            } else {
-                "‹"
-            }
-        }))
+        .child(
+            crate::icon(move || {
+                if next != nsh_core::element::layout_rtl() {
+                    "chevronRight"
+                } else {
+                    "chevronLeft"
+                }
+            })
+            .size(crate::IconSize::Sm),
+        )
 }
 
 fn numbered(config: Config) -> impl IntoElement {
