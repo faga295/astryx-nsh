@@ -93,8 +93,239 @@ pub struct PowerSearchConfig {
     pub fields: Vec<PowerSearchField>,
     pub content_search_field_key: Option<SharedString>,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerSearchDateUnit {
+    Second,
+    Minute,
+    Hour,
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+impl PowerSearchDateUnit {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Second => "second",
+            Self::Minute => "minute",
+            Self::Hour => "hour",
+            Self::Day => "day",
+            Self::Week => "week",
+            Self::Month => "month",
+            Self::Year => "year",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PowerSearchDateRangeEndpoint {
+    Now,
+    Absolute(i64),
+    Relative {
+        back_value: f64,
+        unit: PowerSearchDateUnit,
+    },
+}
+
+impl PowerSearchDateRangeEndpoint {
+    fn to_json(self) -> Value {
+        match self {
+            Self::Now => json!({ "type": "NOW" }),
+            Self::Absolute(unix_seconds) => json!({
+                "type": "ABSOLUTE",
+                "unixSeconds": unix_seconds,
+            }),
+            Self::Relative { back_value, unit } => json!({
+                "type": "RELATIVE",
+                "backValue": back_value,
+                "unit": unit.as_str(),
+            }),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PowerSearchFilterValue(pub Value);
+
+impl PowerSearchFilterValue {
+    /// Filter value for valueless operators such as boolean `is_true`/`is_false` or existence checks.
+    pub fn empty() -> Self {
+        Self(json!({ "type": "empty" }))
+    }
+
+    /// Filter value for `"string"` text operators.
+    pub fn string(value: impl Into<String>) -> Self {
+        Self(json!({ "type": "string", "value": value.into() }))
+    }
+
+    /// Filter value for `"string_list"` multi-value operators.
+    pub fn string_list<I, S>(values: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let items: Vec<String> = values.into_iter().map(Into::into).collect();
+        Self(json!({ "type": "string_list", "value": items }))
+    }
+
+    /// Filter value for single-select `"enum"` operators.
+    pub fn enum_value(value: impl Into<String>) -> Self {
+        Self(json!({ "type": "enum", "value": value.into() }))
+    }
+
+    /// Filter value for multi-select `"enum_list"` operators.
+    pub fn enum_list<I, S>(values: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let items: Vec<String> = values.into_iter().map(Into::into).collect();
+        Self(json!({ "type": "enum_list", "value": items }))
+    }
+
+    /// Filter value for `"entity_list"` operators.
+    pub fn entity_list<I>(items: I) -> Self
+    where
+        I: IntoIterator<Item = crate::SearchableItem>,
+    {
+        let values: Vec<Value> = items
+            .into_iter()
+            .map(|item| {
+                let mut entity = json!({
+                    "id": item.id.as_ref(),
+                    "label": item.label.as_ref(),
+                });
+                if let Some(photo) = item.photo.as_ref().filter(|p| !p.is_empty()) {
+                    entity["photo"] = json!(photo.as_ref());
+                } else if let Some(crate::ChatToolCallData::Json(data)) = &item.auxiliary_data
+                    && let Some(photo) = data
+                        .get("photo")
+                        .and_then(Value::as_str)
+                        .filter(|p| !p.is_empty())
+                {
+                    entity["photo"] = json!(photo);
+                }
+                entity
+            })
+            .collect();
+        Self(json!({ "type": "entity_list", "value": values }))
+    }
+
+    /// Filter value for `"integer"` numeric operators.
+    pub fn integer(value: i64) -> Self {
+        Self(json!({ "type": "integer", "value": value }))
+    }
+
+    /// Filter value for `"float"` numeric operators.
+    pub fn float(value: f64) -> Self {
+        Self(json!({ "type": "float", "value": value }))
+    }
+
+    /// Filter value for `"boolean"` operators.
+    pub fn boolean(value: bool) -> Self {
+        Self(json!({ "type": "boolean", "value": value }))
+    }
+
+    /// Filter value for `"time"` operators (for example `"09:30"` or `"09:30:00"`).
+    pub fn time(value: impl Into<String>) -> Self {
+        Self(json!({ "type": "time", "value": value.into() }))
+    }
+
+    /// Filter value for `"date_absolute"` operators using Unix epoch seconds.
+    pub fn date_absolute(unix_seconds: i64) -> Self {
+        Self(json!({ "type": "date_absolute", "unixSeconds": unix_seconds }))
+    }
+
+    /// Filter value for `"date_relative"` operators (for example `"7d_ago"`).
+    pub fn date_relative(value: impl Into<String>) -> Self {
+        Self(json!({ "type": "date_relative", "value": value.into() }))
+    }
+
+    /// Filter value for `"date_range"` operators with explicit start and end endpoints.
+    pub fn date_range(
+        start: PowerSearchDateRangeEndpoint,
+        end: PowerSearchDateRangeEndpoint,
+    ) -> Self {
+        Self(json!({
+            "type": "date_range",
+            "value": {
+                "start": start.to_json(),
+                "end": end.to_json(),
+            }
+        }))
+    }
+
+    /// Convenience constructor for a `"date_range"` spanning two absolute Unix epoch timestamps.
+    pub fn date_range_absolute(start_unix_seconds: i64, end_unix_seconds: i64) -> Self {
+        Self::date_range(
+            PowerSearchDateRangeEndpoint::Absolute(start_unix_seconds),
+            PowerSearchDateRangeEndpoint::Absolute(end_unix_seconds),
+        )
+    }
+
+    /// Filter value for `"custom"` operators.
+    pub fn custom(value: impl Into<String>) -> Self {
+        Self(json!({ "type": "custom", "value": value.into() }))
+    }
+
+    /// Filter value for `"nested"` filter groups.
+    pub fn nested<I>(filters: I) -> Self
+    where
+        I: IntoIterator<Item = PowerSearchFilter>,
+    {
+        let values: Vec<Value> = filters
+            .into_iter()
+            .map(|filter| {
+                json!({
+                    "field": filter.field.as_ref(),
+                    "operator": filter.operator.as_ref(),
+                    "value": filter.value.0,
+                })
+            })
+            .collect();
+        Self(json!({ "type": "nested", "value": values }))
+    }
+
+    /// Returns the filter value discriminator (`"string"`, `"enum"`, `"date_absolute"`, etc.).
+    pub fn kind(&self) -> Option<&str> {
+        self.0.get("type").and_then(Value::as_str)
+    }
+
+    /// Returns the string payload when `"value"` is a JSON string.
+    pub fn as_str(&self) -> Option<&str> {
+        self.0.get("value").and_then(Value::as_str)
+    }
+
+    /// Returns the integer payload when `"value"` is an integer.
+    pub fn as_i64(&self) -> Option<i64> {
+        self.0.get("value").and_then(Value::as_i64)
+    }
+
+    /// Returns the numeric payload when `"value"` is a number.
+    pub fn as_f64(&self) -> Option<f64> {
+        self.0.get("value").and_then(Value::as_f64)
+    }
+
+    /// Returns the boolean payload when `"value"` is a boolean.
+    pub fn as_bool(&self) -> Option<bool> {
+        self.0.get("value").and_then(Value::as_bool)
+    }
+
+    /// Returns the `"unixSeconds"` payload for `"date_absolute"` values.
+    pub fn unix_seconds(&self) -> Option<i64> {
+        self.0.get("unixSeconds").and_then(Value::as_i64)
+    }
+
+    /// Returns string list elements when `"value"` is an array of strings.
+    pub fn as_str_list(&self) -> Option<Vec<&str>> {
+        self.0
+            .get("value")
+            .and_then(Value::as_array)
+            .and_then(|items| items.iter().map(Value::as_str).collect())
+    }
+}
+
 impl JsValue for PowerSearchFilterValue {
     fn ts_type(t: &mut TsTypes) -> String {
         t.declare("PowerSearchFilterValue", |_|"export interface PowerSearchFilterValue { readonly type:string; readonly value?:unknown; readonly unixSeconds?:number }".into())
@@ -190,6 +421,11 @@ pub(super) fn scalar(
                 json!({"type":"date_absolute","unixSeconds":tz.from_local_datetime(&local).earliest()?.timestamp()}),
             );
         }
+        "boolean" => match s.to_ascii_lowercase().as_str() {
+            "true" => json!(true),
+            "false" => json!(false),
+            _ => return None,
+        },
         "string" | "date_relative" if !s.is_empty() => json!(s),
         _ => return None,
     };

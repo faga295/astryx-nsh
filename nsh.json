@@ -16,6 +16,7 @@
     "astryx-nsh/SyntaxTheme": "src/components/syntax-theme.tsx",
     "astryx-nsh/Table": "src/components/table/index.ts",
     "astryx-nsh/Theme": "src/components/theme.tsx",
+    "astryx-nsh/Toast": "src/components/toast.tsx",
     "astryx-nsh/Typeahead": "src/components/search-menu.tsx",
     "astryx-nsh/Tokenizer": "src/components/search-menu.tsx",
     "astryx-nsh/i18n": "src/components/i18n.tsx"

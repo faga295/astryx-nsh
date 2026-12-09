@@ -137,7 +137,7 @@ pub(super) fn value_text(
                 .unwrap_or_else(|| model::label(raw)),
             limit,
         ),
-        Some("custom" | "time" | "integer" | "float") => model::label(raw),
+        Some("custom" | "time" | "integer" | "float" | "boolean") => model::label(raw),
         Some("date_range") => local("date range", "日期范围").to_owned(),
         Some("date_relative") => {
             let key = raw.as_str().unwrap_or_default();
