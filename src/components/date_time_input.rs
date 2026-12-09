@@ -358,13 +358,20 @@ pub fn DateTimeInput(
                 .child(crate::icon("calendar").size(IconSize::Sm)),
         );
 
+    let effective_months = computed(move || {
+        super::calendar::responsive_months(
+            props.number_of_months.get(),
+            props.has_week_numbers.get(),
+        )
+    });
     let date_popover = crate::popover()
         .is_enabled(false)
         .is_open(move || Some(cal_open.get()))
+        .padding(Some(crate::SpacingStep::from(0.)))
         .width(move || {
             Some(
                 super::calendar::intrinsic_width(
-                    props.number_of_months.get(),
+                    effective_months.get(),
                     props.has_week_numbers.get(),
                 )
                 .into(),
@@ -381,7 +388,7 @@ pub fn DateTimeInput(
                     })
                     .min(move || min_dt().map(|dt| format_iso_date(dt.date())))
                     .max(move || max_dt().map(|dt| format_iso_date(dt.date())))
-                    .number_of_months(props.number_of_months)
+                    .number_of_months(move || effective_months.get())
                     .week_starts_on(props.week_starts_on)
                     .has_outside_days(props.has_outside_days)
                     .has_week_numbers(props.has_week_numbers)

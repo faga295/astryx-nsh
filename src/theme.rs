@@ -30,11 +30,85 @@ pub fn on_accent() -> AdaptiveColor {
     }
 }
 #[derive(Clone, Copy)]
-pub(crate) struct ForegroundOverride(pub AdaptiveColor);
+pub(crate) struct ForegroundOverride(pub Option<Memo<AdaptiveColor>>);
+
+thread_local! {
+    static NODE_FOREGROUND_SLOTS: std::cell::RefCell<
+        std::collections::HashMap<nsh_core::NodeId, Signal<Option<Memo<AdaptiveColor>>>>,
+    > = std::cell::RefCell::new(std::collections::HashMap::new());
+    static PENDING_NODE_FOREGROUNDS: std::cell::RefCell<
+        std::collections::HashMap<nsh_core::NodeId, Memo<AdaptiveColor>>,
+    > = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+pub(crate) fn use_node_foreground_override(
+    host: nsh_core::NodeId,
+) -> impl Fn() -> Option<AdaptiveColor> + Copy + 'static {
+    let initial = PENDING_NODE_FOREGROUNDS.with(|map| map.borrow().get(&host).copied());
+    let slot = signal(initial);
+    NODE_FOREGROUND_SLOTS.with(|map| {
+        map.borrow_mut().insert(host, slot);
+    });
+    cleanup(move || {
+        NODE_FOREGROUND_SLOTS.with(|map| {
+            map.borrow_mut().remove(&host);
+        });
+    });
+    move || slot.get().and_then(|memo| memo.try_get())
+}
+
+pub(crate) fn bind_node_foreground_override(
+    content: &crate::NodeContent,
+    fg: Memo<AdaptiveColor>,
+) {
+    fn collect(content: &crate::NodeContent, out: &mut Vec<nsh_core::NodeId>) {
+        match content {
+            crate::NodeContent::List(items) => {
+                for item in items {
+                    collect(item, out);
+                }
+            }
+            other => {
+                if let Some(id) = other.node_id() {
+                    out.push(id);
+                }
+            }
+        }
+    }
+    let mut ids = Vec::new();
+    collect(content, &mut ids);
+    if ids.is_empty() {
+        return;
+    }
+    for &id in &ids {
+        PENDING_NODE_FOREGROUNDS.with(|map| {
+            map.borrow_mut().insert(id, fg);
+        });
+        NODE_FOREGROUND_SLOTS.with(|map| {
+            if let Some(&slot) = map.borrow().get(&id) {
+                let _ = slot.try_set(Some(fg));
+            }
+        });
+    }
+    cleanup(move || {
+        for id in ids {
+            PENDING_NODE_FOREGROUNDS.with(|map| {
+                map.borrow_mut().remove(&id);
+            });
+            NODE_FOREGROUND_SLOTS.with(|map| {
+                if let Some(&slot) = map.borrow().get(&id) {
+                    let _ = slot.try_set(None);
+                }
+            });
+        }
+    });
+}
 
 pub fn foreground() -> AdaptiveColor {
-    if let Some(override_color) = use_context::<ForegroundOverride>() {
-        return override_color.0;
+    if let Some(ForegroundOverride(Some(override_color))) = use_context::<ForegroundOverride>()
+        && let Some(color) = override_color.try_get()
+    {
+        return color;
     }
     use crate::components::media_theme::ResolvedMediaSide;
     match media_side() {

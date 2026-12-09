@@ -205,7 +205,7 @@ impl MenuSurfaceContext {
                 lifecycle.0.pointer_open.set(false);
                 lifecycle.0.passive_open.set(false);
                 lifecycle.0.tab_blur.set(false);
-                if was_open.replace(false) {
+                if was_open.replace(false) && lifecycle.0.parent.is_none() {
                     lifecycle.0.shared.pointer_drag_open.set(false);
                 }
                 let closed = lifecycle.clone();
@@ -794,12 +794,17 @@ impl MenuRow {
             })
             .on_mouse_up(move |event: &MouseEvent| {
                 if event.button == Some(nsh_core::MouseButton::Left)
-                    && !disabled()
                     && let Some(row) = &up_row
                     && row.context.take_pointer_drag()
+                    && !disabled()
                 {
                     row.pressed();
-                    activate_up(PressEvent::default());
+                    activate_up(PressEvent {
+                        position: event.position,
+                        page_position: event.page_position,
+                        modifiers: event.modifiers,
+                        clicks: 1,
+                    });
                 }
             })
             .on_press(move |event: &PressEvent| {
@@ -892,7 +897,6 @@ pub(crate) fn render_menu_surface(
         .bounces(false)
         .scrollbar(false)
         .min_h(px(0.))
-        .max_h(move || room.get())
         .flex_shrink(1.)
         .keyboard_taps(KeyboardTaps::Handled)
         .on_key_down(move |event: &KeyEvent| {
@@ -920,7 +924,7 @@ pub(crate) fn render_menu_surface(
     let content = view()
         .flex_col()
         .min_h(px(0.))
-        .max_h(move || room.get())
+        .flex_shrink(1.)
         .overflow_hidden()
         .when(options.drill_in, |frame| {
             frame.child(
@@ -976,9 +980,11 @@ pub(crate) fn render_menu_surface(
     }
     let entered = options.on_hover.clone();
     let left = options.on_hover.clone();
+    let popup_up = context.clone();
     let mut popup = overlay()
         .element_ref(&panel)
         .native_id(&panel_id)
+        .flex_col()
         .role(if options.has_regions || options.sheet {
             AccessibilityRole::Dialog
         } else {
@@ -993,6 +999,11 @@ pub(crate) fn render_menu_surface(
         .on_mouse_leave(move |_: &MouseEvent| {
             if let Some(left) = &left {
                 left(false);
+            }
+        })
+        .on_mouse_up(move |event: &MouseEvent| {
+            if event.button == Some(nsh_core::MouseButton::Left) {
+                popup_up.clear_pointer_drag();
             }
         })
         .inline_style(options.popup_style)
@@ -1050,6 +1061,7 @@ pub(crate) fn render_menu_surface(
     let popup = popup.child(super::table::layer_content(content));
     if options.has_regions {
         let close = context.clone();
+        let backdrop_up = context.clone();
         modal()
             .animation(ModalAnimation::None)
             .presentation(ModalPresentation::FullScreen)
@@ -1062,6 +1074,11 @@ pub(crate) fn render_menu_surface(
                     .absolute()
                     .inset_0()
                     .inline_style(options.backdrop_style)
+                    .on_mouse_up(move |event: &MouseEvent| {
+                        if event.button == Some(nsh_core::MouseButton::Left) {
+                            backdrop_up.clear_pointer_drag();
+                        }
+                    })
                     .on_press(move || context.leave(OpenChangeReason::BackdropPress)),
             )
             .child(popup)

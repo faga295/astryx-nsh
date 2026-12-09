@@ -294,7 +294,7 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                                     .w(px(w))
                                                     .h(px(h))
                                                     .rounded(px(8.))
-                                                    .bg(theme::surface)
+                                                    .bg(AdaptiveColor::rgb(0x181818, 0x181818))
                                                     .items_center()
                                                     .justify_center()
                                                     .role(AccessibilityRole::Image)

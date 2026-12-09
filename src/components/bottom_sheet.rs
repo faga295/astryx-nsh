@@ -114,6 +114,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
     });
     super::table::reset_table_context();
     provide_context(None::<super::form_layout::FormDefaults>);
+    provide_context(theme::ForegroundOverride(None));
 
     let padding = move || {
         props

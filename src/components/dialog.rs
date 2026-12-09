@@ -103,6 +103,7 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
     });
     super::table::reset_table_context();
     provide_context(None::<super::form_layout::FormDefaults>);
+    provide_context(theme::ForegroundOverride(None));
     let header_name = signal(None::<SharedString>);
     provide_context(DialogContext {
         is_inline: props.is_inline,

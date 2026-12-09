@@ -291,9 +291,10 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
         });
         cleanup(move || task.cancel());
     });
-    let outer_media = super::media_theme::current_media_side();
+    let outer_media = use_context::<super::media_theme::MediaThemeScope>();
     let media_side = computed(move || {
-        if let Some(st) = effective_syntax_theme(props.syntax_theme)
+        if props.container.get() == CodeBlockContainer::Card
+            && let Some(st) = effective_syntax_theme(props.syntax_theme)
             && st.tokens.contains_key("background")
         {
             let bg = color(Some(&st), "background");
@@ -308,7 +309,7 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                 });
             }
         }
-        outer_media
+        outer_media.and_then(|scope| scope.0.get())
     });
     provide_context(super::media_theme::MediaThemeScope(media_side));
     let details = element_ref();

@@ -15,8 +15,8 @@ pub enum TopNavRenderMode {
     Drawer,
 }
 
-#[derive(Clone, Copy)]
-struct TopNavMegaClose(Signal<bool>);
+#[derive(Clone)]
+struct TopNavMegaClose(std::rc::Rc<dyn Fn()>);
 
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct TopNavProps {
@@ -367,9 +367,14 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
     let open = signal(false);
     let trigger_hovered = signal(false);
     let panel_hovered = signal(false);
+    let opened_by_hover = signal(false);
     let hover_gen = signal(0u64);
     let host = cx.__host();
     let set_open = move |next: bool| {
+        if !next {
+            panel_hovered.set(false);
+            opened_by_hover.set(false);
+        }
         if open.get_untracked() != next {
             open.set(next);
             cx.emit(TopNavMenuEvent::OpenChange(next));
@@ -384,7 +389,10 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
                 timer(std::time::Duration::from_millis(u64::from(delay))).await;
             }
             if hover_gen.get_untracked() == next_gen && trigger_hovered.get_untracked() {
-                set_open(true);
+                if !open.get_untracked() {
+                    opened_by_hover.set(true);
+                    set_open(true);
+                }
             }
         });
     };
@@ -406,6 +414,7 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
     };
 
     crate::popover()
+        .is_enabled(false)
         .is_open(move || Some(open.get()))
         .on_open_change(move |next: &bool| set_open(*next))
         .is_modal(false)
@@ -427,6 +436,19 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
                     crate::button(props.label)
                         .variant(ButtonVariant::Ghost)
                         .size(ButtonSize::Sm)
+                        .on_click(move || {
+                            hover_gen.set(hover_gen.get_untracked().wrapping_add(1));
+                            if open.get_untracked() {
+                                if opened_by_hover.get_untracked() {
+                                    opened_by_hover.set(false);
+                                } else {
+                                    set_open(false);
+                                }
+                            } else {
+                                opened_by_hover.set(false);
+                                set_open(true);
+                            }
+                        })
                         .end_content(Some(NodeContent::new(|| {
                             crate::icon("chevronDown").size(IconSize::Xsm)
                         }))),
@@ -538,9 +560,14 @@ pub fn TopNavMegaMenu(
     let open = signal(false);
     let trigger_hovered = signal(false);
     let panel_hovered = signal(false);
+    let opened_by_hover = signal(false);
     let hover_gen = signal(0u64);
     let host = cx.__host();
     let set_open = move |next: bool| {
+        if !next {
+            panel_hovered.set(false);
+            opened_by_hover.set(false);
+        }
         if open.get_untracked() != next {
             open.set(next);
             cx.emit(TopNavMegaMenuEvent::OpenChange(next));
@@ -555,7 +582,10 @@ pub fn TopNavMegaMenu(
                 timer(std::time::Duration::from_millis(u64::from(delay))).await;
             }
             if hover_gen.get_untracked() == next_gen && trigger_hovered.get_untracked() {
-                set_open(true);
+                if !open.get_untracked() {
+                    opened_by_hover.set(true);
+                    set_open(true);
+                }
             }
         });
     };
@@ -575,9 +605,10 @@ pub fn TopNavMegaMenu(
             }
         });
     };
-    provide_context(TopNavMegaClose(open));
+    provide_context(TopNavMegaClose(std::rc::Rc::new(move || set_open(false))));
 
     crate::popover()
+        .is_enabled(false)
         .is_open(move || Some(open.get()))
         .on_open_change(move |next: &bool| set_open(*next))
         .is_modal(false)
@@ -599,6 +630,19 @@ pub fn TopNavMegaMenu(
                     crate::button(props.label)
                         .variant(ButtonVariant::Ghost)
                         .size(ButtonSize::Sm)
+                        .on_click(move || {
+                            hover_gen.set(hover_gen.get_untracked().wrapping_add(1));
+                            if open.get_untracked() {
+                                if opened_by_hover.get_untracked() {
+                                    opened_by_hover.set(false);
+                                } else {
+                                    set_open(false);
+                                }
+                            } else {
+                                opened_by_hover.set(false);
+                                set_open(true);
+                            }
+                        })
                         .end_content(Some(NodeContent::new(|| {
                             crate::icon("chevronDown").size(IconSize::Xsm)
                         }))),
@@ -711,17 +755,21 @@ pub fn TopNavMegaMenuItem(
             .label(props.title)
             .rounded(px(8.))
             .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
-            .on_press(move || {
-                let should_close = props.has_close_on_select.get_untracked();
-                if let Some(cb) = props.on_click.get_untracked() {
-                    spawn(async move {
-                        let _ = cb.call(()).await;
-                        if should_close && let Some(TopNavMegaClose(open)) = close_ctx {
-                            open.set(false);
-                        }
-                    });
-                } else if should_close && let Some(TopNavMegaClose(open)) = close_ctx {
-                    open.set(false);
+            .on_press({
+                let close_ctx = close_ctx.clone();
+                move || {
+                    let should_close = props.has_close_on_select.get_untracked();
+                    let close_fn = close_ctx.clone();
+                    if let Some(cb) = props.on_click.get_untracked() {
+                        spawn(async move {
+                            let _ = cb.call(()).await;
+                            if should_close && let Some(TopNavMegaClose(close)) = close_fn {
+                                close();
+                            }
+                        });
+                    } else if should_close && let Some(TopNavMegaClose(close)) = close_fn {
+                        close();
+                    }
                 }
             })
             .child(body())

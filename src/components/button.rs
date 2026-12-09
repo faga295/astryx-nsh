@@ -312,6 +312,7 @@ pub(super) struct ButtonExpandedContext(pub Memo<bool>);
 pub(super) struct ButtonPressDownContext {
     pub claim: std::rc::Rc<dyn Fn(ElementRef) -> bool>,
     pub on_down: std::rc::Rc<dyn Fn(&PressEvent)>,
+    pub on_drag_end: std::rc::Rc<dyn Fn()>,
 }
 
 pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
@@ -365,8 +366,14 @@ pub(super) fn render_button_with_toggle(
         !disabled.get()
             && ((!loading.get() && !lifecycle.is_active()) || props.is_interruptible.get())
     };
+    let node_fg = theme::use_node_foreground_override(cx.__host());
     let fill = move || props.variant.get().fill();
-    let foreground = move || props.variant.get().foreground();
+    let foreground = move || match props.variant.get() {
+        ButtonVariant::Secondary | ButtonVariant::Ghost => {
+            node_fg().unwrap_or_else(theme::foreground)
+        }
+        other => other.foreground(),
+    };
     let destination = computed(move || {
         props
             .href
@@ -746,7 +753,21 @@ pub(super) fn render_button_with_toggle(
             super::search_handles::clear_focused_opener(handle);
         })
         .when_some(button_press_down, |view, handler| {
-            view.on_press_down(move |press: &PressEvent| (handler.on_down)(press))
+            let down = handler.on_down;
+            let drag_end = handler.on_drag_end;
+            view.on_press_down(move |press: &PressEvent| {
+                if enabled() {
+                    down(press);
+                }
+            })
+            .on_touch(move |touch: &nsh_core::TouchEvent| {
+                if matches!(
+                    touch.phase,
+                    nsh_core::TouchPhase::End | nsh_core::TouchPhase::Cancel
+                ) {
+                    drag_end();
+                }
+            })
         })
         .on_press(move |press: &PressEvent| {
             if router.get_untracked().is_none() {

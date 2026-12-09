@@ -281,8 +281,9 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
             write(Some(next));
         } else if end_when_blocked && let Some(text) = draft.get_untracked() {
             match limits.get().accept(&text) {
-                Ok(n) => write(n),
-                Err(_) => {
+                Ok(Some(n)) => write(Some(n)),
+                Ok(None) if props.has_clear.get() => write(None),
+                Ok(None) | Err(_) => {
                     draft.set(None);
                     report(None);
                 }
@@ -348,7 +349,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
         .label(move || field.name())
         .accessibility_state(move || AccessibilityState {
             invalid: field.invalid(),
-            disabled: props.is_disabled.get(),
+            disabled: field.disabled.get(),
             ..Default::default()
         })
         .optional_accessibility_description(move || {
@@ -366,7 +367,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
             })
         })
         .readonly(frozen)
-        .disabled(props.is_disabled)
+        .disabled(field.disabled)
         .auto_focus(props.has_auto_focus)
         .select_text_on_focus(true)
         .auto_fill(move || {
@@ -429,7 +430,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
             notify(props.on_blur.get(), e);
         })
         .on_submit(move |_: &str| {
-            if !composing.get() && !props.is_disabled.get() {
+            if !composing.get() && !field.disabled.get() {
                 commit();
                 cx.emit(NumberInputEvent::Enter);
             }

@@ -371,7 +371,14 @@ impl FieldParts {
             })
             .inline_style(self.container_style)
             .min_w(px(0.))
-            .style_when(move || in_group, |s| s.flex_1().overflow_hidden())
+            .style_when(
+                move || in_group && self.width.get().is_none(),
+                |s| s.flex_1().overflow_hidden(),
+            )
+            .style_when(
+                move || in_group && self.width.get().is_some(),
+                |s| s.flex_shrink_0().overflow_hidden(),
+            )
             .w(move || self.width.get().map_or(Length::Auto, Length::from))
             .style_when(beside, |s| s.flex_row().gap(px(16.)))
             .child(label)

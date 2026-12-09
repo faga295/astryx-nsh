@@ -320,13 +320,20 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                 .child(crate::icon("calendar").size(IconSize::Sm)),
         );
 
+    let effective_months = computed(move || {
+        super::calendar::responsive_months(
+            props.number_of_months.get(),
+            props.has_week_numbers.get(),
+        )
+    });
     let popover = crate::popover()
         .is_enabled(false)
         .is_open(move || Some(open.get()))
+        .padding(Some(crate::SpacingStep::from(0.)))
         .width(move || {
             Some(
                 super::calendar::intrinsic_width(
-                    props.number_of_months.get(),
+                    effective_months.get(),
                     props.has_week_numbers.get(),
                 )
                 .into(),
@@ -341,7 +348,7 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                     .value(move || effective_value().map(CalendarValue::Single))
                     .min(props.min)
                     .max(props.max)
-                    .number_of_months(props.number_of_months)
+                    .number_of_months(move || effective_months.get())
                     .week_starts_on(props.week_starts_on)
                     .has_outside_days(props.has_outside_days)
                     .has_week_numbers(props.has_week_numbers)

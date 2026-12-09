@@ -125,6 +125,7 @@ pub(super) fn container_size(
 
 #[component]
 pub fn Card(props: CardProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    provide_context(theme::ForegroundOverride(None));
     let (root, pad) = card_surface(props.padding, props.variant, props.elevation);
     let fixed = computed(move || props.height.get().and_then(|v| v.length()).is_some());
     let content = move || {

@@ -1,0 +1,1041 @@
+#![cfg(not(target_arch = "wasm32"))]
+
+use nsh_core::{
+    EventKind, EventPayload, MouseButton, MouseEvent,
+    geometry::{point, px, size},
+    platform::{ColorScheme, Idiom, Os},
+};
+use nsh_engine::{Bundle, EngineConfig};
+use nsh_testing::{DragOptions, Headless, windowed_root};
+use std::time::Duration;
+
+fn start_cfg(
+    source: &str,
+    os: Os,
+    idiom: Idiom,
+    dark: bool,
+    viewport: (f32, f32),
+    manual_clock: bool,
+) -> Result<Headless, String> {
+    let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
+    config.environment.os = os;
+    config.environment.idiom = idiom;
+    config.environment.color_scheme = if dark {
+        ColorScheme::Dark
+    } else {
+        ColorScheme::Light
+    };
+    config.viewport = size(px(viewport.0), px(viewport.1));
+    config.ui_sets = vec![astryx_nsh::registry()];
+    if manual_clock {
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+    }
+    Headless::start(config).map_err(|e| e.to_string())
+}
+
+fn lum(rgba: u32) -> f32 {
+    let r = ((rgba >> 24) & 0xff) as f32 / 255.0;
+    let g = ((rgba >> 16) & 0xff) as f32 / 255.0;
+    let b = ((rgba >> 8) & 0xff) as f32 / 255.0;
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+// ===========================================================================
+// Finding 1: TopNavMenu / TopNavMegaMenu panel_hovered latches true
+// ===========================================================================
+
+#[test]
+fn f01_top_nav_menu_panel_hovered_latches_after_select() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {TopNav, TopNavMenu} from 'astryx-nsh/native';
+mount(() => {
+  const picked = signal('None');
+  return View({style: {width: 800, height: 400, padding: 20}, children: [
+    TopNav({children: [
+      TopNavMenu({
+        label: 'Resources',
+        delay: 50,
+        hideDelay: 100,
+        items: [
+          {title: 'Documentation', description: 'Guides', onClick: () => picked.set('Documentation')},
+          {title: 'Changelog', description: 'History', onClick: () => picked.set('Changelog')}
+        ]
+      })
+    ]}),
+    View({testID: 'outside-area', style: {width: 200, height: 100, marginTop: 150}, children: [
+      Text({get children() { return `Picked ${picked()}`; }})
+    ]})
+  ]});
+});
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (800., 400.), false)?;
+    app.wait_for("Resources")?;
+    app.hover("role:button[Resources]")?;
+    app.wait_for("Documentation")?;
+    app.hover("role:menuitem[Documentation]")?;
+    app.press("role:menuitem[Documentation]")?;
+    app.wait_for("Picked Documentation")?;
+    app.wait_for_gone("Documentation", Duration::from_secs(2))?;
+
+    app.hover("id:outside-area")?;
+    app.hover("role:button[Resources]")?;
+    app.wait_for("Documentation")?;
+    app.hover("id:outside-area")?;
+    app.wait(Duration::from_millis(400))?;
+
+    let still_open = app.screen().shows("Documentation");
+    println!("TopNavMenu still open 400ms after leaving trigger (hideDelay=100ms): {still_open}");
+    assert!(
+        !still_open,
+        "TopNavMenu stayed open after hover-leave because panel_hovered remained latched true"
+    );
+    Ok(())
+}
+
+#[test]
+fn f02_top_nav_mega_menu_panel_hovered_latches_after_select() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {TopNav, TopNavMegaMenu, TopNavMegaMenuItem} from 'astryx-nsh/native';
+mount(() => {
+  const picked = signal('None');
+  return View({style: {width: 800, height: 400, padding: 20}, children: [
+    TopNav({children: [
+      TopNavMegaMenu({
+        label: 'Products',
+        delay: 50,
+        hideDelay: 100,
+        items: TopNavMegaMenuItem({
+          title: 'Core UI',
+          description: 'Accessible components',
+          onClick: () => picked.set('Core UI')
+        })
+      })
+    ]}),
+    View({testID: 'outside-area', style: {width: 200, height: 100, marginTop: 150}, children: [
+      Text({get children() { return `Picked ${picked()}`; }})
+    ]})
+  ]});
+});
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (800., 400.), false)?;
+    app.wait_for("Products")?;
+    app.hover("role:button[Products]")?;
+    app.wait_for("Core UI")?;
+    app.hover("role:button[Core UI]")?;
+    app.press("role:button[Core UI]")?;
+    app.wait_for("Picked Core UI")?;
+    app.wait_for_gone("Core UI", Duration::from_secs(2))?;
+
+    app.hover("id:outside-area")?;
+    app.hover("role:button[Products]")?;
+    app.wait_for("Core UI")?;
+    app.hover("id:outside-area")?;
+    app.wait(Duration::from_millis(400))?;
+
+    let still_open = app.screen().shows("Core UI");
+    println!("TopNavMegaMenu still open 400ms after leaving trigger (hideDelay=100ms): {still_open}");
+    assert!(
+        !still_open,
+        "TopNavMegaMenu stayed open after hover-leave because panel_hovered remained latched true"
+    );
+    Ok(())
+}
+
+// ===========================================================================
+// Finding 2: DateRangeInput / DateInput / DateTimeInput popover width overflow
+// ===========================================================================
+
+#[test]
+fn f03_date_inputs_popover_width_overflows_presets_calendar_and_mobile() -> Result<(), String> {
+    // (a) DateRangeInput with presets (same pattern as docs/examples/date-range-input/App.tsx)
+    let src_presets = r#"
+import {mount, View, signal} from 'nsh';
+import {DateRangeInput} from 'astryx-nsh/native';
+mount(() => {
+  const range = signal({start: '2026-07-01', end: '2026-07-07'});
+  return View({style: {width: 900, height: 600, padding: 20}, children: [
+    DateRangeInput({
+      label: 'Reporting period',
+      get value() { return range(); },
+      presets: [
+        {label: 'First week of July', start: '2026-07-01', end: '2026-07-07'},
+        {label: 'Mid July sprint', start: '2026-07-08', end: '2026-07-14'}
+      ],
+      onChange: next => range.set(next)
+    })
+  ]});
+});
+"#;
+    let mut app_p = start_cfg(src_presets, Os::MacOs, Idiom::Desktop, false, (900., 600.), false)?;
+    app_p.wait_for("Reporting period")?;
+    app_p.press("role:button[Reporting period]")?;
+    app_p.wait_for("August 2026")?;
+    let dlg_p = app_p.screen().layout("role:dialog")?.unwrap().bounds;
+    let next_p = app_p.screen().layout("role:button[Next month]")?.unwrap().bounds;
+    let aug22_p = app_p.screen().layout("role:button[August 22, 2026]")?.unwrap().bounds;
+    let overflow_presets = (next_p.origin.x.0 + next_p.size.width.0) - (dlg_p.origin.x.0 + dlg_p.size.width.0);
+
+    // (b) DateRangeInput without presets (2 months)
+    let src_2mo = r#"
+import {mount, View} from 'nsh';
+import {DateRangeInput} from 'astryx-nsh/native';
+mount(() => View({style: {width: 900, height: 600, padding: 20}, children: [
+  DateRangeInput({label: 'Period', value: {start: '2026-07-01', end: '2026-07-07'}})
+]}));
+"#;
+    let mut app_2 = start_cfg(src_2mo, Os::MacOs, Idiom::Desktop, false, (900., 600.), false)?;
+    app_2.wait_for("Period")?;
+    app_2.press("role:button[Period]")?;
+    app_2.wait_for("August 2026")?;
+    let dlg_2 = app_2.screen().layout("role:dialog")?.unwrap().bounds;
+    let cal_2 = app_2.screen().layout("role:group[Calendar]")?.unwrap().bounds;
+    let overflow_2mo = (cal_2.origin.x.0 + cal_2.size.width.0) - (dlg_2.origin.x.0 + dlg_2.size.width.0);
+
+    // (c) DateInput (1 month)
+    let src_1mo = r#"
+import {mount, View} from 'nsh';
+import {DateInput} from 'astryx-nsh/native';
+mount(() => View({style: {width: 800, height: 600, padding: 20}, children: [
+  DateInput({label: 'Launch date', value: '2026-07-01'})
+]}));
+"#;
+    let mut app_1 = start_cfg(src_1mo, Os::MacOs, Idiom::Desktop, false, (800., 600.), false)?;
+    app_1.wait_for("Launch date")?;
+    app_1.press("role:button[Open calendar]")?;
+    app_1.wait_for("July 2026")?;
+    let dlg_1 = app_1.screen().layout("role:dialog")?.unwrap().bounds;
+    let cal_1 = app_1.screen().layout("role:group[Calendar]")?.unwrap().bounds;
+    let overflow_1mo = (cal_1.origin.x.0 + cal_1.size.width.0) - (dlg_1.origin.x.0 + dlg_1.size.width.0);
+
+    // (d) DateRangeInput on 390px mobile viewport
+    let mut app_m = start_cfg(src_2mo, Os::Ios, Idiom::Phone, false, (390., 700.), false)?;
+    app_m.wait_for("Period")?;
+    app_m.press("role:button[Period]")?;
+    app_m.wait_for("July 2026")?;
+    assert!(!app_m.screen().shows("August 2026"), "390px mobile DateRangeInput should drop to 1 month");
+    let dlg_m = app_m.screen().layout("role:dialog")?.unwrap().bounds;
+    let jul25_m = app_m.screen().layout("role:button[July 25, 2026]")?.unwrap().bounds;
+    let overflow_mobile = (dlg_m.origin.x.0 + dlg_m.size.width.0)
+        .max(jul25_m.origin.x.0 + jul25_m.size.width.0)
+        - 390.0;
+
+    println!(
+        "DateRangeInput+presets: dialog_w={}pt, next_right={}pt vs dialog_right={}pt (overflow={overflow_presets:.1}pt, aug22_right={}pt)",
+        dlg_p.size.width.0,
+        next_p.origin.x.0 + next_p.size.width.0,
+        dlg_p.origin.x.0 + dlg_p.size.width.0,
+        aug22_p.origin.x.0 + aug22_p.size.width.0
+    );
+    println!(
+        "DateRangeInput(no presets): dialog_w={}pt, cal_w={}pt (cal_overflow={overflow_2mo:.1}pt)",
+        dlg_2.size.width.0, cal_2.size.width.0
+    );
+    println!(
+        "DateInput(1-mo): dialog_w={}pt, cal_w={}pt (cal_overflow={overflow_1mo:.1}pt)",
+        dlg_1.size.width.0, cal_1.size.width.0
+    );
+    println!(
+        "DateRangeInput(390px mobile): dialog_w={}pt, aug22_right={}pt (viewport_overflow={overflow_mobile:.1}pt)",
+        dlg_m.size.width.0,
+        jul25_m.origin.x.0 + jul25_m.size.width.0
+    );
+
+    assert!(
+        overflow_presets <= 0.0 && overflow_2mo <= 0.0 && overflow_1mo <= 0.0 && overflow_mobile <= 0.0,
+        "Calendar/presets overflow Popover: presets={overflow_presets:.1}pt, 2mo={overflow_2mo:.1}pt, 1mo={overflow_1mo:.1}pt, mobile={overflow_mobile:.1}pt"
+    );
+    Ok(())
+}
+
+// ===========================================================================
+// Finding 3: Calendar 2-month ArrowRight jumps focus to Month 2 outside day
+// ===========================================================================
+
+#[test]
+fn f04_calendar_two_month_arrow_focus_jumps_to_outside_day() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Calendar} from 'astryx-nsh/native';
+mount(() => {
+  const val = signal('2026-03-30');
+  return View({style: {width: 800, height: 500, padding: 20}, children: [
+    Calendar({
+      numberOfMonths: 2,
+      focusDate: '2026-03-30',
+      get value() { return val(); },
+      onChange: v => val.set(v)
+    }),
+    Text({get children() { return `Val=${val()}`; }})
+  ]});
+});
+"#;
+    let mut app = start_cfg(source, Os::Linux, Idiom::Desktop, false, (800., 500.), false)?;
+    app.wait_for("March 2026")?;
+    app.wait_for("April 2026")?;
+    let apr_header = app.screen().layout("text:April 2026")?.unwrap().bounds;
+    // March 2026 starts on Sunday Mar 1 -> 1 Tab on Previous month + 30 Tabs to reach Mar 30
+    for _ in 0..31 {
+        app.press_key("tab")?;
+    }
+    app.clear_commands();
+    app.press_key("right")?;
+    app.wait(Duration::from_millis(80))?;
+
+    let focused_id = app.screen().commands().iter().rev().find_map(|(id, cmd)| {
+        matches!(cmd, nsh_core::Command::Focus).then_some(*id)
+    });
+    let focused_bounds = focused_id.and_then(|id| {
+        app.screen()
+            .layout_nodes()
+            .into_iter()
+            .find(|n| n.id == id)
+            .map(|n| n.bounds)
+    });
+    println!(
+        "2-month Calendar (Mar+Apr 2026): Apr_header={apr_header:?}, ArrowRight from Mar 30 focused={focused_bounds:?}"
+    );
+    let fb = focused_bounds.expect("expected Focus command after ArrowRight from Mar 30");
+    assert!(
+        fb.origin.x.0 < apr_header.origin.x.0 - 40.0,
+        "ArrowRight from March 30 jumped focus into April's dimmed leading outside-day cell ({fb:?}) instead of March's in-month March 31!"
+    );
+    Ok(())
+}
+
+// ===========================================================================
+// Findings 4-8: DropdownMenu & MenuSurface
+// ===========================================================================
+
+#[test]
+fn f05_dropdown_menu_leaked_pointer_drag_double_fires_checkbox() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {DropdownMenu, DropdownMenuItem, DropdownMenuCheckboxItem} from 'astryx-nsh/native';
+mount(() => {
+  const checked = signal(false);
+  const calls = signal(0);
+  return View({style: {padding: 40}, children: [
+    DropdownMenu({
+      button: {label: 'View options'},
+      children: [
+        DropdownMenuItem({label: 'Disabled row', isDisabled: true}),
+        DropdownMenuCheckboxItem({
+          label: 'Show grid',
+          get value() { return checked(); },
+          onChange: next => {
+            calls.set(calls() + 1);
+            checked.set(next);
+          }
+        })
+      ]
+    }),
+    Text({get children() { return `Checked=${checked()} Calls=${calls()}`; }})
+  ]});
+});
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (600., 400.), true)?;
+    app.wait_for("View options")?;
+    app.drag_and_hold("View options", point(px(0.), px(50.)), DragOptions::default())?;
+    app.wait_for("Disabled row")?;
+    let disabled_id = app.screen().id("role:menuitem[Disabled row]")?;
+    app.engine().control().dispatch_event(
+        disabled_id,
+        EventKind::MouseUp,
+        EventPayload::Mouse(MouseEvent::released(
+            point(px(10.), px(10.)),
+            point(px(50.), px(90.)),
+            Default::default(),
+            MouseButton::Left,
+        )),
+    );
+    app.drop_held()?;
+    app.wait(Duration::from_millis(50))?;
+
+    let grid_id = app.screen().id("role:menuitemcheckbox[Show grid]")?;
+    app.engine().control().dispatch_event(
+        grid_id,
+        EventKind::MouseUp,
+        EventPayload::Mouse(MouseEvent::released(
+            point(px(10.), px(10.)),
+            point(px(50.), px(120.)),
+            Default::default(),
+            MouseButton::Left,
+        )),
+    );
+    app.press("role:menuitemcheckbox[Show grid]")?;
+    app.wait(Duration::from_millis(100))?;
+    let texts = app.screen().texts().iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    println!("After drag-release on disabled row then normal click on checkbox: {texts:?}");
+    assert!(
+        texts.iter().any(|t| t == "Checked=true Calls=1"),
+        "Checkbox double-fired onChange due to leaked pointer_drag_open! texts={texts:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn f06_dropdown_menu_leaked_pointer_drag_fires_destructive_on_later_mouseup() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {DropdownMenu, DropdownMenuItem} from 'astryx-nsh/native';
+mount(() => {
+  const fired = signal('none');
+  return View({style: {width: 600, height: 400, padding: 40}, children: [
+    DropdownMenu({
+      button: {label: 'Project actions'},
+      children: [
+        DropdownMenuItem({label: 'Rename', onClick: () => fired.set('Rename')}),
+        DropdownMenuItem({label: 'Delete forever', variant: 'destructive', onClick: () => fired.set('Delete forever')})
+      ]
+    }),
+    Text({get children() { return `Fired=${fired()}`; }})
+  ]});
+});
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (600., 400.), true)?;
+    app.wait_for("Project actions")?;
+    app.drag_and_hold("Project actions", point(px(250.), px(200.)), DragOptions::default())?;
+    app.wait_for("Rename")?;
+    app.drop_held()?;
+    app.wait(Duration::from_millis(50))?;
+
+    let del_id = app.screen().id("role:menuitem[Delete forever]")?;
+    app.engine().control().dispatch_event(
+        del_id,
+        EventKind::MouseUp,
+        EventPayload::Mouse(MouseEvent::released(
+            point(px(10.), px(10.)),
+            point(px(50.), px(120.)),
+            Default::default(),
+            MouseButton::Left,
+        )),
+    );
+    app.wait(Duration::from_millis(100))?;
+    let texts = app.screen().texts().iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    println!("After drag-off trigger + later MouseUp on Delete forever: {texts:?}");
+    assert!(
+        texts.iter().any(|t| t == "Fired=none"),
+        "Unintended MouseUp activated destructive item due to leaked pointer_drag_open! texts={texts:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn f07_dropdown_menu_loading_trigger_opens_on_pointer_down() -> Result<(), String> {
+    let source = r#"
+import {mount, View} from 'nsh';
+import {DropdownMenu, DropdownMenuItem} from 'astryx-nsh/native';
+mount(() => View({style: {padding: 40}, children: [
+  DropdownMenu({
+    button: {label: 'Busy actions', isLoading: true},
+    children: [DropdownMenuItem({label: 'Secret item'})]
+  })
+]}));
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (600., 400.), true)?;
+    app.wait_for("Busy actions")?;
+    app.press("role:button[Busy actions]")?;
+    app.wait(Duration::from_millis(100))?;
+    let opened = app.screen().shows("Secret item");
+    println!("Loading DropdownMenu opened on pointer press: {opened}");
+    assert!(
+        !opened,
+        "DropdownMenu with button.isLoading=true opened on pointer-down!"
+    );
+    Ok(())
+}
+
+#[test]
+fn f08_dropdown_menu_controlled_reject_swallows_next_keyboard_open() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {DropdownMenu, DropdownMenuItem} from 'astryx-nsh/native';
+mount(() => {
+  const allow = signal(false);
+  const open = signal(false);
+  const requests = signal(0);
+  return View({style: {padding: 40}, children: [
+    DropdownMenu({
+      button: {label: 'Guarded menu'},
+      get isMenuOpen() { return open(); },
+      onOpenChange: next => {
+        requests.set(requests() + 1);
+        if (allow()) open.set(next);
+      },
+      children: [DropdownMenuItem({label: 'Action'})]
+    }),
+    View({testID: 'unlock', role: 'button', focusable: true, onPress: () => allow.set(true), children: [
+      Text({children: 'Unlock'})
+    ]}),
+    Text({get children() { return `Requests=${requests()} Open=${open()}`; }})
+  ]});
+});
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (600., 400.), true)?;
+    app.wait_for("Guarded menu")?;
+    app.drag_and_hold("Guarded menu", point(px(120.), px(120.)), DragOptions::default())?;
+    app.drop_held()?;
+    app.wait_for("Requests=1 Open=false")?;
+
+    app.press("id:unlock")?;
+    app.press_key("tab")?;
+    app.press_key("return")?;
+    app.wait(Duration::from_millis(100))?;
+    let texts = app.screen().texts().iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    println!("After controlled reject + drag-off + keyboard Return: {texts:?}");
+    assert!(
+        texts.iter().any(|t| t.contains("Open=true")),
+        "Keyboard Return on DropdownMenu trigger was swallowed by stale opened_on_down! texts={texts:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn f09_dropdown_menu_drag_release_reports_zero_detail() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {DropdownMenu, DropdownMenuItem} from 'astryx-nsh/native';
+mount(() => {
+  const detail = signal(-1);
+  return View({style: {padding: 40}, children: [
+    DropdownMenu({
+      button: {label: 'Actions'},
+      children: [
+        DropdownMenuItem({label: 'Rename', onClick: e => detail.set(e.detail)})
+      ]
+    }),
+    Text({get children() { return `Detail=${detail()}`; }})
+  ]});
+});
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (600., 400.), true)?;
+    app.wait_for("Actions")?;
+    app.drag_and_hold("Actions", point(px(0.), px(50.)), DragOptions::default())?;
+    app.wait_for("Rename")?;
+    let rename_id = app.screen().id("role:menuitem[Rename]")?;
+    app.engine().control().dispatch_event(
+        rename_id,
+        EventKind::MouseUp,
+        EventPayload::Mouse(MouseEvent::released(
+            point(px(10.), px(10.)),
+            point(px(50.), px(90.)),
+            Default::default(),
+            MouseButton::Left,
+        )),
+    );
+    app.drop_held()?;
+    app.wait_for_gone("Rename", Duration::from_secs(2))?;
+    let texts = app.screen().texts().iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    println!("Drag-release onClick e.detail: {texts:?}");
+    assert!(
+        !texts.iter().any(|t| t == "Detail=0"),
+        "Mouse drag-release activation reported e.detail=0 (keyboard sentinel) instead of >0! texts={texts:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn f10_dropdown_menu_header_footer_clipped_when_menu_overflows() -> Result<(), String> {
+    let source = r#"
+import {mount, View} from 'nsh';
+import {DropdownMenu, DropdownMenuItem, Button} from 'astryx-nsh/native';
+mount(() => View({style: {width: 600, height: 500, padding: 20}, children: [
+  DropdownMenu({
+    button: {label: 'Long menu'},
+    menuMaxHeight: 160,
+    header: Button({label: 'Header btn'}),
+    footer: Button({label: 'Footer btn'}),
+    children: Array.from({length: 15}, (_, i) => DropdownMenuItem({label: `Item ${i + 1}`}))
+  })
+]}));
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (600., 500.), true)?;
+    app.wait_for("Long menu")?;
+    app.press("role:button[Long menu]")?;
+    app.wait_for("Item 1")?;
+    let dialog = app.screen().layout("role:dialog")?.unwrap().bounds;
+    let footer = app.screen().layout("role:button[Footer btn]")?.unwrap().bounds;
+    let dialog_bottom = dialog.origin.y.0 + dialog.size.height.0;
+    let footer_bottom = footer.origin.y.0 + footer.size.height.0;
+    println!(
+        "DropdownMenu (menuMaxHeight=160): dialog={dialog:?} (bottom={dialog_bottom}), footer={footer:?} (bottom={footer_bottom})"
+    );
+    assert!(
+        footer_bottom <= dialog_bottom,
+        "DropdownMenu footer pushed outside overflow_hidden dialog! dialog_bottom={dialog_bottom}, footer_bottom={footer_bottom}"
+    );
+    Ok(())
+}
+
+// ===========================================================================
+// Findings 9-11: NumberInput & InputGroup
+// ===========================================================================
+
+#[test]
+fn f11_number_input_arrow_clears_non_clearable_at_max() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {NumberInput} from 'astryx-nsh/native';
+mount(() => {
+  const val = signal(10);
+  const events = signal('');
+  return View({style: {padding: 20}, children: [
+    NumberInput({
+      label: 'Retries',
+      get value() { return val(); },
+      onChange: v => {
+        val.set(v);
+        events.set(events() + (v === undefined || v === null ? 'NULL;' : `${v};`));
+      },
+      min: 0,
+      max: 10,
+      step: 1,
+      hasClear: false
+    }),
+    Text({get children() { return `Val=${val() ?? 'NONE'} Events=${events()}`; }})
+  ]});
+});
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (600., 400.), false)?;
+    app.wait_for("Val=10 Events=")?;
+    app.clear("role:spinbutton")?;
+    app.press_key("up")?;
+    app.wait(Duration::from_millis(100))?;
+    let texts = app.screen().texts().iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    println!("After clear + ArrowUp at max=10 (hasClear=false): {texts:?}");
+    assert!(
+        !texts.iter().any(|t| t.contains("Val=NONE")),
+        "NumberInput with hasClear=false emitted None on ArrowUp at max! texts={texts:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn f12_number_input_inside_disabled_input_group_a11y_disabled_false() -> Result<(), String> {
+    let source = r#"
+import {mount, View} from 'nsh';
+import {InputGroup, NumberInput} from 'astryx-nsh/native';
+mount(() => View({style: {padding: 20}, children: [
+  InputGroup({
+    label: 'Limits',
+    isDisabled: true,
+    children: [NumberInput({label: 'Retries', value: 5})]
+  })
+]}));
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (600., 400.), false)?;
+    app.wait_for("Retries")?;
+    let a11y = app.screen().accessibility_state("role:spinbutton")?;
+    println!("NumberInput inside disabled InputGroup: accessibility_state={a11y:?}");
+    assert!(
+        a11y.disabled,
+        "NumberInput inside disabled InputGroup reports accessibility_state.disabled=false!"
+    );
+    Ok(())
+}
+
+#[test]
+fn f13_input_group_flex_1_overrides_explicit_field_width() -> Result<(), String> {
+    let source = r#"
+import {mount, View} from 'nsh';
+import {InputGroup, TextInput} from 'astryx-nsh/native';
+mount(() => View({style: {width: 400, padding: 16}, children: [
+  InputGroup({
+    label: 'Host and port',
+    children: [
+      TextInput({testID: 'host-field', label: 'Host', isLabelHidden: true, value: 'example.com'}),
+      TextInput({testID: 'port-field', label: 'Port', isLabelHidden: true, value: '443', width: 80})
+    ]
+  })
+]}));
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (400., 300.), false)?;
+    app.wait_for("id:port-field")?;
+    let host_w = app.screen().layout("id:host-field")?.unwrap().bounds.size.width.0;
+    let port_w = app.screen().layout("id:port-field")?.unwrap().bounds.size.width.0;
+    println!("InputGroup explicit width=80 on port-field: host_w={host_w:.1}pt, port_w={port_w:.1}pt");
+    assert!(
+        (port_w - 80.0).abs() < 4.0,
+        "InputGroup flex_1() overrode explicit width=80 on Port TextInput: host_w={host_w:.1}pt, port_w={port_w:.1}pt"
+    );
+    Ok(())
+}
+
+// ===========================================================================
+// Findings 12-16: Lightbox, CodeBlock, Overlay, Dark Mode, NavIcon & Toast
+// ===========================================================================
+
+#[test]
+fn f14_lightbox_video_contrast_in_light_mode() -> Result<(), String> {
+    let source = r#"
+import {mount, View} from 'nsh';
+import {Lightbox} from 'astryx-nsh/native';
+mount(() => View({style: {width: 800, height: 600}, children: [
+  Lightbox({
+    isOpen: true,
+    media: [{src: 'https://example.com/demo.mp4', alt: 'Demo video clip', type: 'video'}]
+  })
+]}));
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (800., 600.), false)?;
+    app.wait_for("Demo video clip")?;
+    let text_color = app.screen().span_style("text:Demo video clip")?.color.0;
+    let container_bg = app
+        .screen()
+        .view_style("role:image[Demo video clip]")?
+        .and_then(|s| s.background_color);
+    println!(
+        "Lightbox video in Light Mode: text=#{text_color:08x}, bg={:?}",
+        container_bg.map(|c| format!("#{c:08x}"))
+    );
+    assert_ne!(
+        Some(text_color),
+        container_bg,
+        "Lightbox video placeholder renders white text (#{text_color:08x}) on white surface (#{:08x}) in light mode!",
+        container_bg.unwrap_or(0)
+    );
+    Ok(())
+}
+
+#[test]
+fn f15_code_block_section_invisible_controls_and_stale_media_theme() -> Result<(), String> {
+    let source = r#"
+import {mount, View, signal} from 'nsh';
+import {CodeBlock, MediaTheme, Button} from 'astryx-nsh/native';
+mount(() => {
+  const mode = signal('light');
+  return View({style: {width: 600, padding: 20, gap: 12, backgroundColor: '#ffffff'}, children: [
+    Button({label: 'Switch dark', onClick: () => mode.set('dark')}),
+    MediaTheme({
+      get mode() { return mode(); },
+      children: [
+        CodeBlock({title: 'dynamic.rs', code: 'fn main() {}', language: 'rust'})
+      ]
+    }),
+    CodeBlock({
+      testID: 'sec-cb',
+      title: 'section.rs',
+      code: 'fn sec() {}',
+      language: 'rust',
+      container: 'section',
+      endContent: Button({label: 'Review'}),
+      syntaxTheme: {
+        name: 'custom-dark',
+        tokens: { background: '#1e1e1e', variable: '#ffffff' }
+      }
+    })
+  ]});
+});
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (600., 500.), false)?;
+    app.wait_for("dynamic.rs — rust")?;
+    let dyn_before = app.screen().span_style("text:dynamic.rs — rust")?.color.0;
+    app.press("role:button[Switch dark]")?;
+    app.wait(Duration::from_millis(100))?;
+    let dyn_after = app.screen().span_style("text:dynamic.rs — rust")?.color.0;
+
+    let sec_bg = app.screen().view_style("id:sec-cb")?.and_then(|s| s.background_color);
+    let review_bg = app.screen().view_style("role:button[Review]")?.and_then(|s| s.background_color);
+    let review_fg = app.screen().span_style("text:Review")?.color.0;
+    println!(
+        "CodeBlock dynamic MediaTheme title: before=#{dyn_before:08x}, after=#{dyn_after:08x}; container='section'+dark syntaxTheme (Light Mode): sec_bg={sec_bg:?}, Review bg={:?}, fg=#{review_fg:08x}",
+        review_bg.map(|c| format!("#{c:08x}"))
+    );
+    assert!(
+        dyn_before != dyn_after && review_fg != 0xffffffff,
+        "CodeBlock stale MediaTheme (#{dyn_before:08x} -> #{dyn_after:08x}) AND container='section' renders white button text (#{review_fg:08x}) on transparent background (sec_bg={sec_bg:?})!"
+    );
+    Ok(())
+}
+
+#[test]
+fn f16_overlay_min_height_stuck_after_close_and_stale_media_theme() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Overlay, MediaTheme, Button} from 'astryx-nsh/native';
+mount(() => {
+  const open = signal(true);
+  const mode = signal('light');
+  return View({style: {width: 400, padding: 20, gap: 12}, children: [
+    Button({label: 'Toggle overlay', onClick: () => open.set(!open())}),
+    Button({label: 'Switch media', onClick: () => mode.set('dark')}),
+    Overlay({
+      testID: 'host-overlay',
+      position: 'bottom',
+      get isOpen() { return open(); },
+      content: View({style: {height: 140}, children: [Text({children: 'Tall caption'})]}),
+      children: View({style: {height: 40}, children: [Text({children: 'Small target'})]})
+    }),
+    MediaTheme({
+      get mode() { return mode(); },
+      children: [
+        Overlay({
+          position: 'fill',
+          scrim: false,
+          isOpen: true,
+          content: Text({children: 'Scrimless text'}),
+          children: View({style: {height: 40}})
+        })
+      ]
+    })
+  ]});
+});
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (400., 500.), false)?;
+    app.wait_for("Tall caption")?;
+    let h_open = app.screen().layout("id:host-overlay")?.unwrap().bounds.size.height.0;
+    app.press("role:button[Toggle overlay]")?;
+    app.wait_for_gone("Tall caption", Duration::from_secs(2))?;
+    let h_closed = app.screen().layout("id:host-overlay")?.unwrap().bounds.size.height.0;
+
+    app.press("role:button[Switch media]")?;
+    app.wait(Duration::from_millis(100))?;
+    let ov_after = app.screen().span_style("text:Scrimless text")?.color.0;
+    println!(
+        "Overlay host height: open={h_open}pt, closed={h_closed}pt (child=40pt); scrim=false after MediaTheme->dark: text=#{ov_after:08x} (expected #ffffffff)"
+    );
+    assert!(
+        h_closed <= 50.0 && ov_after == 0xffffffff,
+        "Overlay stayed stuck at {h_closed}pt after close AND scrim=false text stayed #{ov_after:08x} after MediaTheme switched to dark!"
+    );
+    Ok(())
+}
+
+#[test]
+fn f18_nav_icon_astryx_text_and_toast_contrast_regressions() -> Result<(), String> {
+    // Part A: NavIcon with Astryx <Text> in Light & Dark modes
+    let nav_src = r#"
+import {mount, View} from 'nsh';
+import {NavIcon, Text} from 'astryx-nsh/native';
+mount(() => View({style: {padding: 20}, children: [
+  NavIcon({testID: 'nav-icon', icon: Text({children: 'A'})})
+]}));
+"#;
+    let mut nav_results = Vec::new();
+    for dark in [false, true] {
+        let mut app = start_cfg(nav_src, Os::MacOs, Idiom::Desktop, dark, (400., 300.), false)?;
+        app.wait_for("text:A")?;
+        app.wait(Duration::from_millis(80))?;
+        let bg = app.screen().view_style("id:nav-icon")?.and_then(|s| s.background_color).unwrap_or(0);
+        let fg = app.screen().span_style("text:A")?.color.0;
+        let mode = if dark { "dark" } else { "light" };
+        println!("NavIcon + Astryx Text ({mode}): bg=#{bg:08x}, fg=#{fg:08x}, lum_diff={:.3}", (lum(bg) - lum(fg)).abs());
+        nav_results.push((mode, bg, fg));
+    }
+
+    // Part B: Toast with JS Astryx <Text> + ghost <Button>
+    let toast_js = r#"
+import {mount, View, Text as NshText} from 'nsh';
+import {Toast, Text as AstryxText, Button} from 'astryx-nsh/native';
+mount(() => View({style: {width: 800, height: 400, padding: 20, gap: 12}, children: [
+  Toast({testID: 't-nsh', type: 'info', body: NshText({children: 'NshBody'})}),
+  Toast({testID: 't-asx', type: 'info', body: AstryxText({children: 'AsxBody'}), endContent: Button({label: 'Undo', variant: 'ghost'})})
+]}));
+"#;
+    let mut app_tl = start_cfg(toast_js, Os::MacOs, Idiom::Desktop, false, (800., 400.), false)?;
+    app_tl.wait_for("Undo")?;
+    let tl_bg = app_tl.screen().view_style("id:t-asx")?.and_then(|s| s.background_color).unwrap_or(0);
+    let tl_nsh = app_tl.screen().span_style("text:NshBody")?.color.0;
+    let tl_asx = app_tl.screen().span_style("text:AsxBody")?.color.0;
+    let tl_btn = app_tl.screen().span_style("text:Undo")?.color.0;
+    println!("Toast JS (light): bg=#{tl_bg:08x}, nsh.Text=#{tl_nsh:08x}, Astryx.Text=#{tl_asx:08x}, Button(ghost)=#{tl_btn:08x}");
+
+    let mut app_td = start_cfg(toast_js, Os::MacOs, Idiom::Desktop, true, (800., 400.), false)?;
+    app_td.wait_for("Undo")?;
+    let td_bg = app_td.screen().view_style("id:t-asx")?.and_then(|s| s.background_color).unwrap_or(0);
+    let td_asx = app_td.screen().span_style("text:AsxBody")?.color.0;
+    let td_btn = app_td.screen().span_style("text:Undo")?.color.0;
+    println!("Toast JS (dark):  bg=#{td_bg:08x}, Astryx.Text=#{td_asx:08x}, Button(ghost)=#{td_btn:08x}");
+
+    // Part C: Toast ForegroundOverride breaks Rust-constructed nested Card (white on white)
+    use nsh_core::prelude::*;
+    #[component]
+    fn ToastCardScene() -> impl IntoElement {
+        view().w(px(600.)).p(px(20.)).child(
+            astryx_nsh::toast()
+                .kind(astryx_nsh::ToastType::Info)
+                .body(astryx_nsh::NodeContent::from("Saved"))
+                .is_auto_hide(false)
+                .auto_hide_duration(5000u32)
+                .gesture_direction(1)
+                .end_content(Some(astryx_nsh::NodeContent::new(|| {
+                    astryx_nsh::card()
+                        .test_id("rust-card-in-toast")
+                        .children(Some(astryx_nsh::NodeContent::new(|| {
+                            astryx_nsh::text("Nested Card")
+                        })))
+                }))),
+        )
+    }
+    let mut cfg_rc = EngineConfig::new(windowed_root::<ToastCardScene>());
+    cfg_rc.environment.os = Os::MacOs;
+    cfg_rc.environment.idiom = Idiom::Desktop;
+    cfg_rc.environment.color_scheme = ColorScheme::Light;
+    let mut app_rc = Headless::start(cfg_rc).map_err(|e| e.to_string())?;
+    app_rc.wait_for("Nested Card")?;
+    let rc_bg = app_rc.screen().view_style("id:rust-card-in-toast")?.and_then(|s| s.background_color).unwrap_or(0);
+    let rc_fg = app_rc.screen().span_style("text:Nested Card")?.color.0;
+    println!("Rust Card inside Info Toast (light): bg=#{rc_bg:08x}, fg=#{rc_fg:08x}");
+
+    assert!(
+        nav_results.iter().all(|(_, bg, fg)| (lum(*bg) - lum(*fg)).abs() > 0.4)
+            && tl_bg != tl_asx
+            && td_bg != td_asx
+            && rc_bg != rc_fg,
+        "ForegroundOverride failed on NavIcon+AstryxText, Toast+JS children, and broke Toast+Rust Card (#{rc_fg:08x} on #{rc_bg:08x})!"
+    );
+    Ok(())
+}
+
+// ===========================================================================
+// Findings 17-18: Carousel viewport jump & Labeled Spinner full-width stretch
+// ===========================================================================
+
+#[test]
+fn f19_carousel_viewport_shifts_and_shrinks_on_scroll() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text} from 'nsh';
+import {Carousel} from 'astryx-nsh/native';
+mount(() => View({style: {width: 300, padding: 10}, children: [
+  Carousel({
+    label: 'Cards',
+    children: [1,2,3,4,5].map(i =>
+      View({style: {width: 120, height: 60}, children: [Text({children: `Card ${i}`})]})
+    )
+  })
+]}));
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (300., 200.), false)?;
+    app.wait_for("role:button[Next items]")?;
+    let before = app.screen().layout("role:group[Cards]")?.unwrap().bounds;
+    app.press("role:button[Next items]")?;
+    app.wait_for("role:button[Previous items]")?;
+    let after = app.screen().layout("role:group[Cards]")?.unwrap().bounds;
+    println!("Carousel viewport before Next: {before:?}, after Next: {after:?}");
+    assert!(
+        (before.origin.x.0 - after.origin.x.0).abs() < 1.0
+            && (before.size.width.0 - after.size.width.0).abs() < 1.0,
+        "Carousel viewport shifted/shrank when Previous button mounted: before={before:?}, after={after:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn f20_spinner_labeled_stretches_full_width() -> Result<(), String> {
+    let source = r#"
+import {mount, View} from 'nsh';
+import {Spinner} from 'astryx-nsh/native';
+mount(() => View({style: {width: 600, padding: 20}, children: [
+  Spinner({testID: 'labeled-spinner', label: 'Loading'})
+]}));
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (600., 200.), false)?;
+    app.wait_for("Loading")?;
+    let sp = app.screen().layout("id:labeled-spinner")?.unwrap().bounds;
+    let ring = app.screen().layout("role:progressbar")?.unwrap().bounds;
+    println!("Labeled Spinner inside 600pt column: outer={sp:?}, ring={ring:?}");
+    assert!(
+        sp.size.width.0 < 150.0,
+        "Labeled Spinner stretched to full container width ({:.1}pt) after removing self_start(), pushing ring to x={:.1}pt!",
+        sp.size.width.0,
+        ring.origin.x.0
+    );
+    Ok(())
+}
+
+
+#[test]
+fn f21_dropdown_menu_submenu_close_during_drag_preserves_drag_release() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {DropdownMenu, DropdownMenuItem, DropdownMenuSubMenu} from 'astryx-nsh/native';
+mount(() => {
+  const picked = signal('None');
+  const open = signal(false);
+  return View({style: {width: 800, height: 600, padding: 24}, children: [
+    DropdownMenu({
+      button: {label: 'Project actions'},
+      get isMenuOpen() { return open(); },
+      onOpenChange: next => open.set(next),
+      children: [
+        DropdownMenuItem({label: 'Rename', onClick: () => picked.set('Rename')}),
+        DropdownMenuSubMenu({
+          label: 'Share',
+          delay: 40,
+          hideDelay: 40,
+          children: [
+            DropdownMenuItem({label: 'Copy link', onClick: () => picked.set('Copy link')})
+          ]
+        }),
+        DropdownMenuItem({label: 'Archive', onClick: () => picked.set('Archive')})
+      ]
+    }),
+    Text({get children() { return `Picked=${picked()} Open=${open()}`; }})
+  ]});
+});
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (800., 600.), true)?;
+    app.wait_for("Project actions")?;
+    app.drag_and_hold("Project actions", point(px(0.), px(75.)), DragOptions::default())?;
+    app.wait_for("Share")?;
+    app.hover("role:menuitem[Share]")?;
+    app.wait_for("Copy link")?;
+    app.hover("role:menuitem[Archive]")?;
+    app.wait_for_gone("Copy link", Duration::from_secs(1))?;
+
+    let archive_id = app.screen().id("role:menuitem[Archive]")?;
+    app.engine().control().dispatch_event(
+        archive_id,
+        EventKind::MouseUp,
+        EventPayload::Mouse(MouseEvent::released(
+            point(px(10.), px(10.)),
+            point(px(50.), px(140.)),
+            Default::default(),
+            MouseButton::Left,
+        )),
+    );
+    app.drop_held()?;
+    app.wait(Duration::from_millis(50))?;
+    assert!(
+        app.screen().shows("Picked=Archive Open=false"),
+        "Closing child DropdownMenuSubMenu during pointer drag must preserve root pointer_drag_open"
+    );
+    Ok(())
+}
+
+#[test]
+fn f22_top_nav_menu_hover_open_not_closed_by_trigger_click() -> Result<(), String> {
+    let source = r#"
+import {mount, View} from 'nsh';
+import {TopNav, TopNavMenu} from 'astryx-nsh/native';
+mount(() => View({style: {width: 800, height: 400, padding: 20}, children: [
+  TopNav({children: [
+    TopNavMenu({
+      label: 'Resources',
+      delay: 40,
+      hideDelay: 120,
+      items: [
+        {title: 'Documentation', description: 'Guides'},
+        {title: 'Changelog', description: 'Updates'}
+      ]
+    })
+  ]})
+]}));
+"#;
+    let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (800., 400.), false)?;
+    app.wait_for("Resources")?;
+    app.hover("role:button[Resources]")?;
+    app.wait_for("Documentation")?;
+    app.press("role:button[Resources]")?;
+    app.wait(Duration::from_millis(50))?;
+    assert!(
+        app.screen().shows("Documentation"),
+        "Clicking TopNavMenu trigger immediately after hover-open must keep the menu open"
+    );
+    // A second click should close it
+    app.press("role:button[Resources]")?;
+    app.wait_for_gone("Documentation", Duration::from_secs(1))?;
+    Ok(())
+}

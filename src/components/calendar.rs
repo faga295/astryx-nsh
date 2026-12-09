@@ -506,12 +506,14 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                             };
 
                             let day_ref = element_ref();
-                            day_refs.with(|map| {
-                                map.insert(day, day_ref);
-                            });
-                            if pending_focus.get_untracked() == Some(day) {
-                                pending_focus.set(None);
-                                after_answer(move || day_ref.focus());
+                            if in_month {
+                                day_refs.with(|map| {
+                                    map.insert(day, day_ref);
+                                });
+                                if pending_focus.get_untracked() == Some(day) {
+                                    pending_focus.set(None);
+                                    after_answer(move || day_ref.focus());
+                                }
                             }
                             row = row.child(
                                 view()
@@ -589,10 +591,20 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
         }))
 }
 
-/// Compact intrinsic width of a Calendar with the given month count and week-number column.
+/// Compact intrinsic width of a Calendar (including Popover's 2pt border when padding is 0).
 pub(crate) fn intrinsic_width(months: u32, has_week_numbers: bool) -> Points {
     let count = months.clamp(1, 2) as f32;
     let month_w = 7. * 32. + 6. * 2. + if has_week_numbers { 30. } else { 0. };
     let total = count * month_w + (count - 1.) * 16. + 24. + 2.;
     px(total)
+}
+
+/// Drop a 2-month calendar popover to 1 month when the viewport cannot fit two months cleanly.
+pub(crate) fn responsive_months(requested: u32, has_week_numbers: bool) -> u32 {
+    let requested = requested.clamp(1, 2);
+    if requested > 1 && intrinsic_width(2, has_week_numbers).0 + 16. > window().width.0 {
+        1
+    } else {
+        requested
+    }
 }

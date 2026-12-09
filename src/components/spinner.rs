@@ -181,6 +181,7 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .into_element();
         }
         view()
+            .self_start()
             .items_center()
             .gap(px(8.))
             .flex_shrink_0()

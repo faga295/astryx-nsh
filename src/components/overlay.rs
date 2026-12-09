@@ -92,13 +92,18 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 _ => hovered.get() || focused.get(),
             })
     });
-    let outer_media = super::media_theme::current_media_side();
+    let outer_media = use_context::<super::media_theme::MediaThemeScope>();
     let surface_height = signal(px(0.));
+    effect(move || {
+        if props.is_open.get() == Some(false) {
+            surface_height.set(px(0.));
+        }
+    });
     let surface = move || {
         let side = computed(move || match props.scrim.get() {
             OverlayScrim::Dark => Some(super::media_theme::ResolvedMediaSide::Dark),
             OverlayScrim::Light => Some(super::media_theme::ResolvedMediaSide::Light),
-            OverlayScrim::None => outer_media,
+            OverlayScrim::None => outer_media.and_then(|scope| scope.0.get()),
         });
         provide_context(super::media_theme::MediaThemeScope(side));
         view()
@@ -146,7 +151,10 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .overflow_hidden()
         .text_color(theme::foreground)
         .style_with(move |s| {
-            if props.position.get() != OverlayPosition::Fill && surface_height.get() > px(0.) {
+            if props.is_open.get() != Some(false)
+                && props.position.get() != OverlayPosition::Fill
+                && surface_height.get() > px(0.)
+            {
                 s.min_h(surface_height.get())
             } else {
                 s

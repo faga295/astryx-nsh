@@ -1,4 +1,4 @@
-use super::{chat::slot, field::local};
+use super::field::local;
 use crate::{ContentRenderer, NodeContent, theme};
 use nsh_core::{
     element::{Arg, Class, Instance, JsHost, JsIn, JsOwned, PropError, Ret, TsTypes},
@@ -156,13 +156,23 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         }
     });
     let height = signal(0_f32);
-    let fg = move || {
+    let fg_memo = computed(move || {
         if props.kind.get() == ToastType::Error {
             theme::on_danger()
         } else {
             theme::surface()
         }
+    });
+    let bg_color = move || {
+        if props.kind.get() == ToastType::Error {
+            theme::danger()
+        } else {
+            theme::adaptive("astryx-text", AdaptiveColor::rgb(0x000000, 0xffffff))
+        }
     };
+    provide_context(theme::ForegroundOverride(Some(fg_memo)));
+    let mounted = signal(0u64);
+    let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
     let root = view()
         .element_ref(&anchor)
         .self_start()
@@ -174,14 +184,15 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         .p(px(12.))
         .rounded(px(10.))
         .shadow_lg()
-        .bg(move || {
-            if props.kind.get() == ToastType::Error {
-                theme::danger()
+        .bg(bg_color)
+        .text_color(move || {
+            let color = fg_memo.get();
+            if mounted.get() > 0 {
+                color
             } else {
-                theme::foreground()
+                AdaptiveColor::new(color.light.opacity(0.996), color.dark.opacity(0.996))
             }
         })
-        .text_color(fg)
         .accessibility_live_region(move || {
             if props.kind.get() == ToastType::Error {
                 nsh_core::LiveRegion::Assertive
@@ -210,27 +221,48 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
             }
         });
     root.child(dynamic(move || {
-        provide_context(theme::ForegroundOverride(fg()));
+        let body = props.body.get();
+        let end = props.end_content.get();
+        theme::bind_node_foreground_override(&body, fg_memo);
+        if let Some(ref end_node) = end {
+            theme::bind_node_foreground_override(end_node, fg_memo);
+        }
+        let current = generation.get().wrapping_add(1);
+        generation.set(current);
+        if mounted.get_untracked() != 0 {
+            mounted.set(0);
+        }
         if let Some(render) = props.render_content.get() {
             let value = ToastContentRenderProps(Instance::new(ToastContent {
-                body: props.body.get(),
-                end: props.end_content.get(),
+                body,
+                end,
                 kind: props.kind.get(),
                 auto: props.is_auto_hide.get(),
                 duration: props.auto_hide_duration.get(),
                 close: send.clone(),
             }));
-            return render.render_value(cx.__host(), "renderContent".into(), value);
+            return view()
+                .flex_1()
+                .on_layout(move |_: &Bounds<Points>| {
+                    if mounted.get_untracked() != current {
+                        mounted.set(current);
+                    }
+                })
+                .child(render.render_value(cx.__host(), "renderContent".into(), value))
+                .into_element();
         }
         view()
             .flex_row()
             .items_center()
             .gap(px(8.))
             .flex_1()
-            .child(view().flex_1().child(dynamic(move || {
-                props.body.get().render(cx.__host(), "body")
-            })))
-            .child(slot(props.end_content, cx.__host(), "endContent"))
+            .on_layout(move |_: &Bounds<Points>| {
+                if mounted.get_untracked() != current {
+                    mounted.set(current);
+                }
+            })
+            .child(view().flex_1().child(body.render(cx.__host(), "body")))
+            .child(end.map(|node| node.render(cx.__host(), "endContent")))
             .child(
                 view()
                     .role(AccessibilityRole::Button)
