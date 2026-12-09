@@ -203,6 +203,7 @@ pub fn Collapsible(props: CollapsibleProps, cx: Scope<CollapsibleEvent>) -> impl
         }
     });
     view()
+        .text_color(theme::foreground)
         .app_class(move || {
             group
                 .filter(|g| g.props.has_dividers.get())

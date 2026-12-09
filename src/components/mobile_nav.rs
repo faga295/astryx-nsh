@@ -108,7 +108,7 @@ pub fn MobileNav(props: MobileNavProps, cx: Scope<MobileNavEvent>) -> impl IntoE
                     .on_press(close)
                     .focusable(false),
             )
-            .child(super::table::layer_content(
+            .child(super::table::layer_content(move || {
                 view()
                     .when(!nav_id.is_empty(), |v| v.native_id(&nav_id))
                     .absolute()
@@ -165,12 +165,12 @@ pub fn MobileNav(props: MobileNavProps, cx: Scope<MobileNavEvent>) -> impl IntoE
                             .flex_1()
                             .min_h(px(0.0))
                             .role(AccessibilityRole::Navigation)
-                            .label(nav_label)
+                            .label(nav_label.clone())
                             .child(view().p(px(8.0)).child(dynamic(move || {
                                 props.children.get().render(host, "children")
                             }))),
-                    ),
-            ))
+                    )
+            }))
     })
 }
 

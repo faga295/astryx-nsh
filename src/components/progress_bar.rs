@@ -166,6 +166,7 @@ pub fn ProgressBar(props: ProgressBarProps) -> impl IntoElement {
         .w(relative(1.))
         .min_w(px(48.))
         .gap(px(4.))
+        .text_color(theme::foreground)
         .child(when(
             move || {
                 !props.is_label_hidden.get()

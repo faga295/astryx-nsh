@@ -294,6 +294,7 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
                 .border_1()
                 .rounded(px(8.))
                 .border_color(move || field.status_color())
+                .text_color(theme::foreground)
                 .style_with(move |s| {
                     if props.mode.get() == FileInputMode::Dropzone {
                         s.flex_1().min_h(px(80.)).items_center().justify_center()

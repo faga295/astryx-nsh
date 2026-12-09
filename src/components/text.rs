@@ -156,7 +156,12 @@ pub enum TextColor {
 impl TextColor {
     pub(super) fn resolve(self) -> Option<AdaptiveColor> {
         Some(match self {
-            Self::Primary => theme::foreground(),
+            Self::Primary => {
+                if theme::inherits_surface_foreground() {
+                    return None;
+                }
+                theme::foreground()
+            }
             Self::Secondary | Self::Placeholder => theme::secondary_foreground(),
             Self::Disabled => theme::text_disabled(),
             Self::Accent => theme::text_accent(),
@@ -552,7 +557,7 @@ fn text_root<E: Interactive + Accessible>(
                 })
                 .placement(move || props.has_truncate_tooltip.get().placement(rtl))
                 .rounded(px(8.0))
-                .bg(theme::foreground)
+                .bg(theme::inverse_surface)
                 .text_color(theme::surface)
                 .text_size(px(12.0))
                 .px(px(8.0))
@@ -565,7 +570,11 @@ fn effective_lines(lines: u32, has_capsize: bool) -> u32 {
     if has_capsize && lines > 1 { 0 } else { lines }
 }
 
-fn style_text<E: Element>(root: E, props: TextProps, heading: Option<HeadingProps>) -> E {
+fn style_text<E: Element>(
+    root: E,
+    props: TextProps,
+    heading: Option<HeadingProps>,
+) -> E {
     root.min_w(px(0.0))
         .inline_style(move || {
             let align = match props.justify.get() {

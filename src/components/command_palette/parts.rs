@@ -45,6 +45,7 @@ pub(super) fn option_surface(
 ) -> View {
     view()
         .role(AccessibilityRole::Option)
+        .text_color(theme::foreground)
         .flex_row()
         .items_center()
         .gap(px(8.))

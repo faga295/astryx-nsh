@@ -277,3 +277,51 @@ mount(()=>{{
     }
     Ok(())
 }
+
+#[test]
+fn dropdown_menu_opens_on_pointer_down_and_activates_on_drag_release() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {DropdownMenu, DropdownMenuItem} from 'astryx-nsh/native';
+mount(() => {
+  const open = signal(false);
+  const picked = signal('None');
+  const actions = [
+    DropdownMenuItem({label: 'Rename', onClick: () => picked.set('Rename')}),
+    DropdownMenuItem({label: 'Archive', onClick: () => picked.set('Archive')})
+  ];
+  return View({style: {padding: 40}, children: [
+    DropdownMenu({
+      button: {label: 'Project actions'},
+      get isMenuOpen() { return open(); },
+      onOpenChange: next => open.set(next),
+      children: actions
+    }),
+    Text({get children() { return `Picked ${picked()}`; }})
+  ]});
+});
+"#;
+    let mut app = start(source, false)?;
+    app.wait_for("Project actions")?;
+    app.drag_and_hold(
+        "Project actions",
+        nsh_core::geometry::point(nsh_core::geometry::px(0.), nsh_core::geometry::px(50.)),
+        nsh_testing::DragOptions::default(),
+    )?;
+    app.wait_for("Rename")?;
+    app.hover("Rename")?;
+    let rename_id = app.screen().id("role:menuitem[Rename]")?;
+    app.engine().control().dispatch_event(
+        rename_id,
+        nsh_core::EventKind::MouseUp,
+        nsh_core::EventPayload::Mouse(nsh_core::MouseEvent::released(
+            nsh_core::geometry::point(nsh_core::geometry::px(10.), nsh_core::geometry::px(10.)),
+            nsh_core::geometry::point(nsh_core::geometry::px(50.), nsh_core::geometry::px(90.)),
+            Default::default(),
+            nsh_core::MouseButton::Left,
+        )),
+    );
+    app.drop_held()?;
+    app.wait_for("Picked Rename")?;
+    app.wait_for_gone("Rename", Duration::from_secs(2))
+}

@@ -180,10 +180,17 @@ fn render_preview(
         focus_on_panel.set(false);
         request(false, p.hide_delay.get_untracked());
     });
+    let outer_inherits = theme::inherits_surface_foreground();
+    if label.is_none() {
+        theme::enable_surface_foreground_inheritance();
+    }
     let touch = matches!(idiom(), Idiom::Phone | Idiom::Pad);
     let trigger = view()
         .element_ref(&anchor)
         .self_start()
+        .when(label.is_none() && !outer_inherits, |v| {
+            v.text_color(theme::ambient_foreground)
+        })
         .style_when(
             move || matches!(p.indication.get(), HoverIndication::Enabled(true)),
             |s| s.underline(),
@@ -236,38 +243,45 @@ fn render_preview(
                     cancel();
                     change(false);
                 });
-            let content = view()
-                .element_ref(&panel)
-                .rounded(px(8.))
-                .max_w(px(360.))
-                .on_mouse_enter(move |_: &MouseEvent| {
-                    over_panel.set(true);
-                    cancel();
-                })
-                .on_mouse_leave(move |_: &MouseEvent| {
-                    over_panel.set(false);
-                    request(false, p.hide_delay.get_untracked());
-                })
-                .child(dynamic(move || {
-                    p.content.get().render(cx.__host(), "content")
-                }));
-            let content = if let Some(name) = label {
-                content
-                    .role(AccessibilityRole::Dialog)
-                    .optional_label(name)
-                    .p(px(12.))
-                    .bg(theme::surface)
-                    .text_color(theme::foreground)
-                    .border_1()
-                    .border_color(theme::border)
-            } else {
-                content
-                    .px(px(8.))
-                    .py(px(4.))
-                    .bg(theme::foreground)
-                    .text_color(theme::surface)
+            let host = cx.__host();
+            let make_content = move || {
+                view()
+                    .element_ref(&panel)
+                    .rounded(px(8.))
+                    .max_w(px(360.))
+                    .on_mouse_enter(move |_: &MouseEvent| {
+                        over_panel.set(true);
+                        cancel();
+                    })
+                    .on_mouse_leave(move |_: &MouseEvent| {
+                        over_panel.set(false);
+                        request(false, p.hide_delay.get_untracked());
+                    })
+                    .child(dynamic(move || p.content.get().render(host, "content")))
             };
-            layer.child(super::table::layer_content(content))
+            let content = if let Some(name) = label {
+                super::table::layer_content(move || {
+                    make_content()
+                        .role(AccessibilityRole::Dialog)
+                        .optional_label(name)
+                        .p(px(12.))
+                        .bg(theme::surface)
+                        .text_color(theme::ambient_foreground)
+                        .border_1()
+                        .border_color(theme::border)
+                })
+            } else {
+                super::table::layer_content(move || {
+                    theme::inverse_surface_scope(move || {
+                        make_content()
+                            .px(px(8.))
+                            .py(px(4.))
+                            .bg(theme::inverse_surface)
+                            .text_color(theme::surface)
+                    })
+                })
+            };
+            layer.child(content)
         },
     ))
 }

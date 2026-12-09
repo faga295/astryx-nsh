@@ -679,6 +679,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .gap(px(6.))
         .px(px(8.))
         .min_h(move || props.size.get().height())
+        .text_color(theme::foreground)
         .role(move || {
             if props.has_search.get() && !props.is_read_only.get() {
                 AccessibilityRole::Button
@@ -904,6 +905,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                     .element_ref(&item_ref)
                                     .focusable(false)
                                     .role(AccessibilityRole::Option)
+                                    .text_color(theme::foreground)
                                     .label(move || data.get().title())
                                     .accessibility_state(move || AccessibilityState {
                                         selected: chosen(),
@@ -1140,10 +1142,11 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .border(px(1.))
                         .border_color(theme::border)
                         .bg(theme::surface)
+                        .text_color(theme::ambient_foreground)
                         .shadow_lg()
                         .on_press_outside(move |_: &Point<Points>| close(false))
                         .on_cancel(move || close(true))
-                        .child(super::table::layer_content(content()))
+                        .child(super::table::layer_content(content))
                 },
             ))
             .child(when(sheet, move || {
@@ -1156,6 +1159,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     .close_on_backdrop_press(true)
                     .popup_style(|s| {
                         s.bg(theme::surface())
+                            .text_color(theme::ambient_foreground())
                             .rounded_t(px(16.))
                             .max_h(relative(0.85))
                     })
@@ -1166,7 +1170,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     })
                     .child(when(
                         move || open.get(),
-                        move || super::table::layer_content(content()),
+                        move || super::table::layer_content(content),
                     ))
             })),
         move || anchor.focus(),

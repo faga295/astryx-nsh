@@ -168,7 +168,7 @@ pub(super) fn tip(message: impl Fn() -> SharedString + Copy + 'static) -> nsh_ba
         .rounded(px(6.))
         .px(px(8.))
         .py(px(4.))
-        .bg(theme::foreground)
+        .bg(theme::inverse_surface)
         .text_color(theme::surface)
         .child(text(message))
 }
@@ -357,10 +357,28 @@ impl FieldParts {
         } else {
             label.into_element()
         };
+        let in_group = use_context::<super::input_group::InputGroupState>().is_some();
         view()
-            .app_class(self.container_class)
+            .app_class(move || {
+                let extra = in_group
+                    .then_some("first:rounded-s-lg last:rounded-e-lg -ms-[1px] first:ms-0");
+                match (self.container_class.get(), extra) {
+                    (Some(c), Some(e)) => Some(format!("{c} {e}").into()),
+                    (Some(c), None) => Some(c),
+                    (None, Some(e)) => Some(e.into()),
+                    (None, None) => None,
+                }
+            })
             .inline_style(self.container_style)
             .min_w(px(0.))
+            .style_when(
+                move || in_group && self.width.get().is_none(),
+                |s| s.flex_1().overflow_hidden(),
+            )
+            .style_when(
+                move || in_group && self.width.get().is_some(),
+                |s| s.flex_shrink(1.0_f32).overflow_hidden(),
+            )
             .w(move || self.width.get().map_or(Length::Auto, Length::from))
             .style_when(beside, |s| s.flex_row().gap(px(16.)))
             .child(label)

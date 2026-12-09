@@ -77,6 +77,17 @@ pub struct SpinnerProps {
     pub accessibility_elements_hidden: Prop<bool>,
 }
 
+fn has_visible_label(label: &Option<NodeContent>) -> bool {
+    match label {
+        None | Some(NodeContent::Empty) | Some(NodeContent::Bool(_)) => false,
+        Some(NodeContent::Text(value)) => !value.is_empty(),
+        Some(NodeContent::List(items)) => items
+            .iter()
+            .any(|item| has_visible_label(&Some(item.clone()))),
+        Some(NodeContent::Number(_) | NodeContent::Script(_) | NodeContent::Native(_)) => true,
+    }
+}
+
 /// An indeterminate loading ring with an optional visible label.
 #[component]
 pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
@@ -89,7 +100,7 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .accessibility_label
             .get()
             .unwrap_or_else(|| match props.label.get() {
-                Some(NodeContent::Text(label)) => label,
+                Some(NodeContent::Text(label)) if !label.is_empty() => label,
                 _ => fallback().into(),
             })
     });
@@ -136,10 +147,24 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
         }
     });
 
+    let frame_size = move || {
+        let (diameter, stroke) = props.size.get().geometry();
+        let tokens = nsh_core::element::tokens();
+        let diameter = tokens
+            .number("astryx-spinner-diameter")
+            .unwrap_or(diameter)
+            .max(0.);
+        let stroke = tokens
+            .number("astryx-spinner-stroke-width")
+            .unwrap_or(stroke)
+            .max(0.);
+        px(diameter + 2. * stroke)
+    };
     let progress = move || {
         view()
             .role(role)
             .label(name)
+            .size(frame_size)
             .flex_shrink_0()
             .child(dynamic(move || {
                 let (diameter, stroke) = props.size.get().geometry();
@@ -159,17 +184,17 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 ring(diameter, stroke, fraction, props.shade)
             }))
     };
-    let labeled = computed(move || props.label.get().is_some());
+    let labeled = computed(move || has_visible_label(&props.label.get()));
     dynamic(move || {
         if !labeled.get() {
             return progress()
-                .self_start()
                 .accessibility_elements_hidden(props.accessibility_elements_hidden)
                 .into_element();
         }
         view()
             .items_center()
             .self_start()
+            .max_w(relative(1.))
             .gap(px(8.))
             .flex_shrink_0()
             .accessibility_elements_hidden(props.accessibility_elements_hidden)
@@ -230,6 +255,8 @@ fn ring(diameter: f32, stroke: f32, fraction: f32, shade: Prop<SpinnerShade>) ->
     view()
         .relative()
         .size(px(frame))
+        .rounded_full()
+        .overflow_hidden()
         .flex_shrink_0()
         .accessibility_elements_hidden(true)
         .child(circle(true).opacity(move || match shade.get() {

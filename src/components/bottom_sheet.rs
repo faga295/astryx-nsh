@@ -226,48 +226,52 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             .left(px(0.))
             .right(px(0.))
             .bottom(px(0.))
-            .w_full()
-            .max_w(px(640.))
-            .self_center()
-            .rounded_t(px(16.))
-            .bg(theme::surface)
-            .text_color(theme::foreground)
-            .border_t(px(1.))
-            .border_color(theme::border)
-            .on_press(|| {})
-            .focusable(false)
-            .style_with(move |mut s| {
-                let mh = active_snap.get().unwrap_or_else(base_max_height);
-                let adjusted = (mh - drag_offset.get().max(0.)).max(80.);
-                s = s.max_h(px(adjusted));
-                if matches!(props.height.get(), BottomSheetHeight::Tall)
-                    || active_snap.get().is_some()
-                {
-                    s = s.h(px(adjusted));
-                }
-                s
-            })
-            .child(grab_bar)
+            .items_center()
+            .pointer_events(PointerEvents::BoxNone)
             .child(
-                scroll()
+                view()
                     .w_full()
-                    .style_with(move |s| {
+                    .max_w(px(640.))
+                    .rounded_t(px(16.))
+                    .bg(theme::surface)
+                    .text_color(theme::foreground)
+                    .border_t(px(1.))
+                    .border_color(theme::border)
+                    .on_press(|| {})
+                    .focusable(false)
+                    .style_with(move |mut s| {
                         let mh = active_snap.get().unwrap_or_else(base_max_height);
-                        let body_max = (mh - drag_offset.get().max(0.) - 24.).max(56.);
+                        let adjusted = (mh - drag_offset.get().max(0.)).max(80.);
+                        s = s.max_h(px(adjusted));
                         if matches!(props.height.get(), BottomSheetHeight::Tall)
                             || active_snap.get().is_some()
                         {
-                            s.h(px(body_max))
-                        } else {
-                            s.max_h(px(body_max))
+                            s = s.h(px(adjusted));
                         }
+                        s
                     })
+                    .child(grab_bar)
                     .child(
-                        view()
-                            .px(padding)
-                            .pb(padding)
-                            .pt(move || px((padding().0 - 8.).max(0.)))
-                            .child(props.children),
+                        scroll()
+                            .w_full()
+                            .style_with(move |s| {
+                                let mh = active_snap.get().unwrap_or_else(base_max_height);
+                                let body_max = (mh - drag_offset.get().max(0.) - 24.).max(56.);
+                                if matches!(props.height.get(), BottomSheetHeight::Tall)
+                                    || active_snap.get().is_some()
+                                {
+                                    s.h(px(body_max))
+                                } else {
+                                    s.max_h(px(body_max))
+                                }
+                            })
+                            .child(
+                                view()
+                                    .px(padding)
+                                    .pb(padding)
+                                    .pt(move || px((padding().0 - 8.).max(0.)))
+                                    .child(props.children),
+                            ),
                     ),
             )
     };

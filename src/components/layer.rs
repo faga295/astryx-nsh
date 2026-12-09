@@ -151,16 +151,19 @@ pub fn NativeLayerSurface(
                 }
             };
             dynamic(move || {
-                let surface = view()
-                    .on_press(|| {})
-                    .role(move || props.role.get().unwrap_or(AccessibilityRole::None))
-                    .optional_label(props.label)
-                    .child(dynamic(move || {
-                        props
-                            .children
-                            .get()
-                            .render(cx.__host(), "layer-surface:children")
-                    }));
+                let host = cx.__host();
+                let make_surface = move || {
+                    view()
+                        .on_press(|| {})
+                        .role(move || props.role.get().unwrap_or(AccessibilityRole::None))
+                        .optional_label(props.label)
+                        .child(dynamic(move || {
+                            props
+                                .children
+                                .get()
+                                .render(host, "layer-surface:children")
+                        }))
+                };
 
                 let layer = match props.mode.get() {
                     LayerSurfaceMode::Fixed => nsh_core::prelude::overlay()
@@ -169,7 +172,7 @@ pub fn NativeLayerSurface(
                         .top(move || px(props.y.get().unwrap_or(0.)))
                         .on_cancel(dismiss)
                         .on_press_outside(move |_: &Point<Points>| dismiss())
-                        .child(super::table::layer_content(surface)),
+                        .child(super::table::layer_content(make_surface)),
                     LayerSurfaceMode::Context => nsh_core::prelude::overlay()
                         .anchor_to(move || {
                             props
@@ -183,7 +186,7 @@ pub fn NativeLayerSurface(
                         .offset(move || px(props.offset.get()))
                         .on_cancel(dismiss)
                         .on_press_outside(move |_: &Point<Points>| dismiss())
-                        .child(super::table::layer_content(surface)),
+                        .child(super::table::layer_content(make_surface)),
                 };
 
                 if !props.light_dismiss.get() {

@@ -79,10 +79,17 @@ pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .items_center()
             .gap(px(4.))
             .min_w(px(0.))
+            .flex_shrink(1.0_f32)
+            .overflow_hidden()
             .child(slot(props.icon, cx.__host(), "icon"))
             .child(when(
                 move || !props.is_label_hidden.get(),
-                move || text(props.label).truncate(),
+                move || {
+                    text(props.label)
+                        .min_w(px(0.))
+                        .flex_shrink(1.0_f32)
+                        .truncate()
+                },
             ))
             .child(slot(props.end_content, cx.__host(), "endContent"))
     };
@@ -93,6 +100,7 @@ pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .rounded_full()
         .min_w(px(0.))
         .max_w(relative(1.))
+        .overflow_hidden()
         .gap(px(4.))
         .px(px(8.))
         .h(move || {
@@ -149,6 +157,7 @@ pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
             move || props.remove_handler.get().is_some(),
             move || {
                 view()
+                    .flex_shrink_0()
                     .focusable(true)
                     .disabled(props.is_disabled)
                     .role(AccessibilityRole::Button)

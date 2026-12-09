@@ -221,6 +221,7 @@ pub fn CommandPalette(
         view()
             .min_w(px(0.))
             .gap(px(4.))
+            .text_color(crate::theme::foreground)
             .child(dynamic(move || {
                 props.input.get().map_or_else(
                     || command_palette_input().into_element(),

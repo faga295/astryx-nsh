@@ -232,7 +232,7 @@ pub(super) fn menu_surface<E: IntoElement>(
         })
         .on_cancel(dismiss)
         .on_press_outside(move |_: &nsh_core::geometry::Point<Points>| close())
-        .child(super::table::layer_content(
+        .child(super::table::layer_content(move || {
             when(
                 move || dialog.with(Option::is_some),
                 move || {
@@ -250,6 +250,7 @@ pub(super) fn menu_surface<E: IntoElement>(
                         })
                         .p(px(8.))
                         .bg(crate::theme::surface)
+                        .text_color(crate::theme::ambient_foreground)
                         .rounded(px(8.))
                         .border_1()
                         .border_color(crate::theme::border)
@@ -319,6 +320,6 @@ pub(super) fn menu_surface<E: IntoElement>(
                     }
                     _ => native.render(host, "menu:results"),
                 })
-            }),
-        ))
+            })
+        }))
 }

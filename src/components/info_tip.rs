@@ -14,6 +14,8 @@ pub struct InfoTipProps {
 
 #[component]
 pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let outer_inherits = theme::inherits_surface_foreground();
+    theme::enable_surface_foreground_inheritance();
     let shown = signal(false);
     let pinned = signal(false);
     let tip = element_ref();
@@ -49,11 +51,17 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .rounded(px(6.))
         .px(px(8.))
         .py(px(4.))
-        .bg(theme::foreground)
+        .bg(theme::inverse_surface)
         .text_color(theme::surface)
-        .child(view().element_ref(&tip).child(dynamic(move || {
-            props.content.get().render(cx.__host(), "content")
-        })));
+        .child(theme::inverse_surface_scope({
+            let host = cx.__host();
+            let content = props.content;
+            move || {
+                view()
+                    .element_ref(&tip)
+                    .child(dynamic(move || content.get().render(host, "content")))
+            }
+        }));
     view()
         .role(AccessibilityRole::Button)
         .focusable(true)
@@ -77,6 +85,9 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .p(px(2.))
         .rounded_full()
         .cursor_pointer()
+        .when(!outer_inherits, |v| {
+            v.text_color(theme::ambient_foreground)
+        })
         .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
         .on_press(move || {
             let next = !pinned.get_untracked();

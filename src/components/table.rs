@@ -209,6 +209,7 @@ fn cell(
         } else {
             AccessibilityRole::Cell
         })
+        .text_color(theme::foreground)
         .px(move || px(style.cell_inset()))
         .py(move || px(style.cell_inset() - 4.))
         .style_when(

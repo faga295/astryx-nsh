@@ -135,12 +135,15 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
         .disabled(move || effective_disabled.get())
         .flex_row()
         .items_stretch()
+        .min_w(px(0.))
+        .max_w(relative(1.))
         .min_h(move || effective_size.get().height())
         .style_when(move || effective_disabled.get(), |s| s.opacity(0.5))
         .child(props.children);
 
     view()
         .min_w(px(0.))
+        .max_w(relative(1.))
         .w(move || props.width.get().map_or(Length::Auto, Length::from))
         .style_when(beside, |s| s.flex_row().gap(px(16.)))
         .child(label_node)
@@ -191,6 +194,13 @@ pub fn InputGroupText(props: InputGroupTextProps, cx: Scope<NoEvent>) -> impl In
         .border_1()
         .border_color(theme::border)
         .flex_shrink_0()
+        .app_class(move || {
+            group.map(|_| {
+                SharedString::new_static(
+                    "rounded-none first:rounded-s-lg last:rounded-e-lg -ms-[1px] first:ms-0",
+                )
+            })
+        })
         .child(dynamic(move || {
             props.children.get().render(host, "children")
         }))
