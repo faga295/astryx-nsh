@@ -184,7 +184,7 @@ impl Tree {
                             )
                             .into()
                         },
-                        None,
+                        Vec::new(),
                         move || {
                             if let Some(plugin) = self.plugin.get_untracked() {
                                 let pending = plugin
@@ -232,7 +232,7 @@ impl Tree {
                         .and_then(Option::as_ref)
                 })
                 .collect();
-            let children = sole_children(&metas);
+            let children = direct_children(&metas);
             let refs: Vec<_> = metas.iter().map(|m| m.map(|_| element_ref())).collect();
             metas
                 .into_iter()
@@ -242,7 +242,7 @@ impl Tree {
                     Some(TreeRow {
                         meta: meta.clone(),
                         row_ref: refs[i]?,
-                        child: children[i].and_then(|n| refs[n]),
+                        children: children[i].iter().filter_map(|&n| refs[n]).collect(),
                         indent: s.presentation.indent,
                         selection: (s.presentation.click_rows && meta.has_children)
                             .then(|| signal(false)),
@@ -254,11 +254,10 @@ impl Tree {
 }
 
 // Consume the visible preorder. An unknown row ends a branch; grandchildren never
-// enter a parent's controls relation. Native Shell accepts exactly one target.
-fn sole_children(metas: &[Option<&TableTreeRowMeta>]) -> Vec<Option<usize>> {
+// enter a parent's controls relation.
+fn direct_children(metas: &[Option<&TableTreeRowMeta>]) -> Vec<Vec<usize>> {
     let mut parents: Vec<(u32, usize)> = Vec::new();
-    let mut first = vec![None; metas.len()];
-    let mut counts = vec![0usize; metas.len()];
+    let mut children = vec![Vec::new(); metas.len()];
     for (i, meta) in metas.iter().enumerate() {
         let Some(meta) = meta else {
             parents.clear();
@@ -273,21 +272,20 @@ fn sole_children(metas: &[Option<&TableTreeRowMeta>]) -> Vec<Option<usize>> {
         if let Some(&(level, parent)) = parents.last()
             && meta.level.checked_sub(1) == Some(level)
         {
-            counts[parent] += 1;
-            first[parent] = (counts[parent] == 1).then_some(i);
+            children[parent].push(i);
         }
         if meta.has_children && meta.is_expanded {
             parents.push((meta.level, i));
         }
     }
-    first
+    children
 }
 
 #[derive(Clone)]
 pub(super) struct TreeRow {
     meta: TableTreeRowMeta,
     row_ref: ElementRef,
-    child: Option<ElementRef>,
+    children: Vec<ElementRef>,
     indent: f32,
     selection: Option<Signal<bool>>,
 }
@@ -357,7 +355,7 @@ impl TreeRow {
                         (false, Some(name)) => format!("{} {name}", local("Expand", "展开")).into(),
                     }
                 },
-                self.child,
+                self.children.clone(),
                 move || tree.toggle(&item, !open),
             )
             .into_element()
@@ -385,7 +383,7 @@ pub(super) fn chevron(
     size: IconSize,
     open: impl Fn() -> bool + Copy + 'static,
     label: impl Fn() -> SharedString + 'static,
-    controls: Option<ElementRef>,
+    controls: Vec<ElementRef>,
     toggle: impl Fn() + 'static,
 ) -> View {
     toggle_button(style, open, label, controls, toggle).child(
@@ -409,7 +407,7 @@ pub(super) fn toggle_button(
     style: Appearance,
     open: impl Fn() -> bool + Copy + 'static,
     label: impl Fn() -> SharedString + 'static,
-    controls: Option<ElementRef>,
+    controls: Vec<ElementRef>,
     toggle: impl Fn() + 'static,
 ) -> View {
     view()
@@ -470,8 +468,17 @@ mod tests {
             Some(&child),
         ];
         assert_eq!(
-            sole_children(&metas),
-            [None, Some(2), None, None, Some(5), None, None, None]
+            direct_children(&metas),
+            vec![
+                vec![1, 3],
+                vec![2],
+                vec![],
+                vec![],
+                vec![5],
+                vec![],
+                vec![],
+                vec![],
+            ]
         );
     }
 }

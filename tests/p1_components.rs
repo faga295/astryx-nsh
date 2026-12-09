@@ -2007,17 +2007,21 @@ mount(() => {
   const events = signal('');
   const filters = signal([]);
   return View({children: [
-    PowerSearch({
-      label: 'Filters',
-      get presentation() { return mode(); },
-      hasAutoFocus: true,
-      config,
-      get filters() { return filters(); },
-      onChange: f => filters.set(f),
-      onFocus: () => events.update(s => s + '+'),
-      onBlur: () => events.update(s => s + '-'),
-    }),
-    Button({label: 'Toggle mode', onClick: () => mode.set(mode() === 'popover' ? 'bottom-sheet' : 'popover')}),
+    View({style: {flexDirection: 'row', alignItems: 'flex-start', gap: 12}, children: [
+      View({style: {width: 260}, children: [
+        PowerSearch({
+          label: 'Filters',
+          get presentation() { return mode(); },
+          hasAutoFocus: true,
+          config,
+          get filters() { return filters(); },
+          onChange: f => filters.set(f),
+          onFocus: () => events.update(s => s + '+'),
+          onBlur: () => events.update(s => s + '-'),
+        }),
+      ]}),
+      Button({label: 'Toggle mode', onClick: () => mode.set(mode() === 'popover' ? 'bottom-sheet' : 'popover')}),
+    ]}),
     Text({get children() { return 'Mode ' + mode(); }}),
     Text({get children() { return 'FocusEvents ' + events(); }}),
   ]});
@@ -2158,6 +2162,11 @@ mount(() => {
   const actions = signal(0);
   const pending = [];
   return View({children: [
+    View({style: {flexDirection: 'row', gap: 8}, children: [
+      Button({label: 'Resolve second', onClick: () => pending[1]?.()}),
+      Button({label: 'Resolve first', onClick: () => { value.set(['Alpha', 'Beta']); pending[0]?.(); }}),
+      Text({get children() { return 'Actions ' + actions(); }}),
+    ]}),
     MultiSelector({
       label: 'Tags',
       options: ['Alpha', 'Beta'],
@@ -2173,9 +2182,6 @@ mount(() => {
         return new Promise(resolve => pending.push(resolve));
       },
     }),
-    Text({get children() { return 'Actions ' + actions(); }}),
-    Button({label: 'Resolve second', onClick: () => pending[1]?.()}),
-    Button({label: 'Resolve first', onClick: () => { value.set(['Alpha', 'Beta']); pending[0]?.(); }}),
   ]});
 });
 "#,
@@ -2316,20 +2322,19 @@ mount(() => {
 
 #[test]
 fn tokenizer_sheet_uses_grapheme_min_query_length_and_streams_batches() -> Result<(), String> {
-    let mut app = app(
+    let mut config = EngineConfig::new(Bundle::source(
         r#"
 import {mount, View, Text, signal} from 'nsh';
-import {Button, Tokenizer} from 'astryx-nsh/native';
+import {Tokenizer} from 'astryx-nsh/native';
 mount(() => {
   const calls = signal(0);
-  let finish = null;
   const source = {
     bootstrap: () => [],
     search: (query, context) => {
       calls.set(calls() + 1);
       context?.update([{id: 'streamed', label: 'Streamed ' + query}]);
       return new Promise(resolve => {
-        finish = () => resolve([{id: 'final', label: 'Final ' + query}]);
+        setTimeout(() => resolve([{id: 'final', label: 'Final ' + query}]), 100);
       });
     },
   };
@@ -2342,13 +2347,17 @@ mount(() => {
       debounceMs: 0,
       searchSource: source,
     }),
-    Button({label: 'Finish search', onClick: () => finish?.()}),
     Text({get children() { return 'Calls ' + calls(); }}),
   ]});
 });
-"#,
-        Os::MacOs,
-    )?;
+"#
+        .to_owned(),
+    ));
+    config.ui_sets = vec![astryx_nsh::registry()];
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
     app.wait_for("role:button[Assignees]")?;
     app.press("role:button[Assignees]")?;
     let search = "Search Assignees";
@@ -2361,7 +2370,7 @@ mount(() => {
     app.type_text(search, "a")?;
     app.wait_for("Streamed 👨‍👩‍👧‍👦a")?;
     app.wait_for("Calls 1")?;
-    app.press("role:button[Finish search]")?;
+    app.wait(std::time::Duration::from_millis(120))?;
     app.wait_for("Final 👨‍👩‍👧‍👦a")?;
     Ok(())
 }

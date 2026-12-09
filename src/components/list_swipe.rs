@@ -574,6 +574,95 @@ pub(crate) fn wrap_swipe(
     view()
         .overflow_hidden()
         .element_ref(&root)
+        .pan_values(Some(&offset), None)
+        .pan_activation(
+            PanActivation::default()
+                .active_offset_x(px(8.))
+                .fail_offset_y(px(8.)),
+        )
+        .pan_enabled(move || enabled() && pointer_allowed.get())
+        .on_touch(move |event: &TouchEvent| {
+            let Some(point) = event.points.first() else {
+                return;
+            };
+            match event.phase {
+                TouchPhase::Start => {
+                    pointer_allowed.set(point.pointer_type != PointerType::Mouse);
+                    origin.replace(point.page.x.0);
+                    start_rest.replace(rest.get_untracked());
+                    was_confirmed.replace(false);
+                }
+                TouchPhase::Move if dragging.get_untracked() => {
+                    let travel = (start_rest.get() + point.page.x.0 - origin.get())
+                        * untracked(direction);
+                    let side = if travel >= 0. { 1 } else { -1 };
+                    active_side.set(side);
+                    let config = entries.get_untracked();
+                    let actions = config.side(side);
+                    let panel = actions.len() as f32 * ACTION_WIDTH;
+                    let can = actions.last().is_some_and(|a| !a.disabled)
+                        && (actions.len() == 1
+                            || (config.behavior == ItemSwipeBehavior::Reveal
+                                && start_rest.get() * untracked(direction) * side as f32 > 0.));
+                    if can && travel.abs() >= confirm_point(panel, width.get_untracked()) {
+                        was_confirmed.replace(true);
+                    }
+                }
+                _ => {}
+            }
+        })
+        .on_pan_start(move |event: &PanEvent| {
+            origin.replace(event.origin.x.0);
+            start_rest.replace(
+                event.value_x.unwrap_or(rest.get_untracked()) - event.translation.x.0,
+            );
+            was_confirmed.replace(false);
+            dragging.set(true);
+            if let Some(group) = group {
+                group.0.set(Some(host));
+            }
+        })
+        .on_pan_end(move |event: &PanEvent| {
+            dragging.set(false);
+            if event.cancelled || !untracked(enabled) || !pointer_allowed.get_untracked() {
+                close();
+                return;
+            }
+            let physical = event
+                .value_x
+                .unwrap_or(start_rest.get() + event.translation.x.0);
+            let travel = physical * untracked(direction);
+            let side = if travel >= 0. { 1 } else { -1 };
+            active_side.set(side);
+            let config = entries.get_untracked();
+            let actions = config.side(side);
+            let panel = actions.len() as f32 * ACTION_WIDTH;
+            let can = actions.last().is_some_and(|a| !a.disabled)
+                && (actions.len() == 1
+                    || (config.behavior == ItemSwipeBehavior::Reveal
+                        && start_rest.get() * untracked(direction) * side as f32 > 0.));
+            let confirmed = can && travel.abs() >= confirm_point(panel, width.get_untracked());
+            if actions.is_empty() {
+                close();
+                return;
+            }
+            match release(
+                travel.abs(),
+                event.velocity_x * untracked(direction) * side as f32,
+                panel,
+                confirmed,
+                was_confirmed.get(),
+                config.behavior,
+            ) {
+                Release::Closed => close(),
+                Release::Open => {
+                    let target = panel * side as f32 * untracked(direction);
+                    rest.set(target);
+                    settle(offset, target);
+                }
+                Release::Perform => activate(actions.last().unwrap().clone(), side, true),
+            }
+        })
         .on_layout(move |bounds: &Bounds<Points>| {
             width.set(bounds.size.width.0.max(1.));
             height.set(bounds.size.height.0.max(1.));
@@ -589,112 +678,28 @@ pub(crate) fn wrap_swipe(
             view()
                 .bg(theme::surface)
                 .bind_translate_x(&offset)
-                .pan_values(Some(&offset), None)
-                .pan_activation(
-                    PanActivation::default()
-                        .active_offset_x(px(8.))
-                        .fail_offset_y(px(8.)),
-                )
-                .pan_enabled(move || enabled() && pointer_allowed.get())
-                .on_touch(move |event: &TouchEvent| {
-                    let Some(point) = event.points.first() else {
-                        return;
-                    };
-                    match event.phase {
-                        TouchPhase::Start => {
-                            pointer_allowed.set(point.pointer_type != PointerType::Mouse);
-                            origin.replace(point.page.x.0);
-                            start_rest.replace(rest.get_untracked());
-                            was_confirmed.replace(false);
-                        }
-                        TouchPhase::Move if dragging.get_untracked() => {
-                            let travel = (start_rest.get() + point.page.x.0 - origin.get())
-                                * untracked(direction);
-                            let side = if travel >= 0. { 1 } else { -1 };
-                            active_side.set(side);
-                            let config = entries.get_untracked();
-                            let actions = config.side(side);
-                            let panel = actions.len() as f32 * ACTION_WIDTH;
-                            let can = actions.last().is_some_and(|a| !a.disabled)
-                                && (actions.len() == 1
-                                    || (config.behavior == ItemSwipeBehavior::Reveal
-                                        && start_rest.get() * untracked(direction) * side as f32
-                                            > 0.));
-                            if can && travel.abs() >= confirm_point(panel, width.get_untracked()) {
-                                was_confirmed.replace(true);
-                            }
-                        }
-                        _ => {}
+                .pointer_events(move || {
+                    if rest.get() != 0. && !dragging.get() && !held.get() {
+                        PointerEvents::None
+                    } else {
+                        PointerEvents::Auto
                     }
                 })
-                .on_pan_start(move |event: &PanEvent| {
-                    origin.replace(event.origin.x.0);
-                    start_rest.replace(
-                        event.value_x.unwrap_or(rest.get_untracked()) - event.translation.x.0,
-                    );
-                    was_confirmed.replace(false);
-                    dragging.set(true);
-                    if let Some(group) = group {
-                        group.0.set(Some(host));
-                    }
-                })
-                .on_pan_end(move |event: &PanEvent| {
-                    dragging.set(false);
-                    if event.cancelled || !untracked(enabled) || !pointer_allowed.get_untracked() {
-                        close();
-                        return;
-                    }
-                    let physical = event
-                        .value_x
-                        .unwrap_or(start_rest.get() + event.translation.x.0);
-                    let travel = physical * untracked(direction);
-                    let side = if travel >= 0. { 1 } else { -1 };
-                    active_side.set(side);
-                    let config = entries.get_untracked();
-                    let actions = config.side(side);
-                    let panel = actions.len() as f32 * ACTION_WIDTH;
-                    let can = actions.last().is_some_and(|a| !a.disabled)
-                        && (actions.len() == 1
-                            || (config.behavior == ItemSwipeBehavior::Reveal
-                                && start_rest.get() * untracked(direction) * side as f32 > 0.));
-                    let confirmed =
-                        can && travel.abs() >= confirm_point(panel, width.get_untracked());
-                    if actions.is_empty() {
-                        close();
-                        return;
-                    }
-                    match release(
-                        travel.abs(),
-                        event.velocity_x * untracked(direction) * side as f32,
-                        panel,
-                        confirmed,
-                        was_confirmed.get(),
-                        config.behavior,
-                    ) {
-                        Release::Closed => close(),
-                        Release::Open => {
-                            let target = panel * side as f32 * untracked(direction);
-                            rest.set(target);
-                            settle(offset, target);
-                        }
-                        Release::Perform => activate(actions.last().unwrap().clone(), side, true),
-                    }
-                })
-                .child(content)
-                .child(when(
-                    move || rest.get() != 0. && !held.get(),
-                    move || {
-                        view()
-                            .absolute()
-                            .top(px(0.))
-                            .bottom(px(0.))
-                            .left(px(0.))
-                            .right(px(0.))
-                            .focusable(false)
-                            .on_press(close)
-                    },
-                )),
+                .child(content),
         )
+        .child(when(
+            move || rest.get() != 0. && !dragging.get() && !held.get(),
+            move || {
+                view()
+                    .absolute()
+                    .top(px(0.))
+                    .bottom(px(0.))
+                    .left(move || px(rest.get().max(0.)))
+                    .right(move || px((-rest.get()).max(0.)))
+                    .focusable(false)
+                    .on_press(close)
+            },
+        ))
         .child(when(
             move || rest.get() != 0. && !held.get(),
             move || {

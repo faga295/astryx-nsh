@@ -178,7 +178,7 @@ impl DetailRow {
                             }
                         })
                     },
-                    None,
+                    Vec::new(),
                     move || self.toggle(),
                 )
                 .text_color(|| crate::IconColor::Secondary.resolve().unwrap())

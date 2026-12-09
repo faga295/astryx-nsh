@@ -434,9 +434,12 @@ pub fn ListItem(props: ListItemProps, cx: Scope<ListItemEvent>) -> impl IntoElem
     let accessible_description = signal(None::<SharedString>);
     let refresh_label = move || {
         spawn(async move {
-            accessible_label.set(label_ref.text_content().await.into());
+            let label = label_ref.text_content().await;
             let value = description_ref.text_content().await;
-            accessible_description.set((!value.is_empty()).then(|| value.into()));
+            batch(|| {
+                accessible_description.set((!value.is_empty()).then(|| value.into()));
+                accessible_label.set(label.into());
+            });
         });
     };
     after_answer(refresh_label);

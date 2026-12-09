@@ -44,7 +44,6 @@ with sample as page:
         assert sorted(target["idref"] for target in targets) == sorted(dom_ids), targets
         print(f"{label} controls {len(targets)} accessible rows in Chromium.")
 
-    missing_relations = []
     def direct_children(control, expected, when):
         ids = (control.get_attribute("aria-controls") or "").split()
         check_accessible_rows(control, ids)
@@ -52,11 +51,10 @@ with sample as page:
             "(row, ids) => ids.some(id => row.getRootNode().getElementById(id) === row)", ids)}
         # Reject extra IDREFs too, including descendants, duplicates and stale rows.
         if found != expected or len(ids) != len(expected):
-            message = (f"{when}: Projects must control exactly its direct children. "
-                       f"Expected {expected}, found {found}, IDREFs {ids}.")
-            if ids:
-                raise AssertionError(message)
-            missing_relations.append(message)
+            raise AssertionError(
+                f"{when}: Projects must control exactly its direct children. "
+                f"Expected {expected}, found {found}, IDREFs {ids}."
+            )
 
     root = button("Collapse Projects")
     docs = button("Expand Docs")
@@ -114,8 +112,4 @@ with sample as page:
     expect(table.get_by_role("columnheader").filter(has_text="Folder")).to_have_count(0)
     first_data_header = table.get_by_role("columnheader").filter(has_text="ID")
     expect(first_data_header.get_by_role("button", name="Expand all rows")).to_be_visible()
-    print("Tree table keyboard, indentation, selection, single-child reference and column fallback passed.")
-    if missing_relations:
-        if args.require_all_direct_children:
-            raise AssertionError("\n".join(missing_relations))
-        print("Multi-child disclosure accessibility remains unaligned. " + missing_relations[0])
+    print("Tree table keyboard, indentation, selection, multi-child controls and column fallback passed.")
