@@ -1,86 +1,22 @@
-import { mount, Scroll, signal, Text, View } from "nsh";
-import { Button } from "astryx-nsh";
-
-const guidePath = "/guide";
+import { mount, signal, View } from "nsh";
+import { Button, Text } from "astryx-nsh";
 
 function App() {
-  const count = signal(0);
-  const saves = signal(0);
-  const destination = signal("");
-  const requests = signal(0);
-  const requesting = signal(false);
-
-  async function save() {
-    saves.update((value) => value + 1);
-    await new Promise<void>((resolve) => setTimeout(resolve, 1800));
-  }
+  const clicks = signal(0);
 
   return (
-    <Scroll class="flex-1" contentClass="gap-3 p-6">
-      <View class="flex-row flex-wrap items-center gap-2">
-        <Button
-          variant="primary"
-          label="Add"
-          onClick={() => count.set(count() + 1)}
-        />
-        <Text>{`Count: ${count()}`}</Text>
-        <Button variant="secondary" size="sm" label="Unavailable" isDisabled />
-        <Button
-          variant="ghost"
-          label="More actions"
-          tooltip="Show more actions"
-          icon={<Text>⋯</Text>}
-          isIconOnly
-        />
-        <Button variant="destructive" label="Delete" elevation="low" />
-      </View>
-      <View class="flex-row items-center gap-2">
-        <Button
-          label="Save"
-          variant="primary"
-          clickAction={save}
-        />
-        <Text>{`Saves: ${saves()}`}</Text>
-      </View>
+    <View class="gap-3 p-6">
       <Button
-        label="Archive three selected items"
-        icon={<Text>↓</Text>}
-        endContent={<Text>3</Text>}
-      >
-        <Text>Archive</Text>
-      </Button>
-      <View class="w-36">
-        <Button
-          label="Send invitations to all reviewers"
-          size="lg"
-          width="100%"
-        />
-      </View>
-      <Button
-        label="View documentation"
-        href={guidePath}
-        variant="ghost"
-        onClick={() => destination.set(guidePath)}
+        label="Click me"
+        variant="primary"
+        onClick={() => clicks.update((n) => n + 1)}
       />
-      <Text>{destination() ? `Open: ${destination()}` : ""}</Text>
-      <View class="flex-row flex-wrap items-center gap-2">
-        <Button
-          label="Restart request"
-          isLoading={requesting()}
-          isInterruptible
-          onClick={() => {
-            requesting.set(true);
-            requests.update((value) => value + 1);
-          }}
-        />
-        <Button
-          label="Finish request"
-          isDisabled={!requesting()}
-          onClick={() => requesting.set(false)}
-        />
-        <Text>{`Requests: ${requests()}`}</Text>
-      </View>
-    </Scroll>
+      {clicks() > 0 && (
+        <Text size="sm" color="secondary">
+          {`Clicked ${clicks()} ${clicks() === 1 ? "time" : "times"}`}
+        </Text>
+      )}
+    </View>
   );
 }
 

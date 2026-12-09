@@ -1,24 +1,25 @@
-use astryx_nsh::{
-    GridColumns, GridSpanColumns, ResponsiveColumns, SpacingStep, card, grid, grid_span,
-};
+use astryx_nsh::{GridColumns, SpacingStep, card, grid};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    view().gap(px(12.)).child(
+    view().p(px(24.)).child(
         grid()
-            .columns(GridColumns::Responsive(ResponsiveColumns {
-                min_width: 80.,
-                max: Some(3),
-                repeat: None,
-            }))
+            .columns(GridColumns::Fixed(3))
             .gap(SpacingStep::from(2.))
-            .row_height(Some(36.))
-            .child(card().children(Some("One".into())))
-            .child(card().children(Some("Two".into())))
             .child(
-                grid_span()
-                    .columns(Some(GridSpanColumns::Full))
-                    .children(Some("Summary".into())),
+                card()
+                    .padding(Some(SpacingStep::from(4.)))
+                    .children(Some("Item 1".into())),
+            )
+            .child(
+                card()
+                    .padding(Some(SpacingStep::from(4.)))
+                    .children(Some("Item 2".into())),
+            )
+            .child(
+                card()
+                    .padding(Some(SpacingStep::from(4.)))
+                    .children(Some("Item 3".into())),
             ),
     )
 }

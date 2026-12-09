@@ -1,40 +1,28 @@
 use astryx_nsh::{SelectorItem, SelectorOptionData, SyncCallbackProp, selector};
 use nsh_core::prelude::*;
+
 pub fn scene() -> impl IntoElement {
-    let team = signal(None::<SharedString>);
-    view()
-        .gap(px(12.))
-        .child(
-            selector("Team")
-                .has_search(true)
-                .has_clear(true)
-                .placeholder("Choose a team")
-                .search_placeholder("Filter teams")
-                .options(vec![
-                    "Design".into(),
-                    SelectorItem::Divider,
-                    SelectorItem::Section {
-                        title: Some("Engineering".into()),
-                        options: vec![
-                            SelectorOptionData {
-                                value: "web".into(),
-                                label: Some("Web".into()),
-                                description: Some("Browser experience".into()),
-                                ..Default::default()
-                            },
-                            SelectorOptionData {
-                                value: "mobile".into(),
-                                label: Some("Mobile".into()),
-                                disabled: Some(true),
-                                ..Default::default()
-                            },
-                        ],
-                    },
-                ])
-                .value(team)
-                .on_change(Some(SyncCallbackProp::new(move |v| team.set(v)))),
-        )
-        .child(text(move || {
-            format!("Selected: {}", team.get().as_deref().unwrap_or("none"))
-        }))
+    let value = signal(None::<SharedString>);
+    view().p(px(24.0)).child(
+        selector("Fruit")
+            .options(vec![
+                SelectorItem::Option(SelectorOptionData {
+                    value: "apple".into(),
+                    label: Some("Apple".into()),
+                    ..Default::default()
+                }),
+                SelectorItem::Option(SelectorOptionData {
+                    value: "orange".into(),
+                    label: Some("Orange".into()),
+                    ..Default::default()
+                }),
+                SelectorItem::Option(SelectorOptionData {
+                    value: "banana".into(),
+                    label: Some("Banana".into()),
+                    ..Default::default()
+                }),
+            ])
+            .value(value)
+            .on_change(Some(SyncCallbackProp::new(move |next| value.set(next)))),
+    )
 }

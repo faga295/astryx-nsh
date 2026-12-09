@@ -1,11 +1,15 @@
-use astryx_nsh::collapsible;
+use astryx_nsh::{NodeContent, TextType, collapsible};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    view().gap(px(12.)).child(
+    view().p(px(24.0)).child(
         collapsible()
-            .trigger("Build details")
-            .default_is_open(false)
-            .children(Some("Last build took 12 seconds.".into())),
+            .trigger("Click to expand")
+            .children(Some(NodeContent::element(
+                astryx_nsh::text(
+                    "This content is revealed when the collapsible is expanded. It can contain any components.",
+                )
+                .text_type(TextType::Body),
+            ))),
     )
 }

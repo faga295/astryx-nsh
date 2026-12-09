@@ -1,18 +1,30 @@
 import { mount, signal, View } from "nsh";
 import { Tokenizer, createStaticSource, type SearchableItem } from "astryx-nsh";
 
-const teams = ["Design", "Docs", "Engineering", "Support", "Operations"].map(
-  label => ({ id: label, label }),
-);
+const tags: SearchableItem[] = [
+  { id: "1", label: "Design" },
+  { id: "2", label: "Engineering" },
+  { id: "3", label: "Marketing" },
+  { id: "4", label: "Product" },
+  { id: "5", label: "Research" },
+  { id: "6", label: "Sales" },
+];
 
-const source = createStaticSource(teams);
+const source = createStaticSource(tags);
 
 function App() {
-  const value = signal<SearchableItem[]>(teams.slice(0, 4));
-  return <View style={{ maxWidth: 260 }}>
-    <Tokenizer label="Tags" value={value()} tokenOverflowBehavior="unfocusedLayer"
-      searchSource={source}
-      hasEntriesOnFocus hasCreate hasClear onChange={items => value.set(items)} />
-  </View>;
+  const value = signal<SearchableItem[]>([tags[0], tags[1]]);
+  return (
+    <View class="p-6">
+      <Tokenizer
+        label="Tags"
+        placeholder="Search..."
+        searchSource={source}
+        value={value()}
+        onChange={(items) => value.set(items)}
+      />
+    </View>
+  );
 }
+
 mount(App);

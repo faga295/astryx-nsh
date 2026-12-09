@@ -1,27 +1,17 @@
-import { mount, signal, Text, View } from "nsh";
+import { mount, signal, View } from "nsh";
 import { TextArea } from "astryx-nsh";
 
 function App() {
-  const notes = signal("");
+  const value = signal("Some notes");
   return (
-    <View class="gap-3 p-6">
+    <View class="p-6">
       <TextArea
-        label="Release notes"
-        placeholder="What changed?"
-        rows={4}
-        maxLength={12}
-        description="Summarize the changes for your team"
-        value={notes()}
-        onChange={(value) => notes.set(value)}
-      />
-      <Text>{`Draft: ${notes()}`}</Text>
-      <TextArea
-        label="Archived notes"
-        value="Released"
-        isDisabled
-        disabledMessage="This release is archived"
+        label="Notes"
+        value={value()}
+        onChange={(next) => value.set(next)}
       />
     </View>
   );
 }
+
 mount(App);

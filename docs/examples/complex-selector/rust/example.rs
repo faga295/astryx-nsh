@@ -1,26 +1,44 @@
-use astryx_nsh::{NodeContent, button, complex_selector};
+use astryx_nsh::{ButtonVariant, NodeContent, button, complex_selector, v_stack};
 use nsh_core::prelude::*;
 
+const CHOICES: [&str; 4] = [
+    "Apple · Crisp",
+    "Apple · Juicy",
+    "Pear · Tender",
+    "Peach · Peak",
+];
+
 pub fn scene() -> impl IntoElement {
-    let color = signal(SharedString::from("Accent"));
+    let value = signal("Apple · Juicy");
     let open = signal(false);
-    view().w(px(280.)).child(
+
+    view().p(px(24.0)).child(
         complex_selector()
-            .label("Theme swatch")
+            .label("Fruit blend")
+            .description("Choose a fruit and ripeness.")
+            .width(DefiniteLength::from(px(280.0)))
             .is_open_controlled(move || Some(open.get()))
             .on_open_change(move |next: &bool| open.set(*next))
-            .trigger_label(move || Some(NodeContent::Text(color.get())))
+            .trigger_label(move || Some(NodeContent::from(value.get())))
             .content(Some(NodeContent::new(move || {
-                view()
-                    .gap(px(8.))
-                    .child(button("Accent").on_click(move || {
-                        color.set("Accent".into());
-                        open.set(false);
-                    }))
-                    .child(button("Success").on_click(move || {
-                        color.set("Success".into());
-                        open.set(false);
-                    }))
+                let mut stack = v_stack().gap(1.0);
+                for choice in CHOICES {
+                    stack = stack.child(
+                        button(choice)
+                            .variant(move || {
+                                if value.get() == choice {
+                                    ButtonVariant::Primary
+                                } else {
+                                    ButtonVariant::Ghost
+                                }
+                            })
+                            .on_click(move || {
+                                value.set(choice);
+                                open.set(false);
+                            }),
+                    );
+                }
+                stack
             }))),
     )
 }

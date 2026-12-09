@@ -1,23 +1,20 @@
 import { mount, signal, View } from "nsh";
-import { DateTimeInput, Text, VStack } from "astryx-nsh";
+import { DateTimeInput, Stack } from "astryx-nsh";
 
 function App() {
-  const dateTime = signal<string | undefined>("2026-08-10T09:00");
+  const dateTime = signal<string | undefined>(undefined);
+
   return (
     <View class="p-6">
-      <VStack gap={3}>
+      <Stack width="100%" maxWidth={400}>
         <DateTimeInput
-          label="Release window"
+          label="Meeting time"
+          placeholder="Select a date"
           value={dateTime()}
-          hourFormat="24h"
-          timeOptionInterval={30}
-          hasClear
           onChange={(next) => dateTime.set(next ?? undefined)}
+          hasClear
         />
-        <Text size="sm" color="secondary">
-          {`ISO datetime: ${dateTime() ?? "none"}`}
-        </Text>
-      </VStack>
+      </Stack>
     </View>
   );
 }

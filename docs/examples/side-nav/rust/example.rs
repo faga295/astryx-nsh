@@ -1,29 +1,35 @@
-use astryx_nsh::{
-    NodeContent, SideNavCollapsible, side_nav, side_nav_heading, side_nav_item, side_nav_section,
-};
+use astryx_nsh::{ButtonClickHandler, NodeContent, side_nav, side_nav_item};
 use nsh_core::prelude::*;
+
 pub fn scene() -> impl IntoElement {
-    side_nav()
-        .collapsible(Some(SideNavCollapsible::Enabled(true)))
-        .header(Some(NodeContent::new(|| {
-            side_nav_heading().heading("Workspace")
-        })))
-        .children(NodeContent::new(|| {
-            side_nav_section()
-                .title("Browse")
-                .children(NodeContent::new(|| {
-                    view()
-                        .child(
-                            side_nav_item()
-                                .label("Home")
-                                .icon(Some("home".into()))
-                                .is_selected(true),
-                        )
-                        .child(
-                            side_nav_item()
-                                .label("Settings")
-                                .icon(Some("settings".into())),
-                        )
-                }))
-        }))
+    let selected = signal("Dashboard");
+    view().h(px(320.0)).p(px(24.0)).child(
+        side_nav().children(NodeContent::new(move || {
+            view()
+                .child(
+                    side_nav_item()
+                        .label("Dashboard")
+                        .is_selected(move || selected.get() == "Dashboard")
+                        .click_handler(Some(ButtonClickHandler::new(move |_| {
+                            selected.set("Dashboard");
+                        }))),
+                )
+                .child(
+                    side_nav_item()
+                        .label("Projects")
+                        .is_selected(move || selected.get() == "Projects")
+                        .click_handler(Some(ButtonClickHandler::new(move |_| {
+                            selected.set("Projects");
+                        }))),
+                )
+                .child(
+                    side_nav_item()
+                        .label("Settings")
+                        .is_selected(move || selected.get() == "Settings")
+                        .click_handler(Some(ButtonClickHandler::new(move |_| {
+                            selected.set("Settings");
+                        }))),
+                )
+        })),
+    )
 }

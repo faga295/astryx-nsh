@@ -1,22 +1,37 @@
-import { mount, signal, Text, View } from "nsh";
-import { BottomSheet, Button } from "astryx-nsh";
+import { mount, signal, View } from "nsh";
+import {
+  BottomSheet,
+  Button,
+  Heading,
+  Section,
+  Text,
+  VStack,
+} from "astryx-nsh";
 
 function App() {
   const open = signal(false);
-  return <View class="gap-3 p-6">
-    <Button label="Open bottom sheet" onClick={() => open.set(true)} />
-    <BottomSheet
-      isOpen={open()}
-      label="Share options"
-      snapPoints={[0.45, 0.85]}
-      onOpenChange={next => open.set(next)}
-    >
-      <View class="gap-3">
-        <Text>Choose how to share this project.</Text>
-        <Button label="Done" onClick={() => open.set(false)} />
-      </View>
-    </BottomSheet>
-  </View>;
+
+  return (
+    <View class="p-6">
+      <Button label="Open sheet" onClick={() => open.set(true)} />
+      <BottomSheet
+        isOpen={open()}
+        onOpenChange={(next) => open.set(next)}
+        label="Filters"
+        height="hug"
+      >
+        <Section padding={4}>
+          <VStack gap={2}>
+            <Heading level={3}>Filters</Heading>
+            <Text type="body">
+              Choose filters to narrow the results.
+            </Text>
+            <Button label="Done" onClick={() => open.set(false)} />
+          </VStack>
+        </Section>
+      </BottomSheet>
+    </View>
+  );
 }
 
 mount(App);

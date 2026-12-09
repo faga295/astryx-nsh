@@ -7,7 +7,7 @@
   "copy": {
     "en": {
       "description": "Stack arranges children in a column by default. Set direction to horizontal for a row. Use StackItem to control an individual child's alignment or let it grow with size set to fill.",
-      "keyboard": "Tab to Change layout and press Return. The example reuses its TSX action nodes so the focused button survives the direction change. Tab again to reach Save layout.",
+      "keyboard": "Stack is a layout container and preserves the reading and tab order of its children. When isScrollable is enabled and content overflows, the viewport becomes focusable.",
       "notes": [
         "Use spacing steps 0, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8 or 10. Edge padding overrides axis padding, which overrides all-side padding.",
         "Sizes accept points and percentages. On the web, as selects div or an NSH-supported HTML tag.",
@@ -17,7 +17,7 @@
     },
     "zh": {
       "description": "Stack 默认纵向排列子项。将 direction 设为 horizontal 可横向排列。使用 StackItem 可单独调整子项的对齐方式，或将 size 设为 fill 以占用剩余空间。",
-      "keyboard": "用 Tab 移到 Change layout，按回车切换方向。示例在方向变化时复用同一组 TSX 操作节点，焦点会留在原按钮上。再按一次 Tab 可移到 Save layout。",
+      "keyboard": "Stack 是布局容器，保留子元素的朗读和 Tab 焦点顺序。启用 isScrollable 且内容溢出时，滚动区域可获得键盘焦点。",
       "notes": [
         "间距可用 0、0.5、1、1.5、2、3、4、5、6、8 或 10。单边内边距优先于轴向内边距，轴向内边距优先于四边内边距。",
         "尺寸支持点数和百分比。在网页上，as 可选择 div 或 NSH 支持的 HTML 标签。",

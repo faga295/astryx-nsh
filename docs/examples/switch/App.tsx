@@ -1,8 +1,17 @@
-import { mount, signal } from "nsh";
+import { mount, signal, View } from "nsh";
 import { Switch } from "astryx-nsh";
 
 function App() {
-  const enabled = signal(false);
-  return <Switch label="Sync changes" value={enabled()} onChange={next => enabled.set(next)} />;
+  const value = signal(true);
+  return (
+    <View class="p-6">
+      <Switch
+        label="Notify my team"
+        value={value()}
+        onChange={(next) => value.set(next)}
+      />
+    </View>
+  );
 }
+
 mount(App);

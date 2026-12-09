@@ -6,7 +6,7 @@
   "tsxExample": "examples/chat-layout/App.tsx",
   "copy": {
     "en": {
-      "description": "Keep the composer at the bottom while the conversation scrolls. The example sends a request, renders a reply and lets the reader inspect its tool result.",
+      "description": "Keep the composer at the bottom while the conversation scrolls.",
       "keyboard": "Tab to the message list or editor. Enter submits the draft. Scroll up to read earlier turns, then activate the scroll button to return to the latest message.",
       "notes": [
         "ChatLayout accepts composer, emptyState, scrollButton, scrollRef and density. Omitting scrollButton enables the built-in button. Passing null hides it.",
@@ -15,7 +15,7 @@
       ]
     },
     "zh": {
-      "description": "输入框停靠在底部，聊天内容可独立滚动。示例发送一条请求，显示助手回复，并可展开工具结果。",
+      "description": "输入框停靠在底部，聊天内容可独立滚动。",
       "keyboard": "按 Tab 移到消息列表或输入框，回车发送草稿。向上滚动阅读旧消息，再用滚动按钮回到最新消息。",
       "notes": [
         "ChatLayout 支持 composer、emptyState、scrollButton、scrollRef 和 density。省略 scrollButton 时显示内置滚动按钮，传入 null 时隐藏。",

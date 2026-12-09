@@ -1,33 +1,22 @@
-import { mount, signal, Text, View } from "nsh";
+import { mount, signal, View } from "nsh";
 import { Selector } from "astryx-nsh";
 
 function App() {
-  const team = signal<string | null>(null);
+  const value = signal<string | null>(null);
   return (
-    <View class="gap-3 p-6">
+    <View class="p-6">
       <Selector
-        label="Team"
-        hasSearch
-        hasClear
-        placeholder="Choose a team"
-        searchPlaceholder="Filter teams"
+        label="Fruit"
         options={[
-          "Design",
-          { type: "divider" },
-          {
-            type: "section",
-            title: "Engineering",
-            options: [
-              { value: "web", label: "Web", description: "Browser experience" },
-              { value: "mobile", label: "Mobile", disabled: true },
-            ],
-          },
+          { value: "apple", label: "Apple" },
+          { value: "orange", label: "Orange" },
+          { value: "banana", label: "Banana" },
         ]}
-        value={team()}
-        onChange={(value) => team.set(value)}
+        value={value()}
+        onChange={(next) => value.set(next)}
       />
-      <Text>{`Selected: ${team() ?? "none"}`}</Text>
     </View>
   );
 }
+
 mount(App);

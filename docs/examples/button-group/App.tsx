@@ -1,6 +1,12 @@
 import { mount, View } from "nsh";
-import { ButtonGroup, Button } from "astryx-nsh";
+import { Button, ButtonGroup } from "astryx-nsh";
 
-mount(() => <View class="gap-3 p-6">
-  <ButtonGroup label="History"><Button label="Undo" /><Button label="Redo" /></ButtonGroup>
-</View>);
+mount(() => (
+  <View class="p-6">
+    <ButtonGroup label="Actions">
+      <Button label="Copy" variant="secondary" />
+      <Button label="Paste" variant="secondary" />
+      <Button label="Delete" variant="secondary" />
+    </ButtonGroup>
+  </View>
+));

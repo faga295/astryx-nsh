@@ -1,35 +1,69 @@
 use astryx_nsh::{
     PowerSearchChangeType, PowerSearchConfig, PowerSearchField, PowerSearchFilter,
-    PowerSearchOperator, PowerSearchOperatorValue, SyncCallbackProp, power_search,
+    PowerSearchOperator, PowerSearchOperatorValue, SelectorOptionData, SyncCallbackProp,
+    power_search,
 };
 use nsh_core::prelude::*;
+
 pub fn scene() -> impl IntoElement {
     let filters = signal(Vec::<PowerSearchFilter>::new());
     let config = PowerSearchConfig {
-        name: "projects".into(),
-        content_search_field_key: Some("name".into()),
-        fields: vec![PowerSearchField {
-            key: "name".into(),
-            label: "Name".into(),
-            operators: vec![PowerSearchOperator {
-                key: "contains".into(),
-                label: Some("contains".into()),
-                value: PowerSearchOperatorValue {
-                    r#type: "string".into(),
+        name: "IssueSearch".into(),
+        content_search_field_key: None,
+        fields: vec![
+            PowerSearchField {
+                key: "status".into(),
+                label: "Status".into(),
+                default_operator: Some("is".into()),
+                operators: vec![PowerSearchOperator {
+                    key: "is".into(),
+                    label: Some("is".into()),
+                    value: PowerSearchOperatorValue {
+                        r#type: "enum".into(),
+                        values: Some(vec![
+                            SelectorOptionData {
+                                value: "open".into(),
+                                label: Some("Open".into()),
+                                ..Default::default()
+                            },
+                            SelectorOptionData {
+                                value: "closed".into(),
+                                label: Some("Closed".into()),
+                                ..Default::default()
+                            },
+                        ]),
+                        ..Default::default()
+                    },
                     ..Default::default()
-                },
+                }],
                 ..Default::default()
-            }],
-            ..Default::default()
-        }],
-    };
-    power_search()
-        .label(Some("Search projects".into()))
-        .config(config)
-        .filters(filters)
-        .on_change(Some(SyncCallbackProp::new(
-            move |(next, _, _): (Vec<PowerSearchFilter>, PowerSearchChangeType, u32)| {
-                filters.set(next)
             },
-        )))
+            PowerSearchField {
+                key: "title".into(),
+                label: "Title".into(),
+                default_operator: Some("contains".into()),
+                operators: vec![PowerSearchOperator {
+                    key: "contains".into(),
+                    label: Some("contains".into()),
+                    value: PowerSearchOperatorValue {
+                        r#type: "string".into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        ],
+    };
+
+    view().p(px(24.0)).child(
+        power_search()
+            .config(config)
+            .filters(filters)
+            .on_change(Some(SyncCallbackProp::new(
+                move |(next, _, _): (Vec<PowerSearchFilter>, PowerSearchChangeType, u32)| {
+                    filters.set(next)
+                },
+            ))),
+    )
 }

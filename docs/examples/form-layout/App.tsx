@@ -1,9 +1,33 @@
-import { mount, View } from "nsh";
+import { mount, signal, View } from "nsh";
 import { FormLayout, TextInput } from "astryx-nsh";
 
-mount(() => <View class="gap-3 p-6">
-  <FormLayout direction="horizontal-labels" defaultOptionality="required">
-    <TextInput label="Name" value="" />
-    <TextInput label="Nickname" value="" isOptional />
-  </FormLayout>
-</View>);
+function App() {
+  const first = signal("Priya");
+  const last = signal("Sharma");
+  const email = signal("priya.sharma@example.com");
+  return (
+    <View class="p-6">
+      <FormLayout>
+        <FormLayout direction="horizontal">
+          <TextInput
+            label="First Name"
+            value={first()}
+            onChange={(next) => first.set(next)}
+          />
+          <TextInput
+            label="Last Name"
+            value={last()}
+            onChange={(next) => last.set(next)}
+          />
+        </FormLayout>
+        <TextInput
+          label="Email"
+          value={email()}
+          onChange={(next) => email.set(next)}
+        />
+      </FormLayout>
+    </View>
+  );
+}
+
+mount(App);

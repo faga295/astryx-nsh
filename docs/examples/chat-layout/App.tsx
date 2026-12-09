@@ -1,22 +1,51 @@
-import { mount, signal } from "nsh";
-import { ChatComposer, ChatLayout, ChatMessage, ChatMessageBubble, ChatMessageList,
-  ChatSystemMessage, ChatToolCalls } from "astryx-nsh";
+import { mount, signal, View } from "nsh";
+import {
+  ChatComposer,
+  ChatLayout,
+  ChatMessage,
+  ChatMessageBubble,
+  ChatMessageList,
+} from "astryx-nsh";
+
+interface Message {
+  sender: "user" | "assistant";
+  body: string;
+}
+
+const INITIAL_MESSAGES: Message[] = [
+  { sender: "user", body: "Review the changes in this file" },
+  { sender: "assistant", body: "Reading the file now..." },
+];
 
 function App() {
-  const messages = signal<string[]>([]);
+  const messages = signal<Message[]>(INITIAL_MESSAGES);
+
   return (
-    <ChatLayout composer={<ChatComposer onSubmit={value => messages.update(items => [...items, value])} />}>
-      <ChatMessageList emptyState="Send a message to start the conversation">
-        {messages().flatMap(message => [
-          <ChatMessage sender="user"><ChatMessageBubble>{message}</ChatMessageBubble></ChatMessage>,
-          <ChatMessage sender="assistant" name="Assistant">
-            <ChatMessageBubble>README reviewed.</ChatMessageBubble>
-            <ChatToolCalls calls={[{name: "Read file", target: "README.md", status: "complete", resultDetail: "Found setup instructions."}]} />
-          </ChatMessage>,
-          <ChatSystemMessage>Turn complete</ChatSystemMessage>,
-        ])}
-      </ChatMessageList>
-    </ChatLayout>
+    <View class="h-80 w-full max-w-md p-6">
+      <ChatLayout
+        composer={
+          <ChatComposer
+            placeholder="Ask something..."
+            onSubmit={(body) =>
+              messages.update((items) => [...items, { sender: "user", body }])
+            }
+          />
+        }
+      >
+        <ChatMessageList>
+          {messages().map((message) => (
+            <ChatMessage sender={message.sender}>
+              <ChatMessageBubble
+                variant={message.sender === "assistant" ? "ghost" : "filled"}
+              >
+                {message.body}
+              </ChatMessageBubble>
+            </ChatMessage>
+          ))}
+        </ChatMessageList>
+      </ChatLayout>
+    </View>
   );
 }
+
 mount(App);

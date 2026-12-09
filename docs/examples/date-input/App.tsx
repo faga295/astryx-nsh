@@ -1,23 +1,20 @@
 import { mount, signal, View } from "nsh";
-import { DateInput, Text, VStack } from "astryx-nsh";
+import { DateInput, Stack } from "astryx-nsh";
 
 function App() {
-  const date = signal<string | undefined>("2026-04-12");
+  const date = signal<string | undefined>(undefined);
+
   return (
     <View class="p-6">
-      <VStack gap={3}>
+      <Stack width="100%" maxWidth={400}>
         <DateInput
-          label="Launch date"
+          label="Start date"
+          placeholder="Select a date"
           value={date()}
-          min="2026-01-01"
-          max="2026-12-31"
-          hasClear
           onChange={(next) => date.set(next ?? undefined)}
+          hasClear
         />
-        <Text size="sm" color="secondary">
-          {`ISO value: ${date() ?? "none"}`}
-        </Text>
-      </VStack>
+      </Stack>
     </View>
   );
 }

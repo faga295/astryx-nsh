@@ -3,42 +3,23 @@ use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
     let open = signal(false);
-    let status = signal("Active");
 
     view()
-        .gap(px(16.))
+        .p(px(24.))
         .child(
-            view()
-                .flex_row()
-                .gap(px(8.))
-                .child(
-                    button("Delete project")
-                        .variant(ButtonVariant::Destructive)
-                        .on_click(move || {
-                            status.set("Pending confirmation");
-                            open.set(true);
-                        }),
-                )
-                .child(button("Reset").on_click(move || status.set("Active"))),
+            button("Delete item")
+                .variant(ButtonVariant::Destructive)
+                .on_click(move || open.set(true)),
         )
-        .child(text(move || format!("Status: {}", status.get())))
         .child(
             alert_dialog()
                 .is_open(move || open.get())
-                .title("Delete project?")
-                .description("This permanently removes the project and its deployments.")
+                .title("Delete item?")
+                .description(
+                    "This action cannot be undone. The item and all its data will be permanently removed.",
+                )
                 .action_label("Delete")
-                .cancel_label(Some("Cancel".into()))
-                .action_variant(ButtonVariant::Destructive)
-                .on_open_change(move |next: &bool| {
-                    open.set(*next);
-                    if !*next && status.get_untracked() == "Pending confirmation" {
-                        status.set("Cancelled");
-                    }
-                })
-                .on_action(move || {
-                    status.set("Project deleted");
-                    open.set(false);
-                }),
+                .on_open_change(move |next: &bool| open.set(*next))
+                .on_action(move || open.set(false)),
         )
 }

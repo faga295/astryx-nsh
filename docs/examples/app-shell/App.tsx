@@ -1,18 +1,58 @@
-import { mount, signal, Text, View } from "nsh";
-import { AppShell, Button } from "astryx-nsh";
+import { mount, signal, View } from "nsh";
+import {
+  AppShell,
+  Heading,
+  SideNav,
+  SideNavItem,
+  Text,
+  TopNav,
+  TopNavHeading,
+  VStack,
+} from "astryx-nsh";
 
 function App() {
-  const page = signal("Overview");
+  const page = signal("Dashboard");
+
   return (
-    <AppShell variant="section" contentPadding={4}
-      banner={<Text>Project workspace</Text>}
-      topNav={<Text>Astryx Studio</Text>}
-      sideNav={<View class="gap-2 p-2">
-        <Button label="Overview" onClick={() => page.set("Overview")} />
-        <Button label="Activity" onClick={() => page.set("Activity")} />
-      </View>}>
-      <Text>{page()}</Text>
-    </AppShell>
+    <View class="h-80 w-full">
+      <AppShell
+        variant="surface"
+        contentPadding={4}
+        topNav={
+          <TopNav
+            label="Navigation"
+            heading={<TopNavHeading heading="My App" />}
+          />
+        }
+        sideNav={
+          <SideNav>
+            <SideNavItem
+              label="Dashboard"
+              isSelected={page() === "Dashboard"}
+              onClick={() => page.set("Dashboard")}
+            />
+            <SideNavItem
+              label="Settings"
+              isSelected={page() === "Settings"}
+              onClick={() => page.set("Settings")}
+            />
+            <SideNavItem
+              label="Help"
+              isSelected={page() === "Help"}
+              onClick={() => page.set("Help")}
+            />
+          </SideNav>
+        }
+      >
+        <VStack gap={3}>
+          <Heading level={2}>{page()}</Heading>
+          <Text type="body" color="secondary">
+            Welcome back. Here is an overview of your workspace.
+          </Text>
+        </VStack>
+      </AppShell>
+    </View>
   );
 }
+
 mount(App);

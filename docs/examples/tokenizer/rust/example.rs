@@ -1,33 +1,37 @@
 use astryx_nsh::{
-    CallbackProp, SearchSource, SearchableItem, SyncCallbackProp, TokenizerChange,
-    TokenizerOverflowBehavior, tokenizer,
+    CallbackProp, SearchSource, SearchableItem, SyncCallbackProp, TokenizerChange, tokenizer,
 };
 use nsh_core::prelude::*;
+
 pub fn scene() -> impl IntoElement {
     let tags = || {
-        ["Design", "Docs", "Engineering", "Support", "Operations"]
-            .map(|s| SearchableItem {
-                id: s.into(),
-                label: s.into(),
-                ..Default::default()
-            })
-            .to_vec()
+        [
+            ("1", "Design"),
+            ("2", "Engineering"),
+            ("3", "Marketing"),
+            ("4", "Product"),
+            ("5", "Research"),
+            ("6", "Sales"),
+        ]
+        .map(|(id, label)| SearchableItem {
+            id: id.into(),
+            label: label.into(),
+            ..Default::default()
+        })
+        .to_vec()
     };
-    let value = signal(tags().into_iter().take(4).collect::<Vec<_>>());
-    view().max_w(px(260.)).child(
+    let value = signal(tags().into_iter().take(2).collect::<Vec<_>>());
+    view().p(px(24.)).child(
         tokenizer()
-            .token_overflow_behavior(TokenizerOverflowBehavior::UnfocusedLayer)
             .label("Tags")
+            .placeholder("Search...")
             .value(value)
-            .has_entries_on_focus(true)
-            .has_create(true)
-            .has_clear(true)
             .search_source(SearchSource {
                 bootstrap: CallbackProp::sync(move |()| tags()),
-                search: CallbackProp::sync(move |(q, _): (SharedString, _)| {
+                search: CallbackProp::sync(move |(query, _): (SharedString, _)| {
                     tags()
                         .into_iter()
-                        .filter(|t| t.label.to_lowercase().contains(&q.to_lowercase()))
+                        .filter(|tag| tag.label.to_lowercase().contains(&query.to_lowercase()))
                         .collect()
                 }),
                 cancel: None,

@@ -279,12 +279,100 @@ Text({get children(){return 'Chosen '+v()}})]})});
     Ok(())
 }
 
-#[path = "../docs/examples/app-shell/rust/example.rs"]
-mod shell_example;
-#[path = "../docs/examples/tab-list/rust/example.rs"]
-mod tabs_example;
-#[path = "../docs/examples/tree-list/rust/example.rs"]
-mod tree_example;
+mod shell_example {
+    use astryx_nsh::{AppShellVariant, NodeContent, SpacingStep, app_shell, button};
+    use nsh_core::prelude::*;
+
+    pub fn scene() -> impl IntoElement {
+        let page = signal("Overview");
+        app_shell()
+            .variant(AppShellVariant::Section)
+            .content_padding(SpacingStep::from(4.))
+            .banner(NodeContent::from("Project workspace"))
+            .top_nav(NodeContent::from("Astryx Studio"))
+            .side_nav(NodeContent::new(move || {
+                view()
+                    .gap(px(8.))
+                    .p(px(8.))
+                    .child(button("Overview").on_click(move || page.set("Overview")))
+                    .child(button("Activity").on_click(move || page.set("Activity")))
+            }))
+            .child(text(move || page.get()))
+    }
+}
+
+mod tabs_example {
+    use astryx_nsh::{TabMenuOption, tab, tab_list, tab_menu};
+    use nsh_core::prelude::*;
+
+    pub fn scene() -> impl IntoElement {
+        let page = signal(SharedString::from("inbox"));
+        view()
+            .gap(px(16.))
+            .child(
+                tab_list()
+                    .accessibility_label("Workspace")
+                    .has_divider(true)
+                    .value(move || page.get())
+                    .on_change(move |value: &SharedString| page.set(value.clone()))
+                    .child(tab().value("inbox").label("Inbox"))
+                    .child(tab().value("sent").label("Sent"))
+                    .child(tab_menu().label("More").options(vec![
+                        TabMenuOption {
+                            value: "drafts".into(),
+                            label: "Drafts".into(),
+                            icon: None,
+                        },
+                        TabMenuOption {
+                            value: "archive".into(),
+                            label: "Archive".into(),
+                            icon: None,
+                        },
+                    ])),
+            )
+            .child(text(move || page.get()))
+    }
+}
+
+mod tree_example {
+    use astryx_nsh::{ButtonClickHandler, NodeContent, TreeListItemData, tree_list};
+    use nsh_core::prelude::*;
+
+    pub fn scene() -> impl IntoElement {
+        let file = signal("Choose a file");
+        let item = move |id, label: &'static str| TreeListItemData {
+            is_selected: file.get() == label,
+            on_click: Some(ButtonClickHandler::new(move |_| file.set(label))),
+            ..TreeListItemData::new(id, label)
+        };
+        view()
+            .gap(px(16.))
+            .child(
+                tree_list()
+                    .header(NodeContent::from("Files"))
+                    .items(move || {
+                        vec![
+                            TreeListItemData {
+                                is_expanded: true,
+                                children: vec![
+                                    TreeListItemData {
+                                        description: Some("Meeting notes".into()),
+                                        ..item("notes", "Notes")
+                                    },
+                                    TreeListItemData {
+                                        is_disabled: true,
+                                        ..TreeListItemData::new("private", "Private folder")
+                                    },
+                                ],
+                                ..TreeListItemData::new("docs", "Documents")
+                            },
+                            item("images", "Images"),
+                        ]
+                    }),
+            )
+            .child(text(move || file.get()))
+    }
+}
 
 #[component]
 fn ShellExample() -> impl IntoElement {

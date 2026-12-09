@@ -1,27 +1,20 @@
-use astryx_nsh::{TextColor, TextSize, date_input, text, v_stack};
+use astryx_nsh::{date_input, stack};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    let date = signal(Some(SharedString::from("2026-04-12")));
-    v_stack()
-        .gap(3.)
-        .child(
-            date_input()
-                .label("Launch date")
-                .value(move || date.get())
-                .min("2026-01-01")
-                .max("2026-12-31")
-                .has_clear(true)
-                .on_change(move |next: &Option<SharedString>| date.set(next.clone())),
-        )
-        .child(
-            text(move || {
-                format!(
-                    "ISO value: {}",
-                    date.get().as_deref().unwrap_or("none")
-                )
-            })
-            .size(TextSize::Small)
-            .color(TextColor::Secondary),
-        )
+    let date = signal(Option::<SharedString>::None);
+
+    view().p(px(24.0)).child(
+        stack()
+            .width(DefiniteLength::from(relative(1.0)))
+            .max_width(DefiniteLength::from(px(400.0)))
+            .child(
+                date_input()
+                    .label("Start date")
+                    .placeholder("Select a date")
+                    .value(move || date.get())
+                    .on_change(move |next: &Option<SharedString>| date.set(next.clone()))
+                    .has_clear(true),
+            ),
+    )
 }

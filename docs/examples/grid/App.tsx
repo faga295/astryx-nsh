@@ -1,9 +1,12 @@
 import { mount, View } from "nsh";
-import { Grid, Card, GridSpan } from "astryx-nsh";
+import { Card, Grid } from "astryx-nsh";
 
-mount(() => <View class="gap-3 p-6">
-  <Grid columns={{ minWidth: 80, max: 3 }} gap={2} rowHeight={36}>
-    <Card>One</Card><Card>Two</Card>
-    <GridSpan columns="full">Summary</GridSpan>
-  </Grid>
-</View>);
+mount(() => (
+  <View class="p-6">
+    <Grid columns={3} gap={2}>
+      <Card padding={4}>Item 1</Card>
+      <Card padding={4}>Item 2</Card>
+      <Card padding={4}>Item 3</Card>
+    </Grid>
+  </View>
+));
