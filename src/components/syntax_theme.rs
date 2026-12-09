@@ -1,24 +1,187 @@
 //! Syntax theme provider, context scope, factory helper, and community presets.
 use crate::SyntaxThemeDefinition;
-use nsh_core::prelude::*;
+use nsh_core::{
+    element::{JsHost, JsIn, JsKind, JsOwned, PropError, TsTypes},
+    prelude::*,
+};
 use std::collections::BTreeMap;
 
+/// Built-in syntax theme preset identifier accepted by `SyntaxTheme`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum SyntaxThemePresetId {
+    #[prop(rename = "one-dark-pro")]
+    OneDarkPro,
+    #[prop(rename = "dracula")]
+    Dracula,
+    #[prop(rename = "monokai")]
+    Monokai,
+    #[prop(rename = "nord")]
+    Nord,
+    #[prop(rename = "tokyo-night")]
+    TokyoNight,
+    #[prop(rename = "catppuccin-mocha")]
+    CatppuccinMocha,
+    #[prop(rename = "github-dark")]
+    GithubDark,
+    #[prop(rename = "github-light")]
+    GithubLight,
+    #[prop(rename = "solarized-light")]
+    SolarizedLight,
+    #[prop(rename = "one-light")]
+    OneLight,
+    #[prop(rename = "catppuccin-latte")]
+    CatppuccinLatte,
+    #[prop(rename = "tokyo-night-light")]
+    TokyoNightLight,
+}
+
+impl SyntaxThemePresetId {
+    pub fn from_id(id: &str) -> Option<Self> {
+        Some(match id {
+            "one-dark-pro" => Self::OneDarkPro,
+            "dracula" => Self::Dracula,
+            "monokai" => Self::Monokai,
+            "nord" => Self::Nord,
+            "tokyo-night" => Self::TokyoNight,
+            "catppuccin-mocha" => Self::CatppuccinMocha,
+            "github-dark" => Self::GithubDark,
+            "github-light" => Self::GithubLight,
+            "solarized-light" => Self::SolarizedLight,
+            "one-light" => Self::OneLight,
+            "catppuccin-latte" => Self::CatppuccinLatte,
+            "tokyo-night-light" => Self::TokyoNightLight,
+            _ => return None,
+        })
+    }
+
+    pub fn definition(self) -> SyntaxThemeDefinition {
+        match self {
+            Self::OneDarkPro => one_dark_pro(),
+            Self::Dracula => dracula(),
+            Self::Monokai => monokai(),
+            Self::Nord => nord(),
+            Self::TokyoNight => tokyo_night(),
+            Self::CatppuccinMocha => catppuccin_mocha(),
+            Self::GithubDark => github_dark(),
+            Self::GithubLight => github_light(),
+            Self::SolarizedLight => solarized_light(),
+            Self::OneLight => one_light(),
+            Self::CatppuccinLatte => catppuccin_latte(),
+            Self::TokyoNightLight => tokyo_night_light(),
+        }
+    }
+}
+
+/// Resolve a built-in syntax theme preset by its string ID.
+pub fn syntax_theme_preset(id: &str) -> Option<SyntaxThemeDefinition> {
+    SyntaxThemePresetId::from_id(id).map(SyntaxThemePresetId::definition)
+}
+
+/// Syntax theme input accepted by [`SyntaxTheme`]: either a full definition or a built-in preset ID.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SyntaxThemeSource {
+    Definition(SyntaxThemeDefinition),
+    Preset(SyntaxThemePresetId),
+    Name(SharedString),
+}
+
+impl Default for SyntaxThemeSource {
+    fn default() -> Self {
+        Self::Definition(SyntaxThemeDefinition::default())
+    }
+}
+
+impl SyntaxThemeSource {
+    pub fn resolve(&self) -> Option<SyntaxThemeDefinition> {
+        match self {
+            Self::Definition(def) => Some(def.clone()),
+            Self::Preset(id) => Some(id.definition()),
+            Self::Name(name) => syntax_theme_preset(name.as_ref()),
+        }
+    }
+}
+
+impl From<SyntaxThemeDefinition> for SyntaxThemeSource {
+    fn from(definition: SyntaxThemeDefinition) -> Self {
+        Self::Definition(definition)
+    }
+}
+
+impl From<SyntaxThemePresetId> for SyntaxThemeSource {
+    fn from(preset: SyntaxThemePresetId) -> Self {
+        Self::Preset(preset)
+    }
+}
+
+impl From<&str> for SyntaxThemeSource {
+    fn from(name: &str) -> Self {
+        match SyntaxThemePresetId::from_id(name) {
+            Some(preset) => Self::Preset(preset),
+            None => Self::Name(name.to_owned().into()),
+        }
+    }
+}
+
+impl From<String> for SyntaxThemeSource {
+    fn from(name: String) -> Self {
+        match SyntaxThemePresetId::from_id(&name) {
+            Some(preset) => Self::Preset(preset),
+            None => Self::Name(name.into()),
+        }
+    }
+}
+
+impl From<SharedString> for SyntaxThemeSource {
+    fn from(name: SharedString) -> Self {
+        match SyntaxThemePresetId::from_id(name.as_ref()) {
+            Some(preset) => Self::Preset(preset),
+            None => Self::Name(name),
+        }
+    }
+}
+
+impl JsValue for SyntaxThemeSource {
+    fn ts_type(t: &mut TsTypes) -> String {
+        format!(
+            "{} | {}",
+            SyntaxThemeDefinition::ts_type(t),
+            SyntaxThemePresetId::ts_type(t)
+        )
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        if value.kind() == JsKind::String {
+            SyntaxThemePresetId::from_js(value).map(Self::Preset)
+        } else {
+            SyntaxThemeDefinition::from_js(value).map(Self::Definition)
+        }
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self {
+            Self::Definition(def) => def.to_js(host),
+            Self::Preset(id) => id.to_js(host),
+            Self::Name(name) => name.to_js(host),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
-pub(crate) struct SyntaxThemeScope(pub Prop<SyntaxThemeDefinition>);
+pub(crate) struct SyntaxThemeScope(pub Prop<SyntaxThemeSource>);
 
 pub(crate) fn current_syntax_theme() -> Option<SyntaxThemeDefinition> {
-    use_context::<SyntaxThemeScope>().map(|scope| scope.0.get())
+    use_context::<SyntaxThemeScope>().and_then(|scope| scope.0.get().resolve())
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct SyntaxThemeProps {
-    /// Resolved syntax theme definition applied to descendant code surfaces.
-    pub theme: Prop<SyntaxThemeDefinition>,
+    /// Syntax theme definition or built-in preset ID applied to descendant code surfaces.
+    pub theme: Prop<SyntaxThemeSource>,
     /// Subtree rendered under this syntax theme.
     pub children: Prop<Children>,
 }
 
-/// Provides a `SyntaxThemeDefinition` to descendant `CodeBlock` and `Markdown` code surfaces.
+/// Provides a syntax theme to descendant `CodeBlock` and `Markdown` code surfaces.
 #[component]
 pub fn SyntaxTheme(props: SyntaxThemeProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     provide_context(SyntaxThemeScope(props.theme));

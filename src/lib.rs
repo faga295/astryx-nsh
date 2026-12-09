@@ -490,6 +490,7 @@ fn native(registry: &mut Registry) {
         .register::<LayoutContent>()
         .class::<ToastContent>()
         .register::<Toast>()
+        .register::<ToastViewport>()
         .register::<CommandPaletteList>()
         .register::<CommandPaletteItem>()
         .register::<CommandPaletteFooter>()

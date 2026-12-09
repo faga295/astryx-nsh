@@ -1,0 +1,630 @@
+#![cfg(not(target_arch = "wasm32"))]
+
+use astryx_nsh::{
+    PowerSearchConfig, PowerSearchDateRangeEndpoint, PowerSearchDateUnit, PowerSearchField,
+    PowerSearchFilter, PowerSearchFilterValue, PowerSearchOperator, PowerSearchOperatorValue,
+    SearchableItem, SelectorOptionData, StatusDotVariant, SyntaxThemePresetId,
+    ToastCollisionBehavior, ToastDismissReason, ToastOptions, ToastType, button, code_block,
+    dracula, power_search, status_dot, syntax_theme, syntax_theme_preset, toast, toast_viewport,
+    use_toast,
+};
+use nsh_core::{
+    geometry::{px, size},
+    platform::{Idiom, Os},
+    prelude::*,
+};
+use nsh_engine::{Bundle, EngineConfig};
+use nsh_testing::{Headless, windowed_root};
+use std::time::Duration;
+
+fn app(source: &str) -> Result<Headless, String> {
+    let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
+    config.ui_sets = vec![astryx_nsh::registry()];
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.viewport = size(px(900.0), px(700.0));
+    Headless::start(config).map_err(|e| e.to_string())
+}
+
+fn u32_rgb_hex(color: u32) -> String {
+    format!("#{:06x}", color >> 8)
+}
+
+#[component]
+fn StatusDotDefaultScene() -> impl IntoElement {
+    view()
+        .p(px(16.0))
+        .gap(px(8.0))
+        .child(status_dot().label("Online").test_id("default-dot"))
+        .child(
+            status_dot()
+                .variant(StatusDotVariant::Success)
+                .label("Healthy")
+                .test_id("success-dot"),
+        )
+}
+
+#[test]
+fn status_dot_defaults_variant_to_neutral_in_rust_and_js() -> Result<(), String> {
+    let mut config = EngineConfig::new(windowed_root::<StatusDotDefaultScene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    let mut rust_app = Headless::start(config).map_err(|e| e.to_string())?;
+
+    rust_app.wait_for("role:image[Online]")?;
+    rust_app.wait_for("role:image[Healthy]")?;
+    let default_bg = rust_app
+        .screen()
+        .view_style("default-dot")?
+        .unwrap()
+        .background_color
+        .unwrap();
+    let success_bg = rust_app
+        .screen()
+        .view_style("success-dot")?
+        .unwrap()
+        .background_color
+        .unwrap();
+    assert_eq!(u32_rgb_hex(default_bg), "#6a6a6a");
+    assert_eq!(u32_rgb_hex(success_bg), "#2f7d33");
+
+    let mut js_app = app(
+        r#"
+import { mount, View } from 'nsh';
+import { StatusDot } from 'astryx-nsh/native';
+mount(() => View({ children: [
+  StatusDot({ testID: 'js-default-dot', label: 'Online' }),
+] }));
+"#,
+    )?;
+    js_app.wait_for("role:image[Online]")?;
+    let js_bg = js_app
+        .screen()
+        .view_style("js-default-dot")?
+        .unwrap()
+        .background_color
+        .unwrap();
+    assert_eq!(u32_rgb_hex(js_bg), "#6a6a6a");
+    Ok(())
+}
+
+#[component]
+fn ToastDemoChild() -> impl IntoElement {
+    let last_reason = signal(SharedString::from("none"));
+    let active_dismiss = stored(None::<astryx_nsh::ToastDismissFn>);
+    let show = use_toast();
+
+    view()
+        .p(px(16.0))
+        .gap(px(8.0))
+        .child(toast().body("Standalone saved").test_id("standalone-toast"))
+        .child(button("Trigger info").on_click(move || {
+            let dismiss = show.show(
+                ToastOptions::new("Saved via use_toast").on_hide(move |reason| {
+                    last_reason.set(match reason {
+                        ToastDismissReason::Auto => "auto".into(),
+                        ToastDismissReason::Manual => "manual".into(),
+                    });
+                }),
+            );
+            active_dismiss.replace(Some(dismiss));
+        }))
+        .child(button("Dismiss handle").on_click(move || {
+            if let Some(dismiss) = active_dismiss.replace(None) {
+                dismiss();
+            }
+        }))
+        .child(button("Trigger error").on_click(move || {
+            let _ = show.show(
+                ToastOptions::new("Failed to save")
+                    .kind(ToastType::Error)
+                    .unique_id("save-op"),
+            );
+        }))
+        .child(button("Trigger ignore").on_click(move || {
+            let _ = show.show(
+                ToastOptions::new("Ignored duplicate")
+                    .unique_id("save-op")
+                    .collision_behavior(ToastCollisionBehavior::Ignore),
+            );
+        }))
+        .child(text(move || format!("Reason: {}", last_reason.get())))
+}
+
+#[component]
+fn ToastDefaultAndUseToastScene() -> impl IntoElement {
+    toast_viewport().child(toast_demo_child())
+}
+
+#[test]
+fn toast_defaults_and_use_toast_show_dismiss_and_collision_flow() -> Result<(), String> {
+    let mut config = EngineConfig::new(windowed_root::<ToastDefaultAndUseToastScene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    let mut rust_app = Headless::start(config).map_err(|e| e.to_string())?;
+
+    rust_app.wait_for("Standalone saved")?;
+    rust_app.wait_for("Reason: none")?;
+
+    rust_app.press("Trigger info")?;
+    rust_app.wait_for("Saved via use_toast")?;
+
+    rust_app.press("Dismiss handle")?;
+    rust_app.wait_for_gone("Saved via use_toast", Duration::from_secs(2))?;
+    rust_app.wait_for("Reason: manual")?;
+
+    rust_app.press("Trigger error")?;
+    rust_app.wait_for("Failed to save")?;
+    rust_app.press("Trigger ignore")?;
+    assert!(rust_app.screen().matches("Failed to save")?);
+    assert!(!rust_app.screen().matches("Ignored duplicate")?);
+
+    let mut js_app = app(
+        r#"
+import { mount, Text, View, context, signal } from 'nsh';
+import { Button, Toast, ToastViewport } from 'astryx-nsh/native';
+
+const ToastContext = context(null);
+let seq = 0;
+
+function TestToastViewport(props) {
+  const entries = signal([]);
+  const addToast = (entry) => {
+    let accepted = true;
+    entries.update((prev) => {
+      if (entry.options.uniqueID !== undefined) {
+        const idx = prev.findIndex((e) => e.options.uniqueID === entry.options.uniqueID);
+        if (idx !== -1) {
+          if (entry.options.collisionBehavior === 'ignore') {
+            accepted = false;
+            return prev;
+          }
+          const next = [...prev];
+          next[idx] = { ...prev[idx], id: entry.id, revision: prev[idx].revision + 1, options: entry.options };
+          return next;
+        }
+      }
+      return [...prev, entry];
+    });
+    return accepted;
+  };
+  const removeToast = (id, reason) => {
+    let removed;
+    entries.update((prev) => {
+      const idx = prev.findIndex((e) => e.id === id);
+      if (idx === -1) return prev;
+      removed = prev[idx];
+      return [...prev.slice(0, idx), ...prev.slice(idx + 1)];
+    });
+    removed?.options.onHide?.(reason);
+  };
+  const ctx = { addToast, removeToast };
+  return ToastContext.Provider({
+    value: ctx,
+    get children() {
+      return ToastViewport({
+        get __overlayContent() {
+          const list = entries();
+          if (list.length === 0) return null;
+          return View({
+            children: list.map((entry) => Toast({
+              key: entry.rowKey,
+              type: entry.options.type ?? 'info',
+              body: entry.options.body,
+              isAutoHide: entry.options.isAutoHide ?? (entry.options.type ?? 'info') !== 'error',
+              autoHideDuration: entry.options.autoHideDuration ?? 5000,
+              timerKey: `${entry.rowKey}:${entry.revision}`,
+              onDismiss: (reason) => removeToast(entry.id, reason),
+            })),
+          });
+        },
+        get children() {
+          return props.children;
+        },
+      });
+    },
+  });
+}
+
+function useToast() {
+  const ctx = ToastContext();
+  return (options) => {
+    const id = `t-${++seq}`;
+    const ok = ctx.addToast({ id, rowKey: id, revision: 0, options });
+    return ok ? () => ctx.removeToast(id, 'manual') : () => {};
+  };
+}
+
+function Inner() {
+  const showToast = useToast();
+  const dismissed = signal('none');
+  const reason = signal('none');
+  let activeDismiss = null;
+  return View({ children: [
+    Toast({
+      testID: 'js-default-toast',
+      body: 'Saved',
+      onDismiss: (r) => dismissed.set(r),
+    }),
+    Button({
+      label: 'JS Show',
+      onClick: () => {
+        activeDismiss = showToast({
+          body: 'JS imperative toast',
+          onHide: (r) => reason.set(r),
+        });
+      },
+    }),
+    Button({
+      label: 'JS Dismiss',
+      onClick: () => {
+        if (activeDismiss) {
+          activeDismiss();
+          activeDismiss = null;
+        }
+      },
+    }),
+    Text({ get children() { return `Dismissed=${dismissed()} Hook=${reason()}`; } }),
+  ] });
+}
+
+mount(() => TestToastViewport({ get children() { return Inner(); } }));
+"#,
+    )?;
+    js_app.wait_for("Saved")?;
+    js_app.press("role:button[Dismiss]")?;
+    js_app.wait_for("Dismissed=manual Hook=none")?;
+    js_app.press("JS Show")?;
+    js_app.wait_for("JS imperative toast")?;
+    js_app.press("JS Dismiss")?;
+    js_app.wait_for_gone("JS imperative toast", Duration::from_secs(2))?;
+    js_app.wait_for("Dismissed=manual Hook=manual")?;
+    Ok(())
+}
+
+#[component]
+fn SyntaxThemePresetScene() -> impl IntoElement {
+    let mode = signal(0u8);
+    view()
+        .p(px(16.0))
+        .gap(px(12.0))
+        .child(button("Switch to object").on_click(move || mode.set(1)))
+        .child(
+            syntax_theme()
+                .theme(move || match mode.get() {
+                    0 => astryx_nsh::SyntaxThemeSource::from("github-light"),
+                    _ => astryx_nsh::SyntaxThemeSource::from(dracula()),
+                })
+                .child(
+                    code_block("const status = 'ok';")
+                        .language("tsx")
+                        .test_id("preset-code"),
+                ),
+        )
+}
+
+#[test]
+fn syntax_theme_accepts_string_preset_ids_and_definitions_in_rust_and_js() -> Result<(), String> {
+    let all_ids = [
+        ("one-dark-pro", "#282c34"),
+        ("dracula", "#282a36"),
+        ("monokai", "#272822"),
+        ("nord", "#2e3440"),
+        ("tokyo-night", "#1a1b26"),
+        ("catppuccin-mocha", "#1e1e2e"),
+        ("github-dark", "#0d1117"),
+        ("github-light", "#ffffff"),
+        ("solarized-light", "#fdf6e3"),
+        ("one-light", "#fafafa"),
+        ("catppuccin-latte", "#eff1f5"),
+        ("tokyo-night-light", "#d5d6db"),
+    ];
+    for (id, expected_bg) in all_ids {
+        let def = syntax_theme_preset(id).unwrap_or_else(|| panic!("missing preset {id}"));
+        assert_eq!(def.name.as_ref(), id);
+        assert_eq!(
+            def.tokens.get("background").map(String::as_str),
+            Some(expected_bg)
+        );
+    }
+    assert!(syntax_theme_preset("does-not-exist").is_none());
+    assert_eq!(
+        SyntaxThemePresetId::GithubLight.definition().name.as_ref(),
+        "github-light"
+    );
+
+    let mut config = EngineConfig::new(windowed_root::<SyntaxThemePresetScene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    let mut rust_app = Headless::start(config).map_err(|e| e.to_string())?;
+    rust_app.wait_for("const status = 'ok';")?;
+    let light_bg = rust_app
+        .screen()
+        .view_style("preset-code")?
+        .unwrap()
+        .background_color
+        .unwrap();
+    assert_eq!(u32_rgb_hex(light_bg), "#ffffff");
+
+    rust_app.press("Switch to object")?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let bg = rust_app
+            .screen()
+            .view_style("preset-code")?
+            .unwrap()
+            .background_color
+            .unwrap();
+        if u32_rgb_hex(bg) == "#282a36" {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "expected Dracula background #282a36, got {}",
+            u32_rgb_hex(bg)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let mut js_app = app(
+        r#"
+import { mount, View, signal } from 'nsh';
+import { Button, CodeBlock, SyntaxTheme } from 'astryx-nsh/native';
+mount(() => {
+  const custom = {
+    name: 'custom-night',
+    tokens: {
+      keyword: '#ff79c6',
+      string: '#f1fa8c',
+      comment: '#6272a4',
+      number: '#bd93f9',
+      function: '#50fa7b',
+      type: '#8be9fd',
+      variable: '#f8f8f2',
+      operator: '#ff79c6',
+      constant: '#bd93f9',
+      tag: '#ff79c6',
+      attribute: '#50fa7b',
+      property: '#66d9ef',
+      punctuation: '#f8f8f2',
+      background: '#112233',
+    },
+  };
+  const current = signal('github-light');
+  return View({ children: [
+    Button({ label: 'Use object', onClick: () => current.set(custom) }),
+    Button({ label: 'Use dracula', onClick: () => current.set('dracula') }),
+    SyntaxTheme({
+      get theme() { return current(); },
+      children: CodeBlock({
+        testID: 'js-preset-code',
+        code: 'const x = 1;',
+        language: 'ts',
+      }),
+    }),
+  ] });
+});
+"#,
+    )?;
+    js_app.wait_for("const x = 1;")?;
+    let js_bg = js_app
+        .screen()
+        .view_style("js-preset-code")?
+        .unwrap()
+        .background_color
+        .unwrap();
+    assert_eq!(u32_rgb_hex(js_bg), "#ffffff");
+
+    js_app.press("Use object")?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let bg = js_app
+            .screen()
+            .view_style("js-preset-code")?
+            .unwrap()
+            .background_color
+            .unwrap();
+        if u32_rgb_hex(bg) == "#112233" {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "expected custom object theme background #112233, got {}",
+            u32_rgb_hex(bg)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    js_app.press("Use dracula")?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let bg = js_app
+            .screen()
+            .view_style("js-preset-code")?
+            .unwrap()
+            .background_color
+            .unwrap();
+        if u32_rgb_hex(bg) == "#282a36" {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "expected dracula preset background #282a36, got {}",
+            u32_rgb_hex(bg)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+#[component]
+fn PowerSearchSeededScene() -> impl IntoElement {
+    let config = PowerSearchConfig {
+        name: "Tasks".into(),
+        content_search_field_key: None,
+        fields: vec![
+            PowerSearchField {
+                key: "status".into(),
+                label: "Status".into(),
+                default_operator: Some("is".into()),
+                operators: vec![PowerSearchOperator {
+                    key: "is".into(),
+                    label: Some("is".into()),
+                    value: PowerSearchOperatorValue {
+                        r#type: "enum".into(),
+                        values: Some(vec![SelectorOptionData {
+                            value: "open".into(),
+                            label: Some("Open".into()),
+                            ..Default::default()
+                        }]),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            PowerSearchField {
+                key: "title".into(),
+                label: "Title".into(),
+                default_operator: Some("contains".into()),
+                operators: vec![PowerSearchOperator {
+                    key: "contains".into(),
+                    label: Some("contains".into()),
+                    value: PowerSearchOperatorValue {
+                        r#type: "string".into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            PowerSearchField {
+                key: "points".into(),
+                label: "Points".into(),
+                default_operator: Some("equals".into()),
+                operators: vec![PowerSearchOperator {
+                    key: "equals".into(),
+                    label: Some("=".into()),
+                    value: PowerSearchOperatorValue {
+                        r#type: "integer".into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        ],
+    };
+
+    let filters = vec![
+        PowerSearchFilter {
+            field: "status".into(),
+            operator: "is".into(),
+            value: PowerSearchFilterValue::enum_value("open"),
+            is_read_only: None,
+        },
+        PowerSearchFilter {
+            field: "title".into(),
+            operator: "contains".into(),
+            value: PowerSearchFilterValue::string("parity"),
+            is_read_only: None,
+        },
+        PowerSearchFilter {
+            field: "points".into(),
+            operator: "equals".into(),
+            value: PowerSearchFilterValue::integer(8),
+            is_read_only: None,
+        },
+    ];
+
+    view()
+        .p(px(16.0))
+        .child(power_search().config(config).filters(filters))
+}
+
+#[test]
+fn power_search_filter_value_typed_constructors_work_without_serde_json() -> Result<(), String> {
+    let empty = PowerSearchFilterValue::empty();
+    assert_eq!(empty.kind(), Some("empty"));
+
+    let text = PowerSearchFilterValue::string("hello");
+    assert_eq!(text.kind(), Some("string"));
+    assert_eq!(text.as_str(), Some("hello"));
+
+    let enum_v = PowerSearchFilterValue::enum_value("open");
+    assert_eq!(enum_v.kind(), Some("enum"));
+    assert_eq!(enum_v.as_str(), Some("open"));
+
+    let enum_list = PowerSearchFilterValue::enum_list(["open", "triaged"]);
+    assert_eq!(enum_list.kind(), Some("enum_list"));
+    assert_eq!(enum_list.as_str_list(), Some(vec!["open", "triaged"]));
+
+    let str_list = PowerSearchFilterValue::string_list(["api", "parity"]);
+    assert_eq!(str_list.kind(), Some("string_list"));
+    assert_eq!(str_list.as_str_list(), Some(vec!["api", "parity"]));
+
+    let int_v = PowerSearchFilterValue::integer(42);
+    assert_eq!(int_v.kind(), Some("integer"));
+    assert_eq!(int_v.as_i64(), Some(42));
+
+    let float_v = PowerSearchFilterValue::float(3.5);
+    assert_eq!(float_v.kind(), Some("float"));
+    assert_eq!(float_v.as_f64(), Some(3.5));
+
+    let bool_v = PowerSearchFilterValue::boolean(true);
+    assert_eq!(bool_v.kind(), Some("boolean"));
+    assert_eq!(bool_v.as_bool(), Some(true));
+
+    let time_v = PowerSearchFilterValue::time("09:30");
+    assert_eq!(time_v.kind(), Some("time"));
+    assert_eq!(time_v.as_str(), Some("09:30"));
+
+    let date_abs = PowerSearchFilterValue::date_absolute(1_700_000_000);
+    assert_eq!(date_abs.kind(), Some("date_absolute"));
+    assert_eq!(date_abs.unix_seconds(), Some(1_700_000_000));
+
+    let date_rel = PowerSearchFilterValue::date_relative("7d_ago");
+    assert_eq!(date_rel.kind(), Some("date_relative"));
+    assert_eq!(date_rel.as_str(), Some("7d_ago"));
+
+    let date_range = PowerSearchFilterValue::date_range(
+        PowerSearchDateRangeEndpoint::Relative {
+            back_value: 7.0,
+            unit: PowerSearchDateUnit::Day,
+        },
+        PowerSearchDateRangeEndpoint::Now,
+    );
+    assert_eq!(date_range.kind(), Some("date_range"));
+
+    let date_range_abs =
+        PowerSearchFilterValue::date_range_absolute(1_700_000_000, 1_700_086_400);
+    assert_eq!(date_range_abs.kind(), Some("date_range"));
+
+    let entities = PowerSearchFilterValue::entity_list([SearchableItem {
+        id: "u1".into(),
+        label: "Ada".into(),
+        ..Default::default()
+    }]);
+    assert_eq!(entities.kind(), Some("entity_list"));
+
+    let custom = PowerSearchFilterValue::custom("token-1");
+    assert_eq!(custom.kind(), Some("custom"));
+    assert_eq!(custom.as_str(), Some("token-1"));
+
+    let nested = PowerSearchFilterValue::nested([PowerSearchFilter {
+        field: "title".into(),
+        operator: "contains".into(),
+        value: PowerSearchFilterValue::string("nested"),
+        is_read_only: None,
+    }]);
+    assert_eq!(nested.kind(), Some("nested"));
+
+    let mut config = EngineConfig::new(windowed_root::<PowerSearchSeededScene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    let mut rust_app = Headless::start(config).map_err(|e| e.to_string())?;
+    rust_app.wait_for("Status: is Open")?;
+    rust_app.wait_for("Title: contains parity")?;
+    rust_app.wait_for("Points: = 8")?;
+    Ok(())
+}

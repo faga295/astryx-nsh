@@ -37,6 +37,7 @@ impl StatusDotVariant {
 
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct StatusDotProps {
+    #[prop(default)]
     pub variant: Prop<StatusDotVariant>,
     /// Spoken name of the status.
     pub label: Prop<SharedString>,

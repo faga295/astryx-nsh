@@ -228,21 +228,57 @@ export function useSyntaxTheme(): UseSyntaxThemeReturn | null {
   };
 }
 
+export type SyntaxThemePresetId =
+  | "one-dark-pro"
+  | "dracula"
+  | "monokai"
+  | "nord"
+  | "tokyo-night"
+  | "catppuccin-mocha"
+  | "github-dark"
+  | "github-light"
+  | "solarized-light"
+  | "one-light"
+  | "catppuccin-latte"
+  | "tokyo-night-light";
+
 export interface SyntaxThemeProps {
-  theme: SyntaxThemeDefinition;
+  theme: SyntaxThemeDefinition | SyntaxThemePresetId;
   children?: JSX.Element;
+}
+
+/** Resolve a syntax theme definition or built-in preset string ID to a `SyntaxThemeDefinition`. */
+export function resolveSyntaxTheme(
+  theme: SyntaxThemeDefinition | SyntaxThemePresetId,
+): SyntaxThemeDefinition {
+  if (typeof theme !== "string") {
+    return theme;
+  }
+  const resolved = syntaxPresetsById[theme];
+  if (!resolved) {
+    throw new Error(
+      `Unknown SyntaxTheme preset "${theme}". Expected one of: ${Object.keys(syntaxPresetsById).join(", ")}.`,
+    );
+  }
+  return resolved;
 }
 
 /** Apply a syntax theme to descendant CodeBlock and Markdown code surfaces. */
 export function SyntaxTheme(props: SyntaxThemeProps): JSX.Element {
   const value: SyntaxThemeContextValue = {
     get theme() {
-      return props.theme;
+      return resolveSyntaxTheme(props.theme);
     },
   };
   return (
     <SyntaxThemeContext.Provider value={value}>
-      <NativeSyntaxTheme theme={props.theme as unknown as NativeSyntaxThemeDefinition}>
+      <NativeSyntaxTheme
+        theme={
+          resolveSyntaxTheme(
+            props.theme,
+          ) as unknown as NativeSyntaxThemeDefinition
+        }
+      >
         {props.children}
       </NativeSyntaxTheme>
     </SyntaxThemeContext.Provider>
@@ -523,3 +559,6 @@ export const allSyntaxPresets = [
   ...darkSyntaxPresets,
   ...lightSyntaxPresets,
 ] as const;
+
+const syntaxPresetsById: Record<string, SyntaxThemeDefinition> =
+  Object.fromEntries(allSyntaxPresets.map((preset) => [preset.name, preset]));

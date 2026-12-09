@@ -1,11 +1,193 @@
-use super::field::local;
+use super::{
+    field::local,
+    layer::{LayerContextScope, LayerToastInset, LayerToastPosition},
+};
 use crate::{ContentRenderer, NodeContent, theme};
 use nsh_core::{
-    element::{Arg, Class, Instance, JsHost, JsIn, JsOwned, PropError, Ret, TsTypes},
+    element::{Arg, Class, Instance, JsHost, JsIn, JsOwned, PropError, Ret, TsTypes, layout_rtl},
+    overlay::OverlayAnchor,
     prelude::*,
     time::{self, Instant},
 };
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
+
+pub type ToastPosition = LayerToastPosition;
+pub type ToastInset = LayerToastInset;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
+pub enum ToastCollisionBehavior {
+    #[default]
+    Overwrite,
+    Ignore,
+}
+
+/// Imperative handle that manually dismisses a shown toast.
+pub type ToastDismissFn = Rc<dyn Fn()>;
+
+/// Configuration passed to [`ShowToast::show`].
+#[derive(Clone)]
+pub struct ToastOptions {
+    pub body: NodeContent,
+    pub kind: ToastType,
+    pub is_auto_hide: Option<bool>,
+    pub auto_hide_duration: u32,
+    pub end_content: Option<NodeContent>,
+    pub render_content: Option<ContentRenderer<ToastContentRenderProps>>,
+    pub unique_id: Option<SharedString>,
+    pub collision_behavior: ToastCollisionBehavior,
+    pub on_hide: Option<Rc<dyn Fn(ToastDismissReason)>>,
+}
+
+impl ToastOptions {
+    pub fn new(body: impl Into<NodeContent>) -> Self {
+        Self {
+            body: body.into(),
+            kind: ToastType::Info,
+            is_auto_hide: None,
+            auto_hide_duration: 5000,
+            end_content: None,
+            render_content: None,
+            unique_id: None,
+            collision_behavior: ToastCollisionBehavior::Overwrite,
+            on_hide: None,
+        }
+    }
+
+    pub fn kind(mut self, kind: ToastType) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    pub fn is_auto_hide(mut self, is_auto_hide: bool) -> Self {
+        self.is_auto_hide = Some(is_auto_hide);
+        self
+    }
+
+    pub fn auto_hide_duration(mut self, duration_ms: u32) -> Self {
+        self.auto_hide_duration = duration_ms;
+        self
+    }
+
+    pub fn end_content(mut self, end_content: impl Into<NodeContent>) -> Self {
+        self.end_content = Some(end_content.into());
+        self
+    }
+
+    pub fn render_content(mut self, renderer: ContentRenderer<ToastContentRenderProps>) -> Self {
+        self.render_content = Some(renderer);
+        self
+    }
+
+    pub fn unique_id(mut self, unique_id: impl Into<SharedString>) -> Self {
+        self.unique_id = Some(unique_id.into());
+        self
+    }
+
+    pub fn collision_behavior(mut self, behavior: ToastCollisionBehavior) -> Self {
+        self.collision_behavior = behavior;
+        self
+    }
+
+    pub fn on_hide(mut self, on_hide: impl Fn(ToastDismissReason) + 'static) -> Self {
+        self.on_hide = Some(Rc::new(on_hide));
+        self
+    }
+
+    pub fn resolved_auto_hide(&self) -> bool {
+        self.is_auto_hide.unwrap_or(self.kind != ToastType::Error)
+    }
+}
+
+#[derive(Clone)]
+struct ToastEntry {
+    id: u64,
+    row_key: u64,
+    revision: u64,
+    options: ToastOptions,
+}
+
+impl PartialEq for ToastEntry {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.row_key == other.row_key && self.revision == other.revision
+    }
+}
+
+/// Imperative toast controller obtained from [`use_toast`] inside a [`ToastViewport`].
+#[derive(Clone, Copy)]
+pub struct ShowToast {
+    entries: Signal<Vec<ToastEntry>>,
+    next_id: Stored<u64>,
+}
+
+impl ShowToast {
+    pub fn show(&self, options: ToastOptions) -> ToastDismissFn {
+        let id = self.next_id.get().wrapping_add(1);
+        self.next_id.replace(id);
+        let mut ignored = false;
+        self.entries.update(|entries| {
+            if let Some(unique_id) = options.unique_id.as_ref()
+                && let Some(existing) = entries
+                    .iter_mut()
+                    .find(|entry| entry.options.unique_id.as_ref() == Some(unique_id))
+            {
+                match options.collision_behavior {
+                    ToastCollisionBehavior::Ignore => {
+                        ignored = true;
+                        return;
+                    }
+                    ToastCollisionBehavior::Overwrite => {
+                        existing.id = id;
+                        existing.revision = existing.revision.wrapping_add(1);
+                        existing.options = options;
+                        return;
+                    }
+                }
+            }
+            entries.push(ToastEntry {
+                id,
+                row_key: id,
+                revision: 0,
+                options,
+            });
+        });
+        if ignored {
+            return Rc::new(|| {});
+        }
+        let controller = *self;
+        Rc::new(move || controller.dismiss(id, ToastDismissReason::Manual))
+    }
+
+    fn dismiss(&self, id: u64, reason: ToastDismissReason) {
+        let mut removed = None;
+        self.entries.update(|entries| {
+            if let Some(index) = entries.iter().position(|entry| entry.id == id) {
+                removed = Some(entries.remove(index));
+            }
+        });
+        if let Some(entry) = removed
+            && let Some(on_hide) = entry.options.on_hide
+        {
+            on_hide(reason);
+        }
+    }
+
+    pub fn dismiss_all(&self) {
+        let mut removed = Vec::new();
+        self.entries.update(|entries| {
+            std::mem::swap(entries, &mut removed);
+        });
+        for entry in removed {
+            if let Some(on_hide) = entry.options.on_hide {
+                on_hide(ToastDismissReason::Manual);
+            }
+        }
+    }
+}
+
+/// Returns the imperative toast controller from the enclosing [`ToastViewport`].
+pub fn use_toast() -> ShowToast {
+    use_context::<ShowToast>().expect("use_toast requires an enclosing ToastViewport")
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, PropEnum)]
 pub enum ToastType {
@@ -82,15 +264,18 @@ impl JsValue for ToastContentRenderProps {
 
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct ToastProps {
-    #[prop(rename = "type")]
+    #[prop(rename = "type", default)]
     pub kind: Prop<ToastType>,
     pub body: Prop<NodeContent>,
     pub end_content: Prop<Option<NodeContent>>,
+    #[prop(default = true)]
     pub is_auto_hide: Prop<bool>,
+    #[prop(default = 5000u32)]
     pub auto_hide_duration: Prop<u32>,
     #[prop(default)]
     pub is_exiting: Prop<bool>,
     pub render_content: Prop<Option<ContentRenderer<ToastContentRenderProps>>>,
+    #[prop(default = 1i32)]
     pub gesture_direction: Prop<i32>,
     pub timer_key: Prop<Option<SharedString>>,
     #[prop(default)]
@@ -143,9 +328,12 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
             });
         }
         if props.is_auto_hide.get() && !done.get() && !props.is_exiting.get() && !paused {
+            let active_gen = generation.get_untracked();
             running.replace(Some(time::now()));
             drop(nsh_core::element::set_timeout(remaining.get(), move || {
-                dismiss(ToastDismissReason::Auto)
+                if generation.get_untracked() == active_gen {
+                    dismiss(ToastDismissReason::Auto);
+                }
             }));
         }
     });
@@ -269,4 +457,149 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
             )
             .into_element()
     }))
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct ToastViewportProps {
+    /// Viewport corner where toasts stack. Defaults to `LayerProvider` config or `bottomEnd`.
+    pub position: Prop<Option<ToastPosition>>,
+    /// Maximum number of simultaneously visible toasts (default 5).
+    pub max_visible: Prop<Option<u32>>,
+    /// Edge inset overrides in points.
+    pub inset: Prop<Option<ToastInset>>,
+    #[prop(rename = "__overlayContent")]
+    pub overlay_content: Prop<Option<NodeContent>>,
+    /// Application subtree rendered under this toast viewport.
+    pub children: Prop<Children>,
+}
+
+/// Hosts imperative toasts triggered via [`use_toast`] in a viewport-anchored overlay stack.
+#[component]
+pub fn ToastViewport(props: ToastViewportProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let entries = signal(Vec::<ToastEntry>::new());
+    let next_id = stored(0u64);
+    let controller = ShowToast { entries, next_id };
+    provide_context(controller);
+
+    let layer = use_context::<LayerContextScope>();
+    let position = computed(move || {
+        props
+            .position
+            .get()
+            .or_else(|| layer.and_then(|scope| scope.toast.get().position))
+            .unwrap_or(ToastPosition::BottomEnd)
+    });
+    let max_visible = computed(move || {
+        props
+            .max_visible
+            .get()
+            .or_else(|| layer.and_then(|scope| scope.toast.get().max_visible))
+            .unwrap_or(5) as usize
+    });
+    let inset = computed(move || {
+        props
+            .inset
+            .get()
+            .or_else(|| layer.and_then(|scope| scope.toast.get().inset))
+            .unwrap_or_default()
+    });
+
+    let host = cx.__host();
+    let has_content = computed(move || {
+        !entries.with(Vec::is_empty)
+            || props
+                .overlay_content
+                .with(|content| content.as_ref().is_some_and(super::chat::visible))
+    });
+
+    view()
+        .child(Children::from(props.children))
+        .child(when(
+            move || has_content.get(),
+            move || {
+                dynamic(move || {
+                    let pos = position.get();
+                    let margins = inset.get();
+                    let rtl = layout_rtl();
+                    let is_top = matches!(pos, ToastPosition::TopStart | ToastPosition::TopEnd);
+                    let is_start =
+                        matches!(pos, ToastPosition::TopStart | ToastPosition::BottomStart);
+                    let align_left = is_start ^ rtl;
+                    let gesture_dir = if is_top { -1 } else { 1 };
+                    let top = margins.top.unwrap_or(16.);
+                    let bottom = margins.bottom.unwrap_or(16.);
+                    let start = margins.start.unwrap_or(16.);
+                    let end = margins.end.unwrap_or(16.);
+                    let horizontal = if is_start { start } else { end };
+
+                    let mut stack = view().gap(px(8.));
+                    stack = if is_top {
+                        stack.flex_col_reverse()
+                    } else {
+                        stack.flex_col()
+                    };
+                    stack = if align_left {
+                        stack.items_start()
+                    } else {
+                        stack.items_end()
+                    };
+
+                    let visible_entries = entries.with(|all| {
+                        let cap = max_visible.get();
+                        if cap == 0 || all.len() <= cap {
+                            all.clone()
+                        } else {
+                            all[all.len() - cap..].to_vec()
+                        }
+                    });
+
+                    for entry in visible_entries {
+                        let id = entry.id;
+                        let opts = entry.options;
+                        let auto_hide = opts.resolved_auto_hide();
+                        let timer_key: SharedString =
+                            format!("{}:{}", entry.row_key, entry.revision).into();
+                        let mut card = toast()
+                            .key(format!("toast-{}", entry.row_key))
+                            .kind(opts.kind)
+                            .body(opts.body)
+                            .is_auto_hide(auto_hide)
+                            .auto_hide_duration(opts.auto_hide_duration)
+                            .gesture_direction(gesture_dir)
+                            .timer_key(Some(timer_key))
+                            .on_dismiss(move |reason: &ToastDismissReason| {
+                                controller.dismiss(id, *reason);
+                            });
+                        if let Some(end_content) = opts.end_content {
+                            card = card.end_content(Some(end_content));
+                        }
+                        if let Some(renderer) = opts.render_content {
+                            card = card.render_content(Some(renderer));
+                        }
+                        stack = stack.child(card);
+                    }
+
+                    if let Some(content) = props.overlay_content.get()
+                        && super::chat::visible(&content)
+                    {
+                        stack = stack.child(content.render(host, "toast-viewport:overlay"));
+                    }
+
+                    let mut layer_box = nsh_core::prelude::overlay()
+                        .anchor_to(|| OverlayAnchor::None)
+                        .child(stack);
+                    layer_box = if is_top {
+                        layer_box.top(px(top))
+                    } else {
+                        layer_box.bottom(px(bottom))
+                    };
+                    layer_box = if align_left {
+                        layer_box.left(px(horizontal))
+                    } else {
+                        layer_box.right(px(horizontal))
+                    };
+                    layer_box
+                })
+            },
+        ))
 }
