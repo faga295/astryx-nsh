@@ -245,8 +245,8 @@ pub fn DateTimeInput(
         .items_center()
         .gap(px(6.))
         .px(px(10.))
-        .flex_1()
-        .min_w(px(176.))
+        .min_w(px(0.))
+        .w_full()
         .h(move || props.size.get().height())
         .rounded(px(6.))
         .border_1()
@@ -409,8 +409,8 @@ pub fn DateTimeInput(
         .items_center()
         .gap(px(6.))
         .px(px(10.))
-        .flex_1()
-        .min_w(px(150.))
+        .min_w(px(0.))
+        .w_full()
         .h(move || props.size.get().height())
         .rounded(px(6.))
         .border_1()
@@ -602,8 +602,20 @@ pub fn DateTimeInput(
         .flex_row()
         .flex_wrap()
         .gap(px(8.))
-        .child(date_popover)
-        .child(time_popover);
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(176.))
+                .max_w(relative(1.))
+                .child(date_popover),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(150.))
+                .max_w(relative(1.))
+                .child(time_popover),
+        );
 
     field.wrap(row, focus_date, None, FieldLabelIds::default(), host)
 }

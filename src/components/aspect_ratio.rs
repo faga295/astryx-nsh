@@ -74,7 +74,9 @@ pub fn AspectRatio(props: AspectRatioProps, cx: Scope<NoEvent>) -> impl IntoElem
                 .size_full()
                 .style_with(move |s| match props.fit.get() {
                     Some(AspectRatioFit::Center) => s.items_center().justify_center(),
-                    Some(AspectRatioFit::Cover | AspectRatioFit::Contain) | None => s,
+                    Some(AspectRatioFit::Cover | AspectRatioFit::Contain) | None => {
+                        s.grid().grid_cols(1).grid_rows(1)
+                    }
                 })
                 .child(dynamic(move || {
                     props
