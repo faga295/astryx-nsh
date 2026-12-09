@@ -1,4 +1,5 @@
 //! Page shell with responsive navigation and a named main scroll region.
+use super::layout::visible_items;
 use crate::{CallbackProp, NodeContent, SpacingStep, theme};
 use nsh_core::{
     WebElement,
@@ -355,7 +356,6 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .child(when(has_side, move || {
                     view()
                         .web_element(WebElement::Aside)
-                        .flex_row()
                         .min_h(px(0.))
                         .flex_shrink_0()
                         .style_when(
@@ -392,7 +392,8 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             props
                                 .side_nav
                                 .get()
-                                .map(|c| c.render(cx.__host(), "side-nav"))
+                                .map(|c| render_side_nav_slot(&c, false, cx.__host(), "side-nav"))
+                                .unwrap_or_default()
                         }))
                 }))
                 .child(
@@ -474,6 +475,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     .popup_style(|s| {
                         s.w(px(280.))
                             .max_w(relative(0.9))
+                            .overflow_hidden()
                             .bg(theme::surface)
                             .text_color(theme::ambient_foreground)
                     })
@@ -493,7 +495,9 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                 .h(relative(1.))
                                 .min_h(px(0.))
                                 .min_w(px(0.))
-                                .p(px(12.))
+                                .overflow_hidden()
+                                .py(px(12.))
+                                .px(px(10.))
                                 .gap(px(8.))
                                 .child(
                                     view().flex_shrink_0().child(
@@ -508,10 +512,10 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                                 .flex_1()
                                                 .min_h(px(0.))
                                                 .min_w(px(0.))
-                                                .grid()
-                                                .grid_cols(1)
-                                                .grid_rows(1)
-                                                .child(side.render(host, "drawer"))
+                                                .overflow_hidden()
+                                                .children(render_side_nav_slot(
+                                                    &side, true, host, "drawer",
+                                                ))
                                                 .into_element(),
                                         )
                                     } else if top_in_drawer() {
@@ -531,6 +535,43 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     }))
             },
         ))
+}
+
+fn render_side_nav_slot(
+    content: &NodeContent,
+    in_drawer: bool,
+    host: nsh_core::NodeId,
+    key: &'static str,
+) -> Vec<AnyElement> {
+    let mut items = Vec::new();
+    visible_items(content, &mut items);
+    let last_index = items.len().saturating_sub(1);
+    let single = items.len() == 1;
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let item_key = if single {
+                key.to_owned()
+            } else {
+                format!("{key}:{index}")
+            };
+            if index == last_index && matches!(item, NodeContent::Script(_)) {
+                let mut host_box = view().flex_1().min_h(px(0.));
+                host_box = if in_drawer {
+                    host_box.min_w(px(0.)).grid().grid_cols(1).grid_rows(1)
+                } else {
+                    host_box
+                        .grid()
+                        .grid_template_columns("1fr")
+                        .grid_rows(1)
+                };
+                host_box.child(item.render(host, item_key)).into_element()
+            } else {
+                item.render(host, item_key)
+            }
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]

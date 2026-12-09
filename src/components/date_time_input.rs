@@ -604,16 +604,18 @@ pub fn DateTimeInput(
         .gap(px(8.))
         .child(
             view()
-                .flex_1()
-                .min_w(px(176.))
-                .max_w(relative(1.))
+                .flex_grow(1.0_f32)
+                .flex_shrink(1.0_f32)
+                .basis(px(176.))
+                .min_w(px(0.))
                 .child(date_popover),
         )
         .child(
             view()
-                .flex_1()
-                .min_w(px(150.))
-                .max_w(relative(1.))
+                .flex_grow(1.0_f32)
+                .flex_shrink(1.0_f32)
+                .basis(px(196.))
+                .min_w(px(0.))
                 .child(time_popover),
         );
 

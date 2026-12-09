@@ -1,11 +1,35 @@
 #![cfg(not(target_arch = "wasm32"))]
 
+use astryx_nsh::{
+    NodeContent, aspect_ratio, button, heading, layout, layout_content, layout_footer,
+    layout_header,
+};
 use nsh_core::ViewKind;
 use nsh_core::geometry::{Size, px};
 use nsh_core::platform::{Idiom, Os};
+use nsh_core::prelude::*;
 use nsh_engine::{Bundle, EngineConfig};
-use nsh_testing::Headless;
+use nsh_testing::{Headless, windowed_root};
 use std::time::Duration;
+
+fn start_rust<C: Component>(width: f32, height: f32) -> Result<Headless, String>
+where
+    C::Props: Default,
+{
+    let mut config = EngineConfig::new(windowed_root::<C>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.environment.window = Size {
+        width: px(width),
+        height: px(height),
+    };
+    let mut app = Headless::start(config).map_err(|error| error.to_string())?;
+    app.set_viewport(Size {
+        width: px(width),
+        height: px(height),
+    })?;
+    Ok(app)
+}
 
 fn start_with_viewport(source: &str, width: f32, height: f32) -> Result<Headless, String> {
     let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
@@ -539,6 +563,521 @@ mount(() => View({
         "In a 220px narrow container, date ({:?}) and time ({:?}) should wrap onto two stacked rows",
         narrow_date,
         narrow_time
+    );
+    Ok(())
+}
+
+#[component]
+fn RustLayoutEmptyPrefixScene() -> impl IntoElement {
+    view().w(px(700.)).h(px(320.)).child(
+        layout()
+            .header(Some(NodeContent::new(|| {
+                layout_header().children(Some(NodeContent::new(|| heading(3, "Title"))))
+            })))
+            .children(Some(NodeContent::List(vec![
+                NodeContent::Text("".into()),
+                NodeContent::new(|| {
+                    layout_content()
+                        .label(Some("Main body".into()))
+                        .children(Some(NodeContent::new(|| {
+                            let mut col = view().gap(px(8.));
+                            for i in 1..=25 {
+                                col = col.child(text(format!("Body line {i}")));
+                            }
+                            col
+                        })))
+                }),
+            ])))
+            .footer(Some(NodeContent::new(|| {
+                layout_footer().children(Some(NodeContent::new(|| text("Footer bar"))))
+            }))),
+    )
+}
+
+#[component]
+fn RustSingleIntrinsicLayoutScene() -> impl IntoElement {
+    view().w(px(700.)).h(px(320.)).child(
+        layout()
+            .header(Some(NodeContent::element(
+                layout_header().children(Some("Header".into())),
+            )))
+            .children(Some(NodeContent::element(
+                view()
+                    .role(AccessibilityRole::Region)
+                    .label("rust-card")
+                    .p(px(8.))
+                    .child(text("Short child")),
+            )))
+            .footer(Some(NodeContent::element(
+                layout_footer().children(Some("Footer".into())),
+            ))),
+    )
+}
+
+#[test]
+fn blocking_1_layout_empty_string_prefix_and_rust_intrinsic_child_parity() -> Result<(), String> {
+    let js_empty_prefix = r#"
+import {mount, View} from 'nsh';
+import {Heading, Layout, LayoutContent, LayoutFooter, LayoutHeader, Text} from 'astryx-nsh/native';
+
+const lines = Array.from({length: 25}, (_, i) => Text({children: `Body line ${i + 1}`}));
+const banner = "";
+
+mount(() => View({
+  style: {width: 700, height: 320},
+  children: [
+    Layout({
+      header: LayoutHeader({children: Heading({level: 3, children: 'Title'})}),
+      children: [
+        banner && Text({children: banner}),
+        LayoutContent({
+          label: 'Main body',
+          children: View({style: {gap: 8}, children: lines})
+        })
+      ],
+      footer: LayoutFooter({children: Text({children: 'Footer bar'})})
+    })
+  ]
+}));
+"#;
+    let mut js_app = start_with_viewport(js_empty_prefix, 800., 600.)?;
+    js_app.wait_for("Footer bar")?;
+    let js_body = js_app.screen().layout("label:Main body")?;
+
+    let mut rust_app = start_rust::<RustLayoutEmptyPrefixScene>(800., 600.)?;
+    rust_app.wait_for("Footer bar")?;
+    let rust_body = rust_app.screen().layout("label:Main body")?;
+
+    assert!(
+        js_body
+            .as_ref()
+            .is_some_and(|l| l.bounds.size.height.0 >= 120.0)
+            && rust_body
+                .as_ref()
+                .is_some_and(|l| l.bounds.size.height.0 >= 120.0),
+        "Empty string prefix before LayoutContent must not collapse height: js={:?}, rust={:?}",
+        js_body,
+        rust_body
+    );
+
+    let js_intrinsic = r#"
+import {mount, View, Text} from 'nsh';
+import {Layout, LayoutFooter, LayoutHeader} from 'astryx-nsh/native';
+mount(() => View({
+  style: {width: 700, height: 320},
+  children: [
+    Layout({
+      header: LayoutHeader({children: 'Header'}),
+      children: View({testID: 'js-card', style: {padding: 8}, children: [Text({children: 'Short child'})]}),
+      footer: LayoutFooter({children: 'Footer'})
+    })
+  ]
+}));
+"#;
+    let mut js_single = start_with_viewport(js_intrinsic, 800., 600.)?;
+    js_single.wait_for("Short child")?;
+    let js_card = js_single
+        .screen()
+        .layout("id:js-card")?
+        .expect("js-card layout")
+        .bounds;
+
+    let mut rust_single = start_rust::<RustSingleIntrinsicLayoutScene>(800., 600.)?;
+    rust_single.wait_for("Short child")?;
+    let rust_card = rust_single
+        .screen()
+        .layout("label:rust-card")?
+        .expect("rust-card layout")
+        .bounds;
+
+    assert!(
+        (rust_card.size.height.0 - js_card.size.height.0).abs() <= 4.0,
+        "Rust single intrinsic Layout child must match JS height instead of stretching: rust={:?}, js={:?}",
+        rust_card,
+        js_card
+    );
+    Ok(())
+}
+
+#[test]
+fn blocking_2_app_shell_multi_child_side_nav_stacks_vertically_desktop_and_mobile()
+-> Result<(), String> {
+    let heading_and_nav = r#"
+import {mount, View} from 'nsh';
+import {AppShell, Heading, SideNav, SideNavItem, Text} from 'astryx-nsh/native';
+
+const items = Array.from({length: 12}, (_, i) => SideNavItem({label: `NavItem ${i + 1}`}));
+
+mount(() => View({
+  style: {width: 1024, height: 340},
+  children: [
+    AppShell({
+      sideNav: [
+        Heading({level: 4, children: 'Workspace'}),
+        SideNav({children: items})
+      ],
+      children: Text({children: 'Main'})
+    })
+  ]
+}));
+"#;
+    let mut desktop = start_with_viewport(heading_and_nav, 1024., 400.)?;
+    desktop.wait_for("Workspace")?;
+    let d_heading = desktop.screen().layout("text:Workspace")?.unwrap().bounds;
+    let d_nav = desktop
+        .screen()
+        .layout("label:Side navigation")?
+        .expect("desktop SideNav layout")
+        .bounds;
+    assert!(
+        d_nav.origin.y.0 >= d_heading.origin.y.0 + d_heading.size.height.0 - 1.0
+            && (d_nav.origin.x.0 - d_heading.origin.x.0).abs() <= 2.0
+            && d_nav.size.height.0 >= 150.0,
+        "Desktop multi-child sideNav should stack Heading above SideNav: heading={:?}, nav={:?}",
+        d_heading,
+        d_nav
+    );
+
+    let mut mobile = start_with_viewport(heading_and_nav, 730., 340.)?;
+    mobile.wait_for("role:button[Navigation menu]")?;
+    mobile.press("role:button[Navigation menu]")?;
+    mobile.wait_for("role:button[Close menu]")?;
+    mobile.wait(Duration::from_millis(350))?;
+    let m_heading = mobile.screen().layout("text:Workspace")?.unwrap().bounds;
+    let m_nav = mobile.screen().layout("label:Side navigation")?;
+    let m_item1 = mobile.screen().layout("role:button[NavItem 1]")?;
+    assert!(
+        m_nav
+            .as_ref()
+            .is_some_and(|l| l.bounds.size.height.0 >= 120.0
+                && l.bounds.origin.y.0 >= m_heading.origin.y.0 + m_heading.size.height.0 - 1.0)
+            && m_item1.as_ref().is_some_and(|l| !l.clipped),
+        "Mobile drawer multi-child sideNav should keep SideNav visible below Heading: heading={:?}, nav={:?}, item1={:?}",
+        m_heading,
+        m_nav,
+        m_item1
+    );
+
+    let items_list = r#"
+import {mount, View} from 'nsh';
+import {AppShell, SideNavItem, Text, TopNav, TopNavHeading} from 'astryx-nsh/native';
+
+mount(() => View({
+  style: {width: 1024, height: 340},
+  children: [
+    AppShell({
+      topNav: TopNav({heading: TopNavHeading({heading: 'App'})}),
+      sideNav: [
+        SideNavItem({label: 'Nav 1'}),
+        SideNavItem({label: 'Nav 2'}),
+        SideNavItem({label: 'Nav 3'}),
+      ],
+      children: Text({children: 'Main area'})
+    })
+  ]
+}));
+"#;
+    let mut desktop_list = start_with_viewport(items_list, 1024., 340.)?;
+    desktop_list.wait_for("Nav 2")?;
+    let d1 = desktop_list
+        .screen()
+        .layout("role:button[Nav 1]")?
+        .unwrap()
+        .bounds;
+    let d2 = desktop_list
+        .screen()
+        .layout("role:button[Nav 2]")?
+        .unwrap()
+        .bounds;
+    assert!(
+        d2.origin.y.0 >= d1.origin.y.0 + d1.size.height.0 - 1.0
+            && (d2.origin.x.0 - d1.origin.x.0).abs() <= 2.0,
+        "Desktop item-list sideNav must stack vertically: nav1={:?}, nav2={:?}",
+        d1,
+        d2
+    );
+
+    let mut mobile_list = start_with_viewport(items_list, 730., 340.)?;
+    mobile_list.wait_for("role:button[Navigation menu]")?;
+    mobile_list.press("role:button[Navigation menu]")?;
+    mobile_list.wait_for("role:button[Close menu]")?;
+    mobile_list.wait(Duration::from_millis(350))?;
+    let m1 = mobile_list
+        .screen()
+        .layout("role:button[Nav 1]")?
+        .unwrap()
+        .bounds;
+    let m2 = mobile_list
+        .screen()
+        .layout("role:button[Nav 2]")?
+        .unwrap()
+        .bounds;
+    assert!(
+        m2.origin.y.0 >= m1.origin.y.0 + m1.size.height.0 - 1.0
+            && (m2.origin.y.0 - (m1.origin.y.0 + m1.size.height.0)) <= 16.0,
+        "Mobile drawer item-list sideNav must stack without huge 1fr gap: nav1={:?}, nav2={:?}",
+        m1,
+        m2
+    );
+    Ok(())
+}
+
+#[test]
+fn blocking_3_app_shell_mobile_drawer_fits_default_side_nav_and_clips_wider_nav()
+-> Result<(), String> {
+    let default_source = r#"
+import {mount, View} from 'nsh';
+import {AppShell, SideNav, SideNavItem, Text} from 'astryx-nsh/native';
+
+mount(() => View({
+  style: {width: 360, height: 480},
+  children: [
+    AppShell({
+      sideNav: SideNav({
+        children: [
+          SideNavItem({
+            label: 'Dashboard',
+            endContent: Text({testID: 'end-badge', children: '99'})
+          }),
+          SideNavItem({label: 'Settings'})
+        ]
+      }),
+      children: Text({children: 'Main'})
+    })
+  ]
+}));
+"#;
+    let mut app = start_with_viewport(default_source, 360., 480.)?;
+    app.wait_for("role:button[Navigation menu]")?;
+    app.press("role:button[Navigation menu]")?;
+    app.wait_for("role:button[Close menu]")?;
+    app.wait(Duration::from_millis(350))?;
+
+    let nav = app
+        .screen()
+        .layout("label:Side navigation")?
+        .expect("default drawer SideNav");
+    let badge = app
+        .screen()
+        .layout("id:end-badge")?
+        .expect("endContent badge");
+    let nav_right = nav.bounds.origin.x.0 + nav.bounds.size.width.0;
+    assert!(
+        nav_right <= 280.0 - 10.0 + 1.0 && !nav.clipped && !badge.clipped,
+        "Default 260pt SideNav should fit cleanly inside the 280pt drawer without overflowing padding: nav={:?} (right={nav_right}), badge={:?}",
+        nav,
+        badge
+    );
+
+    let wide_source = r#"
+import {mount, View} from 'nsh';
+import {AppShell, SideNav, SideNavItem, Text} from 'astryx-nsh/native';
+
+mount(() => View({
+  style: {width: 300, height: 340},
+  children: [
+    AppShell({
+      sideNav: SideNav({
+        resizable: {defaultWidth: 320},
+        children: [SideNavItem({label: 'Wide item'})]
+      }),
+      children: Text({children: 'Main'})
+    })
+  ]
+}));
+"#;
+    let mut wide = start_with_viewport(wide_source, 300., 340.)?;
+    wide.wait_for("role:button[Navigation menu]")?;
+    wide.press("role:button[Navigation menu]")?;
+    wide.wait_for("role:button[Close menu]")?;
+    wide.wait(Duration::from_millis(350))?;
+
+    let wide_nav = wide
+        .screen()
+        .layout("label:Side navigation")?
+        .expect("wide drawer SideNav");
+    let wide_right = wide_nav.bounds.origin.x.0 + wide_nav.bounds.size.width.0;
+    assert!(
+        wide_right <= 270.0 || wide_nav.clipped,
+        "Wider SideNav must not paint unclipped beyond the 270pt (90% of 300pt) drawer sheet: nav={:?}",
+        wide_nav
+    );
+    Ok(())
+}
+
+#[component]
+fn RustAspectRatioIntrinsicScene() -> impl IntoElement {
+    view()
+        .w(px(272.))
+        .gap(px(16.))
+        .child(
+            aspect_ratio()
+                .test_id("r-plain-box")
+                .ratio(16. / 9.)
+                .children(Some(NodeContent::new(|| {
+                    view()
+                        .test_id("r-plain-child")
+                        .p(px(8.))
+                        .child(text("Rust plain"))
+                }))),
+        )
+        .child(
+            aspect_ratio()
+                .test_id("r-btn-box")
+                .ratio(16. / 9.)
+                .children(Some(NodeContent::new(|| {
+                    button("Rust Play").test_id("r-btn-child")
+                }))),
+        )
+}
+
+#[test]
+fn blocking_4_aspect_ratio_multi_child_empty_prefix_and_rust_intrinsic_children()
+-> Result<(), String> {
+    let js_source = r#"
+import {mount, View} from 'nsh';
+import {AspectRatio, Text} from 'astryx-nsh/native';
+
+mount(() => View({
+  style: {width: 272, gap: 16},
+  children: [
+    AspectRatio({
+      testID: 'multi-box',
+      ratio: 16 / 9,
+      children: [
+        View({testID: 'm1', style: {height: 30}, children: Text({children: 'First'})}),
+        View({testID: 'm2', style: {height: 30}, children: Text({children: 'Second'})})
+      ]
+    }),
+    AspectRatio({
+      testID: 'empty-prefix-box',
+      ratio: 16 / 9,
+      children: [
+        "",
+        View({testID: 'after-empty', class: 'size-full', children: Text({children: 'Full'})})
+      ]
+    })
+  ]
+}));
+"#;
+    let mut js_app = start_with_viewport(js_source, 800., 600.)?;
+    js_app.wait_for("Full")?;
+    js_app.wait(Duration::from_millis(50))?;
+    let m1 = js_app.screen().layout("id:m1")?.unwrap().bounds;
+    let m2 = js_app.screen().layout("id:m2")?.unwrap().bounds;
+    let empty_box = js_app
+        .screen()
+        .layout("id:empty-prefix-box")?
+        .unwrap()
+        .bounds;
+    let after_empty = js_app.screen().layout("id:after-empty")?.unwrap().bounds;
+
+    let mut rust_app = start_rust::<RustAspectRatioIntrinsicScene>(800., 600.)?;
+    rust_app.wait_for("Rust Play")?;
+    rust_app.wait(Duration::from_millis(50))?;
+    let r_plain_box = rust_app.screen().layout("id:r-plain-box")?.unwrap().bounds;
+    let r_plain_child = rust_app
+        .screen()
+        .layout("id:r-plain-child")?
+        .unwrap()
+        .bounds;
+    let r_btn_child = rust_app.screen().layout("id:r-btn-child")?.unwrap().bounds;
+
+    let multi_gap = m2.origin.y.0 - (m1.origin.y.0 + m1.size.height.0);
+    assert!(
+        multi_gap <= 2.0
+            && (after_empty.size.height.0 - empty_box.size.height.0).abs() <= 2.0
+            && r_plain_child.size.height.0 < r_plain_box.size.height.0 / 2.0
+            && r_btn_child.size.width.0 < 120.0,
+        "AspectRatio broke multi-child, empty-string prefix, or Rust non-size-full children: multi_gap={multi_gap}pt (m1={:?}, m2={:?}) | after_empty={:?} vs box={:?} | rust_plain={:?} vs box={:?} | rust_btn={:?}",
+        m1,
+        m2,
+        after_empty,
+        empty_box,
+        r_plain_child,
+        r_plain_box,
+        r_btn_child
+    );
+    Ok(())
+}
+
+#[test]
+fn blocking_5_date_time_input_preserves_readable_time_input_unconstrained_and_at_342px()
+-> Result<(), String> {
+    let source = r#"
+import {mount, View} from 'nsh';
+import {DateTimeInput, Stack} from 'astryx-nsh/native';
+
+mount(() => View({
+  style: {width: 800, gap: 16},
+  children: [
+    View({
+      style: {alignItems: 'flex-start'},
+      children: [
+        DateTimeInput({
+          label: 'Unconstrained',
+          value: '2026-04-15T14:30:45',
+          hasSeconds: true,
+          hourFormat: '12',
+          timeOptionInterval: 30,
+          hasClear: true,
+          status: {type: 'error', message: 'Invalid'}
+        })
+      ]
+    }),
+    View({
+      style: {width: 390, padding: 24},
+      children: [
+        Stack({
+          width: '100%',
+          maxWidth: 400,
+          children: [
+            DateTimeInput({
+              label: 'Mobile390',
+              value: '2026-04-15T14:30:45',
+              hasSeconds: true,
+              hourFormat: '12',
+              timeOptionInterval: 30,
+              hasClear: true,
+              status: {type: 'error', message: 'Invalid'}
+            })
+          ]
+        })
+      ]
+    })
+  ]
+}));
+"#;
+    let mut app = start_with_viewport(source, 800., 600.)?;
+    app.wait_for("Mobile390")?;
+    let u_date = app
+        .screen()
+        .layout("label:Unconstrained (Date)")?
+        .unwrap()
+        .bounds;
+    let u_time = app
+        .screen()
+        .layout("label:Unconstrained (Time)")?
+        .unwrap()
+        .bounds;
+    let m_date = app
+        .screen()
+        .layout("label:Mobile390 (Date)")?
+        .unwrap()
+        .bounds;
+    let m_time = app
+        .screen()
+        .layout("label:Mobile390 (Time)")?
+        .unwrap()
+        .bounds;
+
+    assert!(
+        u_time.size.width.0 >= 70.0 && m_time.size.width.0 >= 70.0,
+        "DateTimeInput crushed time <input> to unreadable width: unconstrained date={:?} time={:?} | mobile390(342px inner) date={:?} time={:?}",
+        u_date,
+        u_time,
+        m_date,
+        m_time
     );
     Ok(())
 }

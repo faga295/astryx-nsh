@@ -26,22 +26,47 @@ struct LayoutDefaults {
     fill: Memo<bool>,
 }
 
-fn single_visible_item(content: &NodeContent) -> bool {
+pub(crate) fn visible_items<'a>(content: &'a NodeContent, out: &mut Vec<&'a NodeContent>) {
     match content {
         NodeContent::List(items) => {
-            let mut count = 0usize;
             for item in items {
-                if visible(item) {
-                    count += 1;
-                    if count > 1 || !single_visible_item(item) {
-                        return false;
-                    }
-                }
+                visible_items(item, out);
             }
-            count == 1
         }
-        other => visible(other),
+        other if visible(other) => out.push(other),
+        _ => {}
     }
+}
+
+fn render_content_area(
+    content: &NodeContent,
+    fill: bool,
+    host: nsh_core::NodeId,
+    key: &'static str,
+) -> Vec<AnyElement> {
+    let mut items = Vec::new();
+    visible_items(content, &mut items);
+    if fill && items.len() == 1 && matches!(items[0], NodeContent::Script(_)) {
+        return vec![
+            view()
+                .flex_1()
+                .min_w(px(0.))
+                .min_h(px(0.))
+                .grid()
+                .grid_cols(1)
+                .grid_rows(1)
+                .child(items[0].render(host, key))
+                .into_element(),
+        ];
+    }
+    if items.len() == 1 {
+        return vec![items[0].render(host, key)];
+    }
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| item.render(host, format!("{key}:{index}")))
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Props)]
@@ -86,7 +111,17 @@ pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
         )
     };
     let body = Prop::bind(move || props.content.get().or_else(|| props.children.get()));
-    let single_content = move || body.get().as_ref().is_some_and(single_visible_item);
+    let content_area = when(
+        move || body.get().as_ref().is_some_and(visible),
+        move || {
+            provide_context(Area::Content);
+            dynamic(move || {
+                body.get()
+                    .map(|n| render_content_area(&n, fill(), cx.__host(), "content"))
+                    .unwrap_or_default()
+            })
+        },
+    );
     view()
         .min_w(px(0.))
         .min_h(px(0.))
@@ -111,16 +146,13 @@ pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                 .min_h(px(0.))
                                 .w(relative(1.))
                                 .style_when(fill, |s| s.flex_1())
-                                .style_when(move || fill() && single_content(), |s| {
-                                    s.grid().grid_cols(1).grid_rows(1)
-                                })
                                 .style_with(move |s| {
                                     match props.content_width.get().and_then(|v| v.length()) {
                                         Some(w) => s.max_w(w),
                                         None => s,
                                     }
                                 })
-                                .child(area(Area::Content, body, "content")),
+                                .child(content_area),
                         ),
                 )
                 .child(area(Area::End, props.end, "end")),
