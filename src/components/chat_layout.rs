@@ -238,6 +238,7 @@ pub fn ChatLayout(props: ChatLayoutProps, cx: Scope<NoEvent>) -> impl IntoElemen
         .flex_1()
         .min_h(px(0.))
         .min_w(px(0.))
+        .text_color(theme::foreground)
         .child(dynamic(move || {
             if external() {
                 content().into_element()
@@ -352,6 +353,7 @@ pub fn ChatMessageList(props: ChatMessageListProps, cx: Scope<NoEvent>) -> impl 
     });
     view()
         .flex_grow(1.)
+        .text_color(theme::foreground)
         .focusable(true)
         .role(AccessibilityRole::List)
         .accessibility_live_region(|| LiveRegion::Polite)

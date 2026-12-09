@@ -1,51 +1,27 @@
-use astryx_nsh::{
-    CheckboxChangeHandler, ScrollableAreaAxis, ScrollableAreaRole, checkbox_input, scrollable_area,
-};
+use astryx_nsh::{ScrollableAreaAxis, SpacingStep, scrollable_area, text, v_stack};
 use nsh_core::prelude::*;
 
-pub fn scene() -> impl IntoElement {
-    let show_history = signal(true);
-    view()
-        .gap(px(12.))
-        .child(
-            checkbox_input("Show activity history")
-                .value(move || show_history.get())
-                .on_change(Some(CheckboxChangeHandler::new(move |checked, _| {
-                    show_history.set(checked)
-                }))),
-        )
-        .child(
-            scrollable_area("Workspace activity")
-                .role(ScrollableAreaRole::Region)
-                .height(Some(DefiniteLength::from(px(120.))))
-                .padding(astryx_nsh::SpacingStep::from(2.))
-                .child(row("Workspace opened"))
-                .child(when(show_history, || {
-                    [
-                        row("Task created"),
-                        row("Tests started"),
-                        row("Tests passed"),
-                        row("Changes reviewed"),
-                    ]
-                })),
-        )
-        .child(
-            scrollable_area("Open files")
-                .axis(ScrollableAreaAxis::Inline)
-                .max_width(Some(DefiniteLength::from(px(256.))))
-                .height(Some(DefiniteLength::from(px(48.))))
-                .padding(astryx_nsh::SpacingStep::from(2.))
-                .child(
-                    view()
-                        .flex_row()
-                        .gap(px(8.))
-                        .child(text("src/main.rs").w_32().flex_shrink_0())
-                        .child(text("tests/app.rs").w_32().flex_shrink_0())
-                        .child(text("README.md").w_32().flex_shrink_0()),
-                ),
-        )
-}
+const ITEMS: &[&str] = &[
+    "Q3 launch brief",
+    "Pricing rework",
+    "Onboarding flow",
+    "Support macros",
+    "Brand refresh",
+    "Checkout audit",
+    "Partner deck",
+    "Research synthesis",
+];
 
-fn row(label: &'static str) -> impl IntoElement {
-    text(label).h_8().flex_shrink_0()
+pub fn scene() -> impl IntoElement {
+    let mut list = v_stack().gap(2.);
+    for item in ITEMS {
+        list = list.child(text(*item));
+    }
+    view().p(px(24.0)).child(
+        scrollable_area("Scrollable example")
+            .axis(ScrollableAreaAxis::Block)
+            .height(Some(DefiniteLength::from(px(180.0))))
+            .padding(SpacingStep::from(3.))
+            .child(list),
+    )
 }

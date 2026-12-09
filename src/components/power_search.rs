@@ -414,10 +414,14 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             .into_element()
     };
     let start_icon = Prop::bind(move || {
-        props
-            .start_icon
-            .get()
-            .map(|icon| NodeContent::new(move || icon.render(_cx.__host(), "power-start-icon")))
+        Some(match props.start_icon.get() {
+            Some(icon) => NodeContent::new(move || icon.render(_cx.__host(), "power-start-icon")),
+            None => NodeContent::new(|| {
+                crate::icon("search")
+                    .size(crate::IconSize::Sm)
+                    .color(crate::IconColor::Secondary)
+            }),
+        })
     });
     let has_end = computed(move || {
         props
@@ -465,7 +469,13 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             .token_overflow_behavior(props.token_overflow_behavior)
             .end_content(end_content)
             .start_icon(start_icon)
-            .placeholder(props.placeholder)
+            .placeholder(move || {
+                props
+                    .placeholder
+                    .get()
+                    .or_else(|| props.label.get())
+                    .or_else(|| Some(local("Search…", "搜索…").into()))
+            })
             .size(props.size)
             .menu_width(props.menu_width)
             .max_menu_items(move || {

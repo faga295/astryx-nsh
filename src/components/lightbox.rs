@@ -122,6 +122,9 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
     when(
         move || props.is_open.get() && count.get() > 0,
         move || {
+            provide_context(super::media_theme::MediaThemeScope(computed(|| {
+                Some(super::media_theme::ResolvedMediaSide::Dark)
+            })));
             collection_focus::bind("left", move || step(if layout_rtl() { 1 } else { -1 }));
             collection_focus::bind("right", move || step(if layout_rtl() { -1 } else { 1 }));
             collection_focus::bind("plus", move || adjust_zoom(zoom.get_untracked() + 0.5));
@@ -297,7 +300,7 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                                     .w(px(w))
                                                     .h(px(h))
                                                     .rounded(px(8.))
-                                                    .bg(theme::surface)
+                                                    .bg(AdaptiveColor::rgb(0x181818, 0x181818))
                                                     .items_center()
                                                     .justify_center()
                                                     .role(AccessibilityRole::Image)

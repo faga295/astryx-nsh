@@ -469,32 +469,40 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         }
                     })
                     .accessibility_label("Navigation menu")
-                    .popup_style(|s| s.w(px(280.)).max_w(relative(0.9)).bg(theme::surface))
+                    .popup_style(|s| {
+                        s.w(px(280.))
+                            .max_w(relative(0.9))
+                            .bg(theme::surface)
+                            .text_color(theme::ambient_foreground)
+                    })
                     .backdrop_style(|s| s.bg(AdaptiveColor::rgb(0, 0).opacity(0.45)))
                     .on_open_change(move |ev: &nsh_base::SheetEvent| {
                         if let nsh_base::SheetEvent::OpenChange(next, _) = ev {
                             ctx.request(*next);
                         }
                     })
-                    .child(super::table::layer_content(
-                        view()
-                            .native_id(&ctx.mobile_nav_id.get())
-                            .element_ref(&drawer)
-                            .p(px(12.))
-                            .child(
-                                crate::button("Close menu")
-                                    .on_click(move || ctx.close_mobile_nav()),
-                            )
-                            .child(dynamic(move || {
-                                props
-                                    .side_nav
-                                    .get()
-                                    .or_else(|| {
-                                        top_in_drawer().then(|| props.top_nav.get()).flatten()
-                                    })
-                                    .map(|c| c.render(cx.__host(), "drawer"))
-                            })),
-                    ))
+                    .child(super::table::layer_content({
+                        let host = cx.__host();
+                        move || {
+                            view()
+                                .native_id(&ctx.mobile_nav_id.get())
+                                .element_ref(&drawer)
+                                .p(px(12.))
+                                .child(
+                                    crate::button("Close menu")
+                                        .on_click(move || ctx.close_mobile_nav()),
+                                )
+                                .child(dynamic(move || {
+                                    props
+                                        .side_nav
+                                        .get()
+                                        .or_else(|| {
+                                            top_in_drawer().then(|| props.top_nav.get()).flatten()
+                                        })
+                                        .map(|c| c.render(host, "drawer"))
+                                }))
+                        }
+                    }))
             },
         ))
 }

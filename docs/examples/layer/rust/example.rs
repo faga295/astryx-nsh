@@ -1,44 +1,48 @@
 use astryx_nsh::{
-    ButtonVariant, LayerInset, LayerToastConfig, LayerToastPosition, NodeContent, button,
-    layer_provider, popover,
+    LayerPlacement, NodeContent, SpacingStep, TextColor, TextType, TextWeight, button, card,
+    center, layer_provider, popover, text as astryx_text, v_stack,
 };
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
     let open = signal(false);
-
-    layer_provider()
-        .toast(Some(LayerToastConfig {
-            position: Some(LayerToastPosition::TopEnd),
-            max_visible: Some(3),
-            inset: None,
-        }))
-        .inset(Some(LayerInset {
-            block_start: Some(px(48.).into()),
-            ..Default::default()
-        }))
-        .child(
-            view()
-                .gap(px(16.))
-                .child(
-                    popover()
-                        .label("Context layer")
-                        .is_open(move || Some(open.get()))
-                        .on_open_change(move |next: &bool| open.set(*next))
-                        .child(button("Open layer").variant(ButtonVariant::Primary))
-                        .content(NodeContent::new(move || {
-                            view()
-                                .gap(px(8.))
-                                .child(text("Anchored context layer"))
-                                .child(button("Close").on_click(move || open.set(false)))
-                        })),
-                )
-                .child(text(move || {
-                    if open.get() {
-                        "Layer: Open · Toast: topEnd"
-                    } else {
-                        "Layer: Closed · Toast: topEnd"
-                    }
-                })),
-        )
+    view().p(px(24.)).child(
+        layer_provider().child(
+            center().height(DefiniteLength::from(px(220.))).child(
+                popover()
+                    .label("Anchored content")
+                    .placement(LayerPlacement::Below)
+                    .alignment(Align::Center)
+                    .is_open(move || Some(open.get()))
+                    .on_open_change(move |next: &bool| open.set(*next))
+                    .child(button(move || {
+                        if open.get() {
+                            "Hide layer"
+                        } else {
+                            "Show layer"
+                        }
+                    }))
+                    .content(NodeContent::new(|| {
+                        card()
+                            .padding(Some(SpacingStep::from(3.)))
+                            .children(Some(NodeContent::new(|| {
+                                v_stack()
+                                    .gap(1.0)
+                                    .child(
+                                        astryx_text("Anchored content")
+                                            .text_type(TextType::Body)
+                                            .weight(Some(TextWeight::Bold)),
+                                    )
+                                    .child(
+                                        astryx_text(
+                                            "useLayer provides positioning; you own semantics and surface.",
+                                        )
+                                        .text_type(TextType::Body)
+                                        .color(Some(TextColor::Secondary)),
+                                    )
+                            })))
+                    })),
+            ),
+        ),
+    )
 }

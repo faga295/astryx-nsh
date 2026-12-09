@@ -1,16 +1,13 @@
-use astryx_nsh::{SliderValue, SliderValueDisplay, slider};
+use astryx_nsh::{SliderValue, slider};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    let volume = signal(SliderValue::Single(60.));
-    view().w(px(300.)).child(
+    let value = signal(SliderValue::Single(50.));
+    view().p(px(24.0)).child(
         slider()
             .label("Volume")
-            .value(volume)
-            .min(0.)
-            .max(100.)
-            .step(5.)
-            .value_display(SliderValueDisplay::Text)
-            .on_change(move |v: &SliderValue| volume.set(*v)),
+            .value(value)
+            .width(Some(DefiniteLength::from(px(300.0))))
+            .on_change(move |next: &SliderValue| value.set(*next)),
     )
 }

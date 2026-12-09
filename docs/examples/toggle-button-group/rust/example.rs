@@ -1,14 +1,15 @@
-use astryx_nsh::{CollapsibleGroupType, CollapsibleValue, toggle_button, toggle_button_group};
+use astryx_nsh::{CollapsibleValue, toggle_button, toggle_button_group};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    let value = signal(Some(CollapsibleValue::Multiple(vec!["bold".into()])));
-    toggle_button_group()
-        .label("Text formatting")
-        .group_type(CollapsibleGroupType::Multiple)
-        .value(value)
-        .on_change(move |next: &Option<CollapsibleValue>| value.set(next.clone()))
-        .child(toggle_button().label("Bold").value(Some("bold".into())))
-        .child(toggle_button().label("Italic").value(Some("italic".into())))
-        .child(toggle_button().label("Underline").value(Some("underline".into())))
+    let value = signal(Some(CollapsibleValue::Single("grid".into())));
+    view().p(px(24.)).child(
+        toggle_button_group()
+            .label("View mode")
+            .value(value)
+            .on_change(move |next: &Option<CollapsibleValue>| value.set(next.clone()))
+            .child(toggle_button().label("List").value(Some("list".into())))
+            .child(toggle_button().label("Grid").value(Some("grid".into())))
+            .child(toggle_button().label("Board").value(Some("board".into()))),
+    )
 }

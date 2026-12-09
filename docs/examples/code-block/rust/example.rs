@@ -1,25 +1,12 @@
-use astryx_nsh::{CodeLanguageInput, NodeContent, button, code_block};
+use astryx_nsh::{CodeLanguageInput, code_block};
 use nsh_core::prelude::*;
 
+const CODE: &str = "import { Button } from \"astryx-nsh\";\n\nexport function App() {\n  return <Button label=\"Hello\" variant=\"primary\" />;\n}";
+
 pub fn scene() -> impl IntoElement {
-    let message = signal("Ready");
-    let source = "@@ -41 +41 @@\n-let label = \"旧\";\n+let label = \"新\";\n";
-    view()
-        .gap(px(12.))
-        .child(
-            code_block(source)
-                .language(CodeLanguageInput::from("rust"))
-                .title("labels.rs")
-                .is_diff(true)
-                .has_line_numbers(true)
-                .start_line_number(40.)
-                .highlight_lines(vec![42.])
-                .is_collapsible(true)
-                .collapsible_threshold(3.)
-                .end_content(NodeContent::element(
-                    button("Review").on_click(move || message.set("Reviewed")),
-                ))
-                .on_copy(move || message.set("Source copied")),
-        )
-        .child(text(move || message.get()))
+    view().p(px(24.0)).child(
+        code_block(CODE)
+            .language(CodeLanguageInput::from("tsx"))
+            .has_copy_button(true),
+    )
 }

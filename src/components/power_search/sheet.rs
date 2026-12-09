@@ -226,6 +226,7 @@ fn pane(
         })
         .popup_style(|s| {
             s.bg(crate::theme::surface())
+                .text_color(crate::theme::ambient_foreground())
                 .rounded_t(px(16.))
                 .h(relative(0.85))
         })
@@ -697,7 +698,9 @@ pub(super) fn field(
                                 .child(
                                     crate::icon_button(
                                         remove_name,
-                                        crate::NodeContent::new(|| crate::icon("close")),
+                                        crate::NodeContent::new(|| {
+                                            crate::icon("close").size(crate::IconSize::Sm)
+                                        }),
                                     )
                                     .element_ref(&remove_ref)
                                     .on_click(remove),

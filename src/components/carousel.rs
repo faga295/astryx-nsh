@@ -123,6 +123,7 @@ pub struct CarouselProps {
 #[component]
 pub fn Carousel(props: CarouselProps) -> impl IntoElement {
     let scroller = element_ref();
+    let host_width = signal(0.0f32);
     let viewport_width = signal(0.0f32);
     let content_width = signal(0.0f32);
     let scroll_offset = signal(0.0f32);
@@ -139,8 +140,14 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
     };
 
     let has_overflow = computed(move || {
-        let vw = viewport_width.get();
-        vw > 0. && content_width.get() > vw + 1.
+        let hw = host_width.get();
+        hw > 0. && content_width.get() > hw + 1.
+    });
+    effect(move || {
+        if !has_overflow.get() && scroll_offset.get_untracked() > 0. {
+            scroll_offset.set(0.);
+            scroller.scroll_to(point(px(0.), px(0.)), false);
+        }
     });
     let can_prev = computed(move || {
         if !has_overflow.get() {
@@ -213,18 +220,67 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
     let prev_ctrl = ctrl.clone();
     let next_ctrl = ctrl;
 
+    const SLOTS_OVERHEAD: f32 = 76.;
+    const MIN_VIEWPORT_WITH_SLOTS: f32 = 44.;
+    let show_slots = computed(move || {
+        props.has_buttons.get()
+            && has_overflow.get()
+            && host_width.get() >= SLOTS_OVERHEAD + MIN_VIEWPORT_WITH_SLOTS
+    });
+
     view()
         .relative()
         .w_full()
         .min_w(px(0.))
+        .flex_row()
+        .items_center()
+        .gap(px(8.))
         .overflow_hidden()
+        .on_layout(move |bounds: &Bounds<Points>| {
+            host_width.set(bounds.size.width.0);
+        })
         .role(AccessibilityRole::Region)
         .label(carousel_label)
+        .child(when(
+            move || show_slots.get(),
+            move || {
+                let prev_ctrl = prev_ctrl.clone();
+                view()
+                    .w(px(30.))
+                    .h(px(30.))
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .child(when(
+                        move || can_prev.get(),
+                        move || {
+                            let prev_ctrl = prev_ctrl.clone();
+                            view()
+                                .rounded_full()
+                                .bg(theme::surface)
+                                .border(px(1.))
+                                .border_color(theme::border)
+                                .child(
+                                    crate::icon_button(
+                                        local("Previous items", "上一组"),
+                                        NodeContent::new(|| {
+                                            crate::icon("chevronLeft").size(IconSize::Sm)
+                                        }),
+                                    )
+                                    .variant(ButtonVariant::Ghost)
+                                    .size(ButtonSize::Sm)
+                                    .on_click(move || prev_ctrl.scroll_by_page(-1)),
+                                )
+                        },
+                    ))
+            },
+        ))
         .child(
             scroll()
                 .horizontal()
                 .element_ref(&scroller)
-                .w_full()
+                .flex_1()
+                .min_w(px(0.))
                 .role(AccessibilityRole::Group)
                 .label(carousel_label)
                 .focusable(move || focused.get() || has_overflow.get())
@@ -257,63 +313,37 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
                 ),
         )
         .child(when(
-            move || props.has_buttons.get() && can_prev.get(),
-            move || {
-                let prev_ctrl = prev_ctrl.clone();
-                view()
-                    .absolute()
-                    .left(px(6.))
-                    .top(px(0.))
-                    .bottom(px(0.))
-                    .justify_center()
-                    .child(
-                        view()
-                            .rounded_full()
-                            .bg(theme::surface)
-                            .border(px(1.))
-                            .border_color(theme::border)
-                            .child(
-                                crate::icon_button(
-                                    local("Previous items", "上一组"),
-                                    NodeContent::new(|| {
-                                        crate::icon("chevronLeft").size(IconSize::Sm)
-                                    }),
-                                )
-                                .variant(ButtonVariant::Ghost)
-                                .size(ButtonSize::Sm)
-                                .on_click(move || prev_ctrl.scroll_by_page(-1)),
-                            ),
-                    )
-            },
-        ))
-        .child(when(
-            move || props.has_buttons.get() && can_next.get(),
+            move || show_slots.get(),
             move || {
                 let next_ctrl = next_ctrl.clone();
                 view()
-                    .absolute()
-                    .right(px(6.))
-                    .top(px(0.))
-                    .bottom(px(0.))
+                    .w(px(30.))
+                    .h(px(30.))
+                    .flex_shrink_0()
+                    .items_center()
                     .justify_center()
-                    .child(
-                        view()
-                            .rounded_full()
-                            .bg(theme::surface)
-                            .border(px(1.))
-                            .border_color(theme::border)
-                            .child(
-                                crate::icon_button(
-                                    local("Next items", "下一组"),
-                                    NodeContent::new(|| {
-                                        crate::icon("chevronRight").size(IconSize::Sm)
-                                    }),
+                    .child(when(
+                        move || can_next.get(),
+                        move || {
+                            let next_ctrl = next_ctrl.clone();
+                            view()
+                                .rounded_full()
+                                .bg(theme::surface)
+                                .border(px(1.))
+                                .border_color(theme::border)
+                                .child(
+                                    crate::icon_button(
+                                        local("Next items", "下一组"),
+                                        NodeContent::new(|| {
+                                            crate::icon("chevronRight").size(IconSize::Sm)
+                                        }),
+                                    )
+                                    .variant(ButtonVariant::Ghost)
+                                    .size(ButtonSize::Sm)
+                                    .on_click(move || next_ctrl.scroll_by_page(1)),
                                 )
-                                .variant(ButtonVariant::Ghost)
-                                .size(ButtonSize::Sm)
-                                .on_click(move || next_ctrl.scroll_by_page(1)),
-                            ),
-                    )
+                        },
+                    ))
             },
         ))
 }

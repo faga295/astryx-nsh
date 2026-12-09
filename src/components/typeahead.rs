@@ -280,6 +280,7 @@ impl ResultList {
             .max_h(px(300.))
             .p(px(4.))
             .bg(theme::surface)
+            .text_color(theme::ambient_foreground)
             .rounded(px(8.))
             .border_1()
             .border_color(theme::border)

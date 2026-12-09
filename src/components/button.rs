@@ -308,6 +308,13 @@ pub(super) struct SpinnerOwner;
 #[derive(Clone, Copy)]
 pub(super) struct ButtonExpandedContext(pub Memo<bool>);
 
+#[derive(Clone)]
+pub(super) struct ButtonPressDownContext {
+    pub claim: std::rc::Rc<dyn Fn(ElementRef) -> bool>,
+    pub on_down: std::rc::Rc<dyn Fn(&PressEvent)>,
+    pub on_drag_end: std::rc::Rc<dyn Fn()>,
+}
+
 pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
     render_button_with_toggle(props, cx, None)
 }
@@ -360,7 +367,6 @@ pub(super) fn render_button_with_toggle(
             && ((!loading.get() && !lifecycle.is_active()) || props.is_interruptible.get())
     };
     let fill = move || props.variant.get().fill();
-    let foreground = move || props.variant.get().foreground();
     let destination = computed(move || {
         props
             .href
@@ -387,6 +393,10 @@ pub(super) fn render_button_with_toggle(
     let member = bar.as_ref().map(|g| g.focus.clone());
     let connected = bar.as_ref().and_then(|g| g.connected);
     let button_expanded = use_context::<ButtonExpandedContext>();
+    let button_press_down = use_context::<Option<ButtonPressDownContext>>()
+        .flatten()
+        .filter(|context| (context.claim)(handle));
+    provide_context(None::<ButtonPressDownContext>);
     let popover_trigger = use_context::<Option<super::popover::PopoverButtonContext>>()
         .flatten()
         .filter(|context| (context.claim)(cx.__host(), handle));
@@ -651,16 +661,23 @@ pub(super) fn render_button_with_toggle(
         .min_h(move || size().height())
         .rounded(px(10.0))
         .app_class(move || {
-            connected.map(|axis| {
-                if axis.get() == nsh_core::geometry::Axis::Horizontal {
+            if let Some(axis) = connected {
+                Some(if axis.get() == nsh_core::geometry::Axis::Horizontal {
                     "rounded-none first:rounded-s-lg last:rounded-e-lg".into()
                 } else {
                     "rounded-none first:rounded-t-lg last:rounded-b-lg".into()
-                }
-            })
+                })
+            } else if input_group.is_some() {
+                Some("rounded-none first:rounded-s-lg last:rounded-e-lg -ms-[1px] first:ms-0".into())
+            } else {
+                None
+            }
         })
         .bg(fill)
-        .text_color(foreground)
+        .style_with(move |s| match props.variant.get().text_color() {
+            Some(color) => s.text_color(color),
+            None => s,
+        })
         .text_size(px(14.0))
         .line_height(LineHeight::Points(px(20.0)))
         .font_weight(FontWeight::MEDIUM)
@@ -675,11 +692,16 @@ pub(super) fn render_button_with_toggle(
                     None => s,
                 }
             } else {
-                s.w(props.width.get().map_or(Length::Auto, Length::from))
+                let s = s
+                    .w(props.width.get().map_or(Length::Auto, Length::from))
                     .min_w(px(0.0))
                     .max_w(relative(1.0))
-                    .flex_shrink(1.0_f32)
-                    .px(px(12.0))
+                    .px(px(12.0));
+                if input_group.is_some() {
+                    s.flex_shrink_0()
+                } else {
+                    s.flex_shrink(1.0_f32)
+                }
             };
             props.elevation.get().style(s)
         })
@@ -726,6 +748,23 @@ pub(super) fn render_button_with_toggle(
             focused.set(false);
             super::search_handles::clear_focused_opener(handle);
         })
+        .when_some(button_press_down, |view, handler| {
+            let down = handler.on_down;
+            let drag_end = handler.on_drag_end;
+            view.on_press_down(move |press: &PressEvent| {
+                if enabled() {
+                    down(press);
+                }
+            })
+            .on_touch(move |touch: &nsh_core::TouchEvent| {
+                if matches!(
+                    touch.phase,
+                    nsh_core::TouchPhase::End | nsh_core::TouchPhase::Cancel
+                ) {
+                    drag_end();
+                }
+            })
+        })
         .on_press(move |press: &PressEvent| {
             if router.get_untracked().is_none() {
                 activate(ButtonClickEvent::new(*press), true, None);
@@ -744,7 +783,7 @@ pub(super) fn render_button_with_toggle(
                     }
                 })
                 .rounded(px(8.0))
-                .bg(theme::foreground)
+                .bg(theme::inverse_surface)
                 .text_color(theme::surface)
                 .text_size(px(12.0))
                 .px(px(8.0))
@@ -976,14 +1015,16 @@ impl ButtonVariant {
         }
     }
 
-    fn foreground(self) -> AdaptiveColor {
+    fn text_color(self) -> Option<AdaptiveColor> {
         match self {
-            Self::Primary => theme::on_accent(),
-            Self::Destructive => theme::on_danger_muted(),
-            Self::Secondary | Self::Ghost => theme::foreground(),
+            Self::Primary => Some(theme::on_accent()),
+            Self::Destructive => Some(theme::on_danger_muted()),
+            Self::Secondary | Self::Ghost => {
+                (!theme::inherits_surface_foreground()).then(theme::foreground)
+            }
             Self::Custom(name) => nsh_core::element::tokens()
                 .color(&format!("astryx-button-{name}-foreground"))
-                .unwrap_or_else(theme::foreground),
+                .or_else(|| (!theme::inherits_surface_foreground()).then(theme::foreground)),
         }
     }
 }

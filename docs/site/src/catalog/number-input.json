@@ -6,11 +6,11 @@
   "copy": {
     "en": {
       "description": "Edit a numeric draft and commit on Enter or blur. Values outside an ordinary range clamp to its bounds. Rejected text stays editable.",
-      "keyboard": "Use Up and Down to step the value. Use the clear action to reset a nullable field."
+      "keyboard": "Use Up and Down to step the value. With hasClear, use the clear action to reset a nullable field."
     },
     "zh": {
       "description": "编辑数字后按回车或离开输入框提交。超出普通范围时取边界值，无法解析的内容会保留以便修改。",
-      "keyboard": "用上下方向键按步长调整数值。清除按钮可将允许为空的字段重置为空。"
+      "keyboard": "用上下方向键按步长调整数值。开启 hasClear 时，清除按钮可将允许为空的字段重置为空。"
     }
   }
 }

@@ -182,6 +182,7 @@ pub fn DateRangeInput(
         .rounded(px(6.))
         .border_1()
         .border_color(move || field.status_color())
+        .text_color(theme::foreground)
         .bg(move || {
             if props.is_disabled.get() {
                 theme::neutral()
@@ -221,7 +222,11 @@ pub fn DateRangeInput(
                 })
                 .child(
                     text(display_label)
-                        .size(px(14.))
+                        .min_w(px(0.))
+                        .flex_shrink(1.0_f32)
+                        .whitespace_nowrap()
+                        .truncate()
+                        .text_size(px(14.))
                         .text_color(move || {
                             if effective_value().is_some() {
                                 theme::foreground()
@@ -255,9 +260,44 @@ pub fn DateRangeInput(
         .child(when(busy, || crate::spinner().size(SpinnerSize::Sm)))
         .child(when(move || !busy(), move || field.indicator()));
 
+    const PRESET_SIDEBAR_W: f32 = 152.;
+    const PRESET_GAP: f32 = 8.;
+    let effective_months = computed(move || {
+        super::calendar::responsive_months(
+            props.number_of_months.get(),
+            props.has_week_numbers.get(),
+        )
+    });
+    let presets_side_by_side = computed(move || {
+        let has_presets = !props.presets.get().is_empty();
+        if !has_presets {
+            return false;
+        }
+        let cal_w = super::calendar::intrinsic_width(
+            effective_months.get(),
+            props.has_week_numbers.get(),
+        )
+        .0;
+        cal_w + PRESET_SIDEBAR_W + PRESET_GAP + 16. <= window().width.0
+    });
+
     let popover = crate::popover()
         .is_enabled(false)
         .is_open(move || Some(open.get()))
+        .padding(Some(crate::SpacingStep::from(0.)))
+        .width(move || {
+            let cal_w = super::calendar::intrinsic_width(
+                effective_months.get(),
+                props.has_week_numbers.get(),
+            )
+            .0;
+            let extra = if presets_side_by_side.get() {
+                PRESET_SIDEBAR_W + PRESET_GAP
+            } else {
+                0.
+            };
+            Some(px(cal_w + extra).into())
+        })
         .placement(LayerPlacement::Below)
         .on_open_change(move |next: &bool| open.set(*next))
         .content(move || {
@@ -266,17 +306,37 @@ pub fn DateRangeInput(
             let max_d = props.max.get().as_deref().and_then(parse_iso_date);
             let min_span = props.min_range_span.get();
             let max_span = props.max_range_span.get();
+            let side_by_side = presets_side_by_side.get();
 
-            let mut layout = view().flex_row().gap(px(8.)).bg(theme::surface).rounded(px(8.));
+            let mut layout = if side_by_side {
+                view().flex_row().gap(px(PRESET_GAP))
+            } else {
+                view().flex_col().gap(px(4.))
+            }
+            .bg(theme::surface)
+            .rounded(px(8.));
 
             if !presets.is_empty() {
-                let sidebar = view()
-                    .gap(px(4.))
-                    .p(px(10.))
-                    .border_r(px(1.))
-                    .border_color(theme::border)
-                    .min_w(px(140.))
-                    .children(presets.into_iter().map(move |preset| {
+                let sidebar = if side_by_side {
+                    view()
+                        .w(px(PRESET_SIDEBAR_W))
+                        .flex_shrink_0()
+                        .gap(px(4.))
+                        .p(px(10.))
+                        .border_r(px(1.))
+                        .border_color(theme::border)
+                } else {
+                    view()
+                        .w_full()
+                        .min_w(px(0.))
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(px(4.))
+                        .p(px(8.))
+                        .border_b(px(1.))
+                        .border_color(theme::border)
+                }
+                .children(presets.into_iter().map(move |preset| {
                         let valid =
                             is_range_valid(&preset.range, min_d, max_d, min_span, max_span);
                         let preset_range = preset.range.clone();
@@ -290,6 +350,8 @@ pub fn DateRangeInput(
                                 disabled: !valid,
                                 ..Default::default()
                             })
+                            .max_w(relative(1.))
+                            .min_w(px(0.))
                             .px(px(10.))
                             .py(px(6.))
                             .rounded(px(6.))
@@ -332,7 +394,7 @@ pub fn DateRangeInput(
                     .max(props.max)
                     .min_range_span(props.min_range_span)
                     .max_range_span(props.max_range_span)
-                    .number_of_months(props.number_of_months)
+                    .number_of_months(move || effective_months.get())
                     .week_starts_on(props.week_starts_on)
                     .has_outside_days(props.has_outside_days)
                     .has_week_numbers(props.has_week_numbers)

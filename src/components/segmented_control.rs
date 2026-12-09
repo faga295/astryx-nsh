@@ -79,6 +79,7 @@ pub fn SegmentedControlItem(
     } = use_context().expect("SegmentedControlItem requires a SegmentedControl");
     let selected = move || group.value.get() == props.value.get();
     let disabled = move || group.is_disabled.get() || props.is_disabled.get();
+    theme::bind_surface_foreground_boundary(move || !selected());
     let tip = move || {
         if group.is_disabled.get() {
             group.disabled_message.get().unwrap_or_default()
@@ -104,6 +105,10 @@ pub fn SegmentedControlItem(
         .checked(selected)
         .disabled(disabled)
         .accessibility_label(move || Some(props.label.get()))
+        .style_when(
+            move || selected() || !theme::inherits_surface_foreground(),
+            |s| s.text_color(theme::foreground),
+        )
         .style_when(
             move || group.layout.get() == TabListLayout::Fill,
             |s| s.flex_1(),

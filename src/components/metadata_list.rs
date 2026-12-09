@@ -109,6 +109,7 @@ pub fn MetadataList(props: MetadataListProps, cx: Scope<NoEvent>) -> impl IntoEl
     let content = element_ref();
     view()
         .gap(px(8.))
+        .text_color(theme::foreground)
         .child(slot(props.title, cx.__host(), "title"))
         .child(dynamic(move || {
             let items = all.get();
@@ -190,6 +191,7 @@ pub fn MetadataListItem(props: MetadataListItemProps, cx: Scope<NoEvent>) -> imp
     let stacked = move || config.is_some_and(|c| c.top.get());
     view()
         .min_w(px(0.))
+        .text_color(theme::foreground)
         .style_with(move |s| {
             if stacked() {
                 s.flex_col().gap(px(2.))

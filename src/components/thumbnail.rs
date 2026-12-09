@@ -160,7 +160,9 @@ pub fn Thumbnail(props: ThumbnailProps) -> impl IntoElement {
                     .child(
                         crate::icon_button(
                             move || format!("{} {}", super::field::local("Remove", "移除"), name()),
-                            crate::NodeContent::new(|| crate::icon("close")),
+                            crate::NodeContent::new(|| {
+                                crate::icon("close").size(crate::IconSize::Sm)
+                            }),
                         )
                         .size(crate::ButtonSize::Sm)
                         .is_disabled(props.is_disabled)

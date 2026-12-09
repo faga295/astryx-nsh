@@ -50,15 +50,46 @@ pub(super) fn install(props: &HostTableProps, row_windowed: Signal<bool>) {
 
 pub(crate) fn reset_table_context() {
     provide_context(Prop::<Option<TableContextValue>>::default());
+    crate::theme::reset_foreground_override();
 }
 
-// JS-projected children inherit the nearest mounted component host. A separate
-// host keeps the trigger in its table while the popup starts with no appearance.
-pub(crate) fn layer_content(content: impl IntoElement) -> AnyElement {
-    if use_context::<Prop<Option<TableContextValue>>>().is_some() {
-        table_context_provider().child(content).into_element()
+#[derive(Clone, Debug, PartialEq, Props)]
+struct LayerScopeProps {
+    #[prop(default)]
+    reset_table: Prop<bool>,
+    #[prop(default)]
+    reset_foreground: Prop<bool>,
+    content: Prop<Option<crate::NodeContent>>,
+}
+
+#[component]
+fn LayerScope(props: LayerScopeProps) -> impl IntoElement {
+    if props.reset_table.get_untracked() {
+        provide_context(Prop::<Option<TableContextValue>>::default());
+    }
+    if props.reset_foreground.get_untracked() {
+        crate::theme::reset_foreground_override();
+    }
+    match props.content.get_untracked() {
+        Some(crate::NodeContent::Native(render)) => render(),
+        _ => view().into_element(),
+    }
+}
+
+// Evaluate floating layer content inside a dedicated component host so both
+// Rust-built subtrees and JS-projected children inherit the reset context
+// while the trigger stays in its outer table/surface.
+pub(crate) fn layer_content<E: IntoElement>(render: impl Fn() -> E + 'static) -> AnyElement {
+    let has_table = use_context::<Prop<Option<TableContextValue>>>().is_some();
+    let has_fg = use_context::<crate::theme::ForegroundOverride>().is_some_and(|ov| ov.0.is_some());
+    if has_table || has_fg {
+        layer_scope()
+            .reset_table(has_table)
+            .reset_foreground(has_fg)
+            .content(Some(crate::NodeContent::new(render)))
+            .into_element()
     } else {
-        content.into_element()
+        render().into_element()
     }
 }
 

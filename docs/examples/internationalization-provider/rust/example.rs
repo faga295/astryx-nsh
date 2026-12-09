@@ -1,62 +1,50 @@
 use astryx_nsh::{
-    ButtonVariant, NodeContent, TextDirection, button, field, get_locale_direction,
-    internationalization_provider,
+    ButtonSize, SelectorItem, SelectorOptionData, StackCrossAlignment, SyncCallbackProp,
+    internationalization_provider, segmented_control, segmented_control_item, selector, v_stack,
 };
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    let locale = signal("en-US");
-
-    view()
-        .gap(px(16.))
-        .child(
-            view()
-                .flex_row()
-                .gap(px(8.))
-                .child(locale_button("en-US", locale))
-                .child(locale_button("zh-CN", locale))
-                .child(locale_button("ar", locale)),
-        )
-        .child(
-            internationalization_provider()
-                .locale(move || SharedString::from(locale.get()))
+    let locale = signal(SharedString::new_static("en"));
+    let value = signal(None::<SharedString>);
+    view().p(px(24.)).child(
+        internationalization_provider().locale(locale).child(
+            v_stack()
+                .gap(4.0)
+                .h_align(StackCrossAlignment::Start)
                 .child(
-                    view()
-                        .gap(px(12.))
-                        .child(text(move || {
-                            let tag = locale.get();
-                            let dir = match get_locale_direction(tag) {
-                                TextDirection::Rtl => "RTL",
-                                TextDirection::Ltr => "LTR",
-                            };
-                            format!("Locale: {tag} ({dir})")
-                        }))
-                        .child(text(move || match locale.get() {
-                            "zh-CN" => "欢迎，Astryx",
-                            "ar" => "مرحبًا، Astryx",
-                            _ => "Welcome, Astryx",
-                        }))
-                        .child(field("Notes").is_optional(true).children(NodeContent::new(
-                            move || {
-                                text(match locale.get() {
-                                    "zh-CN" => "当前展示本地化文案与书写方向。",
-                                    "ar" => "عرض النصوص المترجمة واتجاه الكتابة.",
-                                    _ => "Showing localized labels and writing direction.",
-                                })
-                            },
-                        ))),
+                    segmented_control()
+                        .label("Language")
+                        .value(locale)
+                        .size(ButtonSize::Sm)
+                        .on_change(move |next: &SharedString| locale.set(next.clone()))
+                        .child(segmented_control_item().value("en").label("EN"))
+                        .child(segmented_control_item().value("zh-CN").label("中文")),
+                )
+                .child(
+                    selector("Billing region")
+                        .width(DefiniteLength::from(px(300.)))
+                        .options(vec![
+                            SelectorItem::Option(SelectorOptionData {
+                                value: "americas".into(),
+                                label: Some("Americas".into()),
+                                ..Default::default()
+                            }),
+                            SelectorItem::Option(SelectorOptionData {
+                                value: "emea".into(),
+                                label: Some("EMEA".into()),
+                                ..Default::default()
+                            }),
+                            SelectorItem::Option(SelectorOptionData {
+                                value: "apac".into(),
+                                label: Some("APAC".into()),
+                                ..Default::default()
+                            }),
+                        ])
+                        .value(value)
+                        .on_change(Some(SyncCallbackProp::new(move |next| value.set(next))))
+                        .has_clear(true),
                 ),
-        )
-}
-
-fn locale_button(tag: &'static str, locale: Signal<&'static str>) -> impl IntoElement {
-    button(tag)
-        .variant(move || {
-            if locale.get() == tag {
-                ButtonVariant::Primary
-            } else {
-                ButtonVariant::Secondary
-            }
-        })
-        .on_click(move || locale.set(tag))
+        ),
+    )
 }

@@ -577,6 +577,7 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                         .border_1()
                         .rounded(px(6.))
                         .border_color(move || field.status_color())
+                        .text_color(theme::foreground)
                         .child(super::chat::slot(
                             props.start_icon,
                             cx.__host(),
@@ -644,14 +645,12 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
             move || {
                 crate::icon_button(
                     move || local("Clear selection", "清除选择"),
-                    NodeContent::new(|| crate::icon("close")),
+                    NodeContent::new(|| crate::icon("close").size(crate::IconSize::Sm)),
                 )
-                .on_click(
-                    move || {
-                        commit(vec![], None);
-                        trigger.focus();
-                    },
-                )
+                .on_click(move || {
+                    commit(vec![], None);
+                    trigger.focus();
+                })
             },
         );
         field

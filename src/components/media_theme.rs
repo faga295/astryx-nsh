@@ -57,7 +57,11 @@ pub fn MediaTheme(props: MediaThemeProps, _cx: Scope<NoEvent>) -> impl IntoEleme
         }),
     });
     provide_context(MediaThemeScope(resolved));
+    theme::bind_surface_foreground_boundary(move || resolved.get().is_none());
     view()
-        .text_color(theme::foreground)
+        .style_when(
+            move || resolved.get().is_some() || !theme::inherits_surface_foreground(),
+            |s| s.text_color(theme::foreground),
+        )
         .child(Children::from(props.children))
 }

@@ -1,14 +1,17 @@
-use astryx_nsh::{SearchableItem, typeahead_item};
+use astryx_nsh::{AvatarSize, NodeContent, SearchableItem, avatar, typeahead_item};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    view().gap(px(12.)).child(
+    view().p(px(24.)).child(
         typeahead_item()
             .item(SearchableItem {
-                id: "acme".into(),
-                label: "Acme".into(),
+                id: "1".into(),
+                label: "Alice Johnson".into(),
                 ..Default::default()
             })
-            .description("Workspace"),
+            .icon(Some(NodeContent::new(|| {
+                avatar().name("Alice Johnson").size(AvatarSize::Md)
+            })))
+            .description("Engineer"),
     )
 }

@@ -9,7 +9,7 @@
       "description": "Drag the grip to resize the sidebar or console. resizable accepts a region controller or its public props and forwards start, move, end and cancel callbacks. direction and isDisabled are the canonical props. A divider occupies one point in layout, or zero without hasDivider, with a wider pointer hit area. position=\"overlay\", pillPlacement and custom children control its placement and appearance.",
       "keyboard": "Tab to a grip. The arrows along its axis move it by 10 points, or 50 with Shift; controller snap points move by one or two stops. Home and End use finite limits. Enter or a double click toggles a collapsible controller. Disabled grips are skipped. NSH exposes the pane name and range as an adjustable control.",
       "notes": [
-        "The console demonstrates the native size/minSize/maxSize/onResize extension. Legacy axis/disabled remain supported; direction/isDisabled take priority. React useResizable itself cannot run in NSH; use a native controller implementing the documented resizable contract.",
+        "The example uses the native size/minSize/maxSize/onResize extension. Legacy axis/disabled remain supported; direction/isDisabled take priority. React useResizable itself cannot run in NSH; use a native controller implementing the documented resizable contract.",
         "children accepts text, numbers, arrays or JSX. Only null or omitted children use the default pill; false or an empty string intentionally leaves it empty. Rust .child(...) appends native content, and .children(...) accepts NodeContent."
       ]
     },
@@ -17,7 +17,7 @@
       "description": "拖动手柄可调整侧栏宽度或控制台高度。resizable 接受区域控制器或其公开 props，转发开始、移动、完成和取消回调。标准属性为 direction 和 isDisabled。分隔线只占 1 点布局空间，关闭 hasDivider 时占 0 点，指针命中区更宽。position=\"overlay\"、pillPlacement 和自定义 children 控制位置和外观。",
       "keyboard": "用 Tab 移到手柄。沿拖动轴的方向键每次移动 10 点，Shift 为 50 点；控制器有吸附点时移动一站或两站。Home 和 End 使用有限的尺寸边界。Enter 或双击切换可折叠控制器。Tab 跳过禁用手柄，NSH 通过 adjustable 角色提供名称和尺寸范围。",
       "notes": [
-        "控制台演示原生扩展 size/minSize/maxSize/onResize。兼容保留 axis/disabled，direction/isDisabled 优先。React useResizable 本身不能在 NSH 中运行；可用原生控制器实现公开的 resizable 契约。",
+        "示例使用原生扩展 size/minSize/maxSize/onResize。兼容保留 axis/disabled，direction/isDisabled 优先。React useResizable 本身不能在 NSH 中运行；可用原生控制器实现公开的 resizable 契约。",
         "children 支持文字、数字、数组或 JSX。仅 null 或未提供时使用默认胶囊；false 或空字符串会保留空内容。Rust .child(...) 追加原生内容，.children(...) 接收 NodeContent。"
       ]
     }

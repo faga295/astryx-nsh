@@ -300,7 +300,9 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
                                     .child((entry.is_copyable == Some(true)).then(|| {
                                         crate::icon_button(
                                             format!("{} {label}", local("Copy", "复制")),
-                                            NodeContent::new(|| crate::icon("copy")),
+                                            crate::NodeContent::new(|| {
+                                                crate::icon("copy").size(crate::IconSize::Sm)
+                                            }),
                                         )
                                         .on_click(
                                             move || {

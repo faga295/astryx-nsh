@@ -76,6 +76,7 @@ pub fn ChatMessage(props: ChatMessageProps, cx: Scope<NoEvent>) -> impl IntoElem
     view()
         .element_ref(&message_ref)
         .web_element(WebElement::Article)
+        .text_color(theme::foreground)
         .label(move || {
             if non_system()
                 && let Some(name) = props.name.get().filter(visible)
@@ -211,6 +212,7 @@ pub fn ChatMessageBubble(props: ChatMessageBubbleProps, cx: Scope<NoEvent>) -> i
         })
     };
     view()
+        .text_color(theme::foreground)
         .max_w(move || {
             let measured = context.map(|c| c.column_width.get()).unwrap_or(px(0.));
             if props.width.get().is_some() || measured <= px(0.) {

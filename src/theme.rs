@@ -29,13 +29,102 @@ pub fn on_accent() -> AdaptiveColor {
         None => named("astryx-on-accent", 0xffffff, 0x111111),
     }
 }
-pub fn foreground() -> AdaptiveColor {
+#[derive(Clone, Copy)]
+pub(crate) struct ForegroundOverride(pub Option<Memo<Option<AdaptiveColor>>>);
+
+/// Marker context indicating that surfaces in this subtree explicitly set DOM
+/// `.text_color(...)`, so primary text and ghost/secondary controls inherit CSS
+/// `color` from their actual visual DOM surface (including across NSH 0.9.0
+/// JS render holders whose reactive `Owner` stays on the outer component host).
+#[derive(Clone, Copy)]
+struct InheritSurfaceForeground;
+
+pub(crate) fn enable_surface_foreground_inheritance() {
+    provide_context(InheritSurfaceForeground);
+}
+
+pub(crate) fn inherits_surface_foreground() -> bool {
+    use_context::<InheritSurfaceForeground>().is_some()
+}
+
+pub(crate) fn reset_foreground_override() {
+    provide_context(ForegroundOverride(None));
+}
+
+pub(crate) fn provide_foreground_override(fg: Memo<AdaptiveColor>) {
+    enable_surface_foreground_inheritance();
+    let wrapped = computed(move || Some(fg.get()));
+    provide_context(ForegroundOverride(Some(wrapped)));
+}
+
+/// If an ancestor inverted surface provided a `ForegroundOverride`, re-provide
+/// a reactive override that preserves it only while `is_transparent()` is true
+/// and yields `None` whenever the surface is opaque so descendants fall back to
+/// their own `ambient_foreground()` (preserving any nested `MediaTheme`).
+pub(crate) fn bind_surface_foreground_boundary(is_transparent: impl Fn() -> bool + Copy + 'static) {
+    if let Some(outer_fg) = use_context::<ForegroundOverride>().and_then(|ov| ov.0) {
+        let surface_fg = computed(move || {
+            if is_transparent() {
+                outer_fg.try_get().flatten()
+            } else {
+                None
+            }
+        });
+        provide_context(ForegroundOverride(Some(surface_fg)));
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Props)]
+pub(crate) struct InverseSurfaceForegroundProps {
+    pub content: Prop<Option<crate::NodeContent>>,
+}
+
+/// Evaluates `content` inside a fresh `Owner` providing `surface()` as
+/// `ForegroundOverride`, so both Rust-built subtrees and JS-projected slots on
+/// an inverse surface (such as Tooltip or InfoTip) render with high contrast.
+#[component]
+pub(crate) fn InverseSurfaceForeground(
+    props: InverseSurfaceForegroundProps,
+) -> impl IntoElement {
+    provide_foreground_override(computed(surface));
+    match props.content.get_untracked() {
+        Some(crate::NodeContent::Native(render)) => render(),
+        _ => view().into_element(),
+    }
+}
+
+pub(crate) fn inverse_surface_scope<E: IntoElement>(
+    render: impl Fn() -> E + 'static,
+) -> AnyElement {
+    inverse_surface_foreground()
+        .content(Some(crate::NodeContent::new(render)))
+        .into_element()
+}
+
+/// Inverted pill/tooltip background that always contrasts with `surface()`,
+/// independent of any ancestor `ForegroundOverride` or `MediaTheme`.
+pub(crate) fn inverse_surface() -> AdaptiveColor {
+    named("astryx-text", 0x000000, 0xffffff)
+}
+
+/// Ambient foreground color on a standard `surface()`, respecting `MediaTheme`
+/// while ignoring any ancestor `ForegroundOverride` from an inverted surface.
+pub(crate) fn ambient_foreground() -> AdaptiveColor {
     use crate::components::media_theme::ResolvedMediaSide;
     match media_side() {
         Some(ResolvedMediaSide::Dark) => AdaptiveColor::rgb(0xffffff, 0xffffff),
         Some(ResolvedMediaSide::Light) => AdaptiveColor::rgb(0x111111, 0x111111),
         None => named("astryx-text", 0x000000, 0xffffff),
     }
+}
+
+pub fn foreground() -> AdaptiveColor {
+    if let Some(ForegroundOverride(Some(override_color))) = use_context::<ForegroundOverride>()
+        && let Some(Some(color)) = override_color.try_get()
+    {
+        return color;
+    }
+    ambient_foreground()
 }
 pub(crate) fn secondary_foreground() -> AdaptiveColor {
     use crate::components::media_theme::ResolvedMediaSide;

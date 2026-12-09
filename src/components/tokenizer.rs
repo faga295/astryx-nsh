@@ -773,6 +773,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                     .flex_1()
                     .style_when(folded, |s| s.flex_grow(0.).w(px(36.)))
                     .h(move || props.size.get().height())
+                    .text_color(crate::theme::foreground)
                     .placeholder(move || props.placeholder.get().unwrap_or_default().to_string())
                     .value(move || search.query.get().to_string())
                     .on_mouse_up(move |event: &nsh_core::MouseEvent| {
@@ -836,7 +837,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                 move || {
                     crate::icon_button(
                         move || local("Clear all", "全部清除"),
-                        NodeContent::new(|| crate::icon("close")),
+                        NodeContent::new(|| crate::icon("close").size(crate::IconSize::Sm)),
                     )
                     .on_click(clear)
                 },
@@ -908,12 +909,15 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                             .on_press_outside(move |_: &nsh_core::geometry::Point<Points>| {
                                 layer_open.set(false)
                             })
-                            .child(super::table::layer_content(
-                                view()
-                                    .element_ref(&editor)
-                                    .w(move || width.get())
-                                    .child(control()),
-                            )),
+                            .child(super::table::layer_content({
+                                let control = control.clone();
+                                move || {
+                                    view()
+                                        .element_ref(&editor)
+                                        .w(move || width.get())
+                                        .child(control())
+                                }
+                            })),
                     )
                     .into_element()
             } else if layer_mode() {

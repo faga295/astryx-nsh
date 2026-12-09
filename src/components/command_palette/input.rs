@@ -107,7 +107,12 @@ pub fn CommandPaletteInput(
         .flex_row()
         .items_center()
         .gap(px(6.))
-        .child(crate::icon("search").size(crate::IconSize::Sm))
+        .text_color(crate::theme::foreground)
+        .child(
+            crate::icon("search")
+                .size(crate::IconSize::Sm)
+                .color(crate::IconColor::Secondary),
+        )
         .child(slot(props.start_content, cx.__host(), "startContent"))
         .child(
             input()
@@ -142,6 +147,7 @@ pub fn CommandPaletteInput(
                 .flex_1()
                 .min_w(px(0.))
                 .h(px(36.))
+                .text_color(crate::theme::foreground)
                 .accessibility_controls(move || {
                     palette
                         .filter(|p| p.rows.with(|r| !r.is_empty()))

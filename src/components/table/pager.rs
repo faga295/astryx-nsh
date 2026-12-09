@@ -425,6 +425,7 @@ pub(super) fn controls(
             view()
                 .role(AccessibilityRole::Navigation)
                 .label(move || config.with(|c| c.name(side)))
+                .text_color(theme::foreground)
                 .flex_row()
                 .items_center()
                 .gap(px(4.))

@@ -205,6 +205,7 @@ pub fn SideNav(props: SideNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .flex_row()
         .h(relative(1.))
         .min_h(px(0.))
+        .text_color(theme::foreground)
         .child(
             view()
                 .h(relative(1.))
@@ -298,6 +299,7 @@ pub fn SideNavCollapseButton(
                 .role(AccessibilityRole::Button)
                 .focusable(true)
                 .label(label)
+                .text_color(theme::foreground)
                 .min_h(move || {
                     px(if props.size.get() == Some(ButtonSize::Lg) {
                         40.
@@ -308,7 +310,6 @@ pub fn SideNavCollapseButton(
                 .px(px(6.))
                 .items_center()
                 .justify_center()
-                .text_color(theme::foreground)
                 .accessibility_state(move || AccessibilityState {
                     expanded: state().map(|s| !s.collapsed.get()),
                     ..Default::default()
@@ -475,7 +476,9 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                             move || {
                                 crate::icon_button(
                                     move || format!("{} {}", local("Toggle", "展开或收起"), name()),
-                                    NodeContent::new(|| crate::icon("chevronDown")),
+                                    NodeContent::new(|| {
+                                        crate::icon("chevronDown").size(crate::IconSize::Sm)
+                                    }),
                                 )
                                 .is_disabled(props.is_disabled)
                                 .on_click(toggle)
@@ -503,13 +506,16 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                             .on_press_outside(move |_: &nsh_core::geometry::Point<Points>| {
                                 flyout.set(false)
                             })
-                            .child(super::table::layer_content(
-                                view().p(px(6.)).bg(theme::surface).child(slot(
-                                    props.children,
-                                    cx.__host(),
-                                    "flyout",
-                                )),
-                            ))
+                            .child(super::table::layer_content({
+                                let host = cx.__host();
+                                move || {
+                                    view()
+                                        .p(px(6.))
+                                        .bg(theme::surface)
+                                        .text_color(theme::foreground)
+                                        .child(slot(props.children, host, "flyout"))
+                                }
+                            }))
                     },
                 ))
         },
@@ -530,6 +536,7 @@ pub fn SideNavSection(props: SideNavSectionProps, cx: Scope<NoEvent>) -> impl In
     view()
         .role(AccessibilityRole::Group)
         .label(props.title)
+        .text_color(theme::foreground)
         .child(when(
             move || !props.is_header_hidden.get() && !nav.is_some_and(|n| n.collapsed.get()),
             move || {
@@ -538,8 +545,17 @@ pub fn SideNavSection(props: SideNavSectionProps, cx: Scope<NoEvent>) -> impl In
                     .child(
                         view()
                             .flex_1()
-                            .child(text(props.title).role(AccessibilityRole::Header))
-                            .child(dynamic(move || props.subtitle.get().map(text))),
+                            .child(
+                                text(props.title)
+                                    .role(AccessibilityRole::Header)
+                                    .text_color(theme::foreground),
+                            )
+                            .child(dynamic(move || {
+                                props
+                                    .subtitle
+                                    .get()
+                                    .map(|s| text(s).text_color(theme::secondary_foreground))
+                            })),
                     )
                     .child(slot(props.end_content, cx.__host(), "endContent"))
             },
@@ -580,9 +596,14 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
                             .link_as(props.link_as)
                             .into_element()
                     } else if heading {
-                        text(t).role(AccessibilityRole::Header).into_element()
+                        text(t)
+                            .role(AccessibilityRole::Header)
+                            .text_color(theme::foreground)
+                            .into_element()
                     } else {
-                        text(t).into_element()
+                        text(t)
+                            .text_color(theme::secondary_foreground)
+                            .into_element()
                     }
                 })
             })

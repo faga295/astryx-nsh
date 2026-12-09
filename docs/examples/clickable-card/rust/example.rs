@@ -1,11 +1,22 @@
-use astryx_nsh::clickable_card;
+use astryx_nsh::{NodeContent, TextType, clickable_card, heading, v_stack};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    view().gap(px(12.)).child(
+    view().p(px(24.0)).child(
         clickable_card()
-            .label("Read the release notes")
-            .href("https://example.org/releases")
-            .children(Some("Release notes".into())),
+            .label("View product details")
+            .href("#")
+            .padding(4.0)
+            .children(Some(NodeContent::element(
+                v_stack()
+                    .gap(1.0)
+                    .child(heading(3, "Wireless Headphones"))
+                    .child(
+                        astryx_nsh::text(
+                            "Noise-cancelling over-ear headphones with 30-hour battery life.",
+                        )
+                        .text_type(TextType::Body),
+                    ),
+            ))),
     )
 }

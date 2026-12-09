@@ -1,6 +1,10 @@
 import { mount, View } from "nsh";
-import { Tooltip, Button } from "astryx-nsh";
+import { Button, Tooltip } from "astryx-nsh";
 
-mount(() => <View class="gap-3 p-6">
-  <Tooltip content="Save this document"><Button label="Save" /></Tooltip>
-</View>);
+mount(() => (
+  <View class="p-6">
+    <Tooltip content="Helpful tooltip text">
+      <Button label="Hover me" variant="secondary" />
+    </Tooltip>
+  </View>
+));

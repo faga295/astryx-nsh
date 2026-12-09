@@ -166,6 +166,55 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
         }
     });
     provide_context(MenuTriggerAccessibilityContext { panel });
+    let opened_on_down = stored(false);
+    let claimed_trigger = Rc::new(std::cell::Cell::new(None::<ElementRef>));
+    let down_context = context.clone();
+    let up_context = context.clone();
+    provide_context(Some(super::button::ButtonPressDownContext {
+        claim: Rc::new(move |handle: ElementRef| {
+            if claimed_trigger.get().is_some() {
+                return false;
+            }
+            claimed_trigger.set(Some(handle));
+            let claimed = claimed_trigger.clone();
+            cleanup(move || {
+                if claimed.get() == Some(handle) {
+                    claimed.set(None);
+                }
+            });
+            true
+        }),
+        on_down: Rc::new(move |press: &PressEvent| {
+            use nsh_core::{element::idiom, platform::Idiom};
+            if press.clicks == 0 || props.render_trigger.get_untracked().is_some() {
+                return;
+            }
+            let blocked = props
+                .button
+                .get_untracked()
+                .map(|button| {
+                    button.is_disabled || (button.is_loading && !button.is_interruptible)
+                })
+                .unwrap_or_else(|| props.disabled.get_untracked());
+            if matches!(idiom(), Idiom::Phone | Idiom::Pad) || blocked {
+                return;
+            }
+            if open.get_untracked() {
+                opened_on_down.replace(false);
+                return;
+            }
+            opened_on_down.replace(true);
+            down_context.begin_pointer_drag();
+            request(true, OpenChangeReason::TriggerPress);
+            down_context.focus_menu();
+        }),
+        on_drag_end: Rc::new(move || {
+            let up_context = up_context.clone();
+            after_answer(move || {
+                up_context.clear_pointer_drag();
+            });
+        }),
+    }));
     let focus_inside = stored(false);
     panel.on_focus_in(move || {
         focus_inside.replace(true);
@@ -178,6 +227,9 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
     let restore_ref = trigger_ref.clone();
     effect(move || {
         let shown = open.get();
+        if !shown {
+            opened_on_down.replace(false);
+        }
         if previous.replace(shown) && !shown && (focus_inside.get() || focus_context.owns_focus()) {
             if props.render_trigger.get_untracked().is_some() {
                 restore_ref.restore(panel);
@@ -209,10 +261,16 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
                         }
                         .into(),
                         on_click: DropdownMenuTriggerAction::new(move |event| {
+                            click_context.clear_pointer_drag();
+                            let is_keyboard = event.is_some_and(|event| event.detail == Some(0.));
+                            if !is_keyboard && opened_on_down.replace(false) {
+                                return;
+                            }
+                            opened_on_down.replace(false);
                             if untracked(|| open.try_get()).is_some_and(|shown| shown != next) {
                                 request(next, OpenChangeReason::TriggerPress);
                                 if next {
-                                    if event.is_some_and(|event| event.detail == Some(0.)) {
+                                    if is_keyboard {
                                         click_context.focus_first();
                                     } else {
                                         click_context.focus_menu();
@@ -249,7 +307,14 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
         let has_chevron =
             props.has_chevron.get() && !config.is_icon_only && config.end_content.is_none();
         let click_context = trigger_context.clone();
-        button(config.label)
+        let is_disabled = move || {
+            props
+                .button
+                .get()
+                .map(|button| button.is_disabled)
+                .unwrap_or_else(|| props.disabled.get())
+        };
+        let trigger_btn = button(config.label)
             .element_ref(&anchor)
             .on_layout(move |bounds: &Bounds<Points>| {
                 trigger_width.set(bounds.size.width);
@@ -258,23 +323,23 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
                 });
             })
             .on_click_event(move |event| {
+                click_context.clear_pointer_drag();
+                let is_keyboard = event.press().clicks == 0;
+                if !is_keyboard && opened_on_down.replace(false) {
+                    return;
+                }
+                opened_on_down.replace(false);
                 let next = !open.get_untracked();
                 request(next, OpenChangeReason::TriggerPress);
                 if next {
-                    if event.press().clicks == 0 {
+                    if is_keyboard {
                         click_context.focus_first();
                     } else {
                         click_context.focus_menu();
                     }
                 }
             })
-            .is_disabled(move || {
-                props
-                    .button
-                    .get()
-                    .map(|button| button.is_disabled)
-                    .unwrap_or_else(|| props.disabled.get())
-            })
+            .is_disabled(is_disabled)
             .variant(config.variant)
             .size(config.size)
             .elevation(config.elevation)
@@ -304,8 +369,8 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
                 button.end_content(NodeContent::new(|| {
                     crate::icon("chevronDown").size(crate::IconSize::Sm)
                 }))
-            })
-            .into_element()
+            });
+        trigger_btn.into_element()
     });
     view()
         .child(menu_trigger_accessibility().is_open(open).children(trigger))
@@ -415,7 +480,7 @@ pub(crate) fn menu_surface_style() -> Style {
             .border(px(1.))
             .border_color(theme::border())
             .bg(theme::surface())
-            .text_color(theme::foreground())
+            .text_color(theme::ambient_foreground())
             .shadow_lg(),
     )
 }
@@ -609,7 +674,7 @@ pub fn DropdownMenuItem(
                 } else if props.variant.get() == DropdownMenuItemVariant::Destructive {
                     theme::danger()
                 } else {
-                    theme::foreground()
+                    theme::ambient_foreground()
                 }),
             )
         })

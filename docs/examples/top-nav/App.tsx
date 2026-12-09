@@ -1,21 +1,35 @@
-import { mount, signal, Text, View } from "nsh";
+import { mount, signal, View } from "nsh";
 import { TopNav, TopNavHeading, TopNavItem } from "astryx-nsh";
 
 function App() {
-  const section = signal("Overview");
-  return <View class="gap-4 p-6">
-    <TopNav
-      heading={<TopNavHeading heading="Astryx" subheading="Studio" />}
-      startContent={
-        <View class="flex-row gap-2">
-          <TopNavItem label="Overview" isSelected={section() === "Overview"} onClick={() => section.set("Overview")} />
-          <TopNavItem label="Components" isSelected={section() === "Components"} onClick={() => section.set("Components")} />
-        </View>
-      }
-      endContent={<TopNavItem label="Help" onClick={() => section.set("Help")} />}
-    />
-    <Text>{"Section: " + section()}</Text>
-  </View>;
+  const selected = signal("Home");
+  return (
+    <View class="p-6">
+      <TopNav
+        label="Navigation"
+        heading={<TopNavHeading heading="My App" />}
+      >
+        <TopNavItem
+          label="Home"
+          href="#"
+          isSelected={selected() === "Home"}
+          onClick={(event) => {
+            event.preventDefault();
+            selected.set("Home");
+          }}
+        />
+        <TopNavItem
+          label="Projects"
+          href="#"
+          isSelected={selected() === "Projects"}
+          onClick={(event) => {
+            event.preventDefault();
+            selected.set("Projects");
+          }}
+        />
+      </TopNav>
+    </View>
+  );
 }
 
 mount(App);

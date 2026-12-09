@@ -528,7 +528,7 @@ pub(super) fn render_binary_input(
             nsh_base::tooltip()
                 .disabled(move || tooltip().is_empty())
                 .rounded(px(8.))
-                .bg(theme::foreground)
+                .bg(theme::inverse_surface)
                 .text_color(theme::surface)
                 .text_size(px(12.))
                 .px(px(8.))

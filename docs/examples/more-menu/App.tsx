@@ -1,14 +1,14 @@
-import { mount, signal, Text, View } from "nsh";
+import { mount, View } from "nsh";
 import { MoreMenu } from "astryx-nsh";
 
-function App() {
-  const result = signal("No action selected");
-  return <View class="items-start gap-2 p-6">
-    <MoreMenu label="File actions" items={[
-      { label: "Rename", onClick: () => result.set("Rename") },
-      { label: "Duplicate", onClick: () => result.set("Duplicate") },
-    ]} />
-    <Text>{result()}</Text>
-  </View>;
-}
-mount(App);
+mount(() => (
+  <View class="p-6">
+    <MoreMenu
+      items={[
+        { label: "Edit", onClick: () => {} },
+        { label: "Duplicate", onClick: () => {} },
+        { label: "Delete", onClick: () => {} },
+      ]}
+    />
+  </View>
+));

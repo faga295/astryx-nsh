@@ -1,20 +1,25 @@
-import { mount, signal, Text, View } from "nsh";
+import { mount, View } from "nsh";
 import { TopNav, TopNavMenu } from "astryx-nsh";
 
-function App() {
-  const last = signal("None");
-  return <View class="gap-3 p-6">
+mount(() => (
+  <View class="p-6">
     <TopNav>
       <TopNavMenu
-        label="Resources"
+        label="Products"
         items={[
-          { title: "Documentation", description: "Guides and API references", onClick: () => last.set("Documentation") },
-          { title: "Changelog", description: "Release history", onClick: () => last.set("Changelog") },
+          {
+            title: "Analytics",
+            description: "Usage metrics and trends",
+            href: "#",
+          },
+          {
+            title: "Automation",
+            description: "Workflows and rules",
+            href: "#",
+          },
+          { title: "Billing", href: "#" },
         ]}
       />
     </TopNav>
-    <Text>{"Picked: " + last()}</Text>
-  </View>;
-}
-
-mount(App);
+  </View>
+));

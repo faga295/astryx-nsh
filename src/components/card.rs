@@ -157,6 +157,7 @@ pub(super) fn card_surface(
     variant: Prop<CardVariant>,
     elevation: Prop<ButtonElevation>,
 ) -> (View, Memo<Points>) {
+    theme::bind_surface_foreground_boundary(move || variant.get() == CardVariant::Transparent);
     let pad = computed(move || {
         let inset = padding.get().map_or_else(
             || {
@@ -185,6 +186,13 @@ pub(super) fn card_surface(
         .overflow_hidden()
         .bg(move || variant.get().fill())
         .style_with(move |s| {
+            let s = if variant.get() != CardVariant::Transparent
+                || !theme::inherits_surface_foreground()
+            {
+                s.text_color(theme::foreground())
+            } else {
+                s
+            };
             let s = elevation.get().style(s);
             if variant.get() == CardVariant::Default {
                 s.border_1().border_color(theme::border())

@@ -1,10 +1,9 @@
-import { mount, Text, View } from "nsh";
-import { VisuallyHidden } from "astryx-nsh";
+import { mount, View } from "nsh";
+import { Text, VisuallyHidden } from "astryx-nsh";
 
-function App() {
-  return <View class="p-6">
+mount(() => (
+  <View class="p-6">
     <Text>Build result</Text>
-    <VisuallyHidden testID="context" as="div">All checks passed</VisuallyHidden>
-  </View>;
-}
-mount(App);
+    <VisuallyHidden as="div">All checks passed</VisuallyHidden>
+  </View>
+));

@@ -1,48 +1,36 @@
-import { mount, signal, Text, View } from "nsh";
-import { Button, MobileNav, type MobileNavSide } from "astryx-nsh";
+import { mount, signal, View } from "nsh";
+import { Button, Icon, MobileNav, SideNavItem, SideNavSection } from "astryx-nsh";
 
-const pages = ["Overview", "Deployments", "Settings"] as const;
+const items = ["Dashboard", "Projects", "Settings"] as const;
 
 function App() {
-  const open = signal(false);
-  const side = signal<MobileNavSide>("start");
-  const section = signal<string>("Overview");
-
-  function selectPage(name: string) {
-    section.set(name);
-    open.set(false);
-  }
+  const isOpen = signal(false);
+  const selected = signal<string>("Dashboard");
 
   return (
-    <View class="gap-4 p-6">
-      <View class="flex-row gap-2">
-        <Button
-          label="Open navigation"
-          variant="primary"
-          onClick={() => open.set(true)}
-        />
-        <Button
-          label={side() === "start" ? "Side: Start" : "Side: End"}
-          onClick={() => side.set(side() === "start" ? "end" : "start")}
-        />
-      </View>
-      <Text>{"Section: " + section()}</Text>
+    <View class="p-6">
+      <Button
+        label="Open Navigation"
+        icon={<Icon icon="menu" />}
+        onClick={() => isOpen.set(true)}
+      />
       <MobileNav
-        isOpen={open()}
-        onOpenChange={(next) => open.set(next)}
-        header="Workspace"
-        side={side()}
-        width={300}
+        isOpen={isOpen()}
+        onOpenChange={(next) => isOpen.set(next)}
+        header="Navigation"
       >
-        <View class="gap-2">
-          {pages.map((name) => (
-            <Button
-              label={name}
-              variant={section() === name ? "primary" : "ghost"}
-              onClick={() => selectPage(name)}
+        <SideNavSection title="Main">
+          {items.map((label) => (
+            <SideNavItem
+              label={label}
+              isSelected={selected() === label}
+              onClick={() => {
+                selected.set(label);
+                isOpen.set(false);
+              }}
             />
           ))}
-        </View>
+        </SideNavSection>
       </MobileNav>
     </View>
   );

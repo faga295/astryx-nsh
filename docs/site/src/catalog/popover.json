@@ -7,24 +7,24 @@
   "copy": {
     "en": {
       "description": "Show interactive content next to a button. The panel opens below the trigger, aligned to its start, and flips to fit when needed.",
-      "keyboard": "Press Space or Return on Filters. A named panel receives focus and Tab reaches its controls. Escape or Done restores keyboard focus when it was inside the panel. Clicking Refresh also closes the panel and activates Refresh on desktop.",
+      "keyboard": "Press Space or Return on Open popover to open the panel. When named, the panel receives focus and Tab reaches its controls. Escape closes the panel and restores focus to the trigger.",
       "notes": [
         "Put the trigger in children and the panel in content. Use isOpen and onOpenChange(next) for controlled visibility; isOpen takes precedence over the compatibility open prop. alignment takes precedence over align.",
-        "Details uses a function as children. Spread its props onto the trigger button to connect ref, onClick and the panel's ARIA attributes. In a Rust trigger renderer, attach the button's ElementRef to props.trigger_ref.",
+        "Pass a function as children to customize the trigger. Spread its props onto the trigger button to connect ref, onClick, and the panel's ARIA attributes. In a Rust trigger renderer, attach the button's ElementRef to props.trigger_ref.",
         "Logical placement above/below/start/end follows writing direction. padding uses the shared spacing scale (default 3); width defaults to content size with the trigger width as its minimum. isEnabled gates trigger activation. hasAutoFocus, hasEscapeDismiss, hasLightDismiss and hasCloseButton control the corresponding behavior. Use role=\"none\" when content supplies its own role.",
         "presentation supports popover (default), bottom-sheet and adaptive. The sheet always dismisses on backdrop press or a downward swipe; hasEscapeDismiss controls Escape. Adaptive uses the native touch idiom and compact viewport, and holds the chosen surface until closed.",
-        "Dialog popovers default to isModal=true: a transparent native modal keeps the anchor position while isolating background focus, input and accessibility. Filters explicitly uses isModal=false so Refresh remains available; Details demonstrates the default modal behavior. isModal does not apply to role=\"none\" or bottom sheets."
+        "Dialog popovers default to isModal=true, using a transparent native modal to keep the anchor position while isolating background focus, input, and accessibility. Set isModal=false to leave background controls interactive. isModal does not apply to role=\"none\" or bottom sheets."
       ]
     },
     "zh": {
       "description": "在按钮旁展示可交互内容。面板默认在按钮下方，沿起始边对齐，空间不足时会翻转。",
-      "keyboard": "在 Filters 按空格或回车，有名称的面板会获得焦点，随后可用 Tab 进入面板内的控件。焦点在面板内时，按 Escape 或选择 Done 会恢复键盘焦点。在桌面端点击 Refresh 会关闭面板并执行刷新。",
+      "keyboard": "在 Open popover 按钮上按空格或回车打开面板。设置名称后面板会获得焦点，可用 Tab 进入面板内的控件。按 Escape 关闭面板并将焦点归还触发器。",
       "notes": [
-        "Filters 通过 isOpen 和 onOpenChange(next) 由应用控制，Details 由组件自行管理开关。children 放触发器，content 放弹层内容；isOpen 优先于兼容属性 open，alignment 优先于 align。",
-        "Details 的 children 是一个函数。将函数收到的 props 展开到触发按钮上，即可转发 ref、onClick 和面板的 ARIA 属性。Rust 自定义触发器通过 props.trigger_ref.attach 关联按钮的 ElementRef。",
+        "children 放触发器，content 放弹层内容。用 isOpen 和 onOpenChange(next) 受控管理显隐，省略时由组件自行管理开关。isOpen 优先于兼容属性 open，alignment 优先于 align。",
+        "将函数传给 children 可自定义触发器。把函数收到的 props 展开到触发按钮上即可转发 ref、onClick 和面板的 ARIA 属性。Rust 自定义触发器通过 props.trigger_ref.attach 关联按钮的 ElementRef。",
         "逻辑 placement 支持 above/below/start/end，并随文字方向镜像。padding 使用共享间距刻度（默认 3），width 默认按内容决定，且不小于触发器宽度。isEnabled 控制触发器是否可打开；hasAutoFocus、hasEscapeDismiss、hasLightDismiss、hasCloseButton 分别控制聚焦和关闭行为。内容自行提供角色时使用 role=\"none\"。",
         "presentation 支持 popover（默认）、bottom-sheet 和 adaptive。底部面板始终可通过背景点击或下滑关闭，Escape 由 hasEscapeDismiss 控制。adaptive 按原生触屏设备类型和紧凑视口选择表面，并保持到本次关闭。",
-        "对话框弹层默认 isModal=true：透明原生模态层保持锚定位置，同时隔离背景焦点、输入和辅助功能。Filters 显式使用 isModal=false，因此 Refresh 仍可点击；Details 展示默认模态行为。isModal 不作用于 role=\"none\" 或底部面板。"
+        "对话框弹层默认 isModal=true，通过透明原生模态层保持锚定位置，同时隔离背景焦点、输入和辅助功能。将 isModal 设为 false 可保持背景控件可交互。isModal 不作用于 role=\"none\" 或底部面板。"
       ]
     }
   }

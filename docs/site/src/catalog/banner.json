@@ -7,7 +7,7 @@
   "copy": {
     "en": {
       "description": "Show a persistent notice with info, warning, error or success styling. title, description, icon, endContent and children accept text, numbers, arrays or JSX content. Use a card in page content or a section for an edge-to-edge notice.",
-      "keyboard": "Tab to the action, disclosure or close button, then press Space or Return. The notice itself is skipped. When closing a notice, return focus to a control that remains on screen, as shown in onDismiss.",
+      "keyboard": "Tab to the action, disclosure or close button, then press Space or Return. The notice itself is skipped. When closing a notice, return focus to a control that remains on screen in onDismiss.",
       "notes": [
         "Details start closed. Set collapsible={{defaultIsOpen: true}} to start open, use collapsible={{isOpen, onOpenChange}} for scalar controlled updates, or set collapsible={false} to keep details visible. Legacy defaultOpen/open/onOpenChange remain supported; config fields take priority.",
         "Describe the status in the title. Enable urgent for an immediate alert covering only the title and description. NSH cannot capture a DOM focus relatedTarget; use onDismiss to restore focus to a surviving control.",

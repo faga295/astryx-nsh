@@ -1,11 +1,12 @@
-use astryx_nsh::{button, button_group};
+use astryx_nsh::{ButtonVariant, button, button_group};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    view().gap(px(12.)).child(
+    view().p(px(24.)).child(
         button_group()
-            .label("History")
-            .child(button("Undo"))
-            .child(button("Redo")),
+            .label("Actions")
+            .child(button("Copy").variant(ButtonVariant::Secondary))
+            .child(button("Paste").variant(ButtonVariant::Secondary))
+            .child(button("Delete").variant(ButtonVariant::Secondary)),
     )
 }

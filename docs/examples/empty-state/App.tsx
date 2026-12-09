@@ -1,37 +1,27 @@
-import { mount, signal, Text, View } from "nsh";
-import { Button, EmptyState } from "astryx-nsh";
+import { mount, signal, View } from "nsh";
+import { Button, EmptyState, Icon, Text } from "astryx-nsh";
 
 function App() {
-  const filtered = signal(true);
-  const actions = (
-    <>
-      <Button
-        label={filtered() ? "Clear filters" : "清除筛选"}
-        variant="primary"
-        onClick={() => filtered.set(false)}
-      />
-      <Button
-        label={filtered() ? "Restore filters" : "恢复筛选"}
-        onClick={() => filtered.set(true)}
-      />
-    </>
-  );
+  const cleared = signal(false);
   return (
-    <View class="flex-1 justify-center">
+    <View class="gap-3 p-6">
       <EmptyState
-        title={filtered() ? "No matching projects" : "还没有项目"}
-        description={filtered()
-          ? "Clear the filters to see all projects."
-          : "创建项目后，它会显示在这里。"}
-        headingLevel={2}
-        isCompact={!filtered()}
-        icon={
-          <Text class="text-2xl" role="image" accessibilityLabel="Search illustration">
-            ⌕
-          </Text>
+        icon={<Icon icon="search" size="lg" />}
+        title="No results found"
+        description="Try adjusting your search or filter criteria."
+        actions={
+          <Button
+            label="Clear filters"
+            variant="secondary"
+            onClick={() => cleared.set(true)}
+          />
         }
-        actions={actions}
       />
+      {cleared() && (
+        <Text type="supporting" color="secondary" justify="center">
+          Filters cleared
+        </Text>
+      )}
     </View>
   );
 }

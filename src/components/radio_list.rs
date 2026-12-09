@@ -127,14 +127,20 @@ pub fn RadioListItem(props: RadioListItemProps, cx: Scope<NoEvent>) -> impl Into
     let label = view()
         .min_w(px(0.))
         .flex_1()
+        .text_color(theme::foreground)
         .child(dynamic(move || {
             props.label.get().render(cx.__host(), "label")
         }))
-        .child(slot(props.description, cx.__host(), "description"));
+        .child(
+            view()
+                .text_color(theme::secondary_foreground)
+                .child(slot(props.description, cx.__host(), "description")),
+        );
     nsh_base::radio()
         .checked(checked)
         .disabled(disabled)
         .accessibility_label(name)
+        .text_color(theme::foreground)
         .flex_row()
         .gap(px(8.))
         .items_center()
