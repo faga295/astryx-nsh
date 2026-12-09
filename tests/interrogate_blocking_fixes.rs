@@ -2784,3 +2784,75 @@ mount(() => {
     );
     Ok(())
 }
+
+#[test]
+fn repro_24_media_theme_directly_inside_inverted_surfaces_preserves_media_fg() -> Result<(), String>
+{
+    let mut failures = Vec::new();
+    for (dark, media_mode, expected_fg, expected_off_fg) in [
+        (false, "light", 0x111111ff_u32, 0xffffffff_u32),
+        (true, "dark", 0xffffffff_u32, 0x262626ff_u32),
+    ] {
+        let scheme = if dark { "dark" } else { "light" };
+        let src = format!(
+            r#"
+import {{mount, View}} from 'nsh';
+import {{Toast, Card, Tooltip, InfoTip, NavIcon, MediaTheme, Text as AstText}} from 'astryx-nsh/native';
+mount(() => View({{style: {{width: 700, height: 600, padding: 16, gap: 12}}, children: [
+  Toast({{
+    type: 'info',
+    body: View({{style: {{gap: 6}}, children: [
+      MediaTheme({{mode: '{media_mode}', children: AstText({{children: 'DirectToastMedia'}})}}),
+      MediaTheme({{mode: 'off', children: AstText({{children: 'OffToastMedia'}})}}),
+      Card({{variant: 'transparent', children: MediaTheme({{mode: '{media_mode}', children: AstText({{children: 'TransCardMedia'}})}})}})
+    ]}})
+  }}),
+  Tooltip({{
+    isOpen: true,
+    content: MediaTheme({{mode: '{media_mode}', children: AstText({{children: 'DirectTipMedia'}})}}),
+    children: AstText({{children: 'TipHost'}})
+  }}),
+  InfoTip({{
+    label: 'OpenInfo',
+    content: MediaTheme({{mode: '{media_mode}', children: AstText({{children: 'DirectInfoMedia'}})}})
+  }}),
+  NavIcon({{
+    icon: MediaTheme({{mode: '{media_mode}', children: AstText({{children: 'DirectNavMedia'}})}})
+  }})
+]}}));
+"#
+        );
+        let mut app = start_inc(&src, Os::MacOs, Idiom::Desktop, dark, (700., 600.))?;
+        app.wait_for("DirectTipMedia")?;
+        app.press("role:button[OpenInfo]")?;
+        app.wait_for("DirectInfoMedia")?;
+        app.wait(Duration::from_millis(80))?;
+
+        for label in [
+            "DirectToastMedia",
+            "TransCardMedia",
+            "DirectTipMedia",
+            "DirectInfoMedia",
+            "DirectNavMedia",
+        ] {
+            let fg = app.screen().span_style(&format!("text:{label}"))?.color.0;
+            if fg != expected_fg {
+                failures.push(format!(
+                    "[{scheme} / MediaTheme({media_mode})] {label}: got #{fg:08x}, expected #{expected_fg:08x}"
+                ));
+            }
+        }
+        let off_fg = app.screen().span_style("text:OffToastMedia")?.color.0;
+        if off_fg != expected_off_fg {
+            failures.push(format!(
+                "[{scheme} / MediaTheme(off)] OffToastMedia: got #{off_fg:08x}, expected #{expected_off_fg:08x}"
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "MediaTheme directly inside inverted surfaces failed foreground resolution:\n  {}",
+        failures.join("\n  ")
+    );
+    Ok(())
+}
