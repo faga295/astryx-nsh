@@ -365,7 +365,11 @@ pub fn ChatMessageMetadata(
                             } else {
                                 theme::secondary_foreground()
                             })
-                            .child(icon(glyph).size(crate::IconSize::Xsm))
+                            .child(
+                                icon(glyph)
+                                    .size(crate::IconSize::Xsm)
+                                    .color(crate::IconColor::Inherit),
+                            )
                             .child(text(label))
                     })
                 }))

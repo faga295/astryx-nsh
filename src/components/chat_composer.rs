@@ -158,7 +158,10 @@ pub fn ChatComposer(props: ChatComposerProps, cx: Scope<ChatComposerEvent>) -> i
                                 LiveRegion::Polite
                             }
                         })
-                        .child(icon(if error { "error" } else { "warning" }))
+                        .child(
+                            icon(if error { "error" } else { "warning" })
+                                .color(crate::IconColor::Inherit),
+                        )
                         .child(text(status.message.unwrap_or_default()))
                 })
         })

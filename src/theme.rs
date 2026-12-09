@@ -47,6 +47,31 @@ pub(crate) fn inherits_surface_foreground() -> bool {
     use_context::<InheritSurfaceForeground>().is_some()
 }
 
+/// Marker context read by `Icon` (and reactive inline trigger wrappers)
+/// indicating that an enclosing Astryx container explicitly sets DOM
+/// `.text_color(...)`, so an uncolored `<Icon />` should omit its dark-mode
+/// fallback `.text_color(theme::foreground())` and inherit DOM `color`.
+/// Unlike `InheritSurfaceForeground`, this marker never alters `<Code>`,
+/// `<Text>`, `<Button>`, `<MediaTheme>`, `<Card>`, or `<Section>`.
+#[derive(Clone, Copy)]
+struct IconForegroundInherited(Option<Memo<bool>>);
+
+pub(crate) fn enable_icon_foreground_inheritance() {
+    provide_context(IconForegroundInherited(Some(computed(|| true))));
+}
+
+pub(crate) fn provide_icon_foreground_inheritance(enabled: Memo<bool>) {
+    provide_context(IconForegroundInherited(Some(enabled)));
+}
+
+pub(crate) fn restore_icon_foreground_inheritance(outer: Option<Memo<bool>>) {
+    provide_context(IconForegroundInherited(outer));
+}
+
+pub(crate) fn icon_foreground_inheritance() -> Option<Memo<bool>> {
+    use_context::<IconForegroundInherited>().and_then(|flag| flag.0)
+}
+
 pub(crate) fn reset_foreground_override() {
     provide_context(ForegroundOverride(None));
 }

@@ -354,6 +354,13 @@ pub(super) fn render_paragraph(
     cx: Scope<NoEvent>,
     heading: Option<HeadingProps>,
 ) -> AnyElement {
+    let outer_icon = theme::icon_foreground_inheritance();
+    let props_color = props.color;
+    let props_text_type = props.text_type;
+    theme::provide_icon_foreground_inheritance(computed(move || {
+        outer_icon.is_some_and(|flag| flag.get())
+            || resolve_paragraph_color(props_color, props_text_type, heading).is_some()
+    }));
     let lines = move || effective_lines(props.max_lines.get(), props.has_capsize.get());
     let nested = use_context::<TextParagraph>().is_some();
     provide_context(TextParagraph);
@@ -570,6 +577,20 @@ fn effective_lines(lines: u32, has_capsize: bool) -> u32 {
     if has_capsize && lines > 1 { 0 } else { lines }
 }
 
+fn resolve_paragraph_color(
+    color: Prop<Option<TextColor>>,
+    text_type: Prop<TextType>,
+    heading: Option<HeadingProps>,
+) -> Option<AdaptiveColor> {
+    match heading.and_then(|h| h.color.get()) {
+        Some(color) => color.resolve(),
+        None => color
+            .get()
+            .unwrap_or_else(|| text_type.get().color())
+            .resolve(),
+    }
+}
+
 fn style_text<E: Element>(
     root: E,
     props: TextProps,
@@ -607,14 +628,7 @@ fn style_text<E: Element>(
             if let Some(weight) = props.weight.get() {
                 style = style.font_weight(weight.font_weight());
             }
-            let color = match heading.and_then(|h| h.color.get()) {
-                Some(color) => color.resolve(),
-                None => props
-                    .color
-                    .get()
-                    .unwrap_or_else(|| text_type.color())
-                    .resolve(),
-            };
+            let color = resolve_paragraph_color(props.color, props.text_type, heading);
             if let Some(color) = color {
                 style = style.text_color(color);
             }

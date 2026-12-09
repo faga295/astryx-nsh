@@ -327,6 +327,7 @@ pub(super) fn render_button_with_toggle(
     cx: Scope<ButtonEvent>,
     toggle: Option<super::toggle_button::ToggleState>,
 ) -> impl IntoElement {
+    theme::enable_icon_foreground_inheritance();
     provide_context(SpinnerOwner);
     let bar = use_context::<super::action_group::ActionGroup>();
     let input_group = use_context::<super::input_group::InputGroupState>();

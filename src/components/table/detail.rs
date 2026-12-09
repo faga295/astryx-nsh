@@ -117,7 +117,7 @@ impl DetailRow {
     }
 
     pub fn control(self, style: Appearance, host: NodeId, id: &str) -> AnyElement {
-        let key = format!("detail:glyph:{id}");
+        let key = format!("detail:glyph:{host}:{id}");
         let theme = use_context::<crate::components::icon::RowExpandRenderer>();
         when(
             move || self.state.with(|s| s.expandable),
@@ -149,11 +149,14 @@ impl DetailRow {
                         },
                     )
                     .child(dynamic(move || {
-                        if let Some(render) = theme.and_then(|p| p.0.get()) {
-                            render.render_snapshot(host, key.clone(), open())
+                        if let Some((provider_host, render)) =
+                            theme.and_then(|p| p.render.get().map(|r| (p.host, r)))
+                        {
+                            render.render_snapshot(provider_host, key.clone(), open())
                         } else {
                             crate::icon("chevronRight")
                                 .size(crate::IconSize::Xsm)
+                                .color(crate::IconColor::Inherit)
                                 .into_element()
                         }
                     }));

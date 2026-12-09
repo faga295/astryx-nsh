@@ -122,6 +122,25 @@ impl IconColor {
     }
 }
 
+#[doc(hidden)]
+pub struct InheritedIconColor;
+
+macro_rules! icon_color_handle {
+    ($($handle:ident),+) => {$(
+        impl nsh_core::element::IntoProp<Option<IconColor>, InheritedIconColor> for $handle<IconColor> {
+            fn into_prop(self) -> Reactive<Option<IconColor>> {
+                self.into_reactive().map(Some)
+            }
+        }
+    )+};
+}
+icon_color_handle!(Signal, ReadSignal, Memo, Prop);
+impl nsh_core::element::IntoProp<Option<IconColor>, InheritedIconColor> for Reactive<IconColor> {
+    fn into_prop(self) -> Reactive<Option<IconColor>> {
+        self.map(Some)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct IconProps {
     /// Neutral icon name, for example `chevronDown`, `info` or `close`.
@@ -129,8 +148,7 @@ pub struct IconProps {
     /// Defaults to the icon slot size or medium (20 points) outside a button.
     pub size: Prop<Option<IconSize>>,
     /// Defaults to the surrounding text color.
-    #[prop(default)]
-    pub color: Prop<IconColor>,
+    pub color: Prop<Option<IconColor>>,
     /// Accessible name. Omit for decorative icons.
     pub label: Prop<Option<SharedString>>,
 }
@@ -146,13 +164,31 @@ pub struct ThemeIconRequest {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct RowExpandRenderer(pub Prop<Option<crate::ContentRenderer<bool>>>);
+pub(crate) struct RowExpandRenderer {
+    pub host: NodeId,
+    pub render: Prop<Option<crate::ContentRenderer<bool>>>,
+}
 
 #[derive(Clone, Copy)]
 struct ThemeIconContext {
     host: NodeId,
     custom_icons: Prop<Vec<SharedString>>,
     render_icon: Prop<Option<crate::ContentRenderer<ThemeIconRequest>>>,
+}
+
+#[derive(Clone, Copy)]
+struct RestoredInheritance(Option<Memo<bool>>);
+
+#[derive(Clone, Debug, PartialEq, Props)]
+struct ComponentIconChildrenProps {
+    children: Prop<Children>,
+}
+
+#[component]
+fn ComponentIconChildren(props: ComponentIconChildrenProps) -> impl IntoElement {
+    let outer = use_context::<RestoredInheritance>().and_then(|r| r.0);
+    crate::theme::restore_icon_foreground_inheritance(outer);
+    props.children
 }
 
 #[derive(Clone, Debug, PartialEq, Props)]
@@ -171,13 +207,24 @@ pub fn ComponentIconProvider(
     props: ComponentIconProviderProps,
     cx: Scope<NoEvent>,
 ) -> impl IntoElement {
+    let outer_icon = crate::theme::icon_foreground_inheritance();
+    // Theme replacement icons (renderIcon / renderRowExpand) execute under
+    // ComponentIconProvider's JS host, always mounted inside an outer Icon or
+    // TableDetail button that already established DOM text_color. Enable
+    // icon-only inheritance on the provider host while restoring outer_icon for
+    // regular children below.
+    crate::theme::enable_icon_foreground_inheritance();
+    provide_context(RestoredInheritance(outer_icon));
     provide_context(ThemeIconContext {
         host: cx.__host(),
         custom_icons: props.custom_icons,
         render_icon: props.render_icon,
     });
-    provide_context(RowExpandRenderer(props.render_row_expand));
-    props.children
+    provide_context(RowExpandRenderer {
+        host: cx.__host(),
+        render: props.render_row_expand,
+    });
+    component_icon_children().child(props.children)
 }
 
 /// A named Neutral icon painted with the inherited text color.
@@ -185,6 +232,8 @@ pub fn ComponentIconProvider(
 pub fn Icon(props: IconProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let icon_id = cx.__host();
     let slot_size = use_context::<IconSlotSize>();
+    let outer_surface = crate::theme::inherits_surface_foreground();
+    let outer_icon = crate::theme::icon_foreground_inheritance();
     let theme_icons = use_context::<ThemeIconContext>();
     let size = move || {
         props
@@ -227,9 +276,14 @@ pub fn Icon(props: IconProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .flex_shrink_0()
                 .items_center()
                 .justify_center()
-                .style_with(move |style| match props.color.get().resolve() {
-                    Some(color) => style.text_color(color),
-                    None => style,
+                .style_with(move |style| match props.color.get() {
+                    Some(IconColor::Inherit) => style,
+                    Some(color) => match color.resolve() {
+                        Some(resolved) => style.text_color(resolved),
+                        None => style,
+                    },
+                    None if outer_surface || outer_icon.is_some_and(|flag| flag.get()) => style,
+                    None => style.text_color(crate::theme::foreground()),
                 })
                 .accessibility_elements_hidden(move || label().is_empty())
                 .role(move || {
@@ -307,6 +361,20 @@ fn named_svg(name: &str) -> Option<Svg> {
         "microphone" => include_str!("icons/mic.svg"),
         "undo" => include_str!("icons/undo-2.svg"),
         "redo" => include_str!("icons/redo-2.svg"),
+        "star" => include_str!("icons/star.svg"),
+        "bookmark" => include_str!("icons/bookmark.svg"),
+        "notification" => include_str!("icons/bell.svg"),
+        "tag" => include_str!("icons/tag.svg"),
+        "download" => include_str!("icons/download.svg"),
+        "share" => include_str!("icons/share-2.svg"),
+        "delete" => include_str!("icons/trash-2.svg"),
+        "rocket" => include_str!("icons/rocket.svg"),
+        "book" => include_str!("icons/book-open.svg"),
+        "code" => include_str!("icons/code.svg"),
+        "shield" => include_str!("icons/shield.svg"),
+        "edit" => include_str!("icons/pencil.svg"),
+        "archive" => include_str!("icons/archive.svg"),
+        "settings" => include_str!("icons/settings.svg"),
         "numberInput:stepperUp" => {
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 14.25l4.5-4.5 4.5 4.5" /></svg>"#
         }

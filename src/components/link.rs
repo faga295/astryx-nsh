@@ -360,6 +360,17 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
             LinkComponentType::Anchor => None,
         }
     });
+    let outer_icon = theme::icon_foreground_inheritance();
+    theme::provide_icon_foreground_inheritance(computed(move || {
+        outer_icon.is_some_and(|flag| flag.get())
+            || (router.get().is_none()
+                && props
+                    .color
+                    .get()
+                    .unwrap_or(TextColor::Accent.into())
+                    .resolve()
+                    .is_some())
+    }));
     let default_view = move || {
         let handle = element_ref();
         let popover = use_context::<Option<super::popover::PopoverButtonContext>>()
@@ -588,7 +599,9 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                     .max_lines(props.max_lines),
             )
             .child(when(external, || {
-                crate::icon("externalLink").size(IconSize::Xsm)
+                crate::icon("externalLink")
+                    .size(IconSize::Xsm)
+                    .color(crate::IconColor::Inherit)
             }))
     };
     dynamic(move || {
