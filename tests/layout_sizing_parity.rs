@@ -1,8 +1,8 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use astryx_nsh::{
-    NodeContent, aspect_ratio, button, heading, layout, layout_content, layout_footer,
-    layout_header,
+    NodeContent, SideNavCollapsible, app_shell, aspect_ratio, button, heading, layout,
+    layout_content, layout_footer, layout_header, side_nav, side_nav_item,
 };
 use nsh_core::ViewKind;
 use nsh_core::geometry::{Size, px};
@@ -1078,6 +1078,313 @@ mount(() => View({
         u_time,
         m_date,
         m_time
+    );
+    Ok(())
+}
+
+#[test]
+fn incremental_blocking_1_app_shell_trailing_element_or_falsy_tsx_sibling_keeps_side_nav()
+-> Result<(), String> {
+    let with_footer = r#"
+import {mount, View} from 'nsh';
+import {AppShell, Button, SideNav, SideNavItem, Text} from 'astryx-nsh/native';
+
+const items = Array.from({length: 12}, (_, i) => SideNavItem({label: `NavItem ${i + 1}`}));
+
+mount(() => View({
+  style: {width: 1024, height: 340},
+  children: [
+    AppShell({
+      sideNav: [
+        SideNav({children: items}),
+        Button({label: 'Sign out'})
+      ],
+      children: Text({children: 'Main'})
+    })
+  ]
+}));
+"#;
+    let mut desktop_footer = start_with_viewport(with_footer, 1024., 340.)?;
+    desktop_footer.wait_for("Main")?;
+    let df_nav = desktop_footer.screen().layout("label:Side navigation")?;
+    let df_btn = desktop_footer.screen().layout("role:button[Sign out]")?;
+
+    let mut mobile_footer = start_with_viewport(with_footer, 730., 340.)?;
+    mobile_footer.wait_for("role:button[Navigation menu]")?;
+    mobile_footer.press("role:button[Navigation menu]")?;
+    mobile_footer.wait_for("role:button[Close menu]")?;
+    mobile_footer.wait(Duration::from_millis(350))?;
+    let mf_nav = mobile_footer.screen().layout("label:Side navigation")?;
+    let mf_btn = mobile_footer.screen().layout("role:button[Sign out]")?;
+
+    let tsx_falsy_trailing = r#"
+import {mount, signal, View} from 'nsh';
+import {AppShell, SideNav, SideNavItem, Text} from 'astryx-nsh/native';
+
+const items = Array.from({length: 12}, (_, i) => SideNavItem({label: `NavItem ${i + 1}`}));
+
+mount(() => {
+  const showFooter = signal(false);
+  return View({
+    style: {width: 1024, height: 340},
+    children: [
+      AppShell({
+        get sideNav() {
+          return [
+            SideNav({children: items}),
+            () => showFooter() && Text({children: 'Footer'})
+          ];
+        },
+        children: Text({children: 'Main'})
+      })
+    ]
+  });
+});
+"#;
+    let mut desktop_tsx = start_with_viewport(tsx_falsy_trailing, 1024., 340.)?;
+    desktop_tsx.wait_for("Main")?;
+    let dt_nav = desktop_tsx.screen().layout("label:Side navigation")?;
+
+    let mut mobile_tsx = start_with_viewport(tsx_falsy_trailing, 730., 340.)?;
+    mobile_tsx.wait_for("role:button[Navigation menu]")?;
+    mobile_tsx.press("role:button[Navigation menu]")?;
+    mobile_tsx.wait_for("role:button[Close menu]")?;
+    mobile_tsx.wait(Duration::from_millis(350))?;
+    let mt_nav = mobile_tsx.screen().layout("label:Side navigation")?;
+
+    assert!(
+        df_nav
+            .as_ref()
+            .is_some_and(|l| l.bounds.size.height.0 >= 150.0)
+            && df_btn
+                .as_ref()
+                .is_some_and(|b| b.bounds.origin.y.0 >= 250.0)
+            && mf_nav
+                .as_ref()
+                .is_some_and(|l| l.bounds.size.height.0 >= 120.0)
+            && mf_btn
+                .as_ref()
+                .is_some_and(|b| b.bounds.origin.y.0 >= 200.0)
+            && dt_nav
+                .as_ref()
+                .is_some_and(|l| l.bounds.size.height.0 >= 150.0)
+            && mt_nav
+                .as_ref()
+                .is_some_and(|l| l.bounds.size.height.0 >= 120.0),
+        "SideNav collapsed when followed by trailing element or falsy TSX sibling: \
+         desktop[SideNav,Button] nav={df_nav:?} btn={df_btn:?} | \
+         mobile[SideNav,Button] nav={mf_nav:?} btn={mf_btn:?} | \
+         desktop[SideNav,()=>false] nav={dt_nav:?} | \
+         mobile[SideNav,()=>false] nav={mt_nav:?}"
+    );
+    Ok(())
+}
+
+#[component]
+fn RustMultiChildSideNavScene() -> impl IntoElement {
+    view().w(px(1024.)).h(px(340.)).child(
+        app_shell()
+            .side_nav(Some(NodeContent::List(vec![
+                NodeContent::new(|| heading(4, "Workspace")),
+                NodeContent::new(|| {
+                    let mut items = Vec::new();
+                    for i in 1..=14 {
+                        items.push(NodeContent::new(move || {
+                            side_nav_item().label(format!("RustMultiNav {i}"))
+                        }));
+                    }
+                    side_nav()
+                        .collapsible(Some(SideNavCollapsible::Enabled(true)))
+                        .footer(Some(NodeContent::new(|| text("NavFooterText"))))
+                        .children(NodeContent::List(items))
+                }),
+            ])))
+            .children(NodeContent::new(|| text("Main area"))),
+    )
+}
+
+#[test]
+fn incremental_blocking_2_rust_app_shell_multi_child_side_nav_fits_remaining_height()
+-> Result<(), String> {
+    let mut desktop = start_rust::<RustMultiChildSideNavScene>(1024., 340.)?;
+    desktop.wait_for("Workspace")?;
+    let d_head = desktop.screen().layout("text:Workspace")?.unwrap().bounds;
+    let d_nav = desktop
+        .screen()
+        .layout("label:Side navigation")?
+        .unwrap()
+        .bounds;
+    let d_collapse = desktop
+        .screen()
+        .layout("role:button[Collapse navigation]")?
+        .unwrap();
+
+    let mut mobile = start_rust::<RustMultiChildSideNavScene>(730., 340.)?;
+    mobile.wait_for("role:button[Navigation menu]")?;
+    mobile.press("role:button[Navigation menu]")?;
+    mobile.wait_for("role:button[Close menu]")?;
+    mobile.wait(Duration::from_millis(350))?;
+    let m_head = mobile.screen().layout("text:Workspace")?.unwrap().bounds;
+    let m_nav = mobile.screen().layout("label:Side navigation")?.unwrap();
+    let m_collapse = mobile
+        .screen()
+        .layout("role:button[Collapse navigation]")?
+        .unwrap();
+
+    let d_nav_bottom = d_nav.origin.y.0 + d_nav.size.height.0;
+    let m_nav_bottom = m_nav.bounds.origin.y.0 + m_nav.bounds.size.height.0;
+    assert!(
+        d_nav_bottom <= 340.0 + 1.0
+            && !m_nav.clipped
+            && !m_collapse.clipped
+            && m_nav_bottom <= 328.0 + 1.0,
+        "Rust multi-child [Heading, SideNav] overflowed AppShell / drawer: \
+         desktop head={d_head:?} nav={d_nav:?} (bottom={d_nav_bottom}) collapse={d_collapse:?} | \
+         mobile head={m_head:?} nav={m_nav:?} (bottom={m_nav_bottom}) collapse={m_collapse:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn single_owner_script_slot_preserves_reactive_tsx_siblings_in_layout_and_aspect_ratio()
+-> Result<(), String> {
+    let tsx_layout = r#"
+import {mount, signal, View} from 'nsh';
+import {Button, Heading, Layout, LayoutContent, LayoutFooter, LayoutHeader, Text} from 'astryx-nsh/native';
+
+const lines = Array.from({length: 25}, (_, i) => Text({children: `Body line ${i + 1}`}));
+
+mount(() => {
+  const banner = signal("");
+  return View({
+    style: {width: 700, height: 360},
+    children: [
+      Button({label: 'Set banner', onClick: () => banner.set('Maintenance tonight')}),
+      Layout({
+        header: LayoutHeader({children: Heading({level: 3, children: 'Title'})}),
+        get children() {
+          return [
+            () => banner() && Text({get children() { return banner(); }}),
+            LayoutContent({
+              label: 'Main body',
+              children: View({style: {gap: 8}, children: lines})
+            })
+          ];
+        },
+        footer: LayoutFooter({children: Text({children: 'Footer bar'})})
+      })
+    ]
+  });
+});
+"#;
+    let mut l_app = start_with_viewport(tsx_layout, 800., 600.)?;
+    l_app.wait_for("Footer bar")?;
+    let before = l_app.screen().layout("label:Main body")?;
+    assert!(
+        before
+            .as_ref()
+            .is_some_and(|l| l.bounds.size.height.0 >= 150.0),
+        "TSX reactive empty prefix collapsed LayoutContent: {before:?}"
+    );
+    l_app.press("role:button[Set banner]")?;
+    l_app.wait_for("Maintenance tonight")?;
+    let after = l_app.screen().layout("label:Main body")?;
+    assert!(
+        after
+            .as_ref()
+            .is_some_and(|l| l.bounds.size.height.0 >= 120.0),
+        "TSX reactive non-empty sibling collapsed LayoutContent: before={before:?}, after={after:?}"
+    );
+
+    let tsx_aspect = r#"
+import {mount, signal, View} from 'nsh';
+import {AspectRatio, Text} from 'astryx-nsh/native';
+
+mount(() => {
+  const prefix = signal("");
+  return View({
+    style: {width: 272},
+    children: [
+      AspectRatio({
+        testID: 'empty-prefix-box',
+        ratio: 16 / 9,
+        get children() {
+          return [
+            () => prefix(),
+            View({testID: 'after-empty', class: 'size-full', children: Text({children: 'Full'})})
+          ];
+        }
+      })
+    ]
+  });
+});
+"#;
+    let mut ar_app = start_with_viewport(tsx_aspect, 800., 600.)?;
+    ar_app.wait_for("Full")?;
+    ar_app.wait(Duration::from_millis(50))?;
+    let ar_box = ar_app
+        .screen()
+        .layout("id:empty-prefix-box")?
+        .unwrap()
+        .bounds;
+    let ar_child = ar_app.screen().layout("id:after-empty")?.unwrap().bounds;
+    assert!(
+        (ar_child.size.height.0 - ar_box.size.height.0).abs() <= 2.0,
+        "TSX reactive empty prefix collapsed AspectRatio size-full child: child={ar_child:?} vs box={ar_box:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn auto_height_layout_content_and_standalone_side_nav_preserve_intrinsic_scroll_height()
+-> Result<(), String> {
+    let source = r#"
+import {mount, View} from 'nsh';
+import {Layout, LayoutContent, SideNav, SideNavItem, Text} from 'astryx-nsh/native';
+
+mount(() => View({
+  style: {width: 400, gap: 16},
+  children: [
+    Layout({
+      height: 'auto',
+      content: LayoutContent({
+        label: 'Auto layout body',
+        children: View({
+          style: {gap: 4},
+          children: [
+            Text({children: 'Auto line 1'}),
+            Text({children: 'Auto line 2'}),
+            Text({children: 'Auto line 3'})
+          ]
+        })
+      })
+    }),
+    SideNav({
+      collapsible: true,
+      children: [
+        SideNavItem({label: 'Standalone nav 1'}),
+        SideNavItem({label: 'Standalone nav 2'})
+      ]
+    })
+  ]
+}));
+"#;
+    let mut app = start_with_viewport(source, 500., 600.)?;
+    app.wait_for("Standalone nav 2")?;
+    let auto_body = app
+        .screen()
+        .layout("label:Auto layout body")?
+        .expect("Auto layout body");
+    let nav_item = app
+        .screen()
+        .layout("role:button[Standalone nav 2]")?
+        .expect("Standalone nav 2");
+    assert!(
+        auto_body.bounds.size.height.0 >= 40.0
+            && !auto_body.clipped
+            && nav_item.bounds.size.height.0 >= 24.0
+            && !nav_item.clipped,
+        "Auto-height LayoutContent or standalone SideNav collapsed: auto_body={auto_body:?}, nav_item={nav_item:?}"
     );
     Ok(())
 }

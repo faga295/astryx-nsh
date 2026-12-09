@@ -170,6 +170,35 @@ pub struct ScriptContent {
     focus: Option<CallbackProp>,
 }
 
+#[derive(Clone, Debug, PartialEq, Props)]
+struct ScriptSlotProps {
+    host: Prop<NodeId>,
+    slot_key: Prop<SharedString>,
+    content: Prop<Option<NodeContent>>,
+}
+
+#[component]
+fn ScriptSlot(props: ScriptSlotProps) -> impl IntoElement {
+    let Some(NodeContent::Script(content)) = props.content.get_untracked() else {
+        unreachable!("ScriptSlot requires NodeContent::Script");
+    };
+    Renderer::__js_fn(
+        "nestedContent",
+        props.host.get_untracked(),
+        content.renderer.clone(),
+    )
+    .render(
+        format!(
+            "{}:{}",
+            props.slot_key.get_untracked(),
+            content.value.identity()
+        ),
+        NativeContentPayload {
+            content: content.value.clone(),
+        },
+    )
+}
+
 impl fmt::Debug for NodeContent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -279,6 +308,7 @@ impl NodeContent {
     pub fn render(&self, host: NodeId, key: impl Into<String>) -> AnyElement {
         let key = key.into();
         match self {
+            Self::Text(value) if value.is_empty() => dynamic(|| ()),
             Self::Text(value) => text(value.clone()).into_element(),
             Self::Number(value) => text(value.to_string()).into_element(),
             Self::Bool(_) | Self::Empty => dynamic(|| ()),
@@ -296,13 +326,13 @@ impl NodeContent {
             }
             Self::Native(render) => render(),
             Self::Script(content) => {
-                Renderer::__js_fn("nestedContent", host, content.renderer.clone())
-                    .render(
-                        format!("{key}:{}", content.value.identity()),
-                        NativeContentPayload {
-                            content: content.value.clone(),
-                        },
-                    )
+                let slot_key: SharedString = key.into();
+                let render_key = format!("{slot_key}:{}", content.value.identity());
+                script_slot()
+                    .key(render_key)
+                    .host(host)
+                    .slot_key(slot_key)
+                    .content(Some(Self::Script(content.clone())))
                     .into_element()
             }
         }

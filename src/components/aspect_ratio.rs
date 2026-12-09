@@ -1,4 +1,3 @@
-use super::layout::visible_items;
 use crate::NodeContent;
 use nsh_core::prelude::*;
 
@@ -78,33 +77,10 @@ pub fn AspectRatio(props: AspectRatioProps, cx: Scope<NoEvent>) -> impl IntoElem
                     Some(AspectRatioFit::Cover | AspectRatioFit::Contain) | None => s,
                 })
                 .child(dynamic(move || {
-                    let Some(content) = props.children.get() else {
-                        return Vec::new();
-                    };
-                    let mut items = Vec::new();
-                    visible_items(&content, &mut items);
-                    if props.fit.get() != Some(AspectRatioFit::Center)
-                        && items.len() == 1
-                        && matches!(items[0], NodeContent::Script(_))
-                    {
-                        return vec![
-                            view()
-                                .size_full()
-                                .grid()
-                                .grid_cols(1)
-                                .grid_rows(1)
-                                .child(items[0].render(host, "children"))
-                                .into_element(),
-                        ];
-                    }
-                    if items.len() == 1 {
-                        return vec![items[0].render(host, "children")];
-                    }
-                    items
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, item)| item.render(host, format!("children:{index}")))
-                        .collect()
+                    props
+                        .children
+                        .get()
+                        .map(|content| content.render(host, "children"))
                 })),
         )
 }

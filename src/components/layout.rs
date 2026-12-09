@@ -26,49 +26,6 @@ struct LayoutDefaults {
     fill: Memo<bool>,
 }
 
-pub(crate) fn visible_items<'a>(content: &'a NodeContent, out: &mut Vec<&'a NodeContent>) {
-    match content {
-        NodeContent::List(items) => {
-            for item in items {
-                visible_items(item, out);
-            }
-        }
-        other if visible(other) => out.push(other),
-        _ => {}
-    }
-}
-
-fn render_content_area(
-    content: &NodeContent,
-    fill: bool,
-    host: nsh_core::NodeId,
-    key: &'static str,
-) -> Vec<AnyElement> {
-    let mut items = Vec::new();
-    visible_items(content, &mut items);
-    if fill && items.len() == 1 && matches!(items[0], NodeContent::Script(_)) {
-        return vec![
-            view()
-                .flex_1()
-                .min_w(px(0.))
-                .min_h(px(0.))
-                .grid()
-                .grid_cols(1)
-                .grid_rows(1)
-                .child(items[0].render(host, key))
-                .into_element(),
-        ];
-    }
-    if items.len() == 1 {
-        return vec![items[0].render(host, key)];
-    }
-    items
-        .into_iter()
-        .enumerate()
-        .map(|(index, item)| item.render(host, format!("{key}:{index}")))
-        .collect()
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Props)]
 pub struct LayoutProps {
     pub content: Prop<Option<NodeContent>>,
@@ -111,17 +68,6 @@ pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
         )
     };
     let body = Prop::bind(move || props.content.get().or_else(|| props.children.get()));
-    let content_area = when(
-        move || body.get().as_ref().is_some_and(visible),
-        move || {
-            provide_context(Area::Content);
-            dynamic(move || {
-                body.get()
-                    .map(|n| render_content_area(&n, fill(), cx.__host(), "content"))
-                    .unwrap_or_default()
-            })
-        },
-    );
     view()
         .min_w(px(0.))
         .min_h(px(0.))
@@ -152,7 +98,7 @@ pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                         None => s,
                                     }
                                 })
-                                .child(content_area),
+                                .child(area(Area::Content, body, "content")),
                         ),
                 )
                 .child(area(Area::End, props.end, "end")),
@@ -251,7 +197,7 @@ fn region(
             scroll()
                 .min_w(px(0.))
                 .min_h(px(0.))
-                .style_when(fill, |s| s.flex_1())
+                .style_when(fill, |s| s.flex_auto())
                 .optional_label(label)
                 .role(role)
                 .child(body)
@@ -269,7 +215,7 @@ pub fn LayoutContent(props: LayoutContentProps, cx: Scope<NoEvent>) -> impl Into
     view()
         .min_w(px(0.))
         .min_h(px(0.))
-        .style_when(fill, |s| s.flex_1().h(relative(1.)))
+        .style_when(fill, |s| s.flex_auto().h(relative(1.)))
         .child(region(
             props.children,
             props.is_scrollable,

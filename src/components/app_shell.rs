@@ -1,5 +1,4 @@
 //! Page shell with responsive navigation and a named main scroll region.
-use super::layout::visible_items;
 use crate::{CallbackProp, NodeContent, SpacingStep, theme};
 use nsh_core::{
     WebElement,
@@ -392,8 +391,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             props
                                 .side_nav
                                 .get()
-                                .map(|c| render_side_nav_slot(&c, false, cx.__host(), "side-nav"))
-                                .unwrap_or_default()
+                                .map(|c| c.render(cx.__host(), "side-nav"))
                         }))
                 }))
                 .child(
@@ -513,9 +511,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                                 .min_h(px(0.))
                                                 .min_w(px(0.))
                                                 .overflow_hidden()
-                                                .children(render_side_nav_slot(
-                                                    &side, true, host, "drawer",
-                                                ))
+                                                .child(side.render(host, "drawer"))
                                                 .into_element(),
                                         )
                                     } else if top_in_drawer() {
@@ -535,43 +531,6 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     }))
             },
         ))
-}
-
-fn render_side_nav_slot(
-    content: &NodeContent,
-    in_drawer: bool,
-    host: nsh_core::NodeId,
-    key: &'static str,
-) -> Vec<AnyElement> {
-    let mut items = Vec::new();
-    visible_items(content, &mut items);
-    let last_index = items.len().saturating_sub(1);
-    let single = items.len() == 1;
-    items
-        .into_iter()
-        .enumerate()
-        .map(|(index, item)| {
-            let item_key = if single {
-                key.to_owned()
-            } else {
-                format!("{key}:{index}")
-            };
-            if index == last_index && matches!(item, NodeContent::Script(_)) {
-                let mut host_box = view().flex_1().min_h(px(0.));
-                host_box = if in_drawer {
-                    host_box.min_w(px(0.)).grid().grid_cols(1).grid_rows(1)
-                } else {
-                    host_box
-                        .grid()
-                        .grid_template_columns("1fr")
-                        .grid_rows(1)
-                };
-                host_box.child(item.render(host, item_key)).into_element()
-            } else {
-                item.render(host, item_key)
-            }
-        })
-        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
