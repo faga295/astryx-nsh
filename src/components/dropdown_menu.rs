@@ -166,6 +166,10 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
         }
     });
     provide_context(MenuTriggerAccessibilityContext { panel });
+    let breadcrumb_menu = use_context::<super::breadcrumbs::BreadcrumbMenuTrigger>();
+    if let Some(style) = breadcrumb_menu {
+        provide_context(Some(super::button::BreadcrumbButtonStyle(style)));
+    }
     let opened_on_down = stored(false);
     let claimed_trigger = Rc::new(std::cell::Cell::new(None::<ElementRef>));
     let down_context = context.clone();
@@ -281,8 +285,6 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
                     },
                 )
                 .element_ref(&anchor)
-                .min_w(px(0.))
-                .max_w(relative(1.))
                 .on_layout(move |bounds: &Bounds<Points>| {
                     trigger_width.set(bounds.size.width);
                     spawn(async move {
@@ -368,19 +370,23 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
                 }))
             })
             .when(has_chevron, |button| {
-                button.end_content(NodeContent::new(|| {
-                    crate::icon("chevronDown").size(crate::IconSize::Sm)
+                let chevron_size = if breadcrumb_menu.is_some() {
+                    crate::IconSize::Xsm
+                } else {
+                    crate::IconSize::Sm
+                };
+                button.end_content(NodeContent::new(move || {
+                    crate::icon("chevronDown").size(chevron_size)
                 }))
             });
         trigger_btn.into_element()
     });
     view()
-        .min_w(px(0.))
-        .max_w(relative(1.))
         .child(menu_trigger_accessibility().is_open(open).children(trigger))
         .child(when(
             move || open.get(),
             move || {
+                provide_context(None::<super::button::BreadcrumbButtonStyle>);
                 let context = context.clone();
                 dynamic(move || {
                     let sheet = sheet_mode.get();
@@ -444,8 +450,8 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
 }
 
 #[derive(Clone)]
-pub(super) struct MenuTriggerAccessibilityContext {
-    pub(super) panel: ElementRef,
+struct MenuTriggerAccessibilityContext {
+    panel: ElementRef,
 }
 #[derive(Clone, Debug, PartialEq, Props)]
 struct MenuTriggerAccessibilityProps {

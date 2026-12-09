@@ -1,11 +1,10 @@
 use super::{chat::slot, field::local, theme_variant::theme_variant};
 use crate::{
-    ButtonClickHandler, ButtonSize, DropdownMenuOption, DropdownMenuTriggerEvent,
-    DropdownMenuTriggerProps, LinkComponentType, LinkDestination, NodeContent, TextColor,
-    TextType, theme,
+    ButtonClickHandler, ButtonSize, ButtonVariant, DropdownMenuButtonProps, DropdownMenuOption,
+    LinkComponentType, LinkDestination, NodeContent, TextColor, TextType,
 };
 use nsh_core::{
-    AccessibilityCurrent, AccessibilityState, LineHeight,
+    AccessibilityCurrent, AccessibilityState,
     element::{JsHost, JsIn, JsOwned, OrderWatch, PropError, TsTypes, watch_order},
     prelude::*,
 };
@@ -126,6 +125,12 @@ pub struct BreadcrumbItemProps {
 #[derive(Clone, Copy)]
 pub(super) struct BreadcrumbCurrent(pub Memo<Option<AccessibilityCurrent>>);
 
+#[derive(Clone, Copy)]
+pub(super) struct BreadcrumbMenuTrigger {
+    pub(super) is_current: Memo<bool>,
+    pub(super) supporting: Memo<bool>,
+}
+
 /// A location, action or sibling menu within a breadcrumb trail.
 #[component]
 pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
@@ -165,7 +170,12 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
     provide_context(BreadcrumbCurrent(current));
     let config = trail.as_ref().map(|trail| trail.props);
     let supporting =
-        move || config.is_some_and(|p| p.variant.get() == BreadcrumbsVariant::Supporting);
+        computed(move || config.is_some_and(|p| p.variant.get() == BreadcrumbsVariant::Supporting));
+    let is_current = computed(move || current.get().is_some());
+    provide_context(BreadcrumbMenuTrigger {
+        is_current,
+        supporting,
+    });
     let host = cx.__host();
     let content = move || {
         view()
@@ -192,6 +202,7 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
             },
             move || {
                 view()
+                    .flex_shrink_0()
                     .accessibility_elements_hidden(true)
                     .text_color(crate::theme::secondary_foreground)
                     .child(dynamic(move || {
@@ -201,104 +212,40 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
         ))
         .child(dynamic(move || {
             if let Some(menu) = props.menu.get() {
-                let trigger_node = element_ref();
-                let is_current = move || current.get().is_some();
-                let render = move |trigger: &DropdownMenuTriggerProps| {
-                    trigger.trigger_ref.attach(trigger_node);
-                    let on_click = trigger.on_click.clone();
-                    let menu_a11y =
-                        use_context::<super::dropdown_menu::MenuTriggerAccessibilityContext>();
-                    let menu_open = trigger.is_menu_open;
-                    let menu_content = view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(4.))
-                        .min_w(px(0.))
-                        .flex_shrink(1_f32)
-                        .overflow_hidden()
-                        .child(slot(props.start_icon, host, "startIcon"))
-                        .child(dynamic(move || match props.children.get() {
-                            NodeContent::Text(label) => text(label)
-                                .min_w(px(0.))
-                                .flex_shrink(1_f32)
-                                .truncate()
-                                .into_element(),
-                            other => view()
-                                .min_w(px(0.))
-                                .flex_shrink(1_f32)
-                                .overflow_hidden()
-                                .child(other.render(host, "children"))
-                                .into_element(),
-                        }));
-                    view()
-                        .element_ref(&trigger_node)
-                        .role(AccessibilityRole::Button)
-                        .focusable(true)
-                        .cursor_pointer()
-                        .label(move || props.children.get().plain_text())
-                        .accessibility_controls(menu_a11y.as_ref().map(|ctx| ctx.panel))
-                        .accessibility_state(move || AccessibilityState {
-                            current: current.get(),
-                            expanded: Some(menu_open),
-                            has_popup: true,
-                            ..Default::default()
-                        })
-                        .flex_row()
-                        .items_center()
-                        .gap(px(4.))
-                        .min_w(px(0.))
-                        .max_w(relative(1.))
-                        .flex_shrink(1_f32)
-                        .overflow_hidden()
-                        .px(px(4.))
-                        .h(move || {
-                            match props.menu_size.get().unwrap_or(if supporting() {
-                                ButtonSize::Sm
-                            } else {
-                                ButtonSize::Md
-                            }) {
-                                ButtonSize::Sm => px(24.),
-                                ButtonSize::Md => px(28.),
-                                ButtonSize::Lg => px(32.),
-                            }
-                        })
-                        .rounded(px(6.))
-                        .text_size(move || px(if supporting() { 12. } else { 14. }))
-                        .line_height(LineHeight::Points(px(20.)))
-                        .style_with(move |s| {
-                            s.font_weight(if is_current() {
-                                FontWeight::SEMIBOLD
-                            } else {
-                                FontWeight::MEDIUM
-                            })
-                        })
-                        .text_color(move || {
-                            if is_current() {
-                                theme::foreground()
-                            } else {
-                                theme::secondary_foreground()
-                            }
-                        })
-                        .hover(|s| s.bg(theme::neutral).text_color(theme::foreground))
-                        .focus_visible(|s| {
-                            s.outline(px(2.))
-                                .outline_offset(px(2.))
-                                .outline_color(theme::focus)
-                        })
-                        .on_press(move |event: &PressEvent| {
-                            on_click.call_event(Some(DropdownMenuTriggerEvent {
-                                default_prevented: false,
-                                detail: Some(event.clicks as f64),
-                            }))
-                        })
-                        .child(menu_content)
-                        .child(crate::icon("chevronDown").size(crate::IconSize::Xsm))
-                };
-                let trigger = crate::dropdown_menu().render_trigger(render);
-                return match menu {
+                let trigger = crate::dropdown_menu().button(move || {
+                    let raw = props.children.get();
+                    let label: SharedString = raw.plain_text().into();
+                    let children = match raw {
+                        NodeContent::Text(_) => None,
+                        other => Some(NodeContent::new(move || other.render(host, "children"))),
+                    };
+                    let icon = props
+                        .start_icon
+                        .get()
+                        .map(|icon| NodeContent::new(move || icon.render(host, "startIcon")));
+                    Some(DropdownMenuButtonProps {
+                        label,
+                        children,
+                        icon,
+                        variant: ButtonVariant::Ghost,
+                        size: props.menu_size.get().unwrap_or(if supporting.get() {
+                            ButtonSize::Sm
+                        } else {
+                            ButtonSize::Md
+                        }),
+                        ..Default::default()
+                    })
+                });
+                let menu_el = match menu {
                     BreadcrumbMenu::Items(items) => trigger.items(Some(items)).into_element(),
                     BreadcrumbMenu::Content(content) => trigger.children(content).into_element(),
                 };
+                return view()
+                    .min_w(px(0.))
+                    .max_w(relative(1.))
+                    .flex_shrink(1_f32)
+                    .child(menu_el)
+                    .into_element();
             }
             if props.is_current.get() != Some(true)
                 && (props.href.get().is_some() || props.click_handler.get().is_some())
@@ -310,7 +257,7 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
                     .click_handler(props.click_handler)
                     .color(Some(TextColor::Secondary.into()))
                     .text_type(move || {
-                        crate::LinkTextType::Builtin(if supporting() {
+                        crate::LinkTextType::Builtin(if supporting.get() {
                             TextType::Supporting
                         } else {
                             TextType::Body
@@ -326,7 +273,7 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
                     current: current.get(),
                     ..Default::default()
                 })
-                .text_size(move || px(if supporting() { 12. } else { 14. }))
+                .text_size(move || px(if supporting.get() { 12. } else { 14. }))
                 .font_weight(if props.is_current.get() == Some(true) {
                     FontWeight::SEMIBOLD
                 } else {

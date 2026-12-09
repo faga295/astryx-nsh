@@ -586,6 +586,7 @@ pub(super) fn render_binary_input(
                                     view()
                                         .h(indicator_size)
                                         .items_center()
+                                        .justify_center()
                                         .flex_shrink_0()
                                         .child(
                                             text(move || format!("∙ {}", optionality()))

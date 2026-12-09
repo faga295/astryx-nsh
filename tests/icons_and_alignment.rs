@@ -550,6 +550,71 @@ mount(() => View({style: {width: 360, padding: 16}, children: [
         "open BreadcrumbItem menu trigger must expose aria-controls"
     );
 
+    let mut narrow_app = start(
+        r#"
+import { mount, Text, View } from 'nsh';
+import { Breadcrumbs, BreadcrumbItem, DropdownMenu, Button } from 'astryx-nsh/native';
+mount(() => View({style: {width: 400, padding: 8, gap: 12}, children: [
+  View({testID: 'narrow-second', style: {width: 110}, children: [
+    Breadcrumbs({label: 'Multi segment', children: [
+      BreadcrumbItem({href: '/', children: 'Home'}),
+      BreadcrumbItem({menu: [{label: 'Switch'}], children: 'VeryLongSecondSegmentMenuLabelThatMustClamp'})
+    ]})
+  ]}),
+  View({testID: 'narrow-nontext', style: {width: 110}, children: [
+    Breadcrumbs({label: 'Report path', children: [
+      BreadcrumbItem({menu: [{label: 'Q1'}], children: Text({children: 'Quarterly financial report'})})
+    ]})
+  ]}),
+  View({style: {flexDirection: 'row', alignItems: 'center', width: 120, gap: 8}, children: [
+    DropdownMenu({
+      align: 'end',
+      items: [{label: 'Item'}],
+      renderTrigger: (p) => View({
+        testID: 'wide-trigger',
+        role: 'button',
+        focusable: true,
+        accessibilityLabel: 'WideMenu',
+        style: {minWidth: 180, height: 32},
+        onPress: () => p.onClick({defaultPrevented: false, detail: 1}),
+        children: Text({children: 'WideMenu'})
+      })
+    }),
+    Button({label: 'Sync'})
+  ]})
+]}));
+"#,
+        Idiom::Desktop,
+    )?;
+    let second_sel = "role:button[VeryLongSecondSegmentMenuLabelThatMustClamp]";
+    narrow_app.wait_for(second_sel)?;
+    narrow_app.wait_for("text:Quarterly financial report")?;
+    let second_container = narrow_app.screen().layout("id:narrow-second")?.unwrap().bounds;
+    let second_btn = narrow_app.screen().layout(second_sel)?.unwrap().bounds;
+    assert!(
+        second_btn.origin.x.0 + second_btn.size.width.0
+            <= second_container.origin.x.0 + second_container.size.width.0 + 0.5,
+        "non-first menu breadcrumb overflowed narrow container"
+    );
+    let nontext_container = narrow_app.screen().layout("id:narrow-nontext")?.unwrap().bounds;
+    let nontext_bounds = narrow_app
+        .screen()
+        .layout("text:Quarterly financial report")?
+        .unwrap()
+        .bounds;
+    assert!(
+        nontext_bounds.origin.y.0 >= nontext_container.origin.y.0 - 0.5
+            && nontext_bounds.origin.y.0 + nontext_bounds.size.height.0
+                <= nontext_container.origin.y.0 + nontext_container.size.height.0 + 0.5,
+        "non-text menu breadcrumb child was vertically clipped"
+    );
+    let wide_trigger = narrow_app.screen().layout("id:wide-trigger")?.unwrap().bounds;
+    let sync_btn = narrow_app.screen().layout("role:button[Sync]")?.unwrap().bounds;
+    assert!(
+        sync_btn.origin.x.0 >= wide_trigger.origin.x.0 + wide_trigger.size.width.0 - 0.5,
+        "DropdownMenu renderTrigger overlapped its flex_row sibling"
+    );
+
     Ok(())
 }
 
@@ -604,7 +669,7 @@ mount(() => View({style: {width: 220, padding: 16, gap: 12}, children: [
         .ok_or("missing checkbox labelIcon canvas")?;
     let cb_icon_cy = cb_icon.bounds.origin.y.0 + cb_icon.bounds.size.height.0 / 2.0;
     assert!(
-        (cb_ind_cy - cb_icon_cy).abs() <= 2.5,
+        (cb_ind_cy - cb_icon_cy).abs() <= 0.5,
         "checkbox labelIcon cy ({cb_icon_cy}) detached from indicator cy ({cb_ind_cy})"
     );
 
@@ -614,7 +679,7 @@ mount(() => View({style: {width: 220, padding: 16, gap: 12}, children: [
         .ok_or("missing Optional marker text")?;
     let opt_cy = optional_node.bounds.origin.y.0 + optional_node.bounds.size.height.0 / 2.0;
     assert!(
-        (cb_ind_cy - opt_cy).abs() <= 2.5,
+        (cb_ind_cy - opt_cy).abs() <= 0.5,
         "checkbox optional marker cy ({opt_cy}) detached from indicator cy ({cb_ind_cy})"
     );
 
@@ -637,7 +702,7 @@ mount(() => View({style: {width: 220, padding: 16, gap: 12}, children: [
         .ok_or("missing switch labelIcon canvas")?;
     let sw_icon_cy = sw_icon.bounds.origin.y.0 + sw_icon.bounds.size.height.0 / 2.0;
     assert!(
-        (sw_track_cy - sw_icon_cy).abs() <= 2.5,
+        (sw_track_cy - sw_icon_cy).abs() <= 0.5,
         "switch labelIcon cy ({sw_icon_cy}) detached from switch track cy ({sw_track_cy})"
     );
 
