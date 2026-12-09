@@ -172,6 +172,31 @@ pub struct ScriptContent {
     key_prefix: Option<SharedString>,
 }
 
+#[derive(Clone, Debug, PartialEq, Props)]
+struct ScriptSlotProps {
+    host: Prop<NodeId>,
+    render_key: Prop<SharedString>,
+    content: Prop<Option<NodeContent>>,
+}
+
+#[component]
+fn ScriptSlot(props: ScriptSlotProps) -> impl IntoElement {
+    let Some(NodeContent::Script(content)) = props.content.get_untracked() else {
+        unreachable!("ScriptSlot requires NodeContent::Script");
+    };
+    Renderer::__js_fn(
+        "nestedContent",
+        props.host.get_untracked(),
+        content.renderer.clone(),
+    )
+    .render(
+        props.render_key.get_untracked().to_string(),
+        NativeContentPayload {
+            content: content.value.clone(),
+        },
+    )
+}
+
 impl fmt::Debug for NodeContent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -330,6 +355,7 @@ impl NodeContent {
     pub fn render(&self, host: NodeId, key: impl Into<String>) -> AnyElement {
         let key = key.into();
         match self {
+            Self::Text(value) if value.is_empty() => dynamic(|| ()),
             Self::Text(value) => text(value.clone()).into_element(),
             Self::Number(value) => text(value.to_string()).into_element(),
             Self::Bool(_) | Self::Empty => dynamic(|| ()),
@@ -348,17 +374,16 @@ impl NodeContent {
             Self::Native(render) => render(),
             Self::Script(content) => {
                 let host = content.host.unwrap_or(host);
-                let key = match &content.key_prefix {
+                let render_key: SharedString = match &content.key_prefix {
                     Some(prefix) => format!("{prefix}:{key}:{}", content.value.identity()),
                     None => format!("{key}:{}", content.value.identity()),
-                };
-                Renderer::__js_fn("nestedContent", host, content.renderer.clone())
-                    .render(
-                        key,
-                        NativeContentPayload {
-                            content: content.value.clone(),
-                        },
-                    )
+                }
+                .into();
+                script_slot()
+                    .key(format!("{host:?}:{render_key}"))
+                    .host(host)
+                    .render_key(render_key)
+                    .content(Some(Self::Script(content.clone())))
                     .into_element()
             }
         }

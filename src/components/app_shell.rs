@@ -355,6 +355,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .child(when(has_side, move || {
                     view()
                         .web_element(WebElement::Aside)
+                        .min_h(px(0.))
                         .flex_shrink_0()
                         .style_when(
                             move || !fill(),
@@ -472,6 +473,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     .popup_style(|s| {
                         s.w(px(280.))
                             .max_w(relative(0.9))
+                            .overflow_hidden()
                             .bg(theme::surface)
                             .text_color(theme::ambient_foreground)
                     })
@@ -487,19 +489,43 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             view()
                                 .native_id(&ctx.mobile_nav_id.get())
                                 .element_ref(&drawer)
-                                .p(px(12.))
+                                .flex_1()
+                                .h(relative(1.))
+                                .min_h(px(0.))
+                                .min_w(px(0.))
+                                .overflow_hidden()
+                                .py(px(12.))
+                                .px(px(10.))
+                                .gap(px(8.))
                                 .child(
-                                    crate::button("Close menu")
-                                        .on_click(move || ctx.close_mobile_nav()),
+                                    view().flex_shrink_0().child(
+                                        crate::button("Close menu")
+                                            .on_click(move || ctx.close_mobile_nav()),
+                                    ),
                                 )
                                 .child(dynamic(move || {
-                                    props
-                                        .side_nav
-                                        .get()
-                                        .or_else(|| {
-                                            top_in_drawer().then(|| props.top_nav.get()).flatten()
+                                    if let Some(side) = props.side_nav.get() {
+                                        Some(
+                                            view()
+                                                .flex_1()
+                                                .min_h(px(0.))
+                                                .min_w(px(0.))
+                                                .overflow_hidden()
+                                                .child(side.render(host, "drawer"))
+                                                .into_element(),
+                                        )
+                                    } else if top_in_drawer() {
+                                        props.top_nav.get().map(|top| {
+                                            scroll()
+                                                .flex_1()
+                                                .min_h(px(0.))
+                                                .min_w(px(0.))
+                                                .child(top.render(host, "drawer"))
+                                                .into_element()
                                         })
-                                        .map(|c| c.render(host, "drawer"))
+                                    } else {
+                                        None
+                                    }
                                 }))
                         }
                     }))

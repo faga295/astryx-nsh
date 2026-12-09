@@ -23,6 +23,7 @@ enum Area {
 struct LayoutDefaults {
     divider: Memo<bool>,
     padding: Prop<Option<SpacingStep>>,
+    fill: Memo<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Props)]
@@ -50,11 +51,13 @@ pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .get()
             .unwrap_or_else(|| outer.is_some_and(|parent| parent.divider.get()))
     });
+    let fill_memo = computed(move || props.height.get() == LayoutHeight::Fill);
     provide_context(LayoutDefaults {
         divider,
         padding: props.padding,
+        fill: fill_memo,
     });
-    let fill = move || props.height.get() == LayoutHeight::Fill;
+    let fill = move || fill_memo.get();
     let area = move |area: Area, node: Prop<Option<NodeContent>>, key: &'static str| {
         when(
             move || node.get().as_ref().is_some_and(visible),
@@ -78,19 +81,25 @@ pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .style_when(fill, |s| s.flex_1())
                 .child(area(Area::Start, props.start, "start"))
                 .child(
-                    view().flex_1().min_w(px(0.)).items_center().child(
-                        view()
-                            .min_w(px(0.))
-                            .w(relative(1.))
-                            .style_when(fill, |s| s.flex_1())
-                            .style_with(move |s| {
-                                match props.content_width.get().and_then(|v| v.length()) {
-                                    Some(w) => s.max_w(w),
-                                    None => s,
-                                }
-                            })
-                            .child(area(Area::Content, body, "content")),
-                    ),
+                    view()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .min_h(px(0.))
+                        .items_center()
+                        .child(
+                            view()
+                                .min_w(px(0.))
+                                .min_h(px(0.))
+                                .w(relative(1.))
+                                .style_when(fill, |s| s.flex_1())
+                                .style_with(move |s| {
+                                    match props.content_width.get().and_then(|v| v.length()) {
+                                        Some(w) => s.max_w(w),
+                                        None => s,
+                                    }
+                                })
+                                .child(area(Area::Content, body, "content")),
+                        ),
                 )
                 .child(area(Area::End, props.end, "end")),
         )
@@ -167,6 +176,7 @@ fn region(
     label: Prop<Option<SharedString>>,
     role: Prop<Option<AccessibilityRole>>,
     pad: Memo<Points>,
+    fill: impl Fn() -> bool + Copy + 'static,
     host: nsh_core::NodeId,
 ) -> AnyElement {
     dynamic(move || {
@@ -187,7 +197,7 @@ fn region(
             scroll()
                 .min_w(px(0.))
                 .min_h(px(0.))
-                .flex_1()
+                .style_when(fill, |s| s.flex_auto())
                 .optional_label(label)
                 .role(role)
                 .child(body)
@@ -200,14 +210,21 @@ fn region(
 /// The scrollable or in-flow center of a Layout.
 #[component]
 pub fn LayoutContent(props: LayoutContentProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    region(
-        props.children,
-        props.is_scrollable,
-        props.label,
-        props.role,
-        padding(props.padding),
-        cx.__host(),
-    )
+    let parent = use_context::<LayoutDefaults>();
+    let fill = move || parent.is_none_or(|p| p.fill.get());
+    view()
+        .min_w(px(0.))
+        .min_h(px(0.))
+        .style_when(fill, |s| s.flex_auto().h(relative(1.)))
+        .child(region(
+            props.children,
+            props.is_scrollable,
+            props.label,
+            props.role,
+            padding(props.padding),
+            fill,
+            cx.__host(),
+        ))
 }
 #[derive(Clone, Copy, Debug, PartialEq, Props)]
 pub struct LayoutPanelProps {
@@ -226,6 +243,8 @@ pub struct LayoutPanelProps {
 #[component]
 pub fn LayoutPanel(props: LayoutPanelProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let area = use_context::<Area>();
+    let parent = use_context::<LayoutDefaults>();
+    let fill = move || parent.is_none_or(|p| p.fill.get());
     let width = move || {
         props
             .resizable
@@ -235,6 +254,7 @@ pub fn LayoutPanel(props: LayoutPanelProps, cx: Scope<NoEvent>) -> impl IntoElem
     };
     view()
         .min_h(px(0.))
+        .style_when(fill, |s| s.h(relative(1.)))
         .flex_shrink_0()
         .overflow_hidden()
         .style_with(move |s| {
@@ -258,6 +278,7 @@ pub fn LayoutPanel(props: LayoutPanelProps, cx: Scope<NoEvent>) -> impl IntoElem
             props.label,
             props.role,
             padding(props.padding),
+            fill,
             cx.__host(),
         ))
 }

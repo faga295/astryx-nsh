@@ -205,6 +205,7 @@ pub fn SideNav(props: SideNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .flex_row()
         .h(relative(1.))
         .min_h(px(0.))
+        .flex_shrink(1.0_f32)
         .text_color(theme::foreground)
         .child(
             view()
@@ -224,7 +225,7 @@ pub fn SideNav(props: SideNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .child(when(expanded, move || {
                     slot(props.top_content, cx.__host(), "topContent")
                 }))
-                .child(scroll().flex_1().min_h(px(0.)).child(dynamic(move || {
+                .child(scroll().flex_auto().min_h(px(0.)).child(dynamic(move || {
                     props.children.get().render(cx.__host(), "children")
                 })))
                 .child(when(expanded, move || {
