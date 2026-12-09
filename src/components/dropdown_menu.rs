@@ -103,9 +103,65 @@ pub enum DropdownMenuEvent {
     ActionError(SharedString),
 }
 
+#[derive(Debug, Clone, PartialEq, Props)]
+pub(super) struct BreadcrumbDropdownMenuProps {
+    pub button: Prop<Option<DropdownMenuButtonProps>>,
+    pub items: Prop<Option<Vec<DropdownMenuOption>>>,
+    #[prop(default)]
+    pub children: Prop<NodeContent>,
+    #[prop(default)]
+    pub is_current: Prop<bool>,
+    #[prop(default)]
+    pub supporting: Prop<bool>,
+}
+
+#[component]
+pub(super) fn BreadcrumbDropdownMenu(
+    props: BreadcrumbDropdownMenuProps,
+    cx: Scope<DropdownMenuEvent>,
+) -> impl IntoElement {
+    let is_current = computed(move || props.is_current.get());
+    let supporting = computed(move || props.supporting.get());
+    render_dropdown_menu(
+        DropdownMenuProps {
+            label: Default::default(),
+            button: props.button,
+            render_trigger: Default::default(),
+            is_menu_open: Default::default(),
+            presentation: Default::default(),
+            menu_width: Default::default(),
+            menu_max_height: Default::default(),
+            has_chevron: true.into(),
+            alignment: Default::default(),
+            header: Default::default(),
+            footer: Default::default(),
+            items: props.items,
+            disabled: Default::default(),
+            open: Default::default(),
+            default_open: Default::default(),
+            placement: Default::default(),
+            align: Align::Start.into(),
+            children: props.children,
+        },
+        cx,
+        Some(super::breadcrumbs::BreadcrumbMenuTrigger {
+            is_current,
+            supporting,
+        }),
+    )
+}
+
 /// An action menu with explicit popover, sheet and adaptive presentation.
 #[component]
 pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> impl IntoElement {
+    render_dropdown_menu(props, cx, None)
+}
+
+fn render_dropdown_menu(
+    props: DropdownMenuProps,
+    cx: Scope<DropdownMenuEvent>,
+    breadcrumb_menu: Option<super::breadcrumbs::BreadcrumbMenuTrigger>,
+) -> impl IntoElement {
     let own_open = signal(props.default_open.get_untracked());
     let controlled = move || props.is_menu_open.get().or_else(|| props.open.get());
     let open = computed(move || controlled().unwrap_or_else(|| own_open.get()));
@@ -166,7 +222,6 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
         }
     });
     provide_context(MenuTriggerAccessibilityContext { panel });
-    let breadcrumb_menu = use_context::<super::breadcrumbs::BreadcrumbMenuTrigger>();
     if let Some(style) = breadcrumb_menu {
         provide_context(Some(super::button::BreadcrumbButtonStyle(style)));
     }
@@ -414,9 +469,15 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
                                 .button
                                 .get()
                                 .map(|button| button.label)
-                                .or_else(|| trigger_name.get())
+                                .filter(|label| !label.trim().is_empty())
                                 .or_else(|| {
-                                    (!props.label.get().is_empty()).then(|| props.label.get())
+                                    trigger_name
+                                        .get()
+                                        .filter(|label| !label.trim().is_empty())
+                                })
+                                .or_else(|| {
+                                    let label = props.label.get();
+                                    (!label.trim().is_empty()).then_some(label)
                                 }),
                             on_hover: None,
                             has_regions: props.header.get().is_some()

@@ -516,7 +516,18 @@ pub(super) fn render_button_with_toggle(
         !icon_only.get()
             && props.children.get().is_none()
             && label_width.get().is_some_and(|width| {
-                measure_text("500 14px system-ui", &props.label.get()).0 > width.0 + 0.5
+                let weight = if breadcrumb.is_some_and(|bc| bc.0.is_current.get()) {
+                    600
+                } else {
+                    500
+                };
+                let font_size = if breadcrumb.is_some_and(|bc| bc.0.supporting.get()) {
+                    12
+                } else {
+                    14
+                };
+                measure_text(&format!("{weight} {font_size}px system-ui"), &props.label.get()).0
+                    > width.0 + 0.5
             })
     };
     let tooltip_open = signal(false);

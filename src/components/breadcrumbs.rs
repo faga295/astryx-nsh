@@ -172,10 +172,6 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
     let supporting =
         computed(move || config.is_some_and(|p| p.variant.get() == BreadcrumbsVariant::Supporting));
     let is_current = computed(move || current.get().is_some());
-    provide_context(BreadcrumbMenuTrigger {
-        is_current,
-        supporting,
-    });
     let host = cx.__host();
     let content = move || {
         view()
@@ -212,30 +208,34 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
         ))
         .child(dynamic(move || {
             if let Some(menu) = props.menu.get() {
-                let trigger = crate::dropdown_menu().button(move || {
-                    let raw = props.children.get();
-                    let label: SharedString = raw.plain_text().into();
-                    let children = match raw {
-                        NodeContent::Text(_) => None,
-                        other => Some(NodeContent::new(move || other.render(host, "children"))),
-                    };
-                    let icon = props
-                        .start_icon
-                        .get()
-                        .map(|icon| NodeContent::new(move || icon.render(host, "startIcon")));
-                    Some(DropdownMenuButtonProps {
-                        label,
-                        children,
-                        icon,
-                        variant: ButtonVariant::Ghost,
-                        size: props.menu_size.get().unwrap_or(if supporting.get() {
-                            ButtonSize::Sm
-                        } else {
-                            ButtonSize::Md
-                        }),
-                        ..Default::default()
-                    })
-                });
+                let trigger = super::dropdown_menu::breadcrumb_dropdown_menu()
+                    .is_current(move || is_current.get())
+                    .supporting(move || supporting.get())
+                    .button(move || {
+                        let raw = props.children.get();
+                        let label: SharedString = raw.plain_text().into();
+                        let children = match raw {
+                            NodeContent::Text(_) => None,
+                            other => Some(NodeContent::new(move || other.render(host, "children"))),
+                        };
+                        let icon = props
+                            .start_icon
+                            .get()
+                            .filter(super::chat::visible)
+                            .map(|icon| NodeContent::new(move || icon.render(host, "startIcon")));
+                        Some(DropdownMenuButtonProps {
+                            label,
+                            children,
+                            icon,
+                            variant: ButtonVariant::Ghost,
+                            size: props.menu_size.get().unwrap_or(if supporting.get() {
+                                ButtonSize::Sm
+                            } else {
+                                ButtonSize::Md
+                            }),
+                            ..Default::default()
+                        })
+                    });
                 let menu_el = match menu {
                     BreadcrumbMenu::Items(items) => trigger.items(Some(items)).into_element(),
                     BreadcrumbMenu::Content(content) => trigger.children(content).into_element(),

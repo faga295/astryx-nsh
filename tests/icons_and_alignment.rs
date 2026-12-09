@@ -6,7 +6,8 @@ use nsh_core::{
     prelude::*,
 };
 use nsh_engine::{Bundle, EngineConfig};
-use nsh_testing::Headless;
+use nsh_testing::{Headless, windowed_root};
+use std::time::Duration;
 
 fn start(source: &str, idiom: Idiom) -> Result<Headless, String> {
     let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
@@ -755,6 +756,246 @@ mount(() => ComponentIconProvider({
     assert_eq!(
         app.screen().span_style("text:ICON:chevronRight")?.color,
         white
+    );
+    Ok(())
+}
+
+fn descendant_canvas_sizes(app: &Headless, selector: &str) -> Result<Vec<(f32, f32)>, String> {
+    let root = app.screen().id(selector)?;
+    let nodes = app.screen().layout_nodes();
+    let mut out = Vec::new();
+    for node in &nodes {
+        if node.kind != ViewKind::Canvas {
+            continue;
+        }
+        let mut cursor = Some(node.id);
+        while let Some(id) = cursor {
+            if id == root {
+                out.push((node.bounds.size.width.0, node.bounds.size.height.0));
+                break;
+            }
+            cursor = nodes
+                .iter()
+                .find(|candidate| candidate.id == id)
+                .map(|candidate| candidate.parent)
+                .filter(|&parent| parent != id && parent != 0);
+        }
+    }
+    Ok(out)
+}
+
+#[test]
+fn breadcrumb_menu_style_does_not_leak_to_nested_dropdown_menus() -> Result<(), String> {
+    use astryx_nsh::{
+        BreadcrumbMenu, BreadcrumbsVariant, ButtonSize, ButtonVariant, DropdownMenuButtonProps,
+        NodeContent, breadcrumb_item, breadcrumbs, dropdown_menu, dropdown_menu_item,
+    };
+
+    let mut js_app = start(
+        r#"
+import { mount, View } from 'nsh';
+import { Breadcrumbs, BreadcrumbItem, DropdownMenu, Button } from 'astryx-nsh/native';
+mount(() => View({style: {width: 360, padding: 16, gap: 12}, children: [
+  DropdownMenu({
+    button: {label: 'RefMenu', variant: 'primary', size: 'md'},
+    items: [{label: 'Item'}]
+  }),
+  Breadcrumbs({variant: 'supporting', label: 'Trail', children: [
+    BreadcrumbItem({
+      isCurrent: true,
+      children: DropdownMenu({
+        button: {label: 'NestedMenu', variant: 'primary', size: 'md'},
+        items: [{label: 'Item'}]
+      })
+    }),
+    BreadcrumbItem({
+      children: DropdownMenu({
+        renderTrigger: (p) => Button({
+          label: 'RenderTrig',
+          variant: 'primary',
+          size: 'md',
+          onClick: () => p.onClick({defaultPrevented: false, detail: 1})
+        }),
+        items: [{label: 'Item'}]
+      })
+    })
+  ]})
+]}));
+"#,
+        Idiom::Desktop,
+    )?;
+    for name in ["RefMenu", "NestedMenu", "RenderTrig"] {
+        js_app.wait_for(&format!("role:button[{name}]"))?;
+    }
+    let ref_b = js_app.screen().layout("role:button[RefMenu]")?.unwrap().bounds;
+    let nested_b = js_app.screen().layout("role:button[NestedMenu]")?.unwrap().bounds;
+    let rt_b = js_app.screen().layout("role:button[RenderTrig]")?.unwrap().bounds;
+    let ref_s = js_app.screen().span_style("text:RefMenu")?;
+    let nested_s = js_app.screen().span_style("text:NestedMenu")?;
+    let rt_s = js_app.screen().span_style("text:RenderTrig")?;
+    assert_eq!(nested_b.size.height.0, ref_b.size.height.0);
+    assert_eq!(rt_b.size.height.0, ref_b.size.height.0);
+    assert_eq!(nested_s.color, ref_s.color);
+    assert_eq!(nested_s.font_size, ref_s.font_size);
+    assert_eq!(rt_s.color, ref_s.color);
+    assert_eq!(
+        descendant_canvas_sizes(&js_app, "role:button[NestedMenu]")?,
+        descendant_canvas_sizes(&js_app, "role:button[RefMenu]")?
+    );
+
+    #[component]
+    fn PopupNestedMenuRoot() -> impl IntoElement {
+        view()
+            .w(px(360.))
+            .p(px(16.))
+            .gap(px(12.))
+            .child(
+                dropdown_menu()
+                    .button(Some(DropdownMenuButtonProps {
+                        label: "RefMenu".into(),
+                        variant: ButtonVariant::Primary,
+                        size: ButtonSize::Md,
+                        ..Default::default()
+                    }))
+                    .child(dropdown_menu_item().label(Some("Sub".into()))),
+            )
+            .child(
+                breadcrumbs()
+                    .variant(BreadcrumbsVariant::Supporting)
+                    .child(
+                        breadcrumb_item()
+                            .children(NodeContent::from("Workspace"))
+                            .is_current(Some(true))
+                            .menu(Some(BreadcrumbMenu::Content(NodeContent::new(|| {
+                                view().p(px(8.)).child(
+                                    dropdown_menu()
+                                        .button(Some(DropdownMenuButtonProps {
+                                            label: "PopupMenu".into(),
+                                            variant: ButtonVariant::Primary,
+                                            size: ButtonSize::Md,
+                                            ..Default::default()
+                                        }))
+                                        .child(dropdown_menu_item().label(Some("Inner".into()))),
+                                )
+                            })))),
+                    ),
+            )
+    }
+
+    let mut cfg = EngineConfig::new(windowed_root::<PopupNestedMenuRoot>());
+    cfg.environment.os = Os::MacOs;
+    cfg.environment.idiom = Idiom::Desktop;
+    let mut native_app = Headless::start(cfg).map_err(|e| e.to_string())?;
+    native_app.wait_for("role:button[Workspace]")?;
+    native_app.press("role:button[Workspace]")?;
+    native_app.wait_for("role:button[PopupMenu]")?;
+    let ref_b = native_app.screen().layout("role:button[RefMenu]")?.unwrap().bounds;
+    let pop_b = native_app.screen().layout("role:button[PopupMenu]")?.unwrap().bounds;
+    let ref_s = native_app.screen().span_style("text:RefMenu")?;
+    let pop_s = native_app.screen().span_style("text:PopupMenu")?;
+    assert_eq!(pop_b.size.height.0, ref_b.size.height.0);
+    assert_eq!(pop_s.color, ref_s.color);
+    assert_eq!(pop_s.font_size, ref_s.font_size);
+    assert_eq!(pop_s.font_weight, ref_s.font_weight);
+    assert_eq!(
+        descendant_canvas_sizes(&native_app, "role:button[PopupMenu]")?,
+        descendant_canvas_sizes(&native_app, "role:button[RefMenu]")?
+    );
+    Ok(())
+}
+
+#[test]
+fn breadcrumb_menu_trigger_handles_supporting_focus_falsy_icon_and_nontext_label()
+-> Result<(), String> {
+    for os in [Os::Web, Os::Linux, Os::Windows] {
+        let mut config = EngineConfig::new(Bundle::source(
+            r#"
+import { mount, View } from 'nsh';
+import { Breadcrumbs, BreadcrumbItem } from 'astryx-nsh/native';
+mount(() => View({style: {width: 360, padding: 16}, children: [
+  Breadcrumbs({variant: 'supporting', children: [
+    BreadcrumbItem({menu: [{label: 'Open'}], children: 'Projects'})
+  ]})
+]}));
+"#
+            .to_owned(),
+        ));
+        config.ui_sets = vec![astryx_nsh::registry()];
+        config.environment.os = os;
+        config.environment.idiom = Idiom::Desktop;
+        let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+        app.wait_for("role:button[Projects]")?;
+        app.press_key("tab")?;
+        app.wait(Duration::from_millis(150))?;
+        let text_nodes = app
+            .screen()
+            .layout_nodes()
+            .into_iter()
+            .filter(|n| n.text.as_ref().is_some_and(|t| t.text.text == "Projects"))
+            .count();
+        assert_eq!(
+            text_nodes, 1,
+            "{os:?}: untruncated supporting breadcrumb opened a focus tooltip"
+        );
+    }
+
+    let mut icon_app = start(
+        r#"
+import { mount, View } from 'nsh';
+import { Breadcrumbs, BreadcrumbItem } from 'astryx-nsh/native';
+mount(() => View({style: {width: 360, padding: 16, gap: 12}, children: [
+  Breadcrumbs({label: 'Clean', children: [
+    BreadcrumbItem({menu: [{label: 'A'}], children: 'Clean'})
+  ]}),
+  Breadcrumbs({label: 'FalseIcon', children: [
+    BreadcrumbItem({startIcon: false, menu: [{label: 'A'}], children: 'CleanFalse'})
+  ]}),
+  Breadcrumbs({label: 'EmptyIcon', children: [
+    BreadcrumbItem({startIcon: '', menu: [{label: 'A'}], children: 'CleanEmpty'})
+  ]})
+]}));
+"#,
+        Idiom::Desktop,
+    )?;
+    for name in ["Clean", "CleanFalse", "CleanEmpty"] {
+        icon_app.wait_for(&format!("role:button[{name}]"))?;
+    }
+    let inset = |name: &str| -> Result<f32, String> {
+        let btn = icon_app
+            .screen()
+            .layout(&format!("role:button[{name}]"))?
+            .unwrap()
+            .bounds;
+        let txt = icon_app
+            .screen()
+            .layout(&format!("text:{name}"))?
+            .unwrap()
+            .bounds;
+        Ok(txt.origin.x.0 - btn.origin.x.0)
+    };
+    let clean = inset("Clean")?;
+    assert!((inset("CleanFalse")? - clean).abs() <= 0.5);
+    assert!((inset("CleanEmpty")? - clean).abs() <= 0.5);
+
+    let mut label_app = start(
+        r#"
+import { mount, Text, View } from 'nsh';
+import { Breadcrumbs, BreadcrumbItem } from 'astryx-nsh/native';
+mount(() => View({style: {width: 360, padding: 16}, children: [
+  Breadcrumbs({label: 'Report path', children: [
+    BreadcrumbItem({menu: [{label: 'Q1'}], children: Text({children: 'Quarterly financial report'})})
+  ]})
+]}));
+"#,
+        Idiom::Desktop,
+    )?;
+    label_app.wait_for("text:Quarterly financial report")?;
+    label_app.press("role:button")?;
+    label_app.wait_for("role:menuitem[Q1]")?;
+    let menu_a11y = label_app.screen().accessibility(Some("role:menu"))?;
+    assert_eq!(
+        menu_a11y.as_ref().and_then(|n| n.label.as_deref()),
+        Some("Quarterly financial report")
     );
     Ok(())
 }
