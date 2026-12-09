@@ -17,6 +17,22 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let shown = signal(false);
     let pinned = signal(false);
     let tip = element_ref();
+    effect(move || {
+        if shown.get() {
+            on_key_with(
+                "escape",
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    repeat: false,
+                    ..Default::default()
+                },
+                move |_| {
+                    shown.set(false);
+                    pinned.set(false);
+                },
+            );
+        }
+    });
     let popup = nsh_base::tooltip()
         .open(move || Some(shown.get()))
         .on_open_change(move |event: &TooltipEvent| {

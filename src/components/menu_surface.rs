@@ -644,26 +644,18 @@ impl MenuSurfaceContext {
                         move |_| menu.leave(OpenChangeReason::Cancel),
                     );
                 }
-                for key in [
-                    "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p",
-                    "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "0", "1", "2", "3", "4", "5",
-                    "6", "7", "8", "9",
-                ] {
-                    let menu = context.clone();
-                    on_key_with(
-                        key,
-                        KeyOptions {
-                            when: When::NotEditing,
-                            repeat: false,
-                            ..Default::default()
-                        },
-                        move |key| {
-                            if let Some(c) = key.chars().next() {
-                                menu.type_ahead(c);
-                            }
-                        },
-                    );
-                }
+                let menu = context.clone();
+                on_key_char(
+                    KeyOptions {
+                        repeat: false,
+                        ..Default::default()
+                    },
+                    move |chars| {
+                        for c in chars.chars() {
+                            menu.type_ahead(c);
+                        }
+                    },
+                );
             }
             if !context.0.regions.get() && context.0.panel_focused.get() {
                 for key in ["tab", "shift+tab"] {
@@ -846,7 +838,6 @@ pub(crate) fn render_menu_surface(
     let outside = context.clone();
     let panel = context.panel();
     let panel_id = context.panel_id();
-    let typing = context.clone();
     let menu = scroll()
         .when_some(options.test_id.as_deref(), |menu, id| menu.test_id(id))
         .element_ref(&context.0.viewport)
@@ -861,26 +852,6 @@ pub(crate) fn render_menu_surface(
         .min_h(px(0.))
         .flex_shrink(1.)
         .keyboard_taps(KeyboardTaps::Handled)
-        .on_key_down(move |event: &KeyEvent| {
-            if event.repeat
-                || event.modifiers.cmd
-                || ((event.modifiers.ctrl || event.modifiers.alt) && !event.modifiers.alt_graph)
-                || typing.0.shared.active.get_untracked() != typing.0.id
-            {
-                return;
-            }
-            let mut characters = event.key.chars();
-            if let Some(character) = characters.next()
-                && characters.next().is_none()
-                && character != ' '
-                && !character.is_control()
-                && (!character.is_ascii_alphanumeric()
-                    || event.modifiers.shift
-                    || event.modifiers.alt_graph)
-            {
-                typing.type_ahead(character);
-            }
-        })
         .child(items());
     let back = context.clone();
     let content = view()

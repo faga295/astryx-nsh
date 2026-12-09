@@ -30,8 +30,7 @@
         "**Sortable column headers.** Pinned Native Shell does not expose a column-header sort attribute (`aria-sort` on Web). Sort direction and multi-column priority are exposed through the sort button's accessible description.",
         "**Row index virtualization and assistive technology.** Setting `rowCount` or `rowIndexStart` disables row virtualization in pinned Native Shell. Web and macOS assistive technologies currently read only the mounted table structure, not logical totals or row indices from those props.",
         "**Group heading column span.** On Web, a group heading spans the full row visually, but its accessibility cell does not expose the column span.",
-        "**Row expansion span and animation.** Accessible column span for the expanded detail panel and `animatedLayout` glide transitions are not yet supported.",
-        "**Tree disclosure controls.** An expanded branch with one direct child links its disclosure button to that row via `accessibilityControls`. Because pinned Native Shell supports only a single `accessibilityControls` target, branches with multiple direct children do not yet expose all direct child rows to assistive technology."
+        "**Row expansion span and animation.** Accessible column span for the expanded detail panel and `animatedLayout` glide transitions are not yet supported."
       ]
     },
     "zh": {
@@ -60,8 +59,7 @@
         "**排序列头无障碍属性** 固定版 Native Shell 暂不支持列头排序属性（Web 上的 `aria-sort`），当前通过表头按钮的无障碍描述暴露排序方向与多列优先级。",
         "**行号列与虚拟化及读屏** 在固定版 Native Shell 下，设置 `rowCount` 或 `rowIndexStart` 会关闭行虚拟化；Web 与 macOS 辅助技术目前只能读取已挂载的表格结构，无法读取这两个属性指定的逻辑总行数和行号。",
         "**分组标题无障碍跨列** Web 上分组标题在视觉上铺满整行，但其无障碍单元格暂未暴露跨列数。",
-        "**行展开面板跨列与动画** 详情面板的无障碍跨列数以及 `animatedLayout` 位移动画暂未支持。",
-        "**树形分支无障碍关联** 仅有一个直接子行时，展开按钮会通过 `accessibilityControls` 关联该子行。由于固定版 Native Shell 的 `accessibilityControls` 仅支持单个目标，包含多个直接子行的分支暂未向辅助技术暴露全部直接子行关联。"
+        "**行展开面板跨列与动画** 详情面板的无障碍跨列数以及 `animatedLayout` 位移动画暂未支持。"
       ]
     }
   }

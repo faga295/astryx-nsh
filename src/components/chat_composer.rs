@@ -101,9 +101,13 @@ impl ComposerContext {
         if self.disabled.get_untracked() || message.is_empty() {
             return;
         }
-        self.submit_handler
-            .get_untracked()
-            .call(message.to_owned().into(), move || self.change("".into()));
+        self.submit_handler.get_untracked().call(
+            message.to_owned().into(),
+            move || {
+                self.editor.commit_composition();
+                self.change("".into());
+            },
+        );
     }
 }
 

@@ -173,11 +173,18 @@ impl Tree {
                 let focus = tree.focus.clone();
                 bind(key, move || focus.step(step, false));
             }
-            for c in ('a'..='z').chain('0'..='9') {
-                let typing = tree.clone();
-                let key = c.to_string();
-                bind(&c.to_string(), move || typing.type_key(&key));
-            }
+            let typing = tree.clone();
+            on_key_char(
+                KeyOptions {
+                    repeat: false,
+                    ..Default::default()
+                },
+                move |chars| {
+                    if !chars.is_empty() {
+                        typing.type_key(chars);
+                    }
+                },
+            );
         });
     }
 }
@@ -227,21 +234,6 @@ pub fn TreeList(props: TreeListProps, cx: Scope<NoEvent>) -> impl IntoElement {
         host: cx.__host(),
     };
     tree.bind_keys();
-    let typing = tree.clone();
-    let type_key = move |event: &KeyEvent| {
-        let m = event.modifiers;
-        let key = event.key.as_ref();
-        if typing.focus.focused.get_untracked().is_none()
-            || key.chars().count() != 1
-            || key == " "
-            || (key.as_bytes()[0].is_ascii_alphanumeric() && !m.shift && !m.alt_graph)
-            || m.cmd
-            || ((m.ctrl || m.alt) && !m.alt_graph)
-        {
-            return;
-        }
-        typing.type_key(key);
-    };
     let header_ref = element_ref();
     let header_name = signal(SharedString::default());
     let refresh = move || {
@@ -264,7 +256,6 @@ pub fn TreeList(props: TreeListProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .child(
             view()
                 .role(AccessibilityRole::Tree)
-                .on_key_down(type_key)
                 .optional_label(move || {
                     props
                         .header

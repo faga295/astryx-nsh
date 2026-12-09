@@ -269,7 +269,7 @@ pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElem
                                 })
                                 .variant(ButtonVariant::Ghost)
                                 .size(ButtonSize::Sm)
-                                .on_click(move || drop(set_clipboard(clipboard_text.clone()))),
+                                .on_click(move || drop(set_clipboard_text(clipboard_text.clone()))),
                             ),
                     )
                     .child(
@@ -296,7 +296,10 @@ pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElem
             let document = document.get().unwrap_or_default();
             let mut content = Vec::new();
             for block in document.blocks {
-                if let Block::Paragraph { content: inlines } = block {
+                if let Block::Paragraph {
+                    content: inlines, ..
+                } = block
+                {
                     if !content.is_empty() {
                         content.push(Inline::text("\n"));
                     }
@@ -454,7 +457,7 @@ fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEven
                             .tooltip(copy_heading_label)
                             .child(text("↗"))
                             .on_click(move || {
-                                drop(set_clipboard(href.clone()));
+                                drop(set_clipboard_text(href.clone()));
                             }),
                     )
                 })
