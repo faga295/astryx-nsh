@@ -313,7 +313,7 @@ impl ResultList {
                         render.render_value(host, format!("option:{}", item.id), item.clone())
                     } else {
                         let mut item = item.clone();
-                        let scope = format!("option:{}", item.id);
+                        let scope = format!("option:{index}:{}", item.id);
                         item.element = item
                             .element
                             .map(|element| element.with_host_scope(host, scope));

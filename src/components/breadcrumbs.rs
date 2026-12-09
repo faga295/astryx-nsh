@@ -245,9 +245,9 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
                                 .collect(),
                         ))
                         .into_element(),
-                    BreadcrumbMenu::Content(content) => {
-                        trigger.children(content.with_host(host)).into_element()
-                    }
+                    BreadcrumbMenu::Content(content) => trigger
+                        .children(content.with_host_scope(host, "menu"))
+                        .into_element(),
                 };
                 return view()
                     .min_w(px(0.))

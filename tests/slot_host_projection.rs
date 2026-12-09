@@ -435,3 +435,92 @@ fn table_selection_toolbar_rust_slots_and_non_visible_center_still_work() -> Res
     app.wait_for("Unselect All")?;
     Ok(())
 }
+
+#[test]
+fn breadcrumb_item_jsx_children_and_jsx_menu_do_not_collide_on_slot_key() -> Result<(), String> {
+    let mut app = start(
+        r#"
+import {mount, signal, View, Text} from 'nsh';
+import {Breadcrumbs, BreadcrumbItem, DropdownMenuItem} from 'astryx-nsh/native';
+mount(() => {
+  const mounts = signal(0);
+  let seq = 0;
+  const sharedBadge = () => {
+    const id = ++seq;
+    mounts.update(n => n + 1);
+    return Text({children: `CRUMB_BADGE_${id}`});
+  };
+  return View({children: [
+    Breadcrumbs({
+      children: [
+        BreadcrumbItem({
+          children: [sharedBadge, 'Current Crumb'],
+          menu: [sharedBadge, DropdownMenuItem({label: 'Sibling Crumb'})],
+        }),
+      ]
+    }),
+    Text({get children() { return `CrumbBadgeMounts:${mounts()}`; }})
+  ]});
+});
+"#,
+    )?;
+
+    app.wait_for("Current Crumb")?;
+    app.wait_for("CRUMB_BADGE_1")?;
+    app.wait_for("CrumbBadgeMounts:1")?;
+
+    app.press("Current Crumb")?;
+    app.wait_for("Sibling Crumb")?;
+    app.wait_for_within("CRUMB_BADGE_1", Duration::from_secs(1))?;
+    app.wait_for_within("CRUMB_BADGE_2", Duration::from_secs(1))?;
+    app.wait_for_within("CrumbBadgeMounts:2", Duration::from_secs(1))?;
+    Ok(())
+}
+
+#[test]
+fn typeahead_grouped_results_with_repeated_item_id_do_not_collide_on_element_tsx_slot()
+-> Result<(), String> {
+    let mut config = EngineConfig::new(Bundle::source(
+        r#"
+import {mount, signal, View, Text} from 'nsh';
+import {Button, Typeahead} from 'astryx-nsh/native';
+mount(() => {
+  const handle = {current: null};
+  const mounts = signal(0);
+  let seq = 0;
+  const sharedRow = () => {
+    const id = ++seq;
+    mounts.update(n => n + 1);
+    return Text({children: `GROUPED_ROW_${id}`});
+  };
+  const entries = [
+    { id: 'doc-1', label: 'Architecture', group: 'Recent', element: sharedRow },
+    { id: 'doc-1', label: 'Architecture', group: 'All documents', element: sharedRow },
+  ];
+  const source = {
+    bootstrap: () => entries,
+    search: () => entries,
+  };
+  return View({children: [
+    Typeahead({label: 'Find doc', searchSource: source, handleRef: handle, hasEntriesOnFocus: true, debounceMs: 0}),
+    Button({label: 'Open grouped typeahead', onClick: () => handle.current.open()}),
+    Text({get children() { return `GroupedRowMounts:${mounts()}`; }})
+  ]});
+});
+"#
+        .to_owned(),
+    ));
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.ui_sets = vec![astryx_nsh::registry()];
+    let mut app = Headless::start(config)
+        .map_err(|error| format!("start grouped Typeahead slot projection test: {error}"))?;
+
+    app.wait_for("Open grouped typeahead")?;
+    app.press("Open grouped typeahead")?;
+    app.wait_for("GROUPED_ROW_1")?;
+    assert_eq!(app.screen().count("role:option")?, 2);
+    app.wait_for_within("GROUPED_ROW_2", Duration::from_secs(1))?;
+    app.wait_for_within("GroupedRowMounts:2", Duration::from_secs(1))?;
+    Ok(())
+}
