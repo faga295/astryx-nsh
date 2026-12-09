@@ -628,3 +628,271 @@ fn power_search_filter_value_typed_constructors_work_without_serde_json() -> Res
     rust_app.wait_for("Points: = 8")?;
     Ok(())
 }
+
+#[component]
+fn ToastViewportStabilityChild() -> impl IntoElement {
+    let show = use_toast();
+    let mounts = std::rc::Rc::new(std::cell::Cell::new(0u32));
+    let mounts_a = mounts.clone();
+    let mounts_text = mounts.clone();
+    let probe = signal(0u32);
+    view()
+        .p(px(16.0))
+        .gap(px(8.0))
+        .child(button("Show A").on_click(move || {
+            let mounts_body = mounts_a.clone();
+            let _ = show.show(
+                ToastOptions::new(astryx_nsh::NodeContent::new(move || {
+                    let count = mounts_body.get() + 1;
+                    mounts_body.set(count);
+                    text(format!("Toast A mount={count}"))
+                }))
+                .auto_hide_duration(400)
+                .unique_id("toast-a"),
+            );
+        }))
+        .child(button("Ignore A").on_click(move || {
+            let _ = show.show(
+                ToastOptions::new("Duplicate A")
+                    .unique_id("toast-a")
+                    .collision_behavior(ToastCollisionBehavior::Ignore),
+            );
+        }))
+        .child(button("Show B").on_click(move || {
+            let _ = show.show(ToastOptions::new("Toast B").auto_hide_duration(2000));
+        }))
+        .child(button("Read Mounts").on_click(move || {
+            probe.set(mounts_text.get());
+        }))
+        .child(text(move || format!("Mounts={}", probe.get())))
+}
+
+#[component]
+fn ToastViewportStabilityScene() -> impl IntoElement {
+    toast_viewport().child(toast_viewport_stability_child())
+}
+
+#[test]
+fn toast_viewport_preserves_existing_toast_instances_and_timers_on_add_and_ignore()
+-> Result<(), String> {
+    let mut config = EngineConfig::new(windowed_root::<ToastViewportStabilityScene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+
+    app.wait_for("Show A")?;
+    app.press("Show A")?;
+    app.wait_for("Toast A mount=1")?;
+    std::thread::sleep(Duration::from_millis(120));
+    app.press("Ignore A")?;
+    std::thread::sleep(Duration::from_millis(120));
+    app.press("Show B")?;
+    app.wait_for("Toast B")?;
+
+    app.press("Read Mounts")?;
+    app.wait_for("Mounts=1")?;
+    app.wait_for_gone("Toast A mount=1", Duration::from_millis(350))?;
+    assert!(app.screen().matches("Toast B")?);
+    Ok(())
+}
+
+#[component]
+fn ToastViewportAlignmentChild() -> impl IntoElement {
+    let show = use_toast();
+    view()
+        .p(px(16.0))
+        .gap(px(8.0))
+        .child(button("Show Short").on_click(move || {
+            let _ = show.show(
+                ToastOptions::new("Short")
+                    .end_content("END_SHORT")
+                    .is_auto_hide(false),
+            );
+        }))
+        .child(button("Show Wide").on_click(move || {
+            let _ = show.show(
+                ToastOptions::new("A much longer toast notification message for trailing edge")
+                    .end_content("END_WIDE")
+                    .is_auto_hide(false),
+            );
+        }))
+}
+
+#[component]
+fn ToastViewportAlignmentScene() -> impl IntoElement {
+    toast_viewport()
+        .position(Some(astryx_nsh::ToastPosition::BottomEnd))
+        .child(toast_viewport_alignment_child())
+}
+
+#[test]
+fn toast_viewport_bottom_end_aligns_trailing_edges_of_varied_width_toasts() -> Result<(), String> {
+    let mut config = EngineConfig::new(windowed_root::<ToastViewportAlignmentScene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.viewport = size(px(900.0), px(700.0));
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+
+    app.wait_for("Show Short")?;
+    app.press("Show Short")?;
+    app.wait_for("END_SHORT")?;
+    app.press("Show Wide")?;
+    app.wait_for("END_WIDE")?;
+
+    let short_end = app
+        .screen()
+        .layout("END_SHORT")?
+        .expect("END_SHORT layout")
+        .bounds;
+    let wide_end = app
+        .screen()
+        .layout("END_WIDE")?
+        .expect("END_WIDE layout")
+        .bounds;
+    let short_right = short_end.origin.x.0 + short_end.size.width.0;
+    let wide_right = wide_end.origin.x.0 + wide_end.size.width.0;
+    assert!(
+        (short_right - wide_right).abs() <= 2.0,
+        "expected BottomEnd stacked toasts to align trailing edges: END_SHORT right={short_right} vs END_WIDE right={wide_right}"
+    );
+    Ok(())
+}
+
+#[component]
+fn ToastViewportMaxVisibleZeroChild() -> impl IntoElement {
+    let show = use_toast();
+    view().p(px(16.0)).child(button("Push").on_click(move || {
+        let _ = show.show(ToastOptions::new("Hidden Toast").is_auto_hide(false));
+    }))
+}
+
+#[component]
+fn ToastViewportMaxVisibleZeroScene() -> impl IntoElement {
+    toast_viewport()
+        .max_visible(Some(0))
+        .child(toast_viewport_max_visible_zero_child())
+}
+
+#[test]
+fn toast_viewport_max_visible_zero_hides_all_toasts() -> Result<(), String> {
+    let mut config = EngineConfig::new(windowed_root::<ToastViewportMaxVisibleZeroScene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+
+    app.wait_for("Push")?;
+    app.press("Push")?;
+    std::thread::sleep(Duration::from_millis(80));
+    assert!(
+        !app.screen().matches("Hidden Toast")?,
+        "max_visible=0 must render 0 toasts"
+    );
+    Ok(())
+}
+
+#[component]
+fn ToastViewportSiblingLayoutScene() -> impl IntoElement {
+    view()
+        .flex_1()
+        .gap(px(20.0))
+        .child(view().flex_1().test_id("sibling-main").child(text("Main content")))
+        .child(toast_viewport())
+}
+
+#[test]
+fn sibling_toast_viewport_does_not_consume_parent_gap() -> Result<(), String> {
+    let mut config = EngineConfig::new(windowed_root::<ToastViewportSiblingLayoutScene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.viewport = size(px(900.0), px(700.0));
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+    app.wait_for("Main content")?;
+
+    let main_bounds = app
+        .screen()
+        .layout("id:sibling-main")?
+        .expect("sibling-main layout")
+        .bounds;
+    assert_eq!(
+        main_bounds.size.height.0, 700.0,
+        "sibling ToastViewport must not consume parent gap"
+    );
+    Ok(())
+}
+
+#[component]
+fn SyntaxThemeSignalCompatScene() -> impl IntoElement {
+    let active = signal(dracula());
+    syntax_theme()
+        .theme(active)
+        .child(code_block("let x = 1;").language("rs").test_id("sig-code"))
+}
+
+#[test]
+fn syntax_theme_accepts_signal_of_definition_directly() -> Result<(), String> {
+    let mut config = EngineConfig::new(windowed_root::<SyntaxThemeSignalCompatScene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+    app.wait_for("let x = 1;")?;
+    let bg = app
+        .screen()
+        .view_style("sig-code")?
+        .unwrap()
+        .background_color
+        .unwrap();
+    assert_eq!(u32_rgb_hex(bg), "#282a36");
+    Ok(())
+}
+
+#[component]
+fn PowerSearchBooleanScene() -> impl IntoElement {
+    let config = PowerSearchConfig {
+        name: "BooleanTasks".into(),
+        content_search_field_key: None,
+        fields: vec![PowerSearchField {
+            key: "active".into(),
+            label: "Active".into(),
+            default_operator: Some("is".into()),
+            operators: vec![PowerSearchOperator {
+                key: "is".into(),
+                label: Some("is".into()),
+                value: PowerSearchOperatorValue {
+                    r#type: "boolean".into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+    };
+    let filters = vec![PowerSearchFilter {
+        field: "active".into(),
+        operator: "is".into(),
+        value: PowerSearchFilterValue::boolean(false),
+        is_read_only: None,
+    }];
+    view()
+        .p(px(16.0))
+        .child(power_search().config(config).filters(filters))
+}
+
+#[test]
+fn power_search_boolean_filter_value_renders_and_edits() -> Result<(), String> {
+    let mut config = EngineConfig::new(windowed_root::<PowerSearchBooleanScene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+
+    app.wait_for("Active: is false")?;
+    app.press("Active: is false")?;
+    app.wait_for("role:button[Apply]")?;
+    let apply_state = app
+        .screen()
+        .accessibility_state("role:button[Apply]")?;
+    assert!(
+        !apply_state.disabled,
+        "Apply button must be enabled for valid boolean filter value"
+    );
+    Ok(())
+}

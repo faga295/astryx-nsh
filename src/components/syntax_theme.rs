@@ -140,6 +140,45 @@ impl From<SharedString> for SyntaxThemeSource {
     }
 }
 
+#[doc(hidden)]
+pub struct SyntaxThemeHandle;
+
+macro_rules! syntax_theme_handle {
+    ($($handle:ident),+) => {$(
+        impl nsh_core::element::IntoProp<SyntaxThemeSource, SyntaxThemeHandle>
+            for $handle<SyntaxThemeDefinition>
+        {
+            fn into_prop(self) -> Reactive<SyntaxThemeSource> {
+                self.into_reactive().map(SyntaxThemeSource::from)
+            }
+        }
+        impl nsh_core::element::IntoProp<SyntaxThemeSource, SyntaxThemeHandle>
+            for $handle<SyntaxThemePresetId>
+        {
+            fn into_prop(self) -> Reactive<SyntaxThemeSource> {
+                self.into_reactive().map(SyntaxThemeSource::from)
+            }
+        }
+    )+};
+}
+syntax_theme_handle!(Signal, ReadSignal, Memo, Prop);
+
+impl nsh_core::element::IntoProp<SyntaxThemeSource, SyntaxThemeHandle>
+    for Reactive<SyntaxThemeDefinition>
+{
+    fn into_prop(self) -> Reactive<SyntaxThemeSource> {
+        self.map(SyntaxThemeSource::from)
+    }
+}
+
+impl nsh_core::element::IntoProp<SyntaxThemeSource, SyntaxThemeHandle>
+    for Reactive<SyntaxThemePresetId>
+{
+    fn into_prop(self) -> Reactive<SyntaxThemeSource> {
+        self.map(SyntaxThemeSource::from)
+    }
+}
+
 impl JsValue for SyntaxThemeSource {
     fn ts_type(t: &mut TsTypes) -> String {
         format!(

@@ -119,29 +119,33 @@ pub struct ShowToast {
     next_id: Stored<u64>,
 }
 
+#[derive(Clone, Copy)]
+struct InsideToastViewport;
+
 impl ShowToast {
     pub fn show(&self, options: ToastOptions) -> ToastDismissFn {
+        if let Some(unique_id) = options.unique_id.as_ref()
+            && options.collision_behavior == ToastCollisionBehavior::Ignore
+            && self.entries.with_untracked(|entries| {
+                entries
+                    .iter()
+                    .any(|entry| entry.options.unique_id.as_ref() == Some(unique_id))
+            })
+        {
+            return Rc::new(|| {});
+        }
         let id = self.next_id.get().wrapping_add(1);
         self.next_id.replace(id);
-        let mut ignored = false;
         self.entries.update(|entries| {
             if let Some(unique_id) = options.unique_id.as_ref()
                 && let Some(existing) = entries
                     .iter_mut()
                     .find(|entry| entry.options.unique_id.as_ref() == Some(unique_id))
             {
-                match options.collision_behavior {
-                    ToastCollisionBehavior::Ignore => {
-                        ignored = true;
-                        return;
-                    }
-                    ToastCollisionBehavior::Overwrite => {
-                        existing.id = id;
-                        existing.revision = existing.revision.wrapping_add(1);
-                        existing.options = options;
-                        return;
-                    }
-                }
+                existing.id = id;
+                existing.revision = existing.revision.wrapping_add(1);
+                existing.options = options;
+                return;
             }
             entries.push(ToastEntry {
                 id,
@@ -150,9 +154,6 @@ impl ShowToast {
                 options,
             });
         });
-        if ignored {
-            return Rc::new(|| {});
-        }
         let controller = *self;
         Rc::new(move || controller.dismiss(id, ToastDismissReason::Manual))
     }
@@ -359,11 +360,14 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         }
     };
     theme::provide_foreground_override(fg_memo);
+    let in_viewport = use_context::<InsideToastViewport>().is_some();
     let mounted = signal(0u64);
     let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
-    let root = view()
-        .element_ref(&anchor)
-        .self_start()
+    let mut root = view().element_ref(&anchor);
+    if !in_viewport {
+        root = root.self_start();
+    }
+    let root = root
         .min_w(px(240.))
         .max_w(move || px((window().width.0 - 32.).clamp(200., 360.)))
         .flex_row()
@@ -467,6 +471,8 @@ pub struct ToastViewportProps {
     pub max_visible: Prop<Option<u32>>,
     /// Edge inset overrides in points.
     pub inset: Prop<Option<ToastInset>>,
+    #[prop(rename = "__overlayOpen", default = true)]
+    pub overlay_open: Prop<bool>,
     #[prop(rename = "__overlayContent")]
     pub overlay_content: Prop<Option<NodeContent>>,
     /// Application subtree rendered under this toast viewport.
@@ -503,103 +509,142 @@ pub fn ToastViewport(props: ToastViewportProps, cx: Scope<NoEvent>) -> impl Into
             .or_else(|| layer.and_then(|scope| scope.toast.get().inset))
             .unwrap_or_default()
     });
+    let is_top =
+        computed(move || matches!(position.get(), ToastPosition::TopStart | ToastPosition::TopEnd));
+    let is_start = computed(move || {
+        matches!(
+            position.get(),
+            ToastPosition::TopStart | ToastPosition::BottomStart
+        )
+    });
+    let align_left = computed(move || is_start.get() ^ layout_rtl());
+    let visible_entries = computed(move || {
+        let cap = max_visible.get();
+        if cap == 0 {
+            return Vec::new();
+        }
+        entries.with(|all| {
+            if all.len() <= cap {
+                all.clone()
+            } else {
+                all[all.len() - cap..].to_vec()
+            }
+        })
+    });
 
     let host = cx.__host();
-    let has_content = computed(move || {
-        !entries.with(Vec::is_empty)
-            || props
+    let has_js_overlay = computed(move || {
+        props.overlay_open.get()
+            && props
                 .overlay_content
                 .with(|content| content.as_ref().is_some_and(super::chat::visible))
     });
+    let has_content =
+        computed(move || !visible_entries.with(Vec::is_empty) || has_js_overlay.get());
 
-    view()
-        .child(Children::from(props.children))
-        .child(when(
-            move || has_content.get(),
-            move || {
-                dynamic(move || {
-                    let pos = position.get();
-                    let margins = inset.get();
-                    let rtl = layout_rtl();
-                    let is_top = matches!(pos, ToastPosition::TopStart | ToastPosition::TopEnd);
-                    let is_start =
-                        matches!(pos, ToastPosition::TopStart | ToastPosition::BottomStart);
-                    let align_left = is_start ^ rtl;
-                    let gesture_dir = if is_top { -1 } else { 1 };
-                    let top = margins.top.unwrap_or(16.);
-                    let bottom = margins.bottom.unwrap_or(16.);
-                    let start = margins.start.unwrap_or(16.);
-                    let end = margins.end.unwrap_or(16.);
-                    let horizontal = if is_start { start } else { end };
-
-                    let mut stack = view().gap(px(8.));
-                    stack = if is_top {
-                        stack.flex_col_reverse()
-                    } else {
-                        stack.flex_col()
-                    };
-                    stack = if align_left {
-                        stack.items_start()
-                    } else {
-                        stack.items_end()
-                    };
-
-                    let visible_entries = entries.with(|all| {
-                        let cap = max_visible.get();
-                        if cap == 0 || all.len() <= cap {
-                            all.clone()
-                        } else {
-                            all[all.len() - cap..].to_vec()
-                        }
-                    });
-
-                    for entry in visible_entries {
-                        let id = entry.id;
-                        let opts = entry.options;
-                        let auto_hide = opts.resolved_auto_hide();
-                        let timer_key: SharedString =
-                            format!("{}:{}", entry.row_key, entry.revision).into();
-                        let mut card = toast()
-                            .key(format!("toast-{}", entry.row_key))
-                            .kind(opts.kind)
-                            .body(opts.body)
-                            .is_auto_hide(auto_hide)
-                            .auto_hide_duration(opts.auto_hide_duration)
-                            .gesture_direction(gesture_dir)
-                            .timer_key(Some(timer_key))
+    let toast_overlay = when(
+        move || has_content.get(),
+        move || {
+            provide_context(InsideToastViewport);
+            let stack = view()
+                .gap(px(8.))
+                .style_when(move || is_top.get(), |s| s.flex_col_reverse())
+                .style_when(move || !is_top.get(), |s| s.flex_col())
+                .style_when(move || align_left.get(), |s| s.items_start())
+                .style_when(move || !align_left.get(), |s| s.items_end())
+                .child(each(
+                    visible_entries,
+                    |entry| entry.row_key,
+                    move |entry, _| {
+                        let row_key = entry.get_untracked().row_key;
+                        toast()
+                            .key(format!("toast-{row_key}"))
+                            .kind(move || entry.get().options.kind)
+                            .body(move || entry.get().options.body)
+                            .end_content(move || entry.get().options.end_content)
+                            .is_auto_hide(move || entry.get().options.resolved_auto_hide())
+                            .auto_hide_duration(move || entry.get().options.auto_hide_duration)
+                            .render_content(move || entry.get().options.render_content)
+                            .gesture_direction(move || if is_top.get() { -1 } else { 1 })
+                            .timer_key(move || {
+                                let e = entry.get();
+                                Some(format!("{}:{}", e.row_key, e.revision).into())
+                            })
                             .on_dismiss(move |reason: &ToastDismissReason| {
-                                controller.dismiss(id, *reason);
-                            });
-                        if let Some(end_content) = opts.end_content {
-                            card = card.end_content(Some(end_content));
-                        }
-                        if let Some(renderer) = opts.render_content {
-                            card = card.render_content(Some(renderer));
-                        }
-                        stack = stack.child(card);
-                    }
+                                controller.dismiss(entry.get_untracked().id, *reason);
+                            })
+                    },
+                ))
+                .child(when(
+                    move || has_js_overlay.get(),
+                    move || {
+                        dynamic(move || {
+                            props
+                                .overlay_content
+                                .get()
+                                .filter(super::chat::visible)
+                                .map(|content| content.render(host, "toast-viewport:overlay"))
+                        })
+                    },
+                ));
 
-                    if let Some(content) = props.overlay_content.get()
-                        && super::chat::visible(&content)
-                    {
-                        stack = stack.child(content.render(host, "toast-viewport:overlay"));
+            nsh_core::prelude::overlay()
+                .anchor_to(|| OverlayAnchor::None)
+                .top(move || {
+                    if is_top.get() {
+                        Length::from(px(inset.get().top.unwrap_or(16.)))
+                    } else {
+                        Length::Auto
                     }
-
-                    let mut layer_box = nsh_core::prelude::overlay()
-                        .anchor_to(|| OverlayAnchor::None)
-                        .child(stack);
-                    layer_box = if is_top {
-                        layer_box.top(px(top))
-                    } else {
-                        layer_box.bottom(px(bottom))
-                    };
-                    layer_box = if align_left {
-                        layer_box.left(px(horizontal))
-                    } else {
-                        layer_box.right(px(horizontal))
-                    };
-                    layer_box
                 })
-            },
-        ))
+                .bottom(move || {
+                    if !is_top.get() {
+                        Length::from(px(inset.get().bottom.unwrap_or(16.)))
+                    } else {
+                        Length::Auto
+                    }
+                })
+                .left(move || {
+                    if align_left.get() {
+                        let margins = inset.get();
+                        let horizontal = if is_start.get() {
+                            margins.start.unwrap_or(16.)
+                        } else {
+                            margins.end.unwrap_or(16.)
+                        };
+                        Length::from(px(horizontal))
+                    } else {
+                        Length::Auto
+                    }
+                })
+                .right(move || {
+                    if !align_left.get() {
+                        let margins = inset.get();
+                        let horizontal = if is_start.get() {
+                            margins.start.unwrap_or(16.)
+                        } else {
+                            margins.end.unwrap_or(16.)
+                        };
+                        Length::from(px(horizontal))
+                    } else {
+                        Length::Auto
+                    }
+                })
+                .child(stack)
+        },
+    );
+
+    if props.children.get_untracked().is_empty() {
+        view()
+            .absolute()
+            .w(px(0.))
+            .h(px(0.))
+            .child(toast_overlay)
+            .into_element()
+    } else {
+        view()
+            .child(Children::from(props.children))
+            .child(toast_overlay)
+            .into_element()
+    }
 }

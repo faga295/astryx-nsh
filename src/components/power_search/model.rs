@@ -421,6 +421,11 @@ pub(super) fn scalar(
                 json!({"type":"date_absolute","unixSeconds":tz.from_local_datetime(&local).earliest()?.timestamp()}),
             );
         }
+        "boolean" => match s.to_ascii_lowercase().as_str() {
+            "true" => json!(true),
+            "false" => json!(false),
+            _ => return None,
+        },
         "string" | "date_relative" if !s.is_empty() => json!(s),
         _ => return None,
     };

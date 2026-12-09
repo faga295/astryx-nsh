@@ -87,6 +87,14 @@ function matches(row: Record<string, unknown>, filter: PowerSearchFilter): boole
       if (op === "is_true") return Boolean(actual);
       if (op === "is_false") return !actual;
       return true;
+    case "boolean": {
+      if (typeof value !== "boolean") return false;
+      const flag = Boolean(actual);
+      if (op === "is_true") return flag;
+      if (op === "is_false") return !flag;
+      if (op === "is_not" || op === "not_equals") return flag !== value;
+      return flag === value;
+    }
     case "string": {
       if (typeof actual !== "string" || typeof value !== "string") return false;
       const text = actual.toLowerCase();
