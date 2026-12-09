@@ -521,14 +521,13 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .child(crate::icon(icon_name).size(IconSize::Sm).color(color))
                         .into_element()
                 } else if prog == ProgressState::Completed {
+                    theme::provide_foreground_override(computed(theme::on_accent));
                     view()
                         .size(px(16.))
                         .rounded_full()
-                        .bg(if disabled {
-                            theme::text_disabled()
-                        } else {
-                            theme::accent()
-                        })
+                        .bg(theme::accent)
+                        .text_color(theme::on_accent)
+                        .style_when(disabled, |s| s.opacity(0.5_f32))
                         .items_center()
                         .justify_center()
                         .child(crate::icon("check").size(IconSize::Xsm))

@@ -16,6 +16,7 @@ pub fn NavIcon(props: NavIconProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let host = cx.__host();
     let fg_memo = computed(theme::on_accent);
     theme::provide_foreground_override(fg_memo);
+    provide_context(super::icon::IconSlotSize(computed(|| crate::IconSize::Sm)));
     let mounted = signal(0u64);
     let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
     view()

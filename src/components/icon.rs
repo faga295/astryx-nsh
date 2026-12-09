@@ -185,6 +185,9 @@ pub fn ComponentIconProvider(
 pub fn Icon(props: IconProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let icon_id = cx.__host();
     let slot_size = use_context::<IconSlotSize>();
+    let inherits_container_foreground = crate::theme::inherits_surface_foreground()
+        || use_context::<super::button::SpinnerOwner>().is_some()
+        || slot_size.is_some();
     let theme_icons = use_context::<ThemeIconContext>();
     let size = move || {
         props
@@ -229,7 +232,8 @@ pub fn Icon(props: IconProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .justify_center()
                 .style_with(move |style| match props.color.get().resolve() {
                     Some(color) => style.text_color(color),
-                    None => style,
+                    None if inherits_container_foreground => style,
+                    None => style.text_color(crate::theme::foreground()),
                 })
                 .accessibility_elements_hidden(move || label().is_empty())
                 .role(move || {
@@ -307,6 +311,20 @@ fn named_svg(name: &str) -> Option<Svg> {
         "microphone" => include_str!("icons/mic.svg"),
         "undo" => include_str!("icons/undo-2.svg"),
         "redo" => include_str!("icons/redo-2.svg"),
+        "star" => include_str!("icons/star.svg"),
+        "bookmark" => include_str!("icons/bookmark.svg"),
+        "notification" => include_str!("icons/bell.svg"),
+        "tag" => include_str!("icons/tag.svg"),
+        "download" => include_str!("icons/download.svg"),
+        "share" => include_str!("icons/share-2.svg"),
+        "delete" => include_str!("icons/trash-2.svg"),
+        "rocket" => include_str!("icons/rocket.svg"),
+        "book" => include_str!("icons/book-open.svg"),
+        "code" => include_str!("icons/code.svg"),
+        "shield" => include_str!("icons/shield.svg"),
+        "edit" => include_str!("icons/pencil.svg"),
+        "archive" => include_str!("icons/archive.svg"),
+        "settings" => include_str!("icons/settings.svg"),
         "numberInput:stepperUp" => {
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 14.25l4.5-4.5 4.5 4.5" /></svg>"#
         }
