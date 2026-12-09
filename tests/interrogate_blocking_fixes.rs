@@ -1563,3 +1563,362 @@ mount(() => View({style: {width: 390, height: 700, padding: 12}, children: [
     );
     Ok(())
 }
+
+// ===========================================================================
+// Incremental Interrogate (44d16c0..504eaca) Regression Suite (5 tests)
+// ===========================================================================
+
+fn lum_504(rgba: u32) -> f32 {
+    let r = ((rgba >> 24) & 0xff) as f32 / 255.0;
+    let g = ((rgba >> 16) & 0xff) as f32 / 255.0;
+    let b = ((rgba >> 8) & 0xff) as f32 / 255.0;
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+#[test]
+fn repro_08_rust_toast_and_nav_icon_zero_contrast() -> Result<(), String> {
+    use nsh_core::prelude::*;
+
+    #[component]
+    fn Scene() -> impl IntoElement {
+        view()
+            .w(px(600.))
+            .p(px(20.))
+            .gap(px(12.))
+            .child(
+                astryx_nsh::toast()
+                    .test_id("rust-info-toast")
+                    .kind(astryx_nsh::ToastType::Info)
+                    .body(astryx_nsh::NodeContent::new(|| astryx_nsh::text("RustInfoBody")))
+                    .is_auto_hide(false)
+                    .auto_hide_duration(5000u32)
+                    .gesture_direction(1)
+                    .end_content(Some(astryx_nsh::NodeContent::new(|| {
+                        astryx_nsh::button("RustGhostUndo")
+                            .variant(astryx_nsh::ButtonVariant::Ghost)
+                    }))),
+            )
+            .child(
+                astryx_nsh::toast()
+                    .test_id("rust-err-toast")
+                    .kind(astryx_nsh::ToastType::Error)
+                    .body(astryx_nsh::NodeContent::new(|| astryx_nsh::text("RustErrBody")))
+                    .is_auto_hide(false)
+                    .auto_hide_duration(5000u32)
+                    .gesture_direction(1)
+                    .end_content(Some(astryx_nsh::NodeContent::new(|| {
+                        astryx_nsh::button("RustErrRetry")
+                            .variant(astryx_nsh::ButtonVariant::Ghost)
+                    }))),
+            )
+            .child(
+                astryx_nsh::nav_icon(astryx_nsh::NodeContent::new(|| {
+                    astryx_nsh::text("NavGlyph")
+                }))
+                .test_id("rust-nav"),
+            )
+    }
+
+    let mut failures = Vec::new();
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let mut cfg = EngineConfig::new(windowed_root::<Scene>());
+        cfg.environment.os = Os::MacOs;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.environment.color_scheme = if dark {
+            ColorScheme::Dark
+        } else {
+            ColorScheme::Light
+        };
+        let mut app = Headless::start(cfg).map_err(|e| e.to_string())?;
+        app.wait_for("NavGlyph")?;
+        app.wait(Duration::from_millis(60))?;
+
+        let ti_bg = app
+            .screen()
+            .view_style("id:rust-info-toast")?
+            .and_then(|s| s.background_color)
+            .unwrap_or(0);
+        let ti_body = app.screen().span_style("text:RustInfoBody")?.color.0;
+        let ti_btn = app.screen().span_style("text:RustGhostUndo")?.color.0;
+
+        let te_bg = app
+            .screen()
+            .view_style("id:rust-err-toast")?
+            .and_then(|s| s.background_color)
+            .unwrap_or(0);
+        let te_body = app.screen().span_style("text:RustErrBody")?.color.0;
+        let te_btn = app.screen().span_style("text:RustErrRetry")?.color.0;
+        let expected_err_fg = if dark { 0x111111ff } else { 0xffffffff };
+
+        let nav_bg = app
+            .screen()
+            .view_style("id:rust-nav")?
+            .and_then(|s| s.background_color)
+            .unwrap_or(0);
+        let nav_fg = app.screen().span_style("text:NavGlyph")?.color.0;
+        let nav_diff = (lum_504(nav_bg) - lum_504(nav_fg)).abs();
+
+        if ti_body == ti_bg || ti_btn == ti_bg {
+            failures.push(format!(
+                "Rust InfoToast {mode}: body=#{ti_body:08x}, ghostBtn=#{ti_btn:08x} on bg=#{ti_bg:08x}"
+            ));
+        }
+        if te_body == te_bg || te_btn == te_bg || te_body != expected_err_fg || te_btn != expected_err_fg {
+            failures.push(format!(
+                "Rust ErrToast {mode}: body=#{te_body:08x}, ghostBtn=#{te_btn:08x} on bg=#{te_bg:08x} (expected #{expected_err_fg:08x})"
+            ));
+        }
+        if nav_diff < 0.4 {
+            failures.push(format!(
+                "Rust NavIcon {mode}: fg=#{nav_fg:08x} on bg=#{nav_bg:08x} (lum_diff={nav_diff:.3})"
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "Rust Toast/NavIcon foreground regressions: {failures:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn repro_09_js_toast_and_nav_icon_non_direct_children_zero_contrast() -> Result<(), String> {
+    let src = r#"
+import {mount, View} from 'nsh';
+import {Toast, Text, Button, Popover, DropdownMenu, DropdownMenuItem, NavIcon, IconButton} from 'astryx-nsh/native';
+mount(() => View({style: {width: 800, height: 700, padding: 20, gap: 12}, children: [
+  Toast({
+    testID: 't-wrap',
+    type: 'info',
+    body: View({children: [Text({children: 'WrappedBody'})]}),
+    endContent: View({style: {flexDirection: 'row', gap: 4}, children: [
+      Button({label: 'WrappedUndo', variant: 'ghost'}),
+      Button({label: 'WrappedSec', variant: 'secondary'})
+    ]})
+  }),
+  Toast({
+    testID: 't-pop',
+    type: 'info',
+    body: 'Saved',
+    endContent: Popover({
+      isOpen: false,
+      content: Text({children: 'PopDetails'}),
+      children: Button({label: 'PopTrigger', variant: 'ghost'})
+    })
+  }),
+  Toast({
+    testID: 't-dd',
+    type: 'info',
+    body: 'Saved',
+    endContent: DropdownMenu({
+      button: {label: 'MenuTrigger', variant: 'ghost'},
+      children: [DropdownMenuItem({label: 'Item'})]
+    })
+  }),
+  Toast({
+    testID: 't-rc',
+    type: 'info',
+    body: 'Saved',
+    renderContent: () => View({style: {flexDirection: 'row', gap: 8}, children: [
+      Text({children: 'RenderContentBody'}),
+      Button({label: 'RenderContentUndo', variant: 'ghost'})
+    ]})
+  }),
+  Toast({
+    testID: 't-btn-child',
+    type: 'info',
+    body: 'Saved',
+    endContent: Button({label: 'CustomChild', variant: 'ghost', children: Text({children: 'BtnInnerText'})})
+  }),
+  Toast({
+    testID: 't-ib',
+    type: 'info',
+    body: 'IconBtnToast',
+    endContent: IconButton({label: 'InfoBtn', variant: 'ghost', icon: Text({children: 'IBGlyph'})})
+  }),
+  NavIcon({
+    testID: 'nav-wrap',
+    icon: View({children: [Text({children: 'NavWrapped'})]})
+  })
+]}));
+"#;
+    let mut failures = Vec::new();
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let mut app = start_inc(src, Os::MacOs, Idiom::Desktop, dark, (800., 700.))?;
+        app.wait_for("NavWrapped")?;
+        app.wait(Duration::from_millis(80))?;
+        let bg = app
+            .screen()
+            .view_style("id:t-wrap")?
+            .and_then(|s| s.background_color)
+            .unwrap_or(0);
+        let nav_bg = app
+            .screen()
+            .view_style("id:nav-wrap")?
+            .and_then(|s| s.background_color)
+            .unwrap_or(0);
+        for label in [
+            "WrappedBody",
+            "WrappedUndo",
+            "WrappedSec",
+            "PopTrigger",
+            "MenuTrigger",
+            "RenderContentBody",
+            "RenderContentUndo",
+            "BtnInnerText",
+            "IBGlyph",
+        ] {
+            let fg = app.screen().span_style(&format!("text:{label}"))?.color.0;
+            if fg == bg {
+                failures.push(format!("Toast {mode} {label}: #{fg:08x} on #{bg:08x}"));
+            }
+        }
+        let nav_fg = app.screen().span_style("text:NavWrapped")?.color.0;
+        let nav_diff = (lum_504(nav_bg) - lum_504(nav_fg)).abs();
+        if nav_diff < 0.4 {
+            failures.push(format!(
+                "NavIcon {mode} NavWrapped: #{nav_fg:08x} on #{nav_bg:08x} (lum_diff={nav_diff:.3})"
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "Non-direct JS Toast/NavIcon children lost contrast: {failures:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn repro_10_spinner_reactive_rich_label_crushed_on_growth() -> Result<(), String> {
+    use nsh_core::prelude::*;
+
+    let js_src = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Spinner, Button} from 'astryx-nsh/native';
+mount(() => {
+  const shortMsg = signal('1%');
+  const cycleMsg = signal('Downloading...');
+  return View({style: {width: 600, padding: 16, gap: 12}, children: [
+    Button({label: 'GrowShort', onClick: () => shortMsg.set('Uploading 14 of 20 files...')}),
+    Button({label: 'CycleDone', onClick: () => cycleMsg.set('Done')}),
+    Button({label: 'CycleInstall', onClick: () => cycleMsg.set('Installing 14 of 20 updates...')}),
+    Spinner({testID: 'sp-short', label: Text({get children() { return shortMsg(); }})}),
+    Spinner({testID: 'sp-cycle', label: Text({get children() { return cycleMsg(); }})})
+  ]});
+});
+"#;
+    let mut app = start_inc(js_src, Os::MacOs, Idiom::Desktop, false, (600., 600.))?;
+    app.wait_for("Downloading...")?;
+    app.wait(Duration::from_millis(60))?;
+
+    app.press("role:button[GrowShort]")?;
+    app.wait_for("Uploading 14 of 20 files...")?;
+    app.wait(Duration::from_millis(80))?;
+    let s1 = app.screen().layout("id:sp-short")?.unwrap().bounds.size;
+
+    app.press("role:button[CycleDone]")?;
+    app.wait_for("Done")?;
+    app.wait(Duration::from_millis(80))?;
+    app.press("role:button[CycleInstall]")?;
+    app.wait_for("Installing 14 of 20 updates...")?;
+    app.wait(Duration::from_millis(80))?;
+    let c2 = app.screen().layout("id:sp-cycle")?.unwrap().bounds.size;
+
+    #[component]
+    fn RustScene() -> impl IntoElement {
+        let msg = signal(SharedString::from("1%"));
+        view()
+            .w(px(600.))
+            .p(px(16.))
+            .gap(px(12.))
+            .child(astryx_nsh::button("GrowRust").on_click(move || {
+                msg.set("Uploading 14 of 20 files...".into());
+            }))
+            .child(
+                astryx_nsh::spinner()
+                    .test_id("rust-sp")
+                    .label(Some(astryx_nsh::NodeContent::new(move || {
+                        astryx_nsh::text(move || msg.get())
+                    }))),
+            )
+    }
+    let mut cfg = EngineConfig::new(windowed_root::<RustScene>());
+    cfg.environment.os = Os::MacOs;
+    cfg.environment.idiom = Idiom::Desktop;
+    let mut app_r = Headless::start(cfg).map_err(|e| e.to_string())?;
+    app_r.wait_for("1%")?;
+    app_r.wait(Duration::from_millis(60))?;
+    app_r.press("role:button[GrowRust]")?;
+    app_r.wait_for("Uploading 14 of 20 files...")?;
+    app_r.wait(Duration::from_millis(80))?;
+    let r1 = app_r.screen().layout("id:rust-sp")?.unwrap().bounds.size;
+
+    assert!(
+        s1.width.0 > 120.0 && c2.width.0 > 120.0 && r1.width.0 > 120.0,
+        "Reactive rich Spinner label stayed crushed at previous width: js_short={s1:?}, js_cycle={c2:?}, rust={r1:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn repro_11_spinner_labeled_frozen_narrow_after_container_widens() -> Result<(), String> {
+    let src = r#"
+import {mount, View, signal} from 'nsh';
+import {Spinner, Button} from 'astryx-nsh/native';
+mount(() => {
+  const w = signal(100);
+  return View({style: {width: 600, padding: 16, gap: 12}, children: [
+    Button({label: 'Widen', onClick: () => w.set(500)}),
+    View({get style() { return {width: w()}; }, children: [
+      Spinner({testID: 'sp-narrow-to-wide', label: 'Loading project workspace...'})
+    ]})
+  ]});
+});
+"#;
+    let mut app = start_inc(src, Os::MacOs, Idiom::Desktop, false, (600., 300.))?;
+    app.wait_for("Loading project workspace...")?;
+    app.wait(Duration::from_millis(80))?;
+
+    app.press("role:button[Widen]")?;
+    app.wait(Duration::from_millis(80))?;
+    let after = app
+        .screen()
+        .layout("id:sp-narrow-to-wide")?
+        .unwrap()
+        .bounds
+        .size;
+
+    assert!(
+        after.width.0 > 150.0 && after.height.0 <= 52.0,
+        "Labeled Spinner remained frozen at narrow wrapped width {after:?} after container widened to 500pt!"
+    );
+    Ok(())
+}
+
+#[test]
+fn repro_12_spinner_empty_or_falsy_label_stretches_full_width() -> Result<(), String> {
+    let src = r#"
+import {mount, View, signal} from 'nsh';
+import {Spinner} from 'astryx-nsh/native';
+mount(() => {
+  const show = signal(false);
+  return View({style: {width: 600, padding: 16, gap: 12}, children: [
+    Spinner({testID: 'sp-falsy', accessibilityLabel: 'FalsyRing', get label() { return show() && 'Loading'; }}),
+    Spinner({testID: 'sp-empty', accessibilityLabel: 'EmptyRing', label: ''})
+  ]});
+});
+"#;
+    let mut app = start_inc(src, Os::MacOs, Idiom::Desktop, false, (600., 300.))?;
+    app.wait_for("id:sp-empty")?;
+    app.wait(Duration::from_millis(80))?;
+
+    let falsy = app.screen().layout("id:sp-falsy")?.unwrap().bounds;
+    let empty = app.screen().layout("id:sp-empty")?.unwrap().bounds;
+    assert!(
+        falsy.size.width.0 < 50.0 && empty.size.width.0 < 50.0,
+        "Spinner with falsy/empty label stretched to full width: falsy={falsy:?}, empty={empty:?}"
+    );
+    Ok(())
+}

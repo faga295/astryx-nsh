@@ -168,7 +168,7 @@ pub(super) fn tip(message: impl Fn() -> SharedString + Copy + 'static) -> nsh_ba
         .rounded(px(6.))
         .px(px(8.))
         .py(px(4.))
-        .bg(theme::foreground)
+        .bg(theme::inverse_surface)
         .text_color(theme::surface)
         .child(text(message))
 }

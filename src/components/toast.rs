@@ -167,9 +167,10 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         if props.kind.get() == ToastType::Error {
             theme::danger()
         } else {
-            theme::adaptive("astryx-text", AdaptiveColor::rgb(0x000000, 0xffffff))
+            theme::inverse_surface()
         }
     };
+    provide_context(theme::ForegroundOverride(Some(fg_memo)));
     let mounted = signal(0u64);
     let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
     let root = view()
@@ -222,10 +223,6 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
     root.child(dynamic(move || {
         let body = props.body.get();
         let end = props.end_content.get();
-        theme::bind_node_foreground_override(&body, fg_memo);
-        if let Some(ref end_node) = end {
-            theme::bind_node_foreground_override(end_node, fg_memo);
-        }
         let current = generation.get().wrapping_add(1);
         generation.set(current);
         if mounted.get_untracked() != 0 {

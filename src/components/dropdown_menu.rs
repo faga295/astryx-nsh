@@ -478,7 +478,7 @@ pub(crate) fn menu_surface_style() -> Style {
             .border(px(1.))
             .border_color(theme::border())
             .bg(theme::surface())
-            .text_color(theme::foreground())
+            .text_color(theme::ambient_foreground())
             .shadow_lg(),
     )
 }

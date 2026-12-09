@@ -366,14 +366,8 @@ pub(super) fn render_button_with_toggle(
         !disabled.get()
             && ((!loading.get() && !lifecycle.is_active()) || props.is_interruptible.get())
     };
-    let node_fg = theme::use_node_foreground_override(cx.__host());
     let fill = move || props.variant.get().fill();
-    let foreground = move || match props.variant.get() {
-        ButtonVariant::Secondary | ButtonVariant::Ghost => {
-            node_fg().unwrap_or_else(theme::foreground)
-        }
-        other => other.foreground(),
-    };
+    let foreground = move || props.variant.get().foreground();
     let destination = computed(move || {
         props
             .href
@@ -787,7 +781,7 @@ pub(super) fn render_button_with_toggle(
                     }
                 })
                 .rounded(px(8.0))
-                .bg(theme::foreground)
+                .bg(theme::inverse_surface)
                 .text_color(theme::surface)
                 .text_size(px(12.0))
                 .px(px(8.0))

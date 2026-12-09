@@ -29,85 +29,66 @@ pub fn on_accent() -> AdaptiveColor {
         None => named("astryx-on-accent", 0xffffff, 0x111111),
     }
 }
-thread_local! {
-    static NODE_FOREGROUND_SLOTS: std::cell::RefCell<
-        std::collections::HashMap<nsh_core::NodeId, Signal<Option<Memo<AdaptiveColor>>>>,
-    > = std::cell::RefCell::new(std::collections::HashMap::new());
-    static PENDING_NODE_FOREGROUNDS: std::cell::RefCell<
-        std::collections::HashMap<nsh_core::NodeId, Memo<AdaptiveColor>>,
-    > = std::cell::RefCell::new(std::collections::HashMap::new());
+#[derive(Clone, Copy)]
+pub(crate) struct ForegroundOverride(pub Option<Memo<AdaptiveColor>>);
+
+pub(crate) fn reset_foreground_override() {
+    provide_context(ForegroundOverride(None));
 }
 
-pub(crate) fn use_node_foreground_override(
-    host: nsh_core::NodeId,
-) -> impl Fn() -> Option<AdaptiveColor> + Copy + 'static {
-    let initial = PENDING_NODE_FOREGROUNDS.with(|map| map.borrow().get(&host).copied());
-    let slot = signal(initial);
-    NODE_FOREGROUND_SLOTS.with(|map| {
-        map.borrow_mut().insert(host, slot);
-    });
-    cleanup(move || {
-        NODE_FOREGROUND_SLOTS.with(|map| {
-            map.borrow_mut().remove(&host);
-        });
-    });
-    move || slot.get().and_then(|memo| memo.try_get())
+#[derive(Clone, PartialEq, Props)]
+pub(crate) struct AmbientSurfaceProps {
+    pub children: Prop<Children>,
 }
 
-pub(crate) fn bind_node_foreground_override(
-    content: &crate::NodeContent,
-    fg: Memo<AdaptiveColor>,
-) {
-    fn collect(content: &crate::NodeContent, out: &mut Vec<nsh_core::NodeId>) {
-        match content {
-            crate::NodeContent::List(items) => {
-                for item in items {
-                    collect(item, out);
-                }
-            }
-            other => {
-                if let Some(id) = other.node_id() {
-                    out.push(id);
-                }
-            }
-        }
-    }
-    let mut ids = Vec::new();
-    collect(content, &mut ids);
-    if ids.is_empty() {
-        return;
-    }
-    for &id in &ids {
-        PENDING_NODE_FOREGROUNDS.with(|map| {
-            map.borrow_mut().insert(id, fg);
-        });
-        NODE_FOREGROUND_SLOTS.with(|map| {
-            if let Some(&slot) = map.borrow().get(&id) {
-                let _ = slot.try_set(Some(fg));
-            }
-        });
-    }
-    cleanup(move || {
-        for id in ids {
-            PENDING_NODE_FOREGROUNDS.with(|map| {
-                map.borrow_mut().remove(&id);
-            });
-            NODE_FOREGROUND_SLOTS.with(|map| {
-                if let Some(&slot) = map.borrow().get(&id) {
-                    let _ = slot.try_set(None);
-                }
-            });
-        }
-    });
+/// Resets inverted foreground propagation at an opaque surface boundary without
+/// adding a layout wrapper node.
+#[component]
+pub(crate) fn AmbientSurface(props: AmbientSurfaceProps) -> impl IntoElement {
+    reset_foreground_override();
+    props.children
 }
 
-pub fn foreground() -> AdaptiveColor {
+#[derive(Clone, PartialEq, Props)]
+pub(crate) struct InverseSurfaceForegroundProps {
+    pub children: Prop<Children>,
+}
+
+/// Provides surface-colored foreground for descendants rendered on an inverse
+/// surface (such as Tooltip or InfoTip) without adding a layout wrapper node.
+#[component]
+pub(crate) fn InverseSurfaceForeground(
+    props: InverseSurfaceForegroundProps,
+) -> impl IntoElement {
+    let fg = computed(surface);
+    provide_context(ForegroundOverride(Some(fg)));
+    props.children
+}
+
+/// Inverted pill/tooltip background that always contrasts with `surface()`,
+/// independent of any ancestor `ForegroundOverride` or `MediaTheme`.
+pub(crate) fn inverse_surface() -> AdaptiveColor {
+    named("astryx-text", 0x000000, 0xffffff)
+}
+
+/// Ambient foreground color on a standard `surface()`, respecting `MediaTheme`
+/// while ignoring any ancestor `ForegroundOverride` from an inverted surface.
+pub(crate) fn ambient_foreground() -> AdaptiveColor {
     use crate::components::media_theme::ResolvedMediaSide;
     match media_side() {
         Some(ResolvedMediaSide::Dark) => AdaptiveColor::rgb(0xffffff, 0xffffff),
         Some(ResolvedMediaSide::Light) => AdaptiveColor::rgb(0x111111, 0x111111),
         None => named("astryx-text", 0x000000, 0xffffff),
     }
+}
+
+pub fn foreground() -> AdaptiveColor {
+    if let Some(ForegroundOverride(Some(override_color))) = use_context::<ForegroundOverride>()
+        && let Some(color) = override_color.try_get()
+    {
+        return color;
+    }
+    ambient_foreground()
 }
 pub(crate) fn secondary_foreground() -> AdaptiveColor {
     use crate::components::media_theme::ResolvedMediaSide;

@@ -252,22 +252,28 @@ fn render_preview(
                     p.content.get().render(cx.__host(), "content")
                 }));
             let content = if let Some(name) = label {
-                content
-                    .role(AccessibilityRole::Dialog)
-                    .optional_label(name)
-                    .p(px(12.))
-                    .bg(theme::surface)
-                    .text_color(theme::foreground)
-                    .border_1()
-                    .border_color(theme::border)
+                super::table::layer_content(
+                    content
+                        .role(AccessibilityRole::Dialog)
+                        .optional_label(name)
+                        .p(px(12.))
+                        .bg(theme::surface)
+                        .text_color(theme::ambient_foreground)
+                        .border_1()
+                        .border_color(theme::border),
+                )
             } else {
-                content
-                    .px(px(8.))
-                    .py(px(4.))
-                    .bg(theme::foreground)
-                    .text_color(theme::surface)
+                super::table::layer_content(
+                    theme::inverse_surface_foreground().child(
+                        content
+                            .px(px(8.))
+                            .py(px(4.))
+                            .bg(theme::inverse_surface)
+                            .text_color(theme::surface),
+                    ),
+                )
             };
-            layer.child(super::table::layer_content(content))
+            layer.child(content)
         },
     ))
 }

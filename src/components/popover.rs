@@ -783,7 +783,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                         .border(px(1.0))
                         .border_color(theme::border)
                         .bg(theme::surface)
-                        .text_color(theme::foreground)
+                        .text_color(theme::ambient_foreground)
                         .shadow_lg()
                         .child(super::table::layer_content(body()));
                     if !modal_panel() {
@@ -833,7 +833,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                 .popup_style(|style| {
                     style
                         .bg(theme::surface)
-                        .text_color(theme::foreground)
+                        .text_color(theme::ambient_foreground)
                         .rounded_t(px(16.))
                         .max_h(relative(0.85))
                 })

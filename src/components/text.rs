@@ -350,7 +350,6 @@ pub(super) fn render_paragraph(
     heading: Option<HeadingProps>,
 ) -> AnyElement {
     let lines = move || effective_lines(props.max_lines.get(), props.has_capsize.get());
-    let node_fg = theme::use_node_foreground_override(cx.__host());
     let nested = use_context::<TextParagraph>().is_some();
     provide_context(TextParagraph);
     let children = props.children;
@@ -466,12 +465,12 @@ pub(super) fn render_paragraph(
             heading.and_then(|h| h.id.get()),
             super::outline::heading_target,
         );
-        text_root(root, props, full_text, truncated, trim, heading, node_fg).into_element()
+        text_root(root, props, full_text, truncated, trim, heading).into_element()
     } else {
         let text = text.when_some(heading.and_then(|h| h.id.get()), |text, id| {
             text.native_id(&id)
         });
-        text_root(text, props, full_text, truncated, trim, heading, node_fg).into_element()
+        text_root(text, props, full_text, truncated, trim, heading).into_element()
     }
 }
 
@@ -505,7 +504,6 @@ fn text_root<E: Interactive + Accessible>(
     truncated: impl Fn() -> bool + Copy + 'static,
     trim: Signal<(f32, f32)>,
     heading: Option<HeadingProps>,
-    node_fg: impl Fn() -> Option<AdaptiveColor> + Copy + 'static,
 ) -> E {
     let rtl = layout_rtl();
     let lines = move || effective_lines(props.max_lines.get(), props.has_capsize.get());
@@ -520,7 +518,7 @@ fn text_root<E: Interactive + Accessible>(
             HeadingProps::outline_level,
         )
     };
-    style_text(root, props.clone(), heading, node_fg)
+    style_text(root, props.clone(), heading)
         .role(move || {
             if level() > 0 {
                 AccessibilityRole::Header
@@ -554,7 +552,7 @@ fn text_root<E: Interactive + Accessible>(
                 })
                 .placement(move || props.has_truncate_tooltip.get().placement(rtl))
                 .rounded(px(8.0))
-                .bg(theme::foreground)
+                .bg(theme::inverse_surface)
                 .text_color(theme::surface)
                 .text_size(px(12.0))
                 .px(px(8.0))
@@ -571,7 +569,6 @@ fn style_text<E: Element>(
     root: E,
     props: TextProps,
     heading: Option<HeadingProps>,
-    node_fg: impl Fn() -> Option<AdaptiveColor> + Copy + 'static,
 ) -> E {
     root.min_w(px(0.0))
         .inline_style(move || {
@@ -606,14 +603,12 @@ fn style_text<E: Element>(
                 style = style.font_weight(weight.font_weight());
             }
             let color = match heading.and_then(|h| h.color.get()) {
-                Some(ThemedTextColor::Builtin(TextColor::Primary)) => {
-                    Some(node_fg().unwrap_or_else(theme::foreground))
-                }
                 Some(color) => color.resolve(),
-                None => match props.color.get().unwrap_or_else(|| text_type.color()) {
-                    TextColor::Primary => Some(node_fg().unwrap_or_else(theme::foreground)),
-                    other => other.resolve(),
-                },
+                None => props
+                    .color
+                    .get()
+                    .unwrap_or_else(|| text_type.color())
+                    .resolve(),
             };
             if let Some(color) = color {
                 style = style.text_color(color);

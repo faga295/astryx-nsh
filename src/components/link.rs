@@ -542,7 +542,7 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                             show_tip.set(*open);
                         }
                     })
-                    .bg(theme::foreground)
+                    .bg(theme::inverse_surface)
                     .text_color(theme::surface)
                     .rounded(px(8.))
                     .px(px(8.))

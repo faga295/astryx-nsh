@@ -50,15 +50,21 @@ pub(super) fn install(props: &HostTableProps, row_windowed: Signal<bool>) {
 
 pub(crate) fn reset_table_context() {
     provide_context(Prop::<Option<TableContextValue>>::default());
+    crate::theme::reset_foreground_override();
 }
 
 // JS-projected children inherit the nearest mounted component host. A separate
-// host keeps the trigger in its table while the popup starts with no appearance.
+// host keeps the trigger in its table/surface while the popup starts ambient.
 pub(crate) fn layer_content(content: impl IntoElement) -> AnyElement {
-    if use_context::<Prop<Option<TableContextValue>>>().is_some() {
-        table_context_provider().child(content).into_element()
-    } else {
-        content.into_element()
+    let has_table = use_context::<Prop<Option<TableContextValue>>>().is_some();
+    let has_fg = use_context::<crate::theme::ForegroundOverride>().is_some_and(|ov| ov.0.is_some());
+    match (has_table, has_fg) {
+        (true, true) => table_context_provider()
+            .child(crate::theme::ambient_surface().child(content))
+            .into_element(),
+        (true, false) => table_context_provider().child(content).into_element(),
+        (false, true) => crate::theme::ambient_surface().child(content).into_element(),
+        (false, false) => content.into_element(),
     }
 }
 

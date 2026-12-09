@@ -77,6 +77,17 @@ pub struct SpinnerProps {
     pub accessibility_elements_hidden: Prop<bool>,
 }
 
+fn has_visible_label(label: &Option<NodeContent>) -> bool {
+    match label {
+        None | Some(NodeContent::Empty) | Some(NodeContent::Bool(_)) => false,
+        Some(NodeContent::Text(value)) => !value.is_empty(),
+        Some(NodeContent::List(items)) => items
+            .iter()
+            .any(|item| has_visible_label(&Some(item.clone()))),
+        Some(NodeContent::Number(_) | NodeContent::Script(_) | NodeContent::Native(_)) => true,
+    }
+}
+
 /// An indeterminate loading ring with an optional visible label.
 #[component]
 pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
@@ -89,7 +100,7 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .accessibility_label
             .get()
             .unwrap_or_else(|| match props.label.get() {
-                Some(NodeContent::Text(label)) => label,
+                Some(NodeContent::Text(label)) if !label.is_empty() => label,
                 _ => fallback().into(),
             })
     });
@@ -98,6 +109,12 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let label_ref = element_ref();
     let previous = stored(None::<String>);
     let revision = stored(0_u64);
+    let text_intrinsic_width = signal(0.0_f32);
+    let rich_width = signal(None::<f32>);
+    let rich_wrapped = signal(false);
+    let rich_probe_text = signal(SharedString::default());
+    let last_rich_text = stored(None::<String>);
+    let last_label_bounds = stored((0.0_f32, 0.0_f32));
     let observe = move |text: String| {
         if previous.get().as_ref().is_some_and(|old| old != &text)
             && !props.accessibility_elements_hidden.get_untracked()
@@ -113,6 +130,32 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
         spawn(async move {
             let text = label_ref.text_content().await;
             if revision.get() == stamp {
+                let changed = last_rich_text
+                    .get()
+                    .as_ref()
+                    .is_some_and(|old| old != &text);
+                last_rich_text.replace(Some(text.clone()));
+                if rich_probe_text.get_untracked().as_str() != text {
+                    rich_probe_text.set(SharedString::from(text.clone()));
+                }
+                if changed {
+                    let (lw, lh) = last_label_bounds.get();
+                    if let Some(current_w) = rich_width.get_untracked() {
+                        if lw > 0. && lw < current_w - 0.5 && lh <= 26. {
+                            rich_width.set(Some(lw.ceil()));
+                        } else {
+                            rich_width.set(None);
+                            after_answer(move || {
+                                if rich_width.get_untracked().is_none() {
+                                    let (w, _) = last_label_bounds.get();
+                                    if w > 0. {
+                                        rich_width.set(Some(w.ceil()));
+                                    }
+                                }
+                            });
+                        }
+                    }
+                }
                 observe(if text.is_empty() {
                     name.get_untracked().to_string()
                 } else {
@@ -173,8 +216,7 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 ring(diameter, stroke, fraction, props.shade)
             }))
     };
-    let labeled = computed(move || props.label.get().is_some());
-    let label_width = signal(0.0_f32);
+    let labeled = computed(move || has_visible_label(&props.label.get()));
     dynamic(move || {
         if !labeled.get() {
             return progress()
@@ -182,15 +224,30 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .into_element();
         }
         view()
+            .relative()
             .items_center()
             .gap(px(8.))
             .flex_shrink_0()
             .w(move || {
-                let lw = label_width.get();
-                if lw > 0. {
-                    Length::from(px(lw.max(frame_size().0)))
+                if matches!(props.label.get(), Some(NodeContent::Text(_))) {
+                    let pw = text_intrinsic_width.get();
+                    if pw > 0. {
+                        Length::from(px(pw.max(frame_size().0)))
+                    } else {
+                        Length::Auto
+                    }
                 } else {
-                    Length::Auto
+                    match rich_width.get() {
+                        Some(rw) => {
+                            let w = if rich_wrapped.get() {
+                                rw.max(text_intrinsic_width.get())
+                            } else {
+                                rw
+                            };
+                            Length::from(px(w.max(frame_size().0)))
+                        }
+                        None => Length::Auto,
+                    }
                 }
             })
             .max_w(relative(1.))
@@ -198,28 +255,85 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .child(progress())
             .child(dynamic(move || {
                 let next_label = props.label.get();
-                if label_width.get_untracked() != 0. {
-                    label_width.set(0.);
-                }
-                next_label.map(|label| {
-                    view()
+                text_intrinsic_width.set(0.);
+                rich_width.set(None);
+                rich_wrapped.set(false);
+                last_rich_text.replace(None);
+                last_label_bounds.replace((0., 0.));
+                next_label.map(|label| match label {
+                    NodeContent::Text(value) => view()
+                        .self_center()
+                        .max_w(relative(1.))
+                        .child(
+                            crate::text(value.clone())
+                                .weight(crate::TextWeight::Bold),
+                        )
+                        .child(
+                            view()
+                                .absolute()
+                                .top(px(0.))
+                                .left(px(0.))
+                                .invisible()
+                                .pointer_events(PointerEvents::None)
+                                .accessibility_elements_hidden(true)
+                                .on_layout(move |b: &Bounds<Points>| {
+                                    let w = b.size.width.0.ceil();
+                                    if (text_intrinsic_width.get_untracked() - w).abs() > 0.5 {
+                                        text_intrinsic_width.set(w);
+                                    }
+                                })
+                                .child(
+                                    crate::text(value)
+                                        .weight(crate::TextWeight::Bold)
+                                        .text_wrap(crate::TextWrap::Nowrap),
+                                ),
+                        )
+                        .into_element(),
+                    _ => view()
                         .self_center()
                         .max_w(relative(1.))
                         .on_layout(move |b: &Bounds<Points>| {
-                            if (label_width.get_untracked() - b.size.width.0).abs() > 0.5 {
-                                label_width.set(b.size.width.0);
+                            let w = b.size.width.0;
+                            let h = b.size.height.0;
+                            last_label_bounds.replace((w, h));
+                            let wrapped = h > 26.;
+                            if rich_wrapped.get_untracked() != wrapped {
+                                rich_wrapped.set(wrapped);
                             }
+                            if rich_width.get_untracked().is_none() && w > 0. {
+                                rich_width.set(Some(w.ceil()));
+                            }
+                            refresh_rich();
                         })
-                        .child(match label {
-                            NodeContent::Text(value) => crate::text(value)
-                                .weight(crate::TextWeight::Bold)
-                                .into_element(),
-                            _ => view()
+                        .child(
+                            view()
                                 .element_ref(&label_ref)
-                                .on_layout(move |_: &Bounds<Points>| refresh_rich())
-                                .child(label.render(cx.__host(), "label"))
-                                .into_element(),
-                        })
+                                .child(label.render(cx.__host(), "label")),
+                        )
+                        .child(when(
+                            move || rich_wrapped.get() && !rich_probe_text.get().is_empty(),
+                            move || {
+                                view()
+                                    .absolute()
+                                    .top(px(0.))
+                                    .left(px(0.))
+                                    .invisible()
+                                    .pointer_events(PointerEvents::None)
+                                    .accessibility_elements_hidden(true)
+                                    .on_layout(move |b: &Bounds<Points>| {
+                                        let w = b.size.width.0.ceil();
+                                        if (text_intrinsic_width.get_untracked() - w).abs() > 0.5 {
+                                            text_intrinsic_width.set(w);
+                                        }
+                                    })
+                                    .child(
+                                        crate::text(move || rich_probe_text.get())
+                                            .weight(crate::TextWeight::Bold)
+                                            .text_wrap(crate::TextWrap::Nowrap),
+                                    )
+                            },
+                        ))
+                        .into_element(),
                 })
             }))
             .into_element()

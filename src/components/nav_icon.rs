@@ -15,6 +15,7 @@ pub struct NavIconProps {
 pub fn NavIcon(props: NavIconProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let host = cx.__host();
     let fg_memo = computed(theme::on_accent);
+    provide_context(theme::ForegroundOverride(Some(fg_memo)));
     let mounted = signal(0u64);
     let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
     view()
@@ -37,7 +38,6 @@ pub fn NavIcon(props: NavIconProps, cx: Scope<NoEvent>) -> impl IntoElement {
         })
         .child(dynamic(move || {
             let icon = props.icon.get();
-            theme::bind_node_foreground_override(&icon, fg_memo);
             let current = generation.get().wrapping_add(1);
             generation.set(current);
             if mounted.get_untracked() != 0 {

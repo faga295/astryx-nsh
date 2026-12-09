@@ -33,11 +33,13 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .rounded(px(6.))
         .px(px(8.))
         .py(px(4.))
-        .bg(theme::foreground)
+        .bg(theme::inverse_surface)
         .text_color(theme::surface)
-        .child(view().element_ref(&tip).child(dynamic(move || {
-            props.content.get().render(cx.__host(), "content")
-        })));
+        .child(theme::inverse_surface_foreground().child(
+            view().element_ref(&tip).child(dynamic(move || {
+                props.content.get().render(cx.__host(), "content")
+            })),
+        ));
     view()
         .role(AccessibilityRole::Button)
         .focusable(true)
