@@ -30,24 +30,28 @@ pub fn on_accent() -> AdaptiveColor {
     }
 }
 #[derive(Clone, Copy)]
-pub(crate) struct ForegroundOverride(pub Option<Memo<AdaptiveColor>>);
+pub(crate) struct ForegroundOverride(pub Option<Memo<Option<AdaptiveColor>>>);
 
 pub(crate) fn reset_foreground_override() {
     provide_context(ForegroundOverride(None));
 }
 
+pub(crate) fn provide_foreground_override(fg: Memo<AdaptiveColor>) {
+    let wrapped = computed(move || Some(fg.get()));
+    provide_context(ForegroundOverride(Some(wrapped)));
+}
+
 /// If an ancestor inverted surface provided a `ForegroundOverride`, re-provide
 /// a reactive override that preserves it only while `is_transparent()` is true
-/// and resets to `ambient_foreground()` whenever the surface is opaque.
+/// and yields `None` whenever the surface is opaque so descendants fall back to
+/// their own `ambient_foreground()` (preserving any nested `MediaTheme`).
 pub(crate) fn bind_surface_foreground_boundary(is_transparent: impl Fn() -> bool + Copy + 'static) {
     if let Some(outer_fg) = use_context::<ForegroundOverride>().and_then(|ov| ov.0) {
         let surface_fg = computed(move || {
             if is_transparent() {
-                outer_fg
-                    .try_get()
-                    .unwrap_or_else(ambient_foreground)
+                outer_fg.try_get().flatten()
             } else {
-                ambient_foreground()
+                None
             }
         });
         provide_context(ForegroundOverride(Some(surface_fg)));
@@ -66,8 +70,7 @@ pub(crate) struct InverseSurfaceForegroundProps {
 pub(crate) fn InverseSurfaceForeground(
     props: InverseSurfaceForegroundProps,
 ) -> impl IntoElement {
-    let fg = computed(surface);
-    provide_context(ForegroundOverride(Some(fg)));
+    provide_foreground_override(computed(surface));
     match props.content.get_untracked() {
         Some(crate::NodeContent::Native(render)) => render(),
         _ => view().into_element(),
@@ -101,7 +104,7 @@ pub(crate) fn ambient_foreground() -> AdaptiveColor {
 
 pub fn foreground() -> AdaptiveColor {
     if let Some(ForegroundOverride(Some(override_color))) = use_context::<ForegroundOverride>()
-        && let Some(color) = override_color.try_get()
+        && let Some(Some(color)) = override_color.try_get()
     {
         return color;
     }

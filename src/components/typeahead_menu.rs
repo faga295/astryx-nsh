@@ -250,6 +250,7 @@ pub(super) fn menu_surface<E: IntoElement>(
                         })
                         .p(px(8.))
                         .bg(crate::theme::surface)
+                        .text_color(crate::theme::ambient_foreground)
                         .rounded(px(8.))
                         .border_1()
                         .border_color(crate::theme::border)

@@ -1142,6 +1142,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .border(px(1.))
                         .border_color(theme::border)
                         .bg(theme::surface)
+                        .text_color(theme::ambient_foreground)
                         .shadow_lg()
                         .on_press_outside(move |_: &Point<Points>| close(false))
                         .on_cancel(move || close(true))
@@ -1158,6 +1159,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     .close_on_backdrop_press(true)
                     .popup_style(|s| {
                         s.bg(theme::surface())
+                            .text_color(theme::ambient_foreground())
                             .rounded_t(px(16.))
                             .max_h(relative(0.85))
                     })

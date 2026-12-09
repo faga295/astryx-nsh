@@ -170,7 +170,7 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
             theme::inverse_surface()
         }
     };
-    provide_context(theme::ForegroundOverride(Some(fg_memo)));
+    theme::provide_foreground_override(fg_memo);
     let mounted = signal(0u64);
     let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
     let root = view()

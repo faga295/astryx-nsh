@@ -722,6 +722,7 @@ pub(super) fn control(
             .p(px(12.))
             .gap(px(8.))
             .min_h(px(0.))
+            .text_color(theme::foreground)
             .child(text(field.label).role(AccessibilityRole::Header))
             .child(
                 input()
@@ -845,6 +846,7 @@ pub(super) fn control(
                 .close_on_backdrop_press(true)
                 .popup_style(|s| {
                     s.bg(theme::surface())
+                        .text_color(theme::ambient_foreground())
                         .rounded_t(px(16.))
                         .max_h(relative(0.85))
                 })

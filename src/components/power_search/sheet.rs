@@ -226,6 +226,7 @@ fn pane(
         })
         .popup_style(|s| {
             s.bg(crate::theme::surface())
+                .text_color(crate::theme::ambient_foreground())
                 .rounded_t(px(16.))
                 .h(relative(0.85))
         })

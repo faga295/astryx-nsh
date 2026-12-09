@@ -109,9 +109,6 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let label_ref = element_ref();
     let previous = stored(None::<String>);
     let revision = stored(0_u64);
-    let locked_width = signal(None::<f32>);
-    let outer_width = stored(None::<f32>);
-    let label_bounds = stored(None::<(f32, f32)>);
     let observe = move |text: String| {
         if previous.get().as_ref().is_some_and(|old| old != &text)
             && !props.accessibility_elements_hidden.get_untracked()
@@ -188,18 +185,6 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
             }))
     };
     let labeled = computed(move || has_visible_label(&props.label.get()));
-    let try_lock_unconstrained = move || {
-        if locked_width.get_untracked().is_some() {
-            return;
-        }
-        let (Some(ow), Some((lw, _))) = (outer_width.get(), label_bounds.get()) else {
-            return;
-        };
-        let target = lw.max(untracked(frame_size).0);
-        if ow > target + 1.0 {
-            locked_width.set(Some(lw.ceil()));
-        }
-    };
     dynamic(move || {
         if !labeled.get() {
             return progress()
@@ -208,74 +193,22 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
         }
         view()
             .items_center()
+            .self_start()
+            .max_w(relative(1.))
             .gap(px(8.))
             .flex_shrink_0()
-            .w(move || match locked_width.get() {
-                Some(lw) => Length::from(px(lw.max(frame_size().0))),
-                None => Length::Auto,
-            })
-            .max_w(relative(1.))
-            .on_layout(move |b: &Bounds<Points>| {
-                let ow = b.size.width.0;
-                outer_width.replace(Some(ow));
-                if let Some(lw) = locked_width.get_untracked() {
-                    if ow < lw.max(untracked(frame_size).0) - 1.0 {
-                        outer_width.replace(None);
-                        label_bounds.replace(None);
-                        locked_width.set(None);
-                        return;
-                    }
-                }
-                try_lock_unconstrained();
-            })
             .accessibility_elements_hidden(props.accessibility_elements_hidden)
             .child(progress())
             .child(dynamic(move || {
-                let next_label = props.label.get();
-                outer_width.replace(None);
-                label_bounds.replace(None);
-                locked_width.set(None);
-                next_label.map(|label| {
-                    let is_rich = !matches!(label, NodeContent::Text(_));
-                    view()
-                        .self_center()
-                        .max_w(relative(1.))
-                        .on_layout(move |b: &Bounds<Points>| {
-                            let w = b.size.width.0;
-                            let h = b.size.height.0;
-                            let prev = label_bounds.replace(Some((w, h)));
-                            if let Some(lw) = locked_width.get_untracked() {
-                                let cap = outer_width
-                                    .get()
-                                    .unwrap_or_else(|| lw.max(untracked(frame_size).0));
-                                let grew_or_wrapped = prev.is_some_and(|(pw, ph)| {
-                                    h > ph + 0.5 || (w > pw + 0.5 && w >= cap - 1.0)
-                                });
-                                if grew_or_wrapped {
-                                    outer_width.replace(None);
-                                    label_bounds.replace(None);
-                                    locked_width.set(None);
-                                } else if ((w - lw).abs() > 0.5 && w < cap - 1.0)
-                                    || (w < lw - 0.5 && prev.is_none_or(|(_, ph)| h <= ph + 0.5))
-                                {
-                                    locked_width.set(Some(w.ceil()));
-                                }
-                            } else {
-                                try_lock_unconstrained();
-                            }
-                            if is_rich {
-                                refresh_rich();
-                            }
-                        })
-                        .child(match label {
-                            NodeContent::Text(value) => crate::text(value)
-                                .weight(crate::TextWeight::Bold)
-                                .into_element(),
-                            _ => view()
-                                .element_ref(&label_ref)
-                                .child(label.render(cx.__host(), "label"))
-                                .into_element(),
-                        })
+                props.label.get().map(|label| match label {
+                    NodeContent::Text(value) => crate::text(value)
+                        .weight(crate::TextWeight::Bold)
+                        .into_element(),
+                    _ => view()
+                        .element_ref(&label_ref)
+                        .on_layout(move |_: &Bounds<Points>| refresh_rich())
+                        .child(label.render(cx.__host(), "label"))
+                        .into_element(),
                 })
             }))
             .into_element()

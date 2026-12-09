@@ -466,7 +466,12 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         }
                     })
                     .accessibility_label("Navigation menu")
-                    .popup_style(|s| s.w(px(280.)).max_w(relative(0.9)).bg(theme::surface))
+                    .popup_style(|s| {
+                        s.w(px(280.))
+                            .max_w(relative(0.9))
+                            .bg(theme::surface)
+                            .text_color(theme::ambient_foreground)
+                    })
                     .backdrop_style(|s| s.bg(AdaptiveColor::rgb(0, 0).opacity(0.45)))
                     .on_open_change(move |ev: &nsh_base::SheetEvent| {
                         if let nsh_base::SheetEvent::OpenChange(next, _) = ev {

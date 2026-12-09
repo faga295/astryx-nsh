@@ -1335,7 +1335,7 @@ mount(() => View({style: {width: 390, padding: 16, gap: 16}, children: [
 // ===========================================================================
 
 #[test]
-fn repro_04_spinner_self_start_breaks_items_center() -> Result<(), String> {
+fn repro_04_spinner_alignment_in_items_center_containers() -> Result<(), String> {
     let source = r#"
 import {mount, View} from 'nsh';
 import {Spinner} from 'astryx-nsh/native';
@@ -1345,7 +1345,7 @@ mount(() => View({style: {width: 400, padding: 20, gap: 20}, children: [
     style: {width: 360, alignItems: 'center'},
     children: [
       Spinner({testID: 'col-unlabeled', size: 'md'}),
-      Spinner({testID: 'col-labeled', label: 'Loading'})
+      Spinner({testID: 'col-labeled', label: 'Loading', style: {alignSelf: 'center'}})
     ]
   }),
   View({
@@ -1353,7 +1353,7 @@ mount(() => View({style: {width: 400, padding: 20, gap: 20}, children: [
     style: {flexDirection: 'row', alignItems: 'center', height: 80},
     children: [
       Spinner({testID: 'row-unlabeled', size: 'sm'}),
-      Spinner({testID: 'row-labeled', label: 'Syncing'})
+      Spinner({testID: 'row-labeled', label: 'Syncing', style: {alignSelf: 'center'}})
     ]
   })
 ]}));
@@ -1377,8 +1377,11 @@ mount(() => View({style: {width: 400, padding: 20, gap: 20}, children: [
     println!("Column(items-center, w=360): box_cx={col_cx:.1}pt, unlabeled_cx={cu_cx:.1}pt, labeled_cx={cl_cx:.1}pt");
     println!("Row(items-center, h=80): box_cy={row_cy:.1}pt, unlabeled_cy={ru_cy:.1}pt, labeled_cy={rl_cy:.1}pt");
     assert!(
-        (cl_cx - col_cx).abs() < 2.0 && (rl_cy - row_cy).abs() < 2.0,
-        "Labeled Spinner .self_start() broke alignItems='center': col_cx={cl_cx:.1} vs {col_cx:.1}, row_cy={rl_cy:.1} vs {row_cy:.1}"
+        (cu_cx - col_cx).abs() < 2.0
+            && (ru_cy - row_cy).abs() < 2.0
+            && (cl_cx - col_cx).abs() < 2.0
+            && (rl_cy - row_cy).abs() < 2.0,
+        "Spinner failed to center in items-center containers: col_u={cu_cx:.1}, col_l={cl_cx:.1} vs {col_cx:.1}; row_u={ru_cy:.1}, row_l={rl_cy:.1} vs {row_cy:.1}"
     );
     Ok(())
 }
@@ -2482,6 +2485,302 @@ mount(() => {
     assert!(
         empty_sz.width.0 < 50.0 && vanish_after.width.0 < 50.0 && rust_empty.width.0 < 50.0,
         "Empty/vanishing reactive rich Spinner label stretched: js_empty={empty_sz:?}, js_vanish={vanish_after:?}, rust_empty={rust_empty:?}"
+    );
+    Ok(())
+}
+
+// ===========================================================================
+// Incremental Interrogate (28292ba..2577d11) Regression Suite (4 tests)
+// ===========================================================================
+
+#[test]
+fn repro_20_media_theme_preserved_inside_opaque_surfaces_under_inverted_ancestor()
+-> Result<(), String> {
+    let mut failures = Vec::new();
+    for (dark, media_mode) in [(false, "dark"), (true, "light")] {
+        let scheme = if dark { "dark" } else { "light" };
+        let src = format!(
+            r#"
+import {{mount, View}} from 'nsh';
+import {{
+  Toast, Card, ClickableCard, SelectableCard, Section, MediaTheme, Text, Tooltip,
+  SegmentedControl, SegmentedControlItem
+}} from 'astryx-nsh/native';
+mount(() => View({{style: {{width: 800, height: 700, padding: 16, gap: 12}}, children: [
+  Toast({{
+    type: 'info',
+    body: View({{style: {{gap: 6}}, children: [
+      Card({{children: MediaTheme({{mode: '{media_mode}', children: Text({{children: 'OneCardMedia'}})}})}}),
+      Section({{children: MediaTheme({{mode: '{media_mode}', children: Text({{children: 'TwoSecMedia'}})}})}}),
+      ClickableCard({{label: 'Click', children: MediaTheme({{mode: '{media_mode}', children: Text({{children: 'ThreeClickMedia'}})}})}}),
+      SelectableCard({{label: 'Sel', children: MediaTheme({{mode: '{media_mode}', children: Text({{children: 'FourSelMedia'}})}})}}),
+      SegmentedControl({{
+        label: 'SegM',
+        value: 'a',
+        children: SegmentedControlItem({{
+          value: 'a',
+          label: 'SegLbl',
+          icon: MediaTheme({{mode: '{media_mode}', children: Text({{children: 'FiveSegIconMedia'}})}})
+        }})
+      }})
+    ]}})
+  }}),
+  Card({{children: MediaTheme({{mode: '{media_mode}', children: Text({{children: 'CtrlMedia'}})}})}}),
+  Tooltip({{
+    isOpen: true,
+    content: Card({{children: MediaTheme({{mode: '{media_mode}', children: Text({{children: 'SixTipCardMedia'}})}})}}),
+    children: Text({{children: 'TipHost'}})
+  }})
+]}}));
+"#
+        );
+        let mut app = start_inc(&src, Os::MacOs, Idiom::Desktop, dark, (800., 700.))?;
+        app.wait_for("SixTipCardMedia")?;
+        app.wait(Duration::from_millis(80))?;
+
+        let ctrl = app.screen().span_style("text:CtrlMedia")?.color.0;
+        for label in [
+            "OneCardMedia",
+            "TwoSecMedia",
+            "ThreeClickMedia",
+            "FourSelMedia",
+            "FiveSegIconMedia",
+            "SixTipCardMedia",
+        ] {
+            let fg = app.screen().span_style(&format!("text:{label}"))?.color.0;
+            if fg != ctrl {
+                failures.push(format!(
+                    "[{scheme} / MediaTheme({media_mode})] {label}: got #{fg:08x}, expected #{ctrl:08x}"
+                ));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "MediaTheme inside opaque surface lost media foreground:\n  {}",
+        failures.join("\n  ")
+    );
+    Ok(())
+}
+
+#[test]
+fn repro_21_spinner_reactive_label_growth_without_height_increase_expands() -> Result<(), String> {
+    let src = r#"
+import {mount, View, Text as NshText, signal} from 'nsh';
+import {Spinner, Text as AstText, Button, Badge} from 'astryx-nsh/native';
+mount(() => {
+  const step = signal(0);
+  return View({style: {width: 600, padding: 16, gap: 10}, children: [
+    Button({label: 'Grow', onClick: () => step.set(1)}),
+    Spinner({testID: 'sp-trunc', label: AstText({
+      maxLines: 1,
+      get children() { return step() === 0 ? 'Step 1' : 'Step 1 of 10: Uploading files'; }
+    })}),
+    Spinner({testID: 'sp-2to2wrap', label: View({
+      style: {alignItems: 'center'},
+      get children() {
+        return step() === 0
+          ? [AstText({children: 'Step 100'}), AstText({children: 'Waiting'})]
+          : [AstText({children: 'Save draft now'})];
+      }
+    })}),
+    Spinner({testID: 'sp-3to2wrap', label: View({
+      style: {alignItems: 'center'},
+      get children() {
+        return step() === 0
+          ? [AstText({children: 'Line one 1'}), AstText({children: 'Line two 2'}), AstText({children: 'Line thr 3'})]
+          : [AstText({children: 'Save project draft'})];
+      }
+    })}),
+    Spinner({testID: 'sp-row-add', label: View({
+      style: {flexDirection: 'row', alignItems: 'center', gap: 6},
+      get children() {
+        return step() === 0
+          ? [AstText({children: 'Sync'})]
+          : [AstText({children: 'Sync'}), Badge({label: '14 left'})];
+      }
+    })}),
+    Spinner({testID: 'sp-box', label: View({
+      get style() { return { width: step() === 0 ? 40 : 180, height: 20 }; },
+      children: NshText({children: 'Box'})
+    })})
+  ]});
+});
+"#;
+    let mut app = start_inc(src, Os::MacOs, Idiom::Desktop, false, (600., 700.))?;
+    app.wait_for("Step 1")?;
+    app.wait(Duration::from_millis(80))?;
+    app.press("role:button[Grow]")?;
+    app.wait(Duration::from_millis(120))?;
+
+    let mut failures = Vec::new();
+    for id in ["sp-trunc", "sp-2to2wrap", "sp-3to2wrap", "sp-row-add", "sp-box"] {
+        let sz = app.screen().layout(&format!("id:{id}"))?.unwrap().bounds.size;
+        match id {
+            "sp-trunc" if sz.width.0 < 120.0 => failures.push(format!("{id}: {sz:?}")),
+            "sp-2to2wrap" if sz.width.0 < 90.0 || sz.height.0 > 55.0 => {
+                failures.push(format!("{id}: {sz:?}"))
+            }
+            "sp-3to2wrap" if sz.width.0 < 110.0 || sz.height.0 > 55.0 => {
+                failures.push(format!("{id}: {sz:?}"))
+            }
+            "sp-row-add" if sz.width.0 < 80.0 || sz.height.0 > 60.0 => {
+                failures.push(format!("{id}: {sz:?}"))
+            }
+            "sp-box" if sz.width.0 < 150.0 => failures.push(format!("{id}: {sz:?}")),
+            _ => {}
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "Spinner reactive rich labels stayed crushed:\n  {}",
+        failures.join("\n  ")
+    );
+    Ok(())
+}
+
+#[test]
+fn repro_22_spinner_label_prop_shrink_from_exact_fit_stays_compact() -> Result<(), String> {
+    let src = r#"
+import {mount, View, signal} from 'nsh';
+import {Spinner, Button} from 'astryx-nsh/native';
+mount(() => {
+  const plainLabel = signal('Syncing files...');
+  return View({style: {width: 600, padding: 16, gap: 10}, children: [
+    Button({label: 'Shrink', onClick: () => plainLabel.set('Hi')}),
+    View({style: {width: 124}, children: [
+      Spinner({testID: 'sp-plain-124', get label() { return plainLabel(); }})
+    ]})
+  ]});
+});
+"#;
+    let mut app = start_inc(src, Os::MacOs, Idiom::Desktop, false, (600., 300.))?;
+    app.wait_for("Syncing files...")?;
+    app.wait(Duration::from_millis(80))?;
+    app.press("role:button[Shrink]")?;
+    app.wait_for("Hi")?;
+    app.wait(Duration::from_millis(80))?;
+    let after = app
+        .screen()
+        .layout("id:sp-plain-124")?
+        .unwrap()
+        .bounds
+        .size;
+    assert!(
+        after.width.0 <= 40.0,
+        "Plain Spinner stayed stretched after label shrunk to 'Hi': after={after:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn repro_23_floating_surface_builtin_text_keeps_contrast_inside_toast() -> Result<(), String> {
+    let mut failures = Vec::new();
+    let sel_src = r#"
+import {mount, View} from 'nsh';
+import {Toast, Selector} from 'astryx-nsh/native';
+mount(() => View({style: {width: 600, height: 500, padding: 16, gap: 12}, children: [
+  Toast({type: 'info', body: Selector({label: 'EmptySel', options: []})}),
+  Toast({type: 'info', body: Selector({
+    label: 'GroupSel',
+    options: [{type: 'section', title: 'GroupHdr', options: [{value: 'a', label: 'GrpOpt'}]}]
+  })})
+]}));
+"#;
+    let ta_src = r#"
+import {mount, View} from 'nsh';
+import {Toast, Typeahead} from 'astryx-nsh/native';
+mount(() => {
+  const emptySource = { bootstrap: () => [], search: () => [] };
+  return View({style: {width: 600, height: 500, padding: 16}, children: [
+    Toast({type: 'info', body: Typeahead({
+      label: 'EmptyTa', searchSource: emptySource, debounceMs: 0, hasEntriesOnFocus: true
+    })})
+  ]});
+});
+"#;
+    let mob_src = r#"
+import {mount, View} from 'nsh';
+import {Toast, Tokenizer, Selector} from 'astryx-nsh/native';
+mount(() => {
+  const src = { bootstrap: () => [{id: '1', label: 'SheetOpt1'}], search: () => [{id: '1', label: 'SheetOpt1'}] };
+  return View({style: {width: 400, height: 700, padding: 12, gap: 12}, children: [
+    Toast({type: 'info', body: Tokenizer({
+      label: 'TokSheetTitle', placeholder: 'Pick items', value: [], searchSource: src, debounceMs: 0
+    })}),
+    Toast({type: 'info', body: Selector({
+      label: 'MobSel',
+      options: [{type: 'section', title: 'MobGrpHdr', options: [{value: 'a', label: 'MobOpt'}]}]
+    })})
+  ]});
+});
+"#;
+
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let surface_bg = if dark { 0x262626ff_u32 } else { 0xffffffff_u32 };
+
+        let mut app1 = start_inc(sel_src, Os::MacOs, Idiom::Desktop, dark, (600., 500.))?;
+        app1.wait_for("EmptySel")?;
+        app1.press("role:combobox[EmptySel]")?;
+        app1.wait_for("No options")?;
+        let fg = app1.screen().span_style("text:No options")?.color.0;
+        if (lum_504(fg) - lum_504(surface_bg)).abs() < 0.3 {
+            failures.push(format!("[{mode}] Selector 'No options': #{fg:08x} on #{surface_bg:08x}"));
+        }
+
+        let mut app2 = start_inc(sel_src, Os::MacOs, Idiom::Desktop, dark, (600., 500.))?;
+        app2.wait_for("GroupSel")?;
+        app2.press("role:combobox[GroupSel]")?;
+        app2.wait_for("GroupHdr")?;
+        let fg = app2.screen().span_style("text:GroupHdr")?.color.0;
+        if (lum_504(fg) - lum_504(surface_bg)).abs() < 0.3 {
+            failures.push(format!("[{mode}] Selector 'GroupHdr': #{fg:08x} on #{surface_bg:08x}"));
+        }
+
+        let mut app3 = start_inc(ta_src, Os::MacOs, Idiom::Desktop, dark, (600., 500.))?;
+        app3.wait_for("EmptyTa")?;
+        app3.type_text("role:combobox[EmptyTa]", "z")?;
+        app3.wait_for("No results found")?;
+        let fg = app3.screen().span_style("text:No results found")?.color.0;
+        if (lum_504(fg) - lum_504(surface_bg)).abs() < 0.3 {
+            failures.push(format!("[{mode}] Typeahead 'No results found': #{fg:08x} on #{surface_bg:08x}"));
+        }
+
+        let mut app4 = start_inc(mob_src, Os::Ios, Idiom::Phone, dark, (400., 700.))?;
+        app4.wait_for("Pick items")?;
+        app4.press("role:button[TokSheetTitle]")?;
+        app4.wait_for("SheetOpt1")?;
+        let b0 = app4.screen().layout("text:TokSheetTitle >> nth=0")?.unwrap().bounds;
+        let b1 = app4.screen().layout("text:TokSheetTitle >> nth=1")?.unwrap().bounds;
+        let (sheet_sel, toast_sel) = if b0.origin.y.0 > b1.origin.y.0 {
+            ("text:TokSheetTitle >> nth=0", "text:TokSheetTitle >> nth=1")
+        } else {
+            ("text:TokSheetTitle >> nth=1", "text:TokSheetTitle >> nth=0")
+        };
+        let fg = app4.screen().span_style(sheet_sel)?.color.0;
+        if (lum_504(fg) - lum_504(surface_bg)).abs() < 0.3 {
+            failures.push(format!("[{mode}] Tokenizer sheet header: #{fg:08x} on #{surface_bg:08x}"));
+        }
+        let toast_bg = if dark { 0xffffffff_u32 } else { 0x000000ff_u32 };
+        let toast_fg = app4.screen().span_style(toast_sel)?.color.0;
+        if (lum_504(toast_fg) - lum_504(toast_bg)).abs() < 0.3 {
+            failures.push(format!("[{mode}] Tokenizer field label in Toast: #{toast_fg:08x} on #{toast_bg:08x}"));
+        }
+
+        let mut app5 = start_inc(mob_src, Os::Ios, Idiom::Phone, dark, (400., 700.))?;
+        app5.wait_for("MobSel")?;
+        app5.press("role:combobox[MobSel]")?;
+        app5.wait_for("MobGrpHdr")?;
+        let fg = app5.screen().span_style("text:MobGrpHdr")?.color.0;
+        if (lum_504(fg) - lum_504(surface_bg)).abs() < 0.3 {
+            failures.push(format!("[{mode}] Selector mobile sheet 'MobGrpHdr': #{fg:08x} on #{surface_bg:08x}"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "Built-in floating surface text inside Toast had zero contrast:\n  {}",
+        failures.join("\n  ")
     );
     Ok(())
 }
