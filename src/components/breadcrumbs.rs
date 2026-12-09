@@ -179,6 +179,8 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
     };
     view()
         .element_ref(&node)
+        .min_w(px(0.))
+        .max_w(relative(1.))
         .flex_row()
         .items_center()
         .gap(px(4.))
@@ -200,23 +202,54 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
         .child(dynamic(move || {
             if let Some(menu) = props.menu.get() {
                 let trigger_node = element_ref();
+                let is_current = move || current.get().is_some();
                 let render = move |trigger: &DropdownMenuTriggerProps| {
                     trigger.trigger_ref.attach(trigger_node);
                     let on_click = trigger.on_click.clone();
+                    let menu_a11y =
+                        use_context::<super::dropdown_menu::MenuTriggerAccessibilityContext>();
+                    let menu_open = trigger.is_menu_open;
+                    let menu_content = view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(4.))
+                        .min_w(px(0.))
+                        .flex_shrink(1_f32)
+                        .overflow_hidden()
+                        .child(slot(props.start_icon, host, "startIcon"))
+                        .child(dynamic(move || match props.children.get() {
+                            NodeContent::Text(label) => text(label)
+                                .min_w(px(0.))
+                                .flex_shrink(1_f32)
+                                .truncate()
+                                .into_element(),
+                            other => view()
+                                .min_w(px(0.))
+                                .flex_shrink(1_f32)
+                                .overflow_hidden()
+                                .child(other.render(host, "children"))
+                                .into_element(),
+                        }));
                     view()
                         .element_ref(&trigger_node)
                         .role(AccessibilityRole::Button)
                         .focusable(true)
                         .cursor_pointer()
                         .label(move || props.children.get().plain_text())
-                        .accessibility_state(AccessibilityState {
-                            expanded: Some(trigger.is_menu_open),
+                        .accessibility_controls(menu_a11y.as_ref().map(|ctx| ctx.panel))
+                        .accessibility_state(move || AccessibilityState {
+                            current: current.get(),
+                            expanded: Some(menu_open),
                             has_popup: true,
                             ..Default::default()
                         })
                         .flex_row()
                         .items_center()
                         .gap(px(4.))
+                        .min_w(px(0.))
+                        .max_w(relative(1.))
+                        .flex_shrink(1_f32)
+                        .overflow_hidden()
                         .px(px(4.))
                         .h(move || {
                             match props.menu_size.get().unwrap_or(if supporting() {
@@ -232,8 +265,20 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
                         .rounded(px(6.))
                         .text_size(move || px(if supporting() { 12. } else { 14. }))
                         .line_height(LineHeight::Points(px(20.)))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme::secondary_foreground)
+                        .style_with(move |s| {
+                            s.font_weight(if is_current() {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::MEDIUM
+                            })
+                        })
+                        .text_color(move || {
+                            if is_current() {
+                                theme::foreground()
+                            } else {
+                                theme::secondary_foreground()
+                            }
+                        })
                         .hover(|s| s.bg(theme::neutral).text_color(theme::foreground))
                         .focus_visible(|s| {
                             s.outline(px(2.))
@@ -246,7 +291,7 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
                                 detail: Some(event.clicks as f64),
                             }))
                         })
-                        .child(content())
+                        .child(menu_content)
                         .child(crate::icon("chevronDown").size(crate::IconSize::Xsm))
                 };
                 let trigger = crate::dropdown_menu().render_trigger(render);

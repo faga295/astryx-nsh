@@ -1,8 +1,8 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use nsh_core::{
-    ViewKind,
-    platform::{Idiom, Os},
+    AccessibilityCurrent, ViewKind,
+    platform::{ColorScheme, Idiom, Os},
     prelude::*,
 };
 use nsh_engine::{Bundle, EngineConfig};
@@ -477,5 +477,219 @@ mount(() => View({style: {width: 360, padding: 16}, children: [
     app.press("role:button[Projects]")?;
     app.wait_for("role:menuitem[Open projects]")?;
 
+    Ok(())
+}
+
+#[test]
+fn breadcrumbs_menu_item_preserves_aria_current_controls_styling_and_narrow_clamping()
+-> Result<(), String> {
+    let mut app = start(
+        r#"
+import { mount, View } from 'nsh';
+import { Breadcrumbs, BreadcrumbItem } from 'astryx-nsh/native';
+mount(() => View({style: {width: 360, padding: 16}, children: [
+  Breadcrumbs({label: 'Inferred trail', children: [
+    BreadcrumbItem({href: '/', children: 'Home'}),
+    BreadcrumbItem({menu: [{label: 'Switch file'}], children: 'LastMenu'})
+  ]}),
+  Breadcrumbs({label: 'Explicit trail', children: [
+    BreadcrumbItem({href: '/', children: 'Root'}),
+    BreadcrumbItem({menu: [{label: 'Other sibling'}], children: 'SiblingMenu'}),
+    BreadcrumbItem({isCurrent: true, menu: [{label: 'Switch version'}], children: 'ActiveMenu'})
+  ]}),
+  Breadcrumbs({label: 'Reference', children: [
+    BreadcrumbItem({href: '/', children: 'RefHome'}),
+    BreadcrumbItem({isCurrent: true, children: 'ActiveText'})
+  ]}),
+  View({style: {width: 110}, children: [
+    Breadcrumbs({label: 'Narrow trail', children: [
+      BreadcrumbItem({
+        menu: [{label: 'Item'}],
+        children: 'VeryLongBreadcrumbMenuLabelThatMustClampInsideNarrowContainer'
+      })
+    ]})
+  ]})
+]}));
+"#,
+        Idiom::Desktop,
+    )?;
+
+    app.wait_for("role:button[LastMenu]")?;
+    app.wait_for("role:button[ActiveMenu]")?;
+
+    assert_eq!(
+        app.screen().accessibility_state("role:button[LastMenu]")?.current,
+        Some(AccessibilityCurrent::Page)
+    );
+    assert_eq!(
+        app.screen().accessibility_state("role:button[ActiveMenu]")?.current,
+        Some(AccessibilityCurrent::Page)
+    );
+
+    let sibling_style = app.screen().span_style("text:SiblingMenu")?;
+    let active_menu_style = app.screen().span_style("text:ActiveMenu")?;
+    let active_text_style = app.screen().span_style("text:ActiveText")?;
+    assert_eq!(active_menu_style.font_weight, active_text_style.font_weight);
+    assert_eq!(active_menu_style.color, active_text_style.color);
+    assert_ne!(active_menu_style.color, sibling_style.color);
+
+    let narrow_btn = app
+        .screen()
+        .layout("role:button[VeryLongBreadcrumbMenuLabelThatMustClampInsideNarrowContainer]")?
+        .ok_or("missing narrow menu breadcrumb button")?;
+    assert!(
+        narrow_btn.bounds.size.width.0 <= 110.5,
+        "narrow BreadcrumbItem menu trigger overflowed 110pt container: width={}pt",
+        narrow_btn.bounds.size.width.0
+    );
+
+    app.press("role:button[LastMenu]")?;
+    app.wait_for("role:menuitem[Switch file]")?;
+    assert!(
+        app.screen().accessibility_controls("role:button[LastMenu]")?.is_some(),
+        "open BreadcrumbItem menu trigger must expose aria-controls"
+    );
+
+    Ok(())
+}
+
+#[test]
+fn checkbox_and_switch_multiline_labels_align_label_icon_and_optionality_to_first_line()
+-> Result<(), String> {
+    let mut app = start(
+        r#"
+import { mount, View } from 'nsh';
+import { CheckboxInput, Switch } from 'astryx-nsh/native';
+mount(() => View({style: {width: 220, padding: 16, gap: 12}, children: [
+  CheckboxInput({
+    label: 'Enable automatic periodic synchronization across all connected workspaces',
+    labelIcon: 'check',
+    isOptional: true,
+    value: false
+  }),
+  Switch({
+    label: 'Enable automatic periodic synchronization across all connected workspaces',
+    labelIcon: 'info',
+    value: true
+  })
+]}));
+"#,
+        Idiom::Desktop,
+    )?;
+
+    let cb_sel = "role:checkbox[Enable automatic periodic synchronization across all connected workspaces Optional]";
+    let sw_sel =
+        "role:switch[Enable automatic periodic synchronization across all connected workspaces]";
+    app.wait_for(cb_sel)?;
+    app.wait_for(sw_sel)?;
+
+    let nodes = app.screen().layout_nodes();
+
+    let cb_row = app.screen().id(cb_sel)?;
+    let cb_ind = nodes
+        .iter()
+        .find(|n| {
+            n.parent == cb_row && n.bounds.size.width == px(24.) && n.bounds.size.height == px(24.)
+        })
+        .ok_or("missing 24x24 checkbox indicator")?;
+    let cb_ind_cy = cb_ind.bounds.origin.y.0 + cb_ind.bounds.size.height.0 / 2.0;
+
+    let cb_icon = nodes
+        .iter()
+        .find(|n| {
+            n.kind == ViewKind::Canvas
+                && n.bounds.size == size(px(16.), px(16.))
+                && n.bounds.origin.y.0 < cb_ind.bounds.origin.y.0 + 100.0
+        })
+        .ok_or("missing checkbox labelIcon canvas")?;
+    let cb_icon_cy = cb_icon.bounds.origin.y.0 + cb_icon.bounds.size.height.0 / 2.0;
+    assert!(
+        (cb_ind_cy - cb_icon_cy).abs() <= 2.5,
+        "checkbox labelIcon cy ({cb_icon_cy}) detached from indicator cy ({cb_ind_cy})"
+    );
+
+    let optional_node = nodes
+        .iter()
+        .find(|n| n.text.as_ref().is_some_and(|t| t.text.text.contains("Optional")))
+        .ok_or("missing Optional marker text")?;
+    let opt_cy = optional_node.bounds.origin.y.0 + optional_node.bounds.size.height.0 / 2.0;
+    assert!(
+        (cb_ind_cy - opt_cy).abs() <= 2.5,
+        "checkbox optional marker cy ({opt_cy}) detached from indicator cy ({cb_ind_cy})"
+    );
+
+    let sw_row = app.screen().id(sw_sel)?;
+    let sw_track = nodes
+        .iter()
+        .find(|n| {
+            n.parent == sw_row && n.bounds.size.width == px(40.) && n.bounds.size.height == px(24.)
+        })
+        .ok_or("missing 40x24 switch track")?;
+    let sw_track_cy = sw_track.bounds.origin.y.0 + sw_track.bounds.size.height.0 / 2.0;
+
+    let sw_icon = nodes
+        .iter()
+        .find(|n| {
+            n.kind == ViewKind::Canvas
+                && n.bounds.size == size(px(16.), px(16.))
+                && n.bounds.origin.y.0 >= sw_track.bounds.origin.y.0 - 4.0
+        })
+        .ok_or("missing switch labelIcon canvas")?;
+    let sw_icon_cy = sw_icon.bounds.origin.y.0 + sw_icon.bounds.size.height.0 / 2.0;
+    assert!(
+        (sw_track_cy - sw_icon_cy).abs() <= 2.5,
+        "switch labelIcon cy ({sw_icon_cy}) detached from switch track cy ({sw_track_cy})"
+    );
+
+    Ok(())
+}
+
+#[test]
+fn date_filter_clear_icon_uses_primary_color_in_dark_mode() -> Result<(), String> {
+    let source = r#"
+import { mount, Text, View } from 'nsh';
+import { DatePicker } from 'nsh/base';
+import { ComponentIconProvider, Icon, Table, useTablePagination } from 'astryx-nsh/native';
+mount(() => ComponentIconProvider({
+  customIcons: ['close', 'chevronLeft', 'chevronRight'],
+  renderIcon: (req) => () => Text({children: `ICON:${req.name}`}),
+  children: [
+    View({style: {width: 360}, children: [
+      DatePicker({
+        accessibilityLabel: 'Filter Day',
+        value: '2026-01-01',
+        cleanable: true,
+        clearButton: Icon({icon: 'close', size: 'sm', color: 'primary'}),
+        clearButtonAccessibilityLabel: 'Clear Filter Day'
+      }),
+      Table({
+        label: 'Rows',
+        columns: [{key: 'name', header: 'Name'}],
+        data: [{id: '1', name: 'Alpha'}],
+        plugins: {controls: useTablePagination({page: 2, onPageChange: () => {}, totalItems: 3, pageSize: 1})}
+      })
+    ]})
+  ]
+}));
+"#;
+    let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
+    config.ui_sets = astryx_nsh::package_ui_sets();
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.environment.color_scheme = ColorScheme::Dark;
+    let mut app = Headless::start(config).map_err(|error| error.to_string())?;
+    app.wait_for("text:ICON:close")?;
+    app.wait_for("text:ICON:chevronLeft")?;
+    app.wait_for("text:ICON:chevronRight")?;
+    let white = nsh_core::Color::rgba(255, 255, 255, 255);
+    assert_eq!(app.screen().span_style("text:ICON:close")?.color, white);
+    assert_eq!(
+        app.screen().span_style("text:ICON:chevronLeft")?.color,
+        white
+    );
+    assert_eq!(
+        app.screen().span_style("text:ICON:chevronRight")?.color,
+        white
+    );
     Ok(())
 }

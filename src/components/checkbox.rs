@@ -546,23 +546,29 @@ pub(super) fn render_binary_input(
                     .child(
                         view()
                             .flex_row()
-                            .items_center()
+                            .items_start()
                             .min_h(indicator_size)
                             .gap(px(4.))
                             .child(when(
                                 move || props.label_icon.get().is_some(),
                                 move || {
-                                    view().child(dynamic(move || {
-                                        props.label_icon.get().map(|icon| {
-                                            render_icon(&icon, cx.__host(), "labelIcon", px(16.))
-                                        })
-                                    }))
+                                    view()
+                                        .h(indicator_size)
+                                        .items_center()
+                                        .justify_center()
+                                        .flex_shrink_0()
+                                        .child(dynamic(move || {
+                                            props.label_icon.get().map(|icon| {
+                                                render_icon(&icon, cx.__host(), "labelIcon", px(16.))
+                                            })
+                                        }))
                                 },
                             ))
                             .child(
                                 text(props.label)
                                     .min_w(px(0.))
                                     .flex_shrink(1_f32)
+                                    .py(move || px((indicator_size().0 - 20.) / 2.))
                                     .text_size(px(14.))
                                     .line_height(LineHeight::Points(px(20.)))
                                     .font_weight(FontWeight::SEMIBOLD)
@@ -577,10 +583,16 @@ pub(super) fn render_binary_input(
                             .child(when(
                                 move || !optionality().is_empty(),
                                 move || {
-                                    text(move || format!("∙ {}", optionality()))
-                                        .text_size(px(12.))
-                                        .line_height(LineHeight::Points(px(20.)))
-                                        .text_color(theme::secondary_foreground)
+                                    view()
+                                        .h(indicator_size)
+                                        .items_center()
+                                        .flex_shrink_0()
+                                        .child(
+                                            text(move || format!("∙ {}", optionality()))
+                                                .text_size(px(12.))
+                                                .line_height(LineHeight::Points(px(20.)))
+                                                .text_color(theme::secondary_foreground),
+                                        )
                                 },
                             )),
                     )

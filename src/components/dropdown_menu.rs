@@ -281,6 +281,8 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
                     },
                 )
                 .element_ref(&anchor)
+                .min_w(px(0.))
+                .max_w(relative(1.))
                 .on_layout(move |bounds: &Bounds<Points>| {
                     trigger_width.set(bounds.size.width);
                     spawn(async move {
@@ -373,6 +375,8 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
         trigger_btn.into_element()
     });
     view()
+        .min_w(px(0.))
+        .max_w(relative(1.))
         .child(menu_trigger_accessibility().is_open(open).children(trigger))
         .child(when(
             move || open.get(),
@@ -440,8 +444,8 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
 }
 
 #[derive(Clone)]
-struct MenuTriggerAccessibilityContext {
-    panel: ElementRef,
+pub(super) struct MenuTriggerAccessibilityContext {
+    pub(super) panel: ElementRef,
 }
 #[derive(Clone, Debug, PartialEq, Props)]
 struct MenuTriggerAccessibilityProps {
