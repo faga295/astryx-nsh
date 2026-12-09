@@ -125,6 +125,12 @@ pub struct BreadcrumbItemProps {
 #[derive(Clone, Copy)]
 pub(super) struct BreadcrumbCurrent(pub Memo<Option<AccessibilityCurrent>>);
 
+#[derive(Clone, Copy)]
+pub(super) struct BreadcrumbMenuTrigger {
+    pub(super) is_current: Memo<bool>,
+    pub(super) supporting: Memo<bool>,
+}
+
 /// A location, action or sibling menu within a breadcrumb trail.
 #[component]
 pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
@@ -164,7 +170,8 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
     provide_context(BreadcrumbCurrent(current));
     let config = trail.as_ref().map(|trail| trail.props);
     let supporting =
-        move || config.is_some_and(|p| p.variant.get() == BreadcrumbsVariant::Supporting);
+        computed(move || config.is_some_and(|p| p.variant.get() == BreadcrumbsVariant::Supporting));
+    let is_current = computed(move || current.get().is_some());
     let host = cx.__host();
     let content = move || {
         view()
@@ -178,6 +185,8 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
     };
     view()
         .element_ref(&node)
+        .min_w(px(0.))
+        .max_w(relative(1.))
         .flex_row()
         .items_center()
         .gap(px(4.))
@@ -189,6 +198,7 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
             },
             move || {
                 view()
+                    .flex_shrink_0()
                     .accessibility_elements_hidden(true)
                     .text_color(crate::theme::secondary_foreground)
                     .child(dynamic(move || {
@@ -198,24 +208,44 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
         ))
         .child(dynamic(move || {
             if let Some(menu) = props.menu.get() {
-                let trigger = crate::dropdown_menu().button(move || {
-                    Some(DropdownMenuButtonProps {
-                        label: props.children.get().plain_text().into(),
-                        children: Some(props.children.get()),
-                        icon: props.start_icon.get(),
-                        variant: ButtonVariant::Ghost,
-                        size: props.menu_size.get().unwrap_or(if supporting() {
-                            ButtonSize::Sm
-                        } else {
-                            ButtonSize::Md
-                        }),
-                        ..Default::default()
-                    })
-                });
-                return match menu {
+                let trigger = super::dropdown_menu::breadcrumb_dropdown_menu()
+                    .is_current(move || is_current.get())
+                    .supporting(move || supporting.get())
+                    .button(move || {
+                        let raw = props.children.get();
+                        let label: SharedString = raw.plain_text().into();
+                        let children = match raw {
+                            NodeContent::Text(_) => None,
+                            other => Some(NodeContent::new(move || other.render(host, "children"))),
+                        };
+                        let icon = props
+                            .start_icon
+                            .get()
+                            .filter(super::chat::visible)
+                            .map(|icon| NodeContent::new(move || icon.render(host, "startIcon")));
+                        Some(DropdownMenuButtonProps {
+                            label,
+                            children,
+                            icon,
+                            variant: ButtonVariant::Ghost,
+                            size: props.menu_size.get().unwrap_or(if supporting.get() {
+                                ButtonSize::Sm
+                            } else {
+                                ButtonSize::Md
+                            }),
+                            ..Default::default()
+                        })
+                    });
+                let menu_el = match menu {
                     BreadcrumbMenu::Items(items) => trigger.items(Some(items)).into_element(),
                     BreadcrumbMenu::Content(content) => trigger.children(content).into_element(),
                 };
+                return view()
+                    .min_w(px(0.))
+                    .max_w(relative(1.))
+                    .flex_shrink(1_f32)
+                    .child(menu_el)
+                    .into_element();
             }
             if props.is_current.get() != Some(true)
                 && (props.href.get().is_some() || props.click_handler.get().is_some())
@@ -227,7 +257,7 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
                     .click_handler(props.click_handler)
                     .color(Some(TextColor::Secondary.into()))
                     .text_type(move || {
-                        crate::LinkTextType::Builtin(if supporting() {
+                        crate::LinkTextType::Builtin(if supporting.get() {
                             TextType::Supporting
                         } else {
                             TextType::Body
@@ -243,7 +273,7 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
                     current: current.get(),
                     ..Default::default()
                 })
-                .text_size(move || px(if supporting() { 12. } else { 14. }))
+                .text_size(move || px(if supporting.get() { 12. } else { 14. }))
                 .font_weight(if props.is_current.get() == Some(true) {
                     FontWeight::SEMIBOLD
                 } else {

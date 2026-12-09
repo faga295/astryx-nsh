@@ -55,7 +55,7 @@ function FilterControl(props: ControlProps) {
         onChange={items => props.change(items.length ? items.map(item => item.id) : null)} />;
     case "date_absolute":
       return <DatePicker accessibilityLabel={props.label} value={stringValue() || null}
-        cleanable={props.inline} clearButton={<Icon icon="x" size="sm" />}
+        cleanable={props.inline} clearButton={<Icon icon="close" size="sm" color="primary" />}
         clearButtonStyle={{width: 28, height: 28, alignItems: "center", justifyContent: "center"}}
         clearButtonAccessibilityLabel={local("Clear ", "清除 ") + props.label}
         popupClass="p-2 rounded-md bg-popover border border-border" calendarStyle={{width: 252}}
@@ -68,7 +68,7 @@ function FilterControl(props: ControlProps) {
         <TimeField accessibilityLabel={props.label} hourCycle="h12" precision="minute" value={stringValue() || "00:00"}
           onChange={({value}) => props.change(value || null)} />
         {props.inline && stringValue() ? <IconButton size="sm" variant="ghost" label={local("Clear", "清除")}
-          icon={<Icon icon="x" />} onClick={() => props.change(null)} /> : null}
+          icon={<Icon icon="close" />} onClick={() => props.change(null)} /> : null}
       </View>;
     default:
       return null;

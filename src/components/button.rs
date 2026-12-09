@@ -308,6 +308,9 @@ pub(super) struct SpinnerOwner;
 #[derive(Clone, Copy)]
 pub(super) struct ButtonExpandedContext(pub Memo<bool>);
 
+#[derive(Clone, Copy)]
+pub(super) struct BreadcrumbButtonStyle(pub(super) super::breadcrumbs::BreadcrumbMenuTrigger);
+
 #[derive(Clone)]
 pub(super) struct ButtonPressDownContext {
     pub claim: std::rc::Rc<dyn Fn(ElementRef) -> bool>,
@@ -393,6 +396,8 @@ pub(super) fn render_button_with_toggle(
     let member = bar.as_ref().map(|g| g.focus.clone());
     let connected = bar.as_ref().and_then(|g| g.connected);
     let button_expanded = use_context::<ButtonExpandedContext>();
+    let breadcrumb = use_context::<Option<BreadcrumbButtonStyle>>().flatten();
+    provide_context(None::<BreadcrumbButtonStyle>);
     let button_press_down = use_context::<Option<ButtonPressDownContext>>()
         .flatten()
         .filter(|context| (context.claim)(handle));
@@ -511,7 +516,18 @@ pub(super) fn render_button_with_toggle(
         !icon_only.get()
             && props.children.get().is_none()
             && label_width.get().is_some_and(|width| {
-                measure_text("500 14px system-ui", &props.label.get()).0 > width.0 + 0.5
+                let weight = if breadcrumb.is_some_and(|bc| bc.0.is_current.get()) {
+                    600
+                } else {
+                    500
+                };
+                let font_size = if breadcrumb.is_some_and(|bc| bc.0.supporting.get()) {
+                    12
+                } else {
+                    14
+                };
+                measure_text(&format!("{weight} {font_size}px system-ui"), &props.label.get()).0
+                    > width.0 + 0.5
             })
     };
     let tooltip_open = signal(false);
@@ -524,13 +540,14 @@ pub(super) fn render_button_with_toggle(
     let tooltip_visible =
         move || tooltip_open.get() && (explicit_tooltip().is_some() || cut_label());
 
+    let content_gap = px(if breadcrumb.is_some() { 4.0 } else { 8.0 });
     let content = move || {
         view()
             .flex_row()
             .items_center()
             .min_w(px(0.0))
             .max_w(relative(1.0))
-            .gap(px(8.0))
+            .gap(content_gap)
             .opacity(move || if show_spinner.get() { 0.0_f32 } else { 1.0 })
             .pointer_events(PointerEvents::None)
             .accessibility_elements_hidden(true)
@@ -557,7 +574,7 @@ pub(super) fn render_button_with_toggle(
                         .items_center()
                         .min_w(px(0.0))
                         .flex_shrink(1.0_f32)
-                        .gap(px(8.0))
+                        .gap(content_gap)
                         .child(when(
                             move || props.children.get().is_none(),
                             move || {
@@ -577,6 +594,7 @@ pub(super) fn render_button_with_toggle(
                                     .min_w(px(0.0))
                                     .flex_shrink(1.0_f32)
                                     .overflow_hidden()
+                                    .when(breadcrumb.is_some(), |v| v.whitespace_nowrap())
                                     .child(dynamic(move || {
                                         props
                                             .children
@@ -658,8 +676,18 @@ pub(super) fn render_button_with_toggle(
                 };
             EdgeInsets::all(px(extra))
         })
-        .min_h(move || size().height())
-        .rounded(px(10.0))
+        .min_h(move || {
+            if breadcrumb.is_some() {
+                px(match size() {
+                    ButtonSize::Sm => 24.0,
+                    ButtonSize::Md => 28.0,
+                    ButtonSize::Lg => 32.0,
+                })
+            } else {
+                size().height()
+            }
+        })
+        .rounded(px(if breadcrumb.is_some() { 6.0 } else { 10.0 }))
         .app_class(move || {
             if let Some(axis) = connected {
                 Some(if axis.get() == nsh_core::geometry::Axis::Horizontal {
@@ -674,13 +702,35 @@ pub(super) fn render_button_with_toggle(
             }
         })
         .bg(fill)
-        .style_with(move |s| match props.variant.get().text_color() {
-            Some(color) => s.text_color(color),
-            None => s,
+        .style_with(move |s| {
+            let s = if let Some(bc) = breadcrumb {
+                s.text_color(if bc.0.is_current.get() {
+                    theme::foreground()
+                } else {
+                    theme::secondary_foreground()
+                })
+                .font_weight(if bc.0.is_current.get() {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+            } else {
+                let s = match props.variant.get().text_color() {
+                    Some(color) => s.text_color(color),
+                    None => s,
+                };
+                s.font_weight(FontWeight::MEDIUM)
+            };
+            s
         })
-        .text_size(px(14.0))
+        .text_size(move || {
+            px(if breadcrumb.is_some_and(|bc| bc.0.supporting.get()) {
+                12.0
+            } else {
+                14.0
+            })
+        })
         .line_height(LineHeight::Points(px(20.0)))
-        .font_weight(FontWeight::MEDIUM)
         .no_underline()
         .cursor(Cursor::Default)
         .style_with(move |s| {
@@ -696,7 +746,7 @@ pub(super) fn render_button_with_toggle(
                     .w(props.width.get().map_or(Length::Auto, Length::from))
                     .min_w(px(0.0))
                     .max_w(relative(1.0))
-                    .px(px(12.0));
+                    .px(px(if breadcrumb.is_some() { 4.0 } else { 12.0 }));
                 if input_group.is_some() {
                     s.flex_shrink_0()
                 } else {
@@ -706,14 +756,25 @@ pub(super) fn render_button_with_toggle(
             props.elevation.get().style(s)
         })
         .style_when(enabled, |s| s.cursor_pointer())
-        .hover(|s| {
-            s.bg(move || {
+        .hover(move |s| {
+            let s = s.bg(move || {
                 if enabled() {
                     theme::button_hover(fill())
                 } else {
                     fill()
                 }
-            })
+            });
+            if breadcrumb.is_some() {
+                s.text_color(move || {
+                    if enabled() {
+                        theme::foreground()
+                    } else {
+                        theme::secondary_foreground()
+                    }
+                })
+            } else {
+                s
+            }
         })
         .active(|s| {
             s.bg(move || {

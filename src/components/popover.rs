@@ -676,10 +676,13 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                             .absolute()
                             .bottom(px(0.))
                             .right(px(0.))
+                            .items_center()
+                            .justify_center()
+                            .text_color(theme::foreground)
                             .opacity(0.0_f32)
                             .focus(|style| style.opacity(1.0_f32))
                             .on_press(move || request(false, PopoverReason::Cancel))
-                            .child(text("×"))
+                            .child(crate::icon("close").size(crate::IconSize::Sm))
                     },
                 )),
         )

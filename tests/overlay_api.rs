@@ -533,11 +533,27 @@ mount(() => View({children: [
         app.wait_for(custom)?;
         assert!(!app.screen().shows(semantic));
         assert!(!app.screen().shows(unknown));
-        let icons: Vec<_> = app
-            .screen()
-            .layout_nodes()
-            .into_iter()
-            .filter(|node| node.kind == nsh_core::ViewKind::Canvas)
+        let menu_id = app.screen().id("role:menu")?;
+        let nodes = app.screen().layout_nodes();
+        let icons: Vec<_> = nodes
+            .iter()
+            .filter(|node| {
+                if node.kind != nsh_core::ViewKind::Canvas {
+                    return false;
+                }
+                let mut cursor = Some(node.id);
+                while let Some(id) = cursor {
+                    if id == menu_id {
+                        return true;
+                    }
+                    cursor = nodes
+                        .iter()
+                        .find(|candidate| candidate.id == id)
+                        .map(|candidate| candidate.parent)
+                        .filter(|&parent| parent != id && parent != 0);
+                }
+                false
+            })
             .collect();
         assert_eq!(
             icons.len(),

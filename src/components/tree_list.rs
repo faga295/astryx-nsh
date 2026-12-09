@@ -434,15 +434,18 @@ fn row(
                         toggle();
                     }
                 })
-                .child(text(move || {
-                    if expanded.get() {
-                        "⌄"
-                    } else if layout_rtl() {
-                        "‹"
-                    } else {
-                        "›"
-                    }
-                }))
+                .child(
+                    crate::icon(move || {
+                        if expanded.get() {
+                            "chevronDown"
+                        } else if layout_rtl() {
+                            "chevronLeft"
+                        } else {
+                            "chevronRight"
+                        }
+                    })
+                    .size(crate::IconSize::Xsm),
+                )
         },
     );
     let content = move |field: fn(&TreeListItemData) -> Option<NodeContent>,

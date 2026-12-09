@@ -308,6 +308,7 @@ pub fn SideNavCollapseButton(
                     })
                 })
                 .px(px(6.))
+                .items_center()
                 .justify_center()
                 .accessibility_state(move || AccessibilityState {
                     expanded: state().map(|s| !s.collapsed.get()),
@@ -322,12 +323,15 @@ pub fn SideNavCollapseButton(
                     props.children.get().map_or_else(
                         || {
                             crate::icon(move || {
-                                if state().is_some_and(|s| s.collapsed.get()) {
+                                if state().is_some_and(|s| s.collapsed.get())
+                                    != nsh_core::element::layout_rtl()
+                                {
                                     "chevronRight"
                                 } else {
                                     "chevronLeft"
                                 }
                             })
+                            .size(crate::IconSize::Sm)
                             .into_element()
                         },
                         |v| v.render(cx.__host(), "children"),

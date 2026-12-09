@@ -533,10 +533,18 @@ fn disclosure(expanded: Memo<bool>) -> View {
 }
 
 fn chevron(expanded: Memo<bool>) -> impl IntoElement {
-    text(move || if expanded.get() { "▾" } else { "▸" })
-        .accessibility_elements_hidden(true)
-        .flex_shrink_0()
-        .text_color(secondary)
+    view().flex_shrink_0().text_color(secondary).child(
+        crate::icon(move || {
+            if expanded.get() {
+                "chevronDown"
+            } else if nsh_core::element::layout_rtl() {
+                "chevronLeft"
+            } else {
+                "chevronRight"
+            }
+        })
+        .size(crate::IconSize::Xsm),
+    )
 }
 
 fn summary_text(value: Memo<SharedString>) -> Text {
