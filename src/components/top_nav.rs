@@ -405,6 +405,7 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
                 timer(std::time::Duration::from_millis(u64::from(delay))).await;
             }
             if hover_gen.get_untracked() == next_gen
+                && opened_by_hover.get_untracked()
                 && !trigger_hovered.get_untracked()
                 && !panel_hovered.get_untracked()
             {
@@ -598,6 +599,7 @@ pub fn TopNavMegaMenu(
                 timer(std::time::Duration::from_millis(u64::from(delay))).await;
             }
             if hover_gen.get_untracked() == next_gen
+                && opened_by_hover.get_untracked()
                 && !trigger_hovered.get_untracked()
                 && !panel_hovered.get_untracked()
             {

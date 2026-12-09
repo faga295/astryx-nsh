@@ -327,6 +327,8 @@ pub fn DateRangeInput(
                         .border_color(theme::border)
                 } else {
                     view()
+                        .w_full()
+                        .min_w(px(0.))
                         .flex_row()
                         .flex_wrap()
                         .gap(px(4.))
@@ -348,6 +350,8 @@ pub fn DateRangeInput(
                                 disabled: !valid,
                                 ..Default::default()
                             })
+                            .max_w(relative(1.))
+                            .min_w(px(0.))
                             .px(px(10.))
                             .py(px(6.))
                             .rounded(px(6.))

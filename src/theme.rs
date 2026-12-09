@@ -29,9 +29,6 @@ pub fn on_accent() -> AdaptiveColor {
         None => named("astryx-on-accent", 0xffffff, 0x111111),
     }
 }
-#[derive(Clone, Copy)]
-pub(crate) struct ForegroundOverride(pub Option<Memo<AdaptiveColor>>);
-
 thread_local! {
     static NODE_FOREGROUND_SLOTS: std::cell::RefCell<
         std::collections::HashMap<nsh_core::NodeId, Signal<Option<Memo<AdaptiveColor>>>>,
@@ -105,11 +102,6 @@ pub(crate) fn bind_node_foreground_override(
 }
 
 pub fn foreground() -> AdaptiveColor {
-    if let Some(ForegroundOverride(Some(override_color))) = use_context::<ForegroundOverride>()
-        && let Some(color) = override_color.try_get()
-    {
-        return color;
-    }
     use crate::components::media_theme::ResolvedMediaSide;
     match media_side() {
         Some(ResolvedMediaSide::Dark) => AdaptiveColor::rgb(0xffffff, 0xffffff),

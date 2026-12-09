@@ -151,7 +151,7 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .overflow_hidden()
         .text_color(theme::foreground)
         .style_with(move |s| {
-            if props.is_open.get() != Some(false)
+            if shown.get()
                 && props.position.get() != OverlayPosition::Fill
                 && surface_height.get() > px(0.)
             {

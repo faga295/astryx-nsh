@@ -174,6 +174,7 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
             }))
     };
     let labeled = computed(move || props.label.get().is_some());
+    let label_width = signal(0.0_f32);
     dynamic(move || {
         if !labeled.get() {
             return progress()
@@ -181,22 +182,44 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .into_element();
         }
         view()
-            .self_start()
             .items_center()
             .gap(px(8.))
             .flex_shrink_0()
+            .w(move || {
+                let lw = label_width.get();
+                if lw > 0. {
+                    Length::from(px(lw.max(frame_size().0)))
+                } else {
+                    Length::Auto
+                }
+            })
+            .max_w(relative(1.))
             .accessibility_elements_hidden(props.accessibility_elements_hidden)
             .child(progress())
             .child(dynamic(move || {
-                props.label.get().map(|label| match label {
-                    NodeContent::Text(value) => crate::text(value)
-                        .weight(crate::TextWeight::Bold)
-                        .into_element(),
-                    _ => view()
-                        .element_ref(&label_ref)
-                        .on_layout(move |_: &Bounds<Points>| refresh_rich())
-                        .child(label.render(cx.__host(), "label"))
-                        .into_element(),
+                let next_label = props.label.get();
+                if label_width.get_untracked() != 0. {
+                    label_width.set(0.);
+                }
+                next_label.map(|label| {
+                    view()
+                        .self_center()
+                        .max_w(relative(1.))
+                        .on_layout(move |b: &Bounds<Points>| {
+                            if (label_width.get_untracked() - b.size.width.0).abs() > 0.5 {
+                                label_width.set(b.size.width.0);
+                            }
+                        })
+                        .child(match label {
+                            NodeContent::Text(value) => crate::text(value)
+                                .weight(crate::TextWeight::Bold)
+                                .into_element(),
+                            _ => view()
+                                .element_ref(&label_ref)
+                                .on_layout(move |_: &Bounds<Points>| refresh_rich())
+                                .child(label.render(cx.__host(), "label"))
+                                .into_element(),
+                        })
                 })
             }))
             .into_element()

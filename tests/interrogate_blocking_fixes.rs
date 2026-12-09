@@ -1039,3 +1039,527 @@ mount(() => View({style: {width: 800, height: 400, padding: 20}, children: [
     app.wait_for_gone("Documentation", Duration::from_secs(1))?;
     Ok(())
 }
+
+// ===========================================================================
+// Incremental Interrogate Regression Tests (Attack the Premise + 4 fixes)
+fn start_inc(
+    source: &str,
+    os: Os,
+    idiom: Idiom,
+    dark: bool,
+    size: (f32, f32),
+) -> Result<Headless, String> {
+    start_cfg(source, os, idiom, dark, size, false)
+}
+
+// ===========================================================================
+
+fn ancestor_bg(app: &Headless, text_selector: &str) -> Result<Option<u32>, String> {
+    let nodes = app.screen().layout_nodes();
+    let id = app.screen().id(text_selector)?;
+    let mut cur = nodes.iter().find(|n| n.id == id).map(|n| n.parent);
+    while let Some(pid) = cur {
+        if let Some(bg) = app
+            .screen()
+            .view_style(&format!("view:{pid}"))
+            .ok()
+            .flatten()
+            .and_then(|s| s.background_color)
+        {
+            return Ok(Some(bg));
+        }
+        cur = nodes
+            .iter()
+            .find(|n| n.id == pid)
+            .map(|n| n.parent)
+            .filter(|&next| next != pid);
+    }
+    Ok(None)
+}
+
+// ===========================================================================
+// Finding 1: TopNavMenu / TopNavMegaMenu click-promoted & click-opened menus
+//            still auto-close on mouse leave
+// ===========================================================================
+
+#[test]
+fn repro_01_top_nav_click_promoted_auto_closes_on_mouse_leave() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {TopNav, TopNavMenu, TopNavMegaMenu, TopNavMegaMenuItem} from 'astryx-nsh/native';
+mount(() => {
+  const mEvents = signal('');
+  const mmEvents = signal('');
+  return View({style: {width: 800, height: 400, padding: 20}, children: [
+    TopNav({children: [
+      TopNavMenu({
+        label: 'Resources',
+        delay: 40,
+        hideDelay: 80,
+        onOpenChange: next => mEvents.set(mEvents() + (next ? 'O' : 'C')),
+        items: [{title: 'Documentation', description: 'Guides'}]
+      }),
+      TopNavMegaMenu({
+        label: 'Products',
+        delay: 40,
+        hideDelay: 80,
+        onOpenChange: next => mmEvents.set(mmEvents() + (next ? 'O' : 'C')),
+        items: TopNavMegaMenuItem({title: 'Core UI', description: 'Components'})
+      })
+    ]}),
+    View({testID: 'outside-area', style: {width: 200, height: 100, marginTop: 150}, children: [
+      Text({get children() { return `Menu=${mEvents()} Mega=${mmEvents()}`; }})
+    ]})
+  ]});
+});
+"#;
+    let mut app = start_inc(source, Os::MacOs, Idiom::Desktop, false, (800., 400.))?;
+    app.wait_for("Resources")?;
+
+    // (a) TopNavMenu: hover-open -> click trigger (promote to click-open) -> move cursor away
+    app.hover("role:button[Resources]")?;
+    app.wait_for("Documentation")?;
+    app.press("role:button[Resources]")?;
+    app.wait(Duration::from_millis(20))?;
+    let m_promoted = app.screen().shows("Documentation");
+    app.hover("id:outside-area")?;
+    app.wait(Duration::from_millis(200))?;
+    let m_after_trigger_leave = app.screen().shows("Documentation");
+    app.press_key("escape")?;
+    app.wait_for_gone("Documentation", Duration::from_secs(1))?;
+
+    // (b) TopNavMenu: hover-open -> click trigger (promote) -> hover panel -> leave panel
+    app.hover("role:button[Resources]")?;
+    app.wait_for("Documentation")?;
+    app.press("role:button[Resources]")?;
+    app.hover("role:menuitem[Documentation]")?;
+    app.hover("id:outside-area")?;
+    app.wait(Duration::from_millis(200))?;
+    let m_after_panel_leave = app.screen().shows("Documentation");
+
+    // (c) TopNavMegaMenu: hover-open -> click trigger (promote) -> move cursor away
+    app.hover("role:button[Products]")?;
+    app.wait_for("Core UI")?;
+    app.press("role:button[Products]")?;
+    app.wait(Duration::from_millis(20))?;
+    let mm_promoted = app.screen().shows("Core UI");
+    app.hover("id:outside-area")?;
+    app.wait(Duration::from_millis(200))?;
+    let mm_after_trigger_leave = app.screen().shows("Core UI");
+
+    println!(
+        "TopNavMenu: promoted={m_promoted}, open_after_trigger_leave={m_after_trigger_leave}, open_after_panel_leave={m_after_panel_leave}"
+    );
+    println!(
+        "TopNavMegaMenu: promoted={mm_promoted}, open_after_trigger_leave={mm_after_trigger_leave}"
+    );
+    assert!(
+        m_promoted && m_after_trigger_leave && m_after_panel_leave && mm_promoted && mm_after_trigger_leave,
+        "Click-promoted TopNavMenu/TopNavMegaMenu auto-closed after mouse leave!"
+    );
+    Ok(())
+}
+
+// ===========================================================================
+// Finding 2: Toast top-level ForegroundOverride leaks zero-contrast text into
+//            Button tooltip, Tooltip, Popover, DropdownMenu, and Drawer
+// ===========================================================================
+
+#[test]
+fn repro_02_toast_foreground_override_leaks_into_overlays_and_tooltips() -> Result<(), String> {
+    let tip_src = r#"
+import {mount, View} from 'nsh';
+import {Toast, Button} from 'astryx-nsh/native';
+mount(() => View({style: {width: 600, height: 300, padding: 60}, children: [
+  Toast({
+    type: 'info',
+    body: 'Changes saved',
+    endContent: Button({label: 'Undo', variant: 'ghost', tooltip: 'Undo change'})
+  })
+]}));
+"#;
+    let pop_src = r#"
+import {mount, View} from 'nsh';
+import {Toast, Button, Popover, Text as AstryxText} from 'astryx-nsh/native';
+mount(() => View({style: {width: 600, height: 300, padding: 40}, children: [
+  Toast({
+    type: 'info',
+    body: 'Saved',
+    endContent: Popover({
+      isOpen: true,
+      content: AstryxText({children: 'PopoverDetails'}),
+      children: Button({label: 'Info', variant: 'ghost'})
+    })
+  })
+]}));
+"#;
+    let menu_src = r#"
+import {mount, View} from 'nsh';
+import {Toast, DropdownMenu, DropdownMenuItem} from 'astryx-nsh/native';
+mount(() => View({style: {width: 600, height: 300, padding: 40}, children: [
+  Toast({
+    type: 'info',
+    body: 'Saved',
+    endContent: DropdownMenu({
+      button: {label: 'More', variant: 'ghost'},
+      isMenuOpen: true,
+      children: [DropdownMenuItem({label: 'Inspect item'})]
+    })
+  })
+]}));
+"#;
+    let drawer_src = r#"
+import {mount, View} from 'nsh';
+import {Toast, Drawer, Text as AstryxText} from 'astryx-nsh/native';
+mount(() => View({style: {width: 600, height: 300, padding: 40}, children: [
+  Toast({
+    type: 'info',
+    body: 'Saved',
+    endContent: Drawer({
+      isOpen: true,
+      title: 'Details',
+      children: AstryxText({children: 'DrawerBody'})
+    })
+  })
+]}));
+"#;
+    let mut failures = Vec::new();
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+
+        let mut app_tip = start_inc(tip_src, Os::MacOs, Idiom::Desktop, dark, (600., 300.))?;
+        app_tip.wait_for("Undo")?;
+        app_tip.hover("role:button[Undo]")?;
+        app_tip.wait_for("Undo change")?;
+        let tip_fg = app_tip.screen().span_style("text:Undo change")?.color.0;
+        let tip_bg = ancestor_bg(&app_tip, "text:Undo change")?.unwrap_or(0);
+        println!("Toast + Button(tooltip) ({mode}): bg=#{tip_bg:08x}, fg=#{tip_fg:08x}");
+        if tip_bg == tip_fg {
+            failures.push(format!("Button(tooltip) {mode}: #{tip_fg:08x} on #{tip_bg:08x}"));
+        }
+
+        let mut app_pop = start_inc(pop_src, Os::MacOs, Idiom::Desktop, dark, (600., 300.))?;
+        app_pop.wait_for("PopoverDetails")?;
+        let pop_fg = app_pop.screen().span_style("text:PopoverDetails")?.color.0;
+        let pop_bg = app_pop.screen().view_style("role:dialog")?.and_then(|s| s.background_color).unwrap_or(0);
+        println!("Toast + Popover ({mode}): bg=#{pop_bg:08x}, fg=#{pop_fg:08x}");
+        if pop_bg == pop_fg {
+            failures.push(format!("Popover {mode}: #{pop_fg:08x} on #{pop_bg:08x}"));
+        }
+
+        let mut app_menu = start_inc(menu_src, Os::MacOs, Idiom::Desktop, dark, (600., 300.))?;
+        app_menu.wait_for("Inspect item")?;
+        let menu_fg = app_menu.screen().span_style("text:Inspect item")?.color.0;
+        let menu_bg = app_menu.screen().view_style("role:group[More]")?.and_then(|s| s.background_color).unwrap_or(0);
+        println!("Toast + DropdownMenu ({mode}): bg=#{menu_bg:08x}, fg=#{menu_fg:08x}");
+        if menu_bg == menu_fg {
+            failures.push(format!("DropdownMenu {mode}: #{menu_fg:08x} on #{menu_bg:08x}"));
+        }
+
+        let mut app_dr = start_inc(drawer_src, Os::MacOs, Idiom::Desktop, dark, (600., 300.))?;
+        app_dr.wait_for("DrawerBody")?;
+        let dr_fg = app_dr.screen().span_style("text:DrawerBody")?.color.0;
+        let dr_bg = ancestor_bg(&app_dr, "text:DrawerBody")?.unwrap_or(0);
+        println!("Toast + Drawer ({mode}): bg=#{dr_bg:08x}, fg=#{dr_fg:08x}");
+        if dr_bg == dr_fg {
+            failures.push(format!("Drawer {mode}: #{dr_fg:08x} on #{dr_bg:08x}"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "Zero-contrast text on surface inside Toast: {failures:?}"
+    );
+    Ok(())
+}
+
+// ===========================================================================
+// Finding 3: InputGroup flex_shrink_0() on explicit-width fields overflows
+//            sibling Buttons outside the InputGroup and 390px viewport
+// ===========================================================================
+
+#[test]
+fn repro_03_input_group_explicit_width_overflows_sibling_button() -> Result<(), String> {
+    let source = r#"
+import {mount, View} from 'nsh';
+import {InputGroup, TextInput, Button} from 'astryx-nsh/native';
+mount(() => View({style: {width: 390, padding: 16, gap: 16}, children: [
+  InputGroup({
+    testID: 'ig-fixed',
+    label: 'Endpoint',
+    children: [
+      TextInput({testID: 'fixed-input', label: 'URL', isLabelHidden: true, value: 'https://api.example.com', width: 320}),
+      Button({testID: 'fixed-btn', label: 'Save', variant: 'primary'})
+    ]
+  }),
+  InputGroup({
+    testID: 'ig-pct',
+    label: 'Search',
+    children: [
+      TextInput({testID: 'pct-input', label: 'Query', isLabelHidden: true, value: 'hello', width: '100%'}),
+      Button({testID: 'pct-btn', label: 'Search', variant: 'primary'})
+    ]
+  })
+]}));
+"#;
+    let mut app = start_inc(source, Os::MacOs, Idiom::Desktop, false, (390., 300.))?;
+    app.wait_for("id:pct-btn")?;
+
+    let igf = app.screen().layout("id:ig-fixed")?.unwrap().bounds;
+    let fi = app.screen().layout("id:fixed-input")?.unwrap().bounds;
+    let fb = app.screen().layout("id:fixed-btn")?.unwrap().bounds;
+    let ov_fixed = (fb.origin.x.0 + fb.size.width.0) - (igf.origin.x.0 + igf.size.width.0);
+
+    let igp = app.screen().layout("id:ig-pct")?.unwrap().bounds;
+    let pi = app.screen().layout("id:pct-input")?.unwrap().bounds;
+    let pb = app.screen().layout("id:pct-btn")?.unwrap().bounds;
+    let ov_pct = (pb.origin.x.0 + pb.size.width.0) - (igp.origin.x.0 + igp.size.width.0);
+
+    println!(
+        "390px InputGroup(width=320 + Button): ig_right={}pt, input_w={}pt, btn_right={}pt (overflow={ov_fixed:.1}pt)",
+        igf.origin.x.0 + igf.size.width.0, fi.size.width.0, fb.origin.x.0 + fb.size.width.0
+    );
+    println!(
+        "390px InputGroup(width='100%' + Button): ig_right={}pt, input_w={}pt, btn_right={}pt (overflow={ov_pct:.1}pt)",
+        igp.origin.x.0 + igp.size.width.0, pi.size.width.0, pb.origin.x.0 + pb.size.width.0
+    );
+    assert!(
+        ov_fixed <= 1.0 && ov_pct <= 1.0,
+        "Sibling Button overflowed InputGroup: fixed={ov_fixed:.1}pt, pct={ov_pct:.1}pt"
+    );
+    Ok(())
+}
+
+// ===========================================================================
+// Finding 4: Labeled Spinner .self_start() breaks alignItems='center' in both
+//            column and row layouts (including docs/examples/spinner/App.tsx)
+// ===========================================================================
+
+#[test]
+fn repro_04_spinner_self_start_breaks_items_center() -> Result<(), String> {
+    let source = r#"
+import {mount, View} from 'nsh';
+import {Spinner} from 'astryx-nsh/native';
+mount(() => View({style: {width: 400, padding: 20, gap: 20}, children: [
+  View({
+    testID: 'col-center',
+    style: {width: 360, alignItems: 'center'},
+    children: [
+      Spinner({testID: 'col-unlabeled', size: 'md'}),
+      Spinner({testID: 'col-labeled', label: 'Loading'})
+    ]
+  }),
+  View({
+    testID: 'row-center',
+    style: {flexDirection: 'row', alignItems: 'center', height: 80},
+    children: [
+      Spinner({testID: 'row-unlabeled', size: 'sm'}),
+      Spinner({testID: 'row-labeled', label: 'Syncing'})
+    ]
+  })
+]}));
+"#;
+    let mut app = start_inc(source, Os::MacOs, Idiom::Desktop, false, (400., 300.))?;
+    app.wait_for("Syncing")?;
+    let cc = app.screen().layout("id:col-center")?.unwrap().bounds;
+    let cu = app.screen().layout("id:col-unlabeled")?.unwrap().bounds;
+    let cl = app.screen().layout("id:col-labeled")?.unwrap().bounds;
+    let rc = app.screen().layout("id:row-center")?.unwrap().bounds;
+    let ru = app.screen().layout("id:row-unlabeled")?.unwrap().bounds;
+    let rl = app.screen().layout("id:row-labeled")?.unwrap().bounds;
+
+    let col_cx = cc.origin.x.0 + cc.size.width.0 / 2.0;
+    let cu_cx = cu.origin.x.0 + cu.size.width.0 / 2.0;
+    let cl_cx = cl.origin.x.0 + cl.size.width.0 / 2.0;
+    let row_cy = rc.origin.y.0 + rc.size.height.0 / 2.0;
+    let ru_cy = ru.origin.y.0 + ru.size.height.0 / 2.0;
+    let rl_cy = rl.origin.y.0 + rl.size.height.0 / 2.0;
+
+    println!("Column(items-center, w=360): box_cx={col_cx:.1}pt, unlabeled_cx={cu_cx:.1}pt, labeled_cx={cl_cx:.1}pt");
+    println!("Row(items-center, h=80): box_cy={row_cy:.1}pt, unlabeled_cy={ru_cy:.1}pt, labeled_cy={rl_cy:.1}pt");
+    assert!(
+        (cl_cx - col_cx).abs() < 2.0 && (rl_cy - row_cy).abs() < 2.0,
+        "Labeled Spinner .self_start() broke alignItems='center': col_cx={cl_cx:.1} vs {col_cx:.1}, row_cy={rl_cy:.1} vs {row_cy:.1}"
+    );
+    Ok(())
+}
+
+// ===========================================================================
+// Finding 5: Carousel 76pt fixed button slots trap overflow recovery on item
+//            removal/widening and collapse viewports <= 76pt to 0pt width
+// ===========================================================================
+
+#[test]
+fn repro_05_carousel_fixed_slots_hysteresis_and_narrow_collapse() -> Result<(), String> {
+    // Part A: 360pt Carousel shrinks from 4 items (424pt) to 3 items (316pt <= 360pt)
+    let src_remove = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Carousel, Button} from 'astryx-nsh/native';
+mount(() => {
+  const count = signal(4);
+  return View({style: {width: 450, padding: 10, gap: 10}, children: [
+    Button({label: 'Remove item', onClick: () => count.set(3)}),
+    View({style: {width: 360}, children: [
+      Carousel({
+        label: 'Cards',
+        gap: 2,
+        get children() {
+          return Array.from({length: count()}, (_, i) =>
+            View({style: {width: 100, height: 40}, children: [Text({children: `Item ${i + 1}`})]})
+          );
+        }
+      })
+    ]})
+  ]});
+});
+"#;
+    let mut app_r = start_inc(src_remove, Os::MacOs, Idiom::Desktop, false, (450., 250.))?;
+    app_r.wait_for("Item 1")?;
+    app_r.wait(Duration::from_millis(50))?;
+    let before_next = app_r.screen().id("role:button[Next items]").is_ok();
+    let before_vw = app_r.screen().layout("role:group[Cards]")?.unwrap().bounds.size.width.0;
+
+    app_r.press("role:button[Remove item]")?;
+    app_r.wait(Duration::from_millis(80))?;
+    let after_next = app_r.screen().id("role:button[Next items]").is_ok();
+    let after_vw = app_r.screen().layout("role:group[Cards]")?.unwrap().bounds.size.width.0;
+
+    // Control: 3 items directly in 360pt Carousel
+    let src_ctrl = r#"
+import {mount, View, Text} from 'nsh';
+import {Carousel} from 'astryx-nsh/native';
+mount(() => View({style: {width: 360}, children: [
+  Carousel({
+    label: 'Cards',
+    gap: 2,
+    children: [1,2,3].map(i =>
+      View({style: {width: 100, height: 40}, children: [Text({children: `Item ${i}`})]})
+    )
+  })
+]}));
+"#;
+    let mut app_c = start_inc(src_ctrl, Os::MacOs, Idiom::Desktop, false, (450., 250.))?;
+    app_c.wait_for("Item 1")?;
+    app_c.wait(Duration::from_millis(50))?;
+    let ctrl_next = app_c.screen().id("role:button[Next items]").is_ok();
+    let ctrl_vw = app_c.screen().layout("role:group[Cards]")?.unwrap().bounds.size.width.0;
+
+    // Part B: Narrow 70pt container -> 76pt slots collapse viewport to 0pt & overflow host
+    let src_narrow = r#"
+import {mount, View, Text} from 'nsh';
+import {Carousel} from 'astryx-nsh/native';
+mount(() => View({testID: 'host', style: {width: 70, height: 100}, children: [
+  Carousel({
+    label: 'Narrow',
+    children: [1,2,3].map(i =>
+      View({style: {width: 60, height: 40}, children: [Text({children: `C${i}`})]})
+    )
+  })
+]}));
+"#;
+    let mut app_n = start_inc(src_narrow, Os::MacOs, Idiom::Desktop, false, (200., 200.))?;
+    app_n.wait_for("C1")?;
+    app_n.wait(Duration::from_millis(50))?;
+    let narrow_vw = app_n.screen().layout("role:group[Narrow]")?.map(|n| n.bounds.size.width.0);
+    let narrow_next_right = app_n.screen().layout("role:button[Next items]")?.map(|n| n.bounds.origin.x.0 + n.bounds.size.width.0);
+
+    println!(
+        "360pt Carousel (3 items = 316pt): control(mounted=3) next_btn={ctrl_next} vw={ctrl_vw}pt | \
+         4->3 items: before next_btn={before_next} vw={before_vw}pt -> after next_btn={after_next} vw={after_vw}pt"
+    );
+    println!(
+        "70pt Carousel: scroll_viewport_w={narrow_vw:?}, next_btn_right={narrow_next_right:?} (host_w=70pt)"
+    );
+    assert!(
+        !after_next && (after_vw - 360.0).abs() < 1.0 && narrow_vw.unwrap_or(0.0) > 0.0,
+        "Carousel trapped in overflow (next_btn={after_next}, vw={after_vw}pt) and collapsed narrow viewport ({narrow_vw:?})!"
+    );
+    Ok(())
+}
+
+// ===========================================================================
+// Finding 6: Uncontrolled Overlay (showOn='hover') with position='bottom'
+//            stretches host height to hidden overlay's height
+// ===========================================================================
+
+#[test]
+fn repro_06_uncontrolled_hover_overlay_stretches_when_hidden() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text} from 'nsh';
+import {Overlay} from 'astryx-nsh/native';
+mount(() => View({style: {width: 400, padding: 20, gap: 16}, children: [
+  Overlay({
+    testID: 'hover-overlay',
+    position: 'bottom',
+    showOn: 'hover',
+    content: View({style: {height: 140}, children: [Text({children: 'Hover caption'})]}),
+    children: View({style: {height: 40}, children: [Text({children: 'Target'})]})
+  }),
+  View({testID: 'outside', style: {height: 40}, children: [Text({children: 'Outside'})]})
+]}));
+"#;
+    let mut app = start_inc(source, Os::MacOs, Idiom::Desktop, false, (400., 400.))?;
+    app.wait_for("Target")?;
+    app.wait(Duration::from_millis(50))?;
+    let h_initial = app.screen().layout("id:hover-overlay")?.unwrap().bounds.size.height.0;
+    app.hover("id:hover-overlay")?;
+    app.wait(Duration::from_millis(50))?;
+    let h_hovered = app.screen().layout("id:hover-overlay")?.unwrap().bounds.size.height.0;
+    app.hover("id:outside")?;
+    app.wait(Duration::from_millis(50))?;
+    let h_after_leave = app.screen().layout("id:hover-overlay")?.unwrap().bounds.size.height.0;
+
+    println!(
+        "Uncontrolled Overlay(showOn='hover', position='bottom', child=40pt, content=140pt): \
+         initial_hidden={h_initial}pt, hovered={h_hovered}pt, after_leave_hidden={h_after_leave}pt"
+    );
+    assert!(
+        h_initial <= 50.0 && h_after_leave <= 50.0,
+        "Hidden hover Overlay stretched host to {h_initial}pt initially and {h_after_leave}pt after leave!"
+    );
+    Ok(())
+}
+
+// ===========================================================================
+// Finding 7: DateRangeInput stacked mobile preset chip overflows 262pt popover
+//            when preset label exceeds popover width
+// ===========================================================================
+
+#[test]
+fn repro_07_date_range_input_mobile_stacked_preset_overflows_popover() -> Result<(), String> {
+    let source = r#"
+import {mount, View} from 'nsh';
+import {DateRangeInput} from 'astryx-nsh/native';
+mount(() => View({style: {width: 390, height: 700, padding: 12}, children: [
+  DateRangeInput({
+    label: 'Period',
+    value: {start: '2026-07-01', end: '2026-07-07'},
+    presets: [
+      {label: 'Quarterly reporting window (90 days)', start: '2026-07-01', end: '2026-09-30'}
+    ]
+  })
+]}));
+"#;
+    let mut app = start_inc(source, Os::Ios, Idiom::Phone, false, (390., 700.))?;
+    app.wait_for("Period")?;
+    app.press("role:button[Period]")?;
+    app.wait_for("July 2026")?;
+    let dlg = app.screen().layout("role:dialog")?.unwrap().bounds;
+    let preset = app
+        .screen()
+        .layout("role:button[Quarterly reporting window (90 days)]")?
+        .unwrap()
+        .bounds;
+    let overflow = (preset.origin.x.0 + preset.size.width.0) - (dlg.origin.x.0 + dlg.size.width.0);
+    println!(
+        "390px DateRangeInput stacked preset: dlg_w={}pt (right={}pt), preset_w={}pt (right={}pt, overflow={overflow:.1}pt)",
+        dlg.size.width.0,
+        dlg.origin.x.0 + dlg.size.width.0,
+        preset.size.width.0,
+        preset.origin.x.0 + preset.size.width.0
+    );
+    assert!(
+        overflow <= 0.5,
+        "Stacked mobile preset chip overflowed 262pt Popover by {overflow:.1}pt!"
+    );
+    Ok(())
+}
