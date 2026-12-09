@@ -134,6 +134,7 @@ pub(super) struct BreadcrumbMenuTrigger {
 /// A location, action or sibling menu within a breadcrumb trail.
 #[component]
 pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    crate::theme::enable_surface_foreground_inheritance();
     let trail = use_context::<Trail>();
     let rows = trail.as_ref().map(|trail| trail.items);
     let node = element_ref();

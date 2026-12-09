@@ -646,6 +646,7 @@ pub fn DropdownMenuItem(
     props: DropdownMenuItemProps,
     cx: Scope<DropdownMenuItemEvent>,
 ) -> impl IntoElement {
+    theme::enable_surface_foreground_inheritance();
     let (label, label_content) = menu_text(props.label, cx.__host(), "label");
     let (description, description_content) =
         menu_text(props.description, cx.__host(), "description");

@@ -3,13 +3,16 @@
 use nsh_core::{
     Color, MountItem, NodeId, ViewKind,
     canvas::{CanvasOp, Paint},
+    geometry::{point, px, size},
     platform::{ColorScheme, Idiom, Os},
     prelude::*,
 };
 use nsh_engine::{Bundle, EngineConfig};
-use nsh_testing::{Headless, windowed_root};
+use nsh_testing::{DragOptions, Headless, windowed_root};
 use std::{
     collections::HashMap,
+    path::Path,
+    process::Command,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -51,19 +54,38 @@ fn attach_canvas_observer(app: &mut Headless) -> CanvasPaints {
     paints
 }
 
-fn start_js(source: &str, dark: bool) -> Result<(Headless, CanvasPaints), String> {
+fn start_js_with_idiom(
+    source: &str,
+    dark: bool,
+    os: Os,
+    idiom: Idiom,
+) -> Result<(Headless, CanvasPaints), String> {
     let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
-    config.ui_sets = vec![astryx_nsh::registry()];
-    config.environment.os = Os::MacOs;
-    config.environment.idiom = Idiom::Desktop;
+    config.ui_sets = astryx_nsh::package_ui_sets();
+    config.environment.os = os;
+    config.environment.idiom = idiom;
     config.environment.color_scheme = if dark {
         ColorScheme::Dark
     } else {
         ColorScheme::Light
     };
+    config.viewport = size(px(800.), px(1200.));
     let mut app = Headless::start(config).map_err(|error| error.to_string())?;
     let paints = attach_canvas_observer(&mut app);
     Ok((app, paints))
+}
+
+fn start_js(source: &str, dark: bool) -> Result<(Headless, CanvasPaints), String> {
+    start_js_with_idiom(source, dark, Os::MacOs, Idiom::Desktop)
+}
+
+fn fmt_colors(colors: &[Color]) -> String {
+    let inner = colors
+        .iter()
+        .map(|c| format!("#{:08x}", c.0))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("[{inner}]")
 }
 
 fn descendant_canvases(
@@ -447,5 +469,742 @@ mount(() => View({{ style: {{ padding: 16, flexDirection: 'row', flexWrap: 'wrap
         missing.is_empty(),
         "missing or unstyled built-in icons: {missing:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn blocking_1_explicit_inherit_and_semantic_containers_preserve_foreground() -> Result<(), String> {
+    let source = r#"
+import { mount, View, Text as NshText, effect } from 'nsh';
+import {
+  Banner,
+  BreadcrumbItem,
+  Breadcrumbs,
+  ChatComposer,
+  ChatMessage,
+  ChatMessageMetadata,
+  ChatToolCalls,
+  CodeBlock,
+  DropdownMenu,
+  DropdownMenuItem,
+  FieldStatus,
+  Icon,
+  Link,
+  Table,
+  TableRowStatusMarker,
+  Text,
+  Token,
+} from 'astryx-nsh/native';
+
+mount(() => {
+  const detailPlugin = {
+    bindDetailRow: (binding) => {
+      effect(() => {
+        binding.update({
+          expandable: true,
+          open: false,
+          label: 'RowAlpha',
+          clickRow: false,
+          muted: false,
+        });
+      });
+      return null;
+    },
+    onToggleDetail: () => {},
+    renderExpanded: () => NshText({ children: 'Expanded' }),
+  };
+
+  return View({ style: { width: 760, padding: 12, gap: 8 }, children: [
+    View({ testID: 'custom-view-inherit', style: { color: '#e11d48' }, children: [
+      Icon({ icon: 'star', color: 'inherit' }),
+    ]}),
+    View({ testID: 'text-secondary', children: [
+      Text({ color: 'secondary', children: [Icon({ icon: 'info', size: 'sm' }), ' Note'] }),
+    ]}),
+    View({ testID: 'field-status-error', children: [
+      FieldStatus({ type: 'error', variant: 'detached', message: 'Invalid email' }),
+    ]}),
+    View({ testID: 'field-status-warning', children: [
+      FieldStatus({ type: 'warning', variant: 'detached', message: 'Check input' }),
+    ]}),
+    View({ testID: 'field-status-success', children: [
+      FieldStatus({ type: 'success', variant: 'detached', message: 'Saved' }),
+    ]}),
+    View({ testID: 'banner-error', children: [
+      Banner({ status: 'error', title: 'Deploy failed', isDismissable: true }),
+    ]}),
+    View({ testID: 'token-red', children: [
+      Token({
+        label: 'Bug',
+        color: 'red',
+        icon: Icon({ icon: 'tag', size: 'xsm' }),
+        onRemove: () => {},
+      }),
+    ]}),
+    View({ testID: 'link-secondary-ext', children: [
+      Link({
+        href: 'https://example.com',
+        isExternalLink: true,
+        color: 'secondary',
+        children: [Icon({ icon: 'download', size: 'sm' }), ' Docs'],
+      }),
+    ]}),
+    View({ testID: 'link-disabled-ext', children: [
+      Link({
+        href: 'https://example.com',
+        isExternalLink: true,
+        color: 'disabled',
+        children: 'Archived',
+      }),
+    ]}),
+    View({ testID: 'row-status-error', children: [
+      TableRowStatusMarker({ value: { status: 'error', label: 'Row failed' } }),
+    ]}),
+    View({ testID: 'row-status-custom', children: [
+      TableRowStatusMarker({ value: { icon: 'star', color: '#e11d48', label: 'Starred' } }),
+    ]}),
+    Table({
+      label: 'DetailTable',
+      idKey: 'id',
+      columns: [{ key: 'name', header: 'Name' }],
+      data: [{ id: '1', name: 'RowAlpha' }],
+      plugins: { detail: detailPlugin },
+    }),
+    View({ testID: 'chat-meta-error', children: [
+      ChatMessage({
+        sender: 'user',
+        metadata: ChatMessageMetadata({ status: 'error' }),
+        children: 'Hello',
+      }),
+    ]}),
+    View({ testID: 'chat-tool-calls', children: [
+      ChatToolCalls({ calls: [{ name: 'Lookup', resultDetail: 'ok' }] }),
+    ]}),
+    View({ testID: 'code-block', children: [
+      CodeBlock({
+        title: 'main.rs',
+        code: 'fn main() {}',
+        isCollapsible: true,
+        collapsibleThreshold: 1,
+        hasCopyButton: false,
+      }),
+    ]}),
+    View({ testID: 'chat-composer-error', children: [
+      ChatComposer({ status: { type: 'error', message: 'Rate limited' } }),
+    ]}),
+    View({ testID: 'breadcrumbs', children: [
+      Breadcrumbs({
+        separator: Icon({ icon: 'chevronRight', size: 'xsm' }),
+        children: [
+          BreadcrumbItem({
+            href: '/home',
+            startIcon: Icon({ icon: 'book', size: 'xsm' }),
+            children: 'Home',
+          }),
+          BreadcrumbItem({ isCurrent: true, children: 'Settings' }),
+        ],
+      }),
+    ]}),
+    DropdownMenu({
+      isMenuOpen: true,
+      button: { label: 'Actions' },
+      children: [
+        DropdownMenuItem({ variant: 'destructive', icon: 'delete', label: 'DeleteStr' }),
+        DropdownMenuItem({
+          variant: 'destructive',
+          icon: Icon({ icon: 'delete', size: 'sm' }),
+          label: 'DeleteJsx',
+        }),
+        DropdownMenuItem({ isDisabled: true, icon: 'archive', label: 'ArchiveDisabled' }),
+      ],
+    }),
+    NshText({ children: 'SEMANTIC_READY' }),
+  ]});
+});
+"#;
+
+    let mut mismatches = Vec::new();
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let (mut app, paints) = start_js(source, dark)?;
+        app.wait_for("text:SEMANTIC_READY")?;
+        app.wait_for("role:button[Expand RowAlpha]")?;
+        app.wait_for("role:menuitem[DeleteStr]")?;
+        app.wait(Duration::from_millis(80))?;
+
+        let rose = Color::rgba(0xe1, 0x1d, 0x48, 0xff);
+        let secondary_fg = if dark {
+            Color::rgba(0x9e, 0x9e, 0x9e, 0xff)
+        } else {
+            Color::rgba(0x47, 0x47, 0x47, 0xff)
+        };
+        let on_danger_muted = if dark {
+            Color::rgba(0xff, 0xae, 0xa7, 0xff)
+        } else {
+            Color::rgba(0x76, 0x00, 0x0c, 0xff)
+        };
+        let on_warning_muted = if dark {
+            Color::rgba(0xee, 0xc4, 0x48, 0xff)
+        } else {
+            Color::rgba(0x4b, 0x39, 0x00, 0xff)
+        };
+        let on_success_muted = if dark {
+            Color::rgba(0x90, 0xca, 0x90, 0xff)
+        } else {
+            Color::rgba(0x00, 0x49, 0x0b, 0xff)
+        };
+        let icon_error = if dark {
+            Color::rgba(0xff, 0xae, 0xa7, 0xff)
+        } else {
+            Color::rgba(0xc0, 0x26, 0x2c, 0xff)
+        };
+        let icon_secondary = if dark {
+            Color::rgba(0x9e, 0x9e, 0x9e, 0xff)
+        } else {
+            Color::rgba(0x6a, 0x6a, 0x6a, 0xff)
+        };
+        let danger = if dark {
+            Color::rgba(0xff, 0x70, 0x5d, 0xff)
+        } else {
+            Color::rgba(0xc9, 0x30, 0x3a, 0xff)
+        };
+        let text_disabled = if dark {
+            Color::rgba(0x52, 0x52, 0x52, 0xff)
+        } else {
+            Color::rgba(0x91, 0x91, 0x91, 0xff)
+        };
+        let tool_secondary = if dark {
+            Color::rgba(0xc9, 0xc9, 0xc9, 0xff)
+        } else {
+            Color::rgba(0x52, 0x52, 0x52, 0xff)
+        };
+
+        let cases: &[(&str, &str, usize, Color)] = &[
+            ("View(color:#e11d48) > Icon(color='inherit')", "id:custom-view-inherit", 0, rose),
+            ("Text(color='secondary') > Icon", "id:text-secondary", 0, secondary_fg),
+            ("FieldStatus(error, detached) icon", "id:field-status-error", 0, on_danger_muted),
+            ("FieldStatus(warning, detached) icon", "id:field-status-warning", 0, on_warning_muted),
+            ("FieldStatus(success, detached) icon", "id:field-status-success", 0, on_success_muted),
+            ("Banner(error) status icon", "id:banner-error", 0, on_danger_muted),
+            ("Banner(error) dismiss icon", "id:banner-error", 1, on_danger_muted),
+            ("Token(red) leading icon", "id:token-red", 0, on_danger_muted),
+            ("Token(red) remove close icon", "id:token-red", 1, on_danger_muted),
+            ("Link(secondary, external) child icon", "id:link-secondary-ext", 0, secondary_fg),
+            ("Link(secondary, external) externalLink icon", "id:link-secondary-ext", 1, secondary_fg),
+            ("Link(disabled, external) externalLink icon", "id:link-disabled-ext", 0, text_disabled),
+            ("TableRowStatusMarker(error)", "id:row-status-error", 0, icon_error),
+            ("TableRowStatusMarker(star, #e11d48)", "id:row-status-custom", 0, rose),
+            ("TableDetail expand chevron", "role:button[Expand RowAlpha]", 0, icon_secondary),
+            ("ChatMessageMetadata(error)", "id:chat-meta-error", 0, danger),
+            ("ChatToolCalls chevron", "id:chat-tool-calls", 0, tool_secondary),
+            ("CodeBlock collapsible chevron", "id:code-block", 0, secondary_fg),
+            ("ChatComposer(error) status icon", "id:chat-composer-error", 1, on_danger_muted),
+            ("Breadcrumbs link startIcon", "id:breadcrumbs", 0, secondary_fg),
+            ("Breadcrumbs separator icon", "id:breadcrumbs", 1, secondary_fg),
+            ("DropdownMenuItem(destructive, icon='delete')", "role:menuitem[DeleteStr]", 0, danger),
+            ("DropdownMenuItem(destructive, icon=<Icon />)", "role:menuitem[DeleteJsx]", 0, danger),
+            ("DropdownMenuItem(disabled, icon='archive')", "role:menuitem[ArchiveDisabled]", 0, text_disabled),
+        ];
+
+        for &(label, selector, idx, expected) in cases {
+            let canvases = descendant_canvases(&app, &paints, selector)?;
+            let got = canvases.get(idx).map(|c| c.3.as_slice()).unwrap_or(&[]);
+            if got != [expected] {
+                mismatches.push(format!(
+                    "[{mode}] {label}: expected [#{:08x}], got {}",
+                    expected.0,
+                    fmt_colors(got)
+                ));
+            }
+        }
+    }
+
+    // Verify Rust explicit IconColor::Inherit inside a custom colored view in dark mode
+    #[component]
+    fn RustColoredInheritView() -> impl IntoElement {
+        view()
+            .p(px(16.))
+            .text_color(rgb(0xe11d48))
+            .child(astryx_nsh::icon("star").color(astryx_nsh::IconColor::Inherit))
+            .test_id("rust-colored-inherit")
+    }
+    let mut rust_cfg = EngineConfig::new(windowed_root::<RustColoredInheritView>());
+    rust_cfg.environment.os = Os::MacOs;
+    rust_cfg.environment.idiom = Idiom::Desktop;
+    rust_cfg.environment.color_scheme = ColorScheme::Dark;
+    let mut rust_app = Headless::start(rust_cfg).map_err(|e| e.to_string())?;
+    let rust_paints = attach_canvas_observer(&mut rust_app);
+    rust_app.wait_for("id:rust-colored-inherit")?;
+    rust_app.wait(Duration::from_millis(60))?;
+    let rust_canvases = descendant_canvases(&rust_app, &rust_paints, "id:rust-colored-inherit")?;
+    let expected_rose = Color::rgba(0xe1, 0x1d, 0x48, 0xff);
+    let rust_got = rust_canvases
+        .first()
+        .map(|c| c.3.as_slice())
+        .unwrap_or(&[]);
+    if rust_got != [expected_rose] {
+        mismatches.push(format!(
+            "[dark] Rust view().text_color(#e11d48) > icon().color(Inherit): expected [#{:08x}], got {}",
+            expected_rose.0,
+            fmt_colors(rust_got)
+        ));
+    }
+
+    assert!(
+        mismatches.is_empty(),
+        "Icon foreground mismatches ({}):\n  {}",
+        mismatches.len(),
+        mismatches.join("\n  ")
+    );
+    Ok(())
+}
+
+#[test]
+fn blocking_1_filled_and_scrim_containers_preserve_high_contrast_icon_foreground()
+-> Result<(), String> {
+    let source = r#"
+import { mount, View, Text as NshText } from 'nsh';
+import {
+  Badge,
+  CheckboxIndicator,
+  Icon,
+  List,
+  ListItem,
+  Overlay,
+  RadioIndicator,
+  StatusDot,
+  createSwipe,
+} from 'astryx-nsh/native';
+
+mount(() => {
+  const swipe = createSwipe({
+    trailing: [
+      {
+        id: 'archive',
+        label: 'SwipeArchive',
+        variant: 'accent',
+        icon: Icon({ icon: 'archive', size: 'sm' }),
+        onActivate: () => {},
+      },
+      {
+        id: 'delete',
+        label: 'SwipeDelete',
+        variant: 'destructive',
+        icon: Icon({ icon: 'delete', size: 'sm' }),
+        onActivate: () => {},
+      },
+    ],
+  });
+
+  return View({ style: { width: 760, padding: 12, gap: 10 }, children: [
+    View({ testID: 'badge-warning', children: [
+      Badge({ variant: 'warning', label: 'Warning', icon: Icon({ icon: 'warning', size: 'xsm' }) }),
+    ]}),
+    View({ testID: 'badge-error', children: [
+      Badge({ variant: 'error', label: 'Error', icon: Icon({ icon: 'error', size: 'xsm' }) }),
+    ]}),
+    View({ testID: 'badge-info', children: [
+      Badge({ variant: 'info', label: 'Info', icon: Icon({ icon: 'info', size: 'xsm' }) }),
+    ]}),
+    View({ testID: 'badge-success', children: [
+      Badge({ variant: 'success', label: 'Success', icon: Icon({ icon: 'success', size: 'xsm' }) }),
+    ]}),
+    View({ testID: 'overlay-dark-scrim', children: [
+      Overlay({
+        scrim: 'dark',
+        isOpen: true,
+        content: Icon({ icon: 'star' }),
+        children: View({ style: { width: 80, height: 40 } }),
+      }),
+    ]}),
+    View({ testID: 'overlay-light-scrim', children: [
+      Overlay({
+        scrim: 'light',
+        isOpen: true,
+        content: Icon({ icon: 'star' }),
+        children: View({ style: { width: 80, height: 40 } }),
+      }),
+    ]}),
+    View({ testID: 'checkbox-ind', children: [
+      CheckboxIndicator({ state: 'checked', children: Icon({ icon: 'star', size: 'xsm' }) }),
+    ]}),
+    View({ testID: 'radio-ind', children: [
+      RadioIndicator({ state: 'checked', children: Icon({ icon: 'star', size: 'xsm' }) }),
+    ]}),
+    View({ testID: 'status-dot-accent', children: [
+      StatusDot({ variant: 'accent', label: 'Online', icon: Icon({ icon: 'check', size: 'xsm' }) }),
+    ]}),
+    List({ children: [
+      ListItem({ itemKey: 'row-1', label: 'SwipeTargetRow', swipe }),
+    ]}),
+    NshText({ children: 'FILLED_READY' }),
+  ]});
+});
+"#;
+
+    let mut mismatches = Vec::new();
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let (mut app, paints) = start_js_with_idiom(source, dark, Os::Ios, Idiom::Phone)?;
+        app.wait_for("text:FILLED_READY")?;
+        app.drag(
+            "text:SwipeTargetRow",
+            point(px(-160.), px(0.)),
+            DragOptions::default(),
+        )?;
+        app.wait(Duration::from_millis(80))?;
+
+        let on_accent = if dark {
+            Color::rgba(0x11, 0x11, 0x11, 0xff)
+        } else {
+            Color::rgba(0xff, 0xff, 0xff, 0xff)
+        };
+        let on_warning = Color::rgba(0x11, 0x11, 0x11, 0xff);
+        let white = Color::rgba(0xff, 0xff, 0xff, 0xff);
+        let dark_ink = Color::rgba(0x11, 0x11, 0x11, 0xff);
+
+        let cases: &[(&str, &str, Color)] = &[
+            ("Badge(warning) icon", "id:badge-warning", on_warning),
+            ("Badge(error) icon", "id:badge-error", on_accent),
+            ("Badge(info) icon", "id:badge-info", on_accent),
+            ("Badge(success) icon", "id:badge-success", on_accent),
+            ("Overlay(scrim='dark') icon", "id:overlay-dark-scrim", white),
+            ("Overlay(scrim='light') icon", "id:overlay-light-scrim", dark_ink),
+            ("CheckboxIndicator(checked) icon", "id:checkbox-ind", on_accent),
+            ("RadioIndicator(checked) icon", "id:radio-ind", on_accent),
+            ("StatusDot(accent) icon", "id:status-dot-accent", on_accent),
+            ("ListItem swipe(accent) icon", "role:button[SwipeArchive]", on_accent),
+            ("ListItem swipe(destructive) icon", "role:button[SwipeDelete]", on_accent),
+        ];
+
+        for &(label, selector, expected) in cases {
+            let canvases = descendant_canvases(&app, &paints, selector)?;
+            let got = canvases.first().map(|c| c.3.as_slice()).unwrap_or(&[]);
+            if got != [expected] {
+                mismatches.push(format!(
+                    "[{mode}] {label}: expected [#{:08x}], got {}",
+                    expected.0,
+                    fmt_colors(got)
+                ));
+            }
+        }
+    }
+
+    assert!(
+        mismatches.is_empty(),
+        "Filled/scrim container icon mismatches ({}):\n  {}",
+        mismatches.len(),
+        mismatches.join("\n  ")
+    );
+    Ok(())
+}
+
+#[test]
+fn blocking_1_theme_remapped_icons_and_breadcrumb_menu_preserve_container_foreground()
+-> Result<(), String> {
+    let source = r#"
+import { mount, View, Text } from 'nsh';
+import {
+  BreadcrumbItem,
+  Breadcrumbs,
+  Button,
+  CheckboxInput,
+  ComponentIconProvider,
+  Icon,
+  NavIcon,
+  Step,
+  Stepper,
+  Toast,
+} from 'astryx-nsh/native';
+
+mount(() => ComponentIconProvider({
+  customIcons: ['search', 'check'],
+  renderIcon: (req) => () => Icon({
+    icon: req.name === 'check' ? 'checkDouble' : 'star',
+    size: req.size,
+  }),
+  children: [
+    View({ style: { width: 640, padding: 16, gap: 12 }, children: [
+      View({ testID: 'themed-standalone', children: [Icon({ icon: 'search' })] }),
+      View({ testID: 'themed-error-color', children: [Icon({ icon: 'search', color: 'error' })] }),
+      Button({
+        testID: 'themed-primary-btn',
+        variant: 'primary',
+        label: 'Deploy',
+        icon: Icon({ icon: 'search' }),
+      }),
+      NavIcon({
+        testID: 'themed-nav-icon',
+        icon: Icon({ icon: 'search' }),
+      }),
+      Stepper({
+        activeStep: 1,
+        onStepClick: () => {},
+        children: [
+          Step({ step: 0, label: 'ThemedStepDone' }),
+          Step({ step: 1, label: 'ThemedStepActive' }),
+        ],
+      }),
+      Toast({
+        type: 'info',
+        body: View({ testID: 'themed-toast-icon', children: [Icon({ icon: 'search' })] }),
+      }),
+      Breadcrumbs({ label: 'Path', children: [
+        BreadcrumbItem({
+          isCurrent: false,
+          startIcon: Icon({ icon: 'book', size: 'sm' }),
+          menu: [{ label: 'Workspace A' }],
+          children: 'Workspaces',
+        }),
+        BreadcrumbItem({ isCurrent: true, children: 'Current' }),
+      ]}),
+      View({ testID: 'checkbox-label-icon', children: [
+        CheckboxInput({ label: 'Accept', labelIcon: 'star' }),
+      ]}),
+      Text({ children: 'REMAPPED_READY' }),
+    ]}),
+  ],
+}));
+"#;
+
+    let mut mismatches = Vec::new();
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let (mut app, paints) = start_js(source, dark)?;
+        app.wait_for("text:REMAPPED_READY")?;
+        app.wait_for("role:button[ThemedStepDone, completed]")?;
+        app.wait(Duration::from_millis(80))?;
+
+        let fg = if dark {
+            Color::rgba(0xff, 0xff, 0xff, 0xff)
+        } else {
+            Color::rgba(0x00, 0x00, 0x00, 0xff)
+        };
+        let icon_error = if dark {
+            Color::rgba(0xff, 0xae, 0xa7, 0xff)
+        } else {
+            Color::rgba(0xc0, 0x26, 0x2c, 0xff)
+        };
+        let on_accent = if dark {
+            Color::rgba(0x11, 0x11, 0x11, 0xff)
+        } else {
+            Color::rgba(0xff, 0xff, 0xff, 0xff)
+        };
+        let toast_fg = if dark {
+            Color::rgba(0x26, 0x26, 0x26, 0xff)
+        } else {
+            Color::rgba(0xff, 0xff, 0xff, 0xff)
+        };
+        let secondary_fg = if dark {
+            Color::rgba(0x9e, 0x9e, 0x9e, 0xff)
+        } else {
+            Color::rgba(0x47, 0x47, 0x47, 0xff)
+        };
+
+        let cases: &[(&str, &str, Color)] = &[
+            ("Theme-remapped standalone Icon", "id:themed-standalone", fg),
+            ("Theme-remapped explicit color='error' Icon", "id:themed-error-color", icon_error),
+            ("Theme-remapped Icon inside Button(primary)", "id:themed-primary-btn", on_accent),
+            ("Theme-remapped Icon inside NavIcon", "id:themed-nav-icon", on_accent),
+            ("Theme-remapped check inside Stepper completed", "role:button[ThemedStepDone, completed]", on_accent),
+            ("Theme-remapped Icon inside Toast(info)", "id:themed-toast-icon", toast_fg),
+            ("BreadcrumbItem(isCurrent=false, menu) startIcon", "role:button[Workspaces]", secondary_fg),
+            ("Checkbox labelIcon='star' dark-mode contrast", "id:checkbox-label-icon", fg),
+        ];
+
+        for &(label, selector, expected) in cases {
+            let canvases = descendant_canvases(&app, &paints, selector)?;
+            let got = canvases.first().map(|c| c.3.as_slice()).unwrap_or(&[]);
+            if got != [expected] {
+                mismatches.push(format!(
+                    "[{mode}] {label}: expected [#{:08x}], got {}",
+                    expected.0,
+                    fmt_colors(got)
+                ));
+            }
+        }
+    }
+
+    assert!(
+        mismatches.is_empty(),
+        "Theme-remapped / BreadcrumbItem icon mismatches ({}):\n  {}",
+        mismatches.len(),
+        mismatches.join("\n  ")
+    );
+    Ok(())
+}
+
+#[test]
+fn blocking_2_theme_tsx_registers_all_14_new_builtin_icons() -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let theme_tsx_path = root.join("src/components/theme.tsx");
+
+    let transpile_script = format!(
+        r#"
+import {{ readFileSync }} from 'node:fs';
+const raw = readFileSync({:?}, 'utf8')
+  .replace(/export \{{[\s\S]*?\}} from "astryx-nsh\/SyntaxTheme";/, '');
+const transpiler = new Bun.Transpiler({{
+  loader: 'tsx',
+  tsconfig: JSON.stringify({{
+    compilerOptions: {{
+      jsx: 'react',
+      jsxFactory: '__jsx',
+    }}
+  }})
+}});
+console.log(transpiler.transformSync(raw));
+"#,
+        theme_tsx_path.to_string_lossy()
+    );
+
+    let output = Command::new("bun")
+        .arg("-e")
+        .arg(&transpile_script)
+        .output()
+        .map_err(|e| format!("failed to invoke bun: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "bun transpile failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    let transpiled_theme = String::from_utf8(output.stdout).map_err(|e| e.to_string())?;
+    let inlined_theme = transpiled_theme
+        .replace("export function ", "function ")
+        .replace("export { MediaTheme };", "");
+
+    let new_icons = [
+        "star",
+        "bookmark",
+        "notification",
+        "tag",
+        "download",
+        "share",
+        "delete",
+        "rocket",
+        "book",
+        "code",
+        "shield",
+        "edit",
+        "archive",
+        "settings",
+    ];
+
+    let overrides: Vec<String> = new_icons
+        .iter()
+        .map(|name| format!("{name}: () => Text({{ children: 'CUSTOM-{name}' }})"))
+        .collect();
+    let rendered_icons: Vec<String> = new_icons
+        .iter()
+        .map(|name| format!("Icon({{ icon: '{name}' }})"))
+        .collect();
+
+    let bundle_source = format!(
+        r#"
+import {{ mount, Text, effect }} from 'nsh';
+import {{ Table }} from 'astryx-nsh/native';
+function __jsx(type, props, ...children) {{
+  const next = Object.assign({{}}, props || {{}});
+  if (children.length === 1) next.children = children[0];
+  else if (children.length > 1) next.children = children;
+  return type(next);
+}}
+{inlined_theme}
+
+mount(() => {{
+  const custom = defineTheme({{
+    name: 'custom-14',
+    componentIcons: {{ 'table-row-expand': 'star' }},
+    icons: {{
+      search: () => Text({{ children: 'CUSTOM-search' }}),
+      {overrides}
+    }},
+  }});
+  const builtInExpand = defineTheme({{
+    name: 'builtin-star-expand',
+    componentIcons: {{ 'table-row-expand': 'star' }},
+  }});
+  const makeDetailPlugin = (label) => ({{
+    bindDetailRow: (binding) => {{
+      effect(() => {{
+        binding.update({{ expandable: true, open: false, label, clickRow: false, muted: false }});
+      }});
+      return null;
+    }},
+    onToggleDetail: () => {{}},
+    renderExpanded: () => Text({{ children: 'Expanded' }}),
+  }});
+  return View({{ style: {{ width: 520, padding: 16, gap: 8 }}, children: [
+    Theme({{
+      theme: custom,
+      children: View({{ style: {{ gap: 4 }}, children: [
+        Icon({{ icon: 'search' }}),
+        {rendered},
+        Table({{
+          label: 'CustomExpandTable',
+          idKey: 'id',
+          columns: [{{ key: 'name', header: 'Name' }}],
+          data: [{{ id: '1', name: 'RowCustom' }}],
+          plugins: {{ detail: makeDetailPlugin('RowCustom') }},
+        }}),
+      ]}}),
+    }}),
+    Theme({{
+      theme: builtInExpand,
+      children: Table({{
+        label: 'BuiltinExpandTable',
+        idKey: 'id',
+        columns: [{{ key: 'name', header: 'Name' }}],
+        data: [{{ id: '1', name: 'RowBuiltin' }}],
+        plugins: {{ detail: makeDetailPlugin('RowBuiltin') }},
+      }}),
+    }}),
+    Text({{ children: 'THEME_NEW_ICONS_READY' }})
+  ]}});
+}});
+"#,
+        inlined_theme = inlined_theme,
+        overrides = overrides.join(",\n      "),
+        rendered = rendered_icons.join(",\n        "),
+    );
+
+    let (mut app, paints) = start_js(&bundle_source, true)?;
+    app.wait_for("text:THEME_NEW_ICONS_READY")?;
+    app.wait_for("text:CUSTOM-search")?;
+    app.wait_for("role:button[Expand RowCustom]")?;
+    app.wait_for("role:button[Expand RowBuiltin]")?;
+    app.wait(Duration::from_millis(80))?;
+
+    let mut dropped = Vec::new();
+    for name in new_icons {
+        if !app.screen().shows(&format!("CUSTOM-{name}")) {
+            dropped.push(name);
+        }
+    }
+    assert!(
+        dropped.is_empty(),
+        "defineTheme dropped {}/14 new built-in icon overrides: {dropped:?}",
+        dropped.len()
+    );
+
+    // Custom 'table-row-expand': 'star' must render the themed star inside the expand button
+    let expand_custom = descendant_canvases(&app, &paints, "role:button[Expand RowCustom]")?;
+    assert!(
+        expand_custom.is_empty(),
+        "expected text override CUSTOM-star inside Expand RowCustom instead of fallback chevronRight SVG"
+    );
+
+    // Built-in 'table-row-expand': 'star' without custom icons must render SVG with TableDetail's IconColor::Secondary
+    let expand_builtin = descendant_canvases(&app, &paints, "role:button[Expand RowBuiltin]")?;
+    let icon_secondary_dark = Color::rgba(0x9e, 0x9e, 0x9e, 0xff);
+    assert_eq!(expand_builtin.len(), 1, "expected star SVG inside Expand RowBuiltin");
+    assert_eq!(
+        expand_builtin[0].3,
+        vec![icon_secondary_dark],
+        "themed built-in table-row-expand icon must inherit TableDetail secondary color (#9e9e9e), got {:?}",
+        expand_builtin[0].3
+    );
+
     Ok(())
 }

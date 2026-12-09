@@ -72,7 +72,11 @@ pub fn TableRowStatusMarker(props: TableRowStatusMarkerProps) -> impl IntoElemen
         let mark = match icon {
             Some(name) => view()
                 .text_color(fill)
-                .child(crate::icon(name.to_owned()).size(IconSize::Xsm)),
+                .child(
+                    crate::icon(name.to_owned())
+                        .size(IconSize::Xsm)
+                        .color(IconColor::Inherit),
+                ),
             None => view().size(px(8.)).rounded_full().bg(fill),
         };
         let label = stored(value.label);

@@ -411,7 +411,8 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                                         "chevronRight"
                                     }
                                 })
-                                .size(IconSize::Xsm),
+                                .size(IconSize::Xsm)
+                                .color(crate::IconColor::Inherit),
                             )
                             .child(title_node)
                     }))

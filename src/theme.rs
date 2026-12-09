@@ -37,14 +37,26 @@ pub(crate) struct ForegroundOverride(pub Option<Memo<Option<AdaptiveColor>>>);
 /// `color` from their actual visual DOM surface (including across NSH 0.9.0
 /// JS render holders whose reactive `Owner` stays on the outer component host).
 #[derive(Clone, Copy)]
-struct InheritSurfaceForeground;
+struct InheritSurfaceForeground(Option<Memo<bool>>);
 
 pub(crate) fn enable_surface_foreground_inheritance() {
-    provide_context(InheritSurfaceForeground);
+    provide_context(InheritSurfaceForeground(Some(computed(|| true))));
+}
+
+pub(crate) fn provide_surface_foreground_inheritance(enabled: Memo<bool>) {
+    provide_context(InheritSurfaceForeground(Some(enabled)));
+}
+
+pub(crate) fn restore_surface_foreground_inheritance(outer: Option<Memo<bool>>) {
+    provide_context(InheritSurfaceForeground(outer));
+}
+
+pub(crate) fn surface_foreground_inheritance() -> Option<Memo<bool>> {
+    use_context::<InheritSurfaceForeground>().and_then(|flag| flag.0)
 }
 
 pub(crate) fn inherits_surface_foreground() -> bool {
-    use_context::<InheritSurfaceForeground>().is_some()
+    surface_foreground_inheritance().is_some_and(|flag| flag.get())
 }
 
 pub(crate) fn reset_foreground_override() {

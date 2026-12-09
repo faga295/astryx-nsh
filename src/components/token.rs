@@ -70,6 +70,7 @@ pub struct TokenProps {
 
 #[component]
 pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    theme::enable_surface_foreground_inheritance();
     let href = computed(move || props.href.get().filter(|v| super::valid_destination(v)));
     let interactive = move || href.get().is_some() || props.click_handler.get().is_some();
     let colors = computed(move || props.color.get().colors());

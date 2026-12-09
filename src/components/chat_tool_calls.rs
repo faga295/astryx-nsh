@@ -543,7 +543,8 @@ fn chevron(expanded: Memo<bool>) -> impl IntoElement {
                 "chevronRight"
             }
         })
-        .size(crate::IconSize::Xsm),
+        .size(crate::IconSize::Xsm)
+        .color(crate::IconColor::Inherit),
     )
 }
 

@@ -360,6 +360,18 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
             LinkComponentType::Anchor => None,
         }
     });
+    let outer_inherits = theme::surface_foreground_inheritance();
+    theme::provide_surface_foreground_inheritance(computed(move || {
+        let inherits = outer_inherits.is_some_and(|flag| flag.get());
+        inherits
+            || (router.get().is_none()
+                && props
+                    .color
+                    .get()
+                    .unwrap_or(TextColor::Accent.into())
+                    .resolve_with(inherits)
+                    .is_some())
+    }));
     let default_view = move || {
         let handle = element_ref();
         let popover = use_context::<Option<super::popover::PopoverButtonContext>>()
@@ -481,17 +493,25 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                         .line_height(nsh_core::LineHeight::Points(px(20.)))
                 },
             )
-            .style_with(move |s| match color().resolve() {
-                Some(c) => s.text_color(c),
-                None => s,
+            .style_with(move |s| {
+                let inherits = outer_inherits.is_some_and(|flag| flag.get());
+                match color().resolve_with(inherits) {
+                    Some(c) => s.text_color(c),
+                    None => s,
+                }
             })
             .hover(|s| {
                 s.style_when(active, |s| s.underline())
-                    .style_with(move |s| match color().resolve().filter(|_| active()) {
-                        Some(c) => {
-                            s.text_color(theme::button_overlay(c, "astryx-link-hover-tint", 0.15))
+                    .style_with(move |s| {
+                        let inherits = outer_inherits.is_some_and(|flag| flag.get());
+                        match color().resolve_with(inherits).filter(|_| active()) {
+                            Some(c) => s.text_color(theme::button_overlay(
+                                c,
+                                "astryx-link-hover-tint",
+                                0.15,
+                            )),
+                            None => s,
                         }
-                        None => s,
                     })
             })
             .active(|s| {
@@ -588,7 +608,9 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                     .max_lines(props.max_lines),
             )
             .child(when(external, || {
-                crate::icon("externalLink").size(IconSize::Xsm)
+                crate::icon("externalLink")
+                    .size(IconSize::Xsm)
+                    .color(crate::IconColor::Inherit)
             }))
     };
     dynamic(move || {
