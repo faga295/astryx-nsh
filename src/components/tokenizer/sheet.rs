@@ -863,7 +863,7 @@ pub(super) fn control(
                 })
                 .child(when(
                     move || open.get(),
-                    move || super::super::table::layer_content(panel_content()),
+                    move || super::super::table::layer_content(panel_content),
                 )),
         )
         .into_element()

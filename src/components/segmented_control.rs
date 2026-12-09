@@ -79,6 +79,7 @@ pub fn SegmentedControlItem(
     } = use_context().expect("SegmentedControlItem requires a SegmentedControl");
     let selected = move || group.value.get() == props.value.get();
     let disabled = move || group.is_disabled.get() || props.is_disabled.get();
+    theme::bind_surface_foreground_boundary(move || !selected());
     let tip = move || {
         if group.is_disabled.get() {
             group.disabled_message.get().unwrap_or_default()

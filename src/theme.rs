@@ -36,33 +36,50 @@ pub(crate) fn reset_foreground_override() {
     provide_context(ForegroundOverride(None));
 }
 
-#[derive(Clone, PartialEq, Props)]
-pub(crate) struct AmbientSurfaceProps {
-    pub children: Prop<Children>,
+/// If an ancestor inverted surface provided a `ForegroundOverride`, re-provide
+/// a reactive override that preserves it only while `is_transparent()` is true
+/// and resets to `ambient_foreground()` whenever the surface is opaque.
+pub(crate) fn bind_surface_foreground_boundary(is_transparent: impl Fn() -> bool + Copy + 'static) {
+    if let Some(outer_fg) = use_context::<ForegroundOverride>().and_then(|ov| ov.0) {
+        let surface_fg = computed(move || {
+            if is_transparent() {
+                outer_fg
+                    .try_get()
+                    .unwrap_or_else(ambient_foreground)
+            } else {
+                ambient_foreground()
+            }
+        });
+        provide_context(ForegroundOverride(Some(surface_fg)));
+    }
 }
 
-/// Resets inverted foreground propagation at an opaque surface boundary without
-/// adding a layout wrapper node.
-#[component]
-pub(crate) fn AmbientSurface(props: AmbientSurfaceProps) -> impl IntoElement {
-    reset_foreground_override();
-    props.children
-}
-
-#[derive(Clone, PartialEq, Props)]
+#[derive(Clone, Debug, PartialEq, Props)]
 pub(crate) struct InverseSurfaceForegroundProps {
-    pub children: Prop<Children>,
+    pub content: Prop<Option<crate::NodeContent>>,
 }
 
-/// Provides surface-colored foreground for descendants rendered on an inverse
-/// surface (such as Tooltip or InfoTip) without adding a layout wrapper node.
+/// Evaluates `content` inside a fresh `Owner` providing `surface()` as
+/// `ForegroundOverride`, so both Rust-built subtrees and JS-projected slots on
+/// an inverse surface (such as Tooltip or InfoTip) render with high contrast.
 #[component]
 pub(crate) fn InverseSurfaceForeground(
     props: InverseSurfaceForegroundProps,
 ) -> impl IntoElement {
     let fg = computed(surface);
     provide_context(ForegroundOverride(Some(fg)));
-    props.children
+    match props.content.get_untracked() {
+        Some(crate::NodeContent::Native(render)) => render(),
+        _ => view().into_element(),
+    }
+}
+
+pub(crate) fn inverse_surface_scope<E: IntoElement>(
+    render: impl Fn() -> E + 'static,
+) -> AnyElement {
+    inverse_surface_foreground()
+        .content(Some(crate::NodeContent::new(render)))
+        .into_element()
 }
 
 /// Inverted pill/tooltip background that always contrasts with `surface()`,

@@ -502,17 +502,16 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                             .on_press_outside(move |_: &nsh_core::geometry::Point<Points>| {
                                 flyout.set(false)
                             })
-                            .child(super::table::layer_content(
-                                view()
-                                    .p(px(6.))
-                                    .bg(theme::surface)
-                                    .text_color(theme::foreground)
-                                    .child(slot(
-                                    props.children,
-                                    cx.__host(),
-                                    "flyout",
-                                )),
-                            ))
+                            .child(super::table::layer_content({
+                                let host = cx.__host();
+                                move || {
+                                    view()
+                                        .p(px(6.))
+                                        .bg(theme::surface)
+                                        .text_color(theme::foreground)
+                                        .child(slot(props.children, host, "flyout"))
+                                }
+                            }))
                     },
                 ))
         },

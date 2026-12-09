@@ -62,7 +62,7 @@ pub struct SectionProps {
 
 #[component]
 pub fn Section(props: SectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    theme::reset_foreground_override();
+    theme::bind_surface_foreground_boundary(move || props.variant.get() == SectionVariant::Transparent);
     let outer_inline = use_context::<ListContainerPadding>();
     let outer = use_context::<ContainerPadding>();
     let edge = move |side: Prop<Option<SpacingStep>>, axis: Prop<Option<SpacingStep>>| {

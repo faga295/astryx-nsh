@@ -785,7 +785,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                         .bg(theme::surface)
                         .text_color(theme::ambient_foreground)
                         .shadow_lg()
-                        .child(super::table::layer_content(body()));
+                        .child(super::table::layer_content(body));
                     if !modal_panel() {
                         return layer.into_element();
                     }
@@ -843,7 +843,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                         request(*next, PopoverReason::Cancel);
                     }
                 })
-                .child(super::table::layer_content(body()))
+                .child(super::table::layer_content(body))
         }))
 }
 

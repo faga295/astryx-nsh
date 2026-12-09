@@ -473,25 +473,28 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             ctx.request(*next);
                         }
                     })
-                    .child(super::table::layer_content(
-                        view()
-                            .native_id(&ctx.mobile_nav_id.get())
-                            .element_ref(&drawer)
-                            .p(px(12.))
-                            .child(
-                                crate::button("Close menu")
-                                    .on_click(move || ctx.close_mobile_nav()),
-                            )
-                            .child(dynamic(move || {
-                                props
-                                    .side_nav
-                                    .get()
-                                    .or_else(|| {
-                                        top_in_drawer().then(|| props.top_nav.get()).flatten()
-                                    })
-                                    .map(|c| c.render(cx.__host(), "drawer"))
-                            })),
-                    ))
+                    .child(super::table::layer_content({
+                        let host = cx.__host();
+                        move || {
+                            view()
+                                .native_id(&ctx.mobile_nav_id.get())
+                                .element_ref(&drawer)
+                                .p(px(12.))
+                                .child(
+                                    crate::button("Close menu")
+                                        .on_click(move || ctx.close_mobile_nav()),
+                                )
+                                .child(dynamic(move || {
+                                    props
+                                        .side_nav
+                                        .get()
+                                        .or_else(|| {
+                                            top_in_drawer().then(|| props.top_nav.get()).flatten()
+                                        })
+                                        .map(|c| c.render(host, "drawer"))
+                                }))
+                        }
+                    }))
             },
         ))
 }

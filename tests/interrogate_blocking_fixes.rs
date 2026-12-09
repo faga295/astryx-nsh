@@ -1922,3 +1922,566 @@ mount(() => {
     );
     Ok(())
 }
+
+// ===========================================================================
+// Incremental Interrogate (504eaca..28292ba) Attack-the-Premise Regression Suite
+// ===========================================================================
+
+#[test]
+fn repro_13_layer_content_resets_foreground_for_rust_and_data_driven_overlays() -> Result<(), String> {
+    use nsh_core::prelude::*;
+
+    let js_src = r#"
+import {mount, View} from 'nsh';
+import {Toast, DropdownMenu, Selector, Typeahead, Tokenizer} from 'astryx-nsh/native';
+mount(() => {
+  const taSource = { bootstrap: () => [{id: '1', label: 'TaAlphaItem'}], search: () => [{id: '1', label: 'TaAlphaItem'}] };
+  const tokSource = { bootstrap: () => [{id: '1', label: 'TokOptAlpha'}], search: () => [{id: '1', label: 'TokOptAlpha'}] };
+  return View({style: {width: 900, height: 700, padding: 16, gap: 12}, children: [
+    Toast({
+      type: 'info',
+      body: 'MenuHost',
+      endContent: DropdownMenu({
+        isMenuOpen: true,
+        button: {label: 'DataDdTrig', variant: 'ghost'},
+        items: [{id: 'a', label: 'DataDdItem1'}]
+      })
+    }),
+    Toast({
+      type: 'info',
+      body: 'SelHost',
+      endContent: Selector({
+        label: 'ToastSel',
+        options: [{value: 'a', label: 'SelOptAlpha'}]
+      })
+    }),
+    Toast({
+      type: 'info',
+      body: Typeahead({
+        label: 'TaField',
+        searchSource: taSource,
+        debounceMs: 0,
+        hasEntriesOnFocus: true
+      })
+    }),
+    Toast({
+      type: 'info',
+      body: Tokenizer({
+        label: 'TokField',
+        value: [],
+        searchSource: tokSource,
+        debounceMs: 0,
+        hasEntriesOnFocus: true
+      })
+    })
+  ]});
+});
+"#;
+
+    let mut failures = Vec::new();
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let surface_bg = if dark { 0x262626ff_u32 } else { 0xffffffff_u32 };
+        let mut app = start_inc(js_src, Os::MacOs, Idiom::Desktop, dark, (900., 700.))?;
+        app.wait_for("DataDdItem1")?;
+        let dd_fg = app.screen().span_style("text:DataDdItem1")?.color.0;
+        if dd_fg == surface_bg {
+            failures.push(format!("JS DropdownMenu(items) {mode}: #{dd_fg:08x} on #{surface_bg:08x}"));
+        }
+        app.press("role:combobox[ToastSel]")?;
+        app.wait_for("SelOptAlpha")?;
+        let sel_fg = app.screen().span_style("text:SelOptAlpha")?.color.0;
+        if sel_fg == surface_bg {
+            failures.push(format!("JS Selector {mode}: #{sel_fg:08x} on #{surface_bg:08x}"));
+        }
+        app.type_text("role:combobox[TaField]", "a")?;
+        app.wait_for("TaAlphaItem")?;
+        let ta_fg = app.screen().span_style("text:TaAlphaItem")?.color.0;
+        if ta_fg == surface_bg {
+            failures.push(format!("JS Typeahead {mode}: #{ta_fg:08x} on #{surface_bg:08x}"));
+        }
+        app.type_text("role:combobox[TokField]", "t")?;
+        app.wait_for("TokOptAlpha")?;
+        let tok_fg = app.screen().span_style("text:TokOptAlpha")?.color.0;
+        if tok_fg == surface_bg {
+            failures.push(format!("JS Tokenizer {mode}: #{tok_fg:08x} on #{surface_bg:08x}"));
+        }
+    }
+
+    #[component]
+    fn RustOverlaysInToast() -> impl IntoElement {
+        view().w(px(900.)).h(px(700.)).p(px(16.)).gap(px(12.)).child(
+            astryx_nsh::toast()
+                .kind(astryx_nsh::ToastType::Info)
+                .body(astryx_nsh::NodeContent::from("RustToast"))
+                .is_auto_hide(false)
+                .auto_hide_duration(5000u32)
+                .gesture_direction(1)
+                .end_content(Some(astryx_nsh::NodeContent::new(|| {
+                    view()
+                        .flex_row()
+                        .gap(px(8.))
+                        .child(
+                            astryx_nsh::popover()
+                                .is_open(Some(true))
+                                .content(Some(astryx_nsh::NodeContent::new(|| {
+                                    view()
+                                        .child(astryx_nsh::text("RustPopBodyText"))
+                                        .child(
+                                            astryx_nsh::button("RustPopGhost")
+                                                .variant(astryx_nsh::ButtonVariant::Ghost),
+                                        )
+                                })))
+                                .children(Some(astryx_nsh::PopoverChildren::Content(
+                                    astryx_nsh::NodeContent::new(|| {
+                                        astryx_nsh::button("RustPopTrig")
+                                            .variant(astryx_nsh::ButtonVariant::Ghost)
+                                    }),
+                                ))),
+                        )
+                        .child(
+                            astryx_nsh::hover_card()
+                                .is_open(Some(true))
+                                .content(astryx_nsh::NodeContent::new(|| {
+                                    astryx_nsh::text("RustHcText")
+                                }))
+                                .children(Some(astryx_nsh::NodeContent::new(|| {
+                                    astryx_nsh::button("RustHcTrig")
+                                        .variant(astryx_nsh::ButtonVariant::Ghost)
+                                }))),
+                        )
+                        .child(
+                            astryx_nsh::dropdown_menu()
+                                .is_menu_open(Some(true))
+                                .label("RustDdTrig")
+                                .child(
+                                    astryx_nsh::dropdown_menu_item()
+                                        .label(Some("RustDdItem".into())),
+                                ),
+                        )
+                }))),
+        )
+    }
+
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let surface_bg = if dark { 0x262626ff_u32 } else { 0xffffffff_u32 };
+        let mut cfg = EngineConfig::new(windowed_root::<RustOverlaysInToast>());
+        cfg.environment.os = Os::MacOs;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.environment.color_scheme = if dark {
+            ColorScheme::Dark
+        } else {
+            ColorScheme::Light
+        };
+        let mut app = Headless::start(cfg).map_err(|e| e.to_string())?;
+        app.wait_for("RustPopBodyText")?;
+        app.wait(Duration::from_millis(80))?;
+        for label in ["RustPopBodyText", "RustPopGhost", "RustHcText", "RustDdItem"] {
+            let fg = app.screen().span_style(&format!("text:{label}"))?.color.0;
+            if fg == surface_bg {
+                failures.push(format!("Rust {label} {mode}: #{fg:08x} on #{surface_bg:08x}"));
+            }
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "Overlay surfaces inside Toast inherited inverted foreground:\n  {}",
+        failures.join("\n  ")
+    );
+    Ok(())
+}
+
+#[test]
+fn repro_14_inverse_surface_scope_works_for_rust_tooltip_and_infotip() -> Result<(), String> {
+    use nsh_core::prelude::*;
+
+    #[component]
+    fn NormalPageRustTips() -> impl IntoElement {
+        view()
+            .w(px(600.))
+            .h(px(400.))
+            .p(px(20.))
+            .gap(px(16.))
+            .child(
+                astryx_nsh::tooltip()
+                    .is_open(Some(true))
+                    .content(astryx_nsh::NodeContent::new(|| {
+                        view()
+                            .child(astryx_nsh::text("RustTipText"))
+                            .child(
+                                astryx_nsh::button("RustTipGhost")
+                                    .variant(astryx_nsh::ButtonVariant::Ghost),
+                            )
+                    }))
+                    .children(Some(astryx_nsh::NodeContent::new(|| {
+                        astryx_nsh::button("RustTipTrig").variant(astryx_nsh::ButtonVariant::Ghost)
+                    }))),
+            )
+            .child(
+                astryx_nsh::info_tip()
+                    .label(Some("RustInfoBtn".into()))
+                    .content(astryx_nsh::NodeContent::new(|| {
+                        view()
+                            .child(astryx_nsh::text("RustInfoText"))
+                            .child(
+                                astryx_nsh::button("RustInfoGhost")
+                                    .variant(astryx_nsh::ButtonVariant::Ghost),
+                            )
+                    })),
+            )
+    }
+
+    let mut failures = Vec::new();
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let tip_bg = if dark { 0xffffffff_u32 } else { 0x000000ff_u32 };
+        let mut cfg = EngineConfig::new(windowed_root::<NormalPageRustTips>());
+        cfg.environment.os = Os::MacOs;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.environment.color_scheme = if dark {
+            ColorScheme::Dark
+        } else {
+            ColorScheme::Light
+        };
+        let mut app = Headless::start(cfg).map_err(|e| e.to_string())?;
+        app.wait_for("RustTipText")?;
+        app.press("role:button[RustInfoBtn]")?;
+        app.wait_for("RustInfoText")?;
+        app.wait(Duration::from_millis(60))?;
+        for label in ["RustTipText", "RustTipGhost", "RustInfoText", "RustInfoGhost"] {
+            let fg = app.screen().span_style(&format!("text:{label}"))?.color.0;
+            if fg == tip_bg {
+                failures.push(format!("Rust {label} {mode}: #{fg:08x} on #{tip_bg:08x}"));
+            }
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "Rust Tooltip/InfoTip rich children have zero contrast:\n  {}",
+        failures.join("\n  ")
+    );
+    Ok(())
+}
+
+#[test]
+fn repro_15_card_section_transparent_and_interactive_cards_foreground_boundary() -> Result<(), String> {
+    let src = r#"
+import {mount, View} from 'nsh';
+import {
+  Toast, Text, Card, ClickableCard, SelectableCard, Section,
+  SegmentedControl, SegmentedControlItem
+} from 'astryx-nsh/native';
+mount(() => View({style: {width: 800, height: 700, padding: 16, gap: 12}, children: [
+  Toast({
+    testID: 'toast-root',
+    type: 'info',
+    body: View({style: {gap: 6}, children: [
+      Card({testID: 'card-trans', variant: 'transparent', children: Text({children: 'CardTransText'})}),
+      Section({testID: 'sec-trans', variant: 'transparent', children: Text({children: 'SecTransText'})}),
+      ClickableCard({testID: 'card-click', label: 'ClickCard', children: Text({children: 'ClickCardText'})}),
+      SelectableCard({testID: 'card-sel', label: 'SelCard', children: Text({children: 'SelCardText'})}),
+      SegmentedControl({
+        label: 'SegCtrl',
+        value: 'one',
+        children: [
+          SegmentedControlItem({value: 'one', label: 'SegSelected'}),
+          SegmentedControlItem({value: 'two', label: 'SegUnselected'})
+        ]
+      })
+    ]})
+  })
+]}));
+"#;
+
+    let mut failures = Vec::new();
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let mut app = start_inc(src, Os::MacOs, Idiom::Desktop, dark, (800., 700.))?;
+        app.wait_for("SegSelected")?;
+        app.wait(Duration::from_millis(80))?;
+
+        let toast_bg = app
+            .screen()
+            .view_style("id:toast-root")?
+            .and_then(|s| s.background_color)
+            .unwrap_or(0);
+        let click_bg = app
+            .screen()
+            .view_style("id:card-click")?
+            .and_then(|s| s.background_color)
+            .unwrap_or(0);
+        let sel_bg = app
+            .screen()
+            .view_style("id:card-sel")?
+            .and_then(|s| s.background_color)
+            .unwrap_or(0);
+        let seg_surface_bg = if dark { 0x262626ff_u32 } else { 0xffffffff_u32 };
+
+        for (label, bg, kind) in [
+            ("CardTransText", toast_bg, "transparent Card over Toast"),
+            ("SecTransText", toast_bg, "transparent Section over Toast"),
+            ("ClickCardText", click_bg, "opaque ClickableCard inside Toast"),
+            ("SelCardText", sel_bg, "opaque SelectableCard inside Toast"),
+            ("SegSelected", seg_surface_bg, "selected SegmentedControl pill inside Toast"),
+        ] {
+            let fg = app.screen().span_style(&format!("text:{label}"))?.color.0;
+            let diff = (lum_504(fg) - lum_504(bg)).abs();
+            if diff < 0.3 {
+                failures.push(format!("{kind} ({mode}): {label} fg=#{fg:08x} on bg=#{bg:08x} (lum_diff={diff:.3})"));
+            }
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "Card/Section/InteractiveCard/SegmentedControl foreground boundary mismatches:\n  {}",
+        failures.join("\n  ")
+    );
+    Ok(())
+}
+
+#[test]
+fn repro_16_spinner_rich_label_widens_cleanly_from_narrow_container() -> Result<(), String> {
+    use nsh_core::prelude::*;
+
+    let src = r#"
+import {mount, View, Text as NshText, signal} from 'nsh';
+import {Spinner, Text as AstText, Button} from 'astryx-nsh/native';
+mount(() => {
+  const w = signal(100);
+  return View({style: {width: 600, padding: 16, gap: 12}, children: [
+    Button({label: 'Widen', onClick: () => w.set(500)}),
+    View({get style() { return {width: w()}; }, children: [
+      Spinner({testID: 'sp-rich-nsh', label: NshText({children: 'Loading project workspace...'})}),
+      Spinner({testID: 'sp-rich-ast', label: AstText({children: 'Loading project workspace...'})})
+    ]})
+  ]});
+});
+"#;
+    let mut app = start_inc(src, Os::MacOs, Idiom::Desktop, false, (600., 400.))?;
+    app.wait_for("Loading project workspace...")?;
+    app.wait(Duration::from_millis(80))?;
+    app.press("role:button[Widen]")?;
+    app.wait(Duration::from_millis(120))?;
+    let nsh_after = app.screen().layout("id:sp-rich-nsh")?.unwrap().bounds.size;
+    let ast_after = app.screen().layout("id:sp-rich-ast")?.unwrap().bounds.size;
+
+    #[component]
+    fn RustRichWiden() -> impl IntoElement {
+        let w = signal(100.0_f32);
+        view()
+            .w(px(600.))
+            .p(px(16.))
+            .gap(px(12.))
+            .child(astryx_nsh::button("WidenRust").on_click(move || w.set(500.0)))
+            .child(view().w(move || px(w.get())).child(
+                astryx_nsh::spinner()
+                    .test_id("rust-rich-widen")
+                    .label(Some(astryx_nsh::NodeContent::new(|| {
+                        astryx_nsh::text("Loading project workspace...")
+                    }))),
+            ))
+    }
+    let mut cfg = EngineConfig::new(windowed_root::<RustRichWiden>());
+    cfg.environment.os = Os::MacOs;
+    cfg.environment.idiom = Idiom::Desktop;
+    let mut app_r = Headless::start(cfg).map_err(|e| e.to_string())?;
+    app_r.wait_for("Loading project workspace...")?;
+    app_r.wait(Duration::from_millis(80))?;
+    app_r.press("role:button[WidenRust]")?;
+    app_r.wait(Duration::from_millis(120))?;
+    let rust_after = app_r
+        .screen()
+        .layout("id:rust-rich-widen")?
+        .unwrap()
+        .bounds
+        .size;
+
+    assert!(
+        nsh_after.width.0 > 150.0
+            && nsh_after.height.0 <= 52.0
+            && ast_after.width.0 > 150.0
+            && ast_after.height.0 <= 52.0
+            && rust_after.width.0 > 150.0
+            && rust_after.height.0 <= 52.0,
+        "Rich-label Spinner stayed frozen narrow after widening 100pt -> 500pt: js_nsh={nsh_after:?}, js_ast={ast_after:?}, rust={rust_after:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn repro_17_spinner_reactive_astryx_text_grows_from_1_to_100_percent() -> Result<(), String> {
+    use nsh_core::prelude::*;
+
+    let src = r#"
+import {mount, View, signal} from 'nsh';
+import {Spinner, Text, Button} from 'astryx-nsh/native';
+mount(() => {
+  const pct = signal('1%');
+  return View({style: {width: 600, padding: 16, gap: 12}, children: [
+    Button({label: 'Set100', onClick: () => pct.set('100%')}),
+    Spinner({testID: 'sp-stretch-pct', label: Text({get children() { return pct(); }})}),
+    View({style: {alignItems: 'center'}, children: [
+      Spinner({testID: 'sp-center-pct', label: Text({get children() { return pct(); }})})
+    ]})
+  ]});
+});
+"#;
+    let mut app = start_inc(src, Os::MacOs, Idiom::Desktop, false, (600., 400.))?;
+    app.wait_for("1%")?;
+    app.wait(Duration::from_millis(80))?;
+    app.press("role:button[Set100]")?;
+    app.wait_for("100%")?;
+    app.wait(Duration::from_millis(120))?;
+    let stretch = app.screen().layout("id:sp-stretch-pct")?.unwrap().bounds.size;
+    let centered = app.screen().layout("id:sp-center-pct")?.unwrap().bounds.size;
+
+    #[component]
+    fn RustPct() -> impl IntoElement {
+        let pct = signal(SharedString::from("1%"));
+        view()
+            .w(px(600.))
+            .p(px(16.))
+            .gap(px(12.))
+            .child(astryx_nsh::button("Rust100").on_click(move || pct.set("100%".into())))
+            .child(
+                astryx_nsh::spinner()
+                    .test_id("r-pct")
+                    .label(Some(astryx_nsh::NodeContent::new(move || {
+                        astryx_nsh::text(move || pct.get())
+                    }))),
+            )
+    }
+    let mut cfg = EngineConfig::new(windowed_root::<RustPct>());
+    cfg.environment.os = Os::MacOs;
+    cfg.environment.idiom = Idiom::Desktop;
+    let mut app_r = Headless::start(cfg).map_err(|e| e.to_string())?;
+    app_r.wait_for("1%")?;
+    app_r.wait(Duration::from_millis(80))?;
+    app_r.press("role:button[Rust100]")?;
+    app_r.wait_for("100%")?;
+    app_r.wait(Duration::from_millis(120))?;
+    let rust_sz = app_r.screen().layout("id:r-pct")?.unwrap().bounds.size;
+
+    assert!(
+        stretch.width.0 > 28.0
+            && stretch.height.0 <= 52.0
+            && centered.width.0 > 28.0
+            && centered.height.0 <= 52.0
+            && rust_sz.width.0 > 28.0
+            && rust_sz.height.0 <= 52.0,
+        "Reactive astryx::Text Spinner label '1%' -> '100%' stayed crushed at 20pt: js_stretch={stretch:?}, js_center={centered:?}, rust={rust_sz:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn repro_18_spinner_multiline_and_tall_rich_labels_not_inflated() -> Result<(), String> {
+    let src = r#"
+import {mount, View, Text as NshText, signal} from 'nsh';
+import {Spinner, Text as AstText, Button} from 'astryx-nsh/native';
+mount(() => {
+  const w = signal(100);
+  return View({style: {width: 600, padding: 16, gap: 12}, children: [
+    Button({label: 'WidenXl', onClick: () => w.set(500)}),
+    View({testID: 'ref-stacked', style: {alignSelf: 'flex-start', alignItems: 'center'}, children: [
+      AstText({children: 'Uploading files'}),
+      AstText({children: '14 of 20 remaining'})
+    ]}),
+    Spinner({testID: 'sp-stacked-nsh', label: View({style: {alignItems: 'center'}, children: [
+      NshText({children: 'Uploading files'}),
+      NshText({children: '14 of 20 remaining'})
+    ]})}),
+    Spinner({testID: 'sp-stacked-ast', label: View({style: {alignItems: 'center'}, children: [
+      AstText({children: 'Uploading files'}),
+      AstText({children: '14 of 20 remaining'})
+    ]})}),
+    View({testID: 'ref-xl', style: {alignSelf: 'flex-start'}, children: [
+      AstText({size: 'xl', children: 'Loading project workspace...'})
+    ]}),
+    View({get style() { return {width: w()}; }, children: [
+      Spinner({testID: 'sp-xl-widen', label: AstText({size: 'xl', children: 'Loading project workspace...'})})
+    ]})
+  ]});
+});
+"#;
+    let mut app = start_inc(src, Os::MacOs, Idiom::Desktop, false, (600., 700.))?;
+    app.wait_for("Uploading files")?;
+    app.wait(Duration::from_millis(80))?;
+    app.press("role:button[WidenXl]")?;
+    app.wait(Duration::from_millis(120))?;
+
+    let ref_stacked = app.screen().layout("id:ref-stacked")?.unwrap().bounds.size;
+    let sp_nsh = app.screen().layout("id:sp-stacked-nsh")?.unwrap().bounds.size;
+    let sp_ast = app.screen().layout("id:sp-stacked-ast")?.unwrap().bounds.size;
+    let ref_xl = app.screen().layout("id:ref-xl")?.unwrap().bounds.size;
+    let sp_xl = app.screen().layout("id:sp-xl-widen")?.unwrap().bounds.size;
+
+    assert!(
+        sp_nsh.width.0 <= ref_stacked.width.0 + 16.0
+            && sp_ast.width.0 <= ref_stacked.width.0 + 16.0
+            && sp_xl.width.0 <= ref_xl.width.0 + 16.0
+            && sp_xl.width.0 >= ref_xl.width.0 - 4.0,
+        "Spinner inflated/mismatched multi-line or xl label width: ref_stacked={ref_stacked:?}, sp_nsh={sp_nsh:?}, sp_ast={sp_ast:?}, ref_xl={ref_xl:?}, sp_xl={sp_xl:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn repro_19_spinner_empty_or_vanishing_rich_label_stays_compact() -> Result<(), String> {
+    use nsh_core::prelude::*;
+
+    let src = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Spinner, Button} from 'astryx-nsh/native';
+mount(() => {
+  const emptyMsg = signal('');
+  const vanishMsg = signal('Loading');
+  return View({style: {width: 600, padding: 16, gap: 12}, children: [
+    Button({label: 'Clear', onClick: () => vanishMsg.set('')}),
+    Spinner({testID: 'sp-empty-rich', label: Text({get children() { return emptyMsg(); }})}),
+    Spinner({testID: 'sp-vanish-rich', label: Text({get children() { return vanishMsg(); }})})
+  ]});
+});
+"#;
+    let mut app = start_inc(src, Os::MacOs, Idiom::Desktop, false, (600., 350.))?;
+    app.wait_for("Loading")?;
+    app.wait(Duration::from_millis(80))?;
+    app.press("role:button[Clear]")?;
+    app.wait(Duration::from_millis(100))?;
+    let empty_sz = app.screen().layout("id:sp-empty-rich")?.unwrap().bounds.size;
+    let vanish_after = app.screen().layout("id:sp-vanish-rich")?.unwrap().bounds.size;
+
+    #[component]
+    fn RustEmptyRich() -> impl IntoElement {
+        let msg = signal(SharedString::from(""));
+        view().w(px(600.)).p(px(16.)).child(
+            astryx_nsh::spinner()
+                .test_id("r-empty-rich")
+                .label(Some(astryx_nsh::NodeContent::new(move || {
+                    astryx_nsh::text(move || msg.get())
+                }))),
+        )
+    }
+    let mut cfg = EngineConfig::new(windowed_root::<RustEmptyRich>());
+    cfg.environment.os = Os::MacOs;
+    cfg.environment.idiom = Idiom::Desktop;
+    let mut app_r = Headless::start(cfg).map_err(|e| e.to_string())?;
+    app_r.wait_for("id:r-empty-rich")?;
+    app_r.wait(Duration::from_millis(80))?;
+    let rust_empty = app_r
+        .screen()
+        .layout("id:r-empty-rich")?
+        .unwrap()
+        .bounds
+        .size;
+
+    assert!(
+        empty_sz.width.0 < 50.0 && vanish_after.width.0 < 50.0 && rust_empty.width.0 < 50.0,
+        "Empty/vanishing reactive rich Spinner label stretched: js_empty={empty_sz:?}, js_vanish={vanish_after:?}, rust_empty={rust_empty:?}"
+    );
+    Ok(())
+}

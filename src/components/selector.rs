@@ -1145,7 +1145,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .shadow_lg()
                         .on_press_outside(move |_: &Point<Points>| close(false))
                         .on_cancel(move || close(true))
-                        .child(super::table::layer_content(content()))
+                        .child(super::table::layer_content(content))
                 },
             ))
             .child(when(sheet, move || {
@@ -1168,7 +1168,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     })
                     .child(when(
                         move || open.get(),
-                        move || super::table::layer_content(content()),
+                        move || super::table::layer_content(content),
                     ))
             })),
         move || anchor.focus(),

@@ -885,62 +885,74 @@ pub(crate) fn render_menu_surface(
     let panel = context.panel();
     let panel_id = context.panel_id();
     let typing = context.clone();
-    let menu = scroll()
-        .when_some(options.test_id.as_deref(), |menu, id| menu.test_id(id))
-        .element_ref(&context.0.viewport)
-        .role(AccessibilityRole::Menu)
-        .label(menu_label.clone())
-        .focusable({
-            let context = context.clone();
-            move || context.0.current.get().is_none() && !context.is_covered()
-        })
-        .bounces(false)
-        .scrollbar(false)
-        .min_h(px(0.))
-        .flex_shrink(1.)
-        .keyboard_taps(KeyboardTaps::Handled)
-        .on_key_down(move |event: &KeyEvent| {
-            if event.repeat
-                || event.modifiers.cmd
-                || ((event.modifiers.ctrl || event.modifiers.alt) && !event.modifiers.alt_graph)
-                || typing.0.shared.active.get_untracked() != typing.0.id
-            {
-                return;
-            }
-            let mut characters = event.key.chars();
-            if let Some(character) = characters.next()
-                && characters.next().is_none()
-                && character != ' '
-                && !character.is_control()
-                && (!character.is_ascii_alphanumeric()
-                    || event.modifiers.shift
-                    || event.modifiers.alt_graph)
-            {
-                typing.type_ahead(character);
-            }
-        })
-        .child(items());
-    let back = context.clone();
-    let content = view()
-        .flex_col()
-        .min_h(px(0.))
-        .flex_shrink(1.)
-        .overflow_hidden()
-        .when(options.drill_in, |frame| {
-            frame.child(
-                crate::button(back_label)
-                    .variant(crate::ButtonVariant::Ghost)
-                    .on_click(move || back.leave(OpenChangeReason::Cancel)),
-            )
-        })
-        .child(region_frame(context.clone(), header()))
-        .child(menu)
-        .child(region_frame(context.clone(), footer()));
+    let test_id = options.test_id.clone();
+    let menu_label_for_content = menu_label.clone();
+    let drill_in = options.drill_in;
+    let menu_context = context.clone();
+    let build_content = move || {
+        let menu = scroll()
+            .when_some(test_id.as_deref(), |menu, id| menu.test_id(id))
+            .element_ref(&menu_context.0.viewport)
+            .role(AccessibilityRole::Menu)
+            .label(menu_label_for_content.clone())
+            .focusable({
+                let context = menu_context.clone();
+                move || context.0.current.get().is_none() && !context.is_covered()
+            })
+            .bounces(false)
+            .scrollbar(false)
+            .min_h(px(0.))
+            .flex_shrink(1.)
+            .keyboard_taps(KeyboardTaps::Handled)
+            .on_key_down({
+                let typing = typing.clone();
+                move |event: &KeyEvent| {
+                    if event.repeat
+                        || event.modifiers.cmd
+                        || ((event.modifiers.ctrl || event.modifiers.alt)
+                            && !event.modifiers.alt_graph)
+                        || typing.0.shared.active.get_untracked() != typing.0.id
+                    {
+                        return;
+                    }
+                    let mut characters = event.key.chars();
+                    if let Some(character) = characters.next()
+                        && characters.next().is_none()
+                        && character != ' '
+                        && !character.is_control()
+                        && (!character.is_ascii_alphanumeric()
+                            || event.modifiers.shift
+                            || event.modifiers.alt_graph)
+                    {
+                        typing.type_ahead(character);
+                    }
+                }
+            })
+            .child(items());
+        let back = menu_context.clone();
+        view()
+            .flex_col()
+            .min_h(px(0.))
+            .flex_shrink(1.)
+            .overflow_hidden()
+            .when(drill_in, |frame| {
+                frame.child(
+                    crate::button(back_label)
+                        .variant(crate::ButtonVariant::Ghost)
+                        .on_click(move || back.leave(OpenChangeReason::Cancel)),
+                )
+            })
+            .child(region_frame(menu_context.clone(), header()))
+            .child(menu)
+            .child(region_frame(menu_context.clone(), footer()))
+    };
     if options.sheet {
         let visible = context.clone();
         let dismissed = context.clone();
         let entered = options.on_hover.clone();
         let left = options.on_hover.clone();
+        let popup_style = options.popup_style;
+        let max_height = options.max_height;
         let sheet = nsh_base::sheet()
             .open(move || Some(visible.0.open.get()))
             .side(Placement::Bottom)
@@ -959,12 +971,14 @@ pub(crate) fn render_menu_surface(
                     dismissed.leave(*reason);
                 }
             })
-            .child(super::table::layer_content(
-                content
-                    .inline_style(options.popup_style)
+            .child(super::table::layer_content(move || {
+                let entered = entered.clone();
+                let left = left.clone();
+                build_content()
+                    .inline_style(popup_style.clone())
                     .element_ref(&panel)
                     .native_id(&panel_id)
-                    .max_h(options.max_height)
+                    .max_h(max_height)
                     .on_mouse_enter(move |_: &MouseEvent| {
                         if let Some(entered) = &entered {
                             entered(true);
@@ -974,8 +988,8 @@ pub(crate) fn render_menu_surface(
                         if let Some(left) = &left {
                             left(false);
                         }
-                    }),
-            ));
+                    })
+            }));
         return sheet.into_element();
     }
     let entered = options.on_hover.clone();
@@ -1058,7 +1072,7 @@ pub(crate) fn render_menu_surface(
             popup = popup.min_w(width);
         }
     }
-    let popup = popup.child(super::table::layer_content(content));
+    let popup = popup.child(super::table::layer_content(build_content));
     if options.has_regions {
         let close = context.clone();
         let backdrop_up = context.clone();

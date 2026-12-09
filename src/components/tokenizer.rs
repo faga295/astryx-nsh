@@ -909,12 +909,15 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                             .on_press_outside(move |_: &nsh_core::geometry::Point<Points>| {
                                 layer_open.set(false)
                             })
-                            .child(super::table::layer_content(
-                                view()
-                                    .element_ref(&editor)
-                                    .w(move || width.get())
-                                    .child(control()),
-                            )),
+                            .child(super::table::layer_content({
+                                let control = control.clone();
+                                move || {
+                                    view()
+                                        .element_ref(&editor)
+                                        .w(move || width.get())
+                                        .child(control())
+                                }
+                            })),
                     )
                     .into_element()
             } else if layer_mode() {

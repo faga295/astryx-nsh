@@ -232,7 +232,7 @@ pub(super) fn menu_surface<E: IntoElement>(
         })
         .on_cancel(dismiss)
         .on_press_outside(move |_: &nsh_core::geometry::Point<Points>| close())
-        .child(super::table::layer_content(
+        .child(super::table::layer_content(move || {
             when(
                 move || dialog.with(Option::is_some),
                 move || {
@@ -319,6 +319,6 @@ pub(super) fn menu_surface<E: IntoElement>(
                     }
                     _ => native.render(host, "menu:results"),
                 })
-            }),
-        ))
+            })
+        }))
 }
