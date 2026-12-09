@@ -14,7 +14,8 @@ pub struct InfoTipProps {
 
 #[component]
 pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    let outer_inherits = theme::inherits_surface_foreground();
+    let outer_surface = theme::inherits_surface_foreground();
+    let outer_icon = theme::icon_foreground_inheritance();
     theme::enable_surface_foreground_inheritance();
     let shown = signal(false);
     let pinned = signal(false);
@@ -85,8 +86,12 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .p(px(2.))
         .rounded_full()
         .cursor_pointer()
-        .when(!outer_inherits, |v| {
-            v.text_color(theme::ambient_foreground)
+        .style_with(move |s| {
+            if outer_surface || outer_icon.is_some_and(|flag| flag.get()) {
+                s
+            } else {
+                s.text_color(theme::ambient_foreground())
+            }
         })
         .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
         .on_press(move || {

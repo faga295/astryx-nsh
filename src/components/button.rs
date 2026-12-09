@@ -327,8 +327,7 @@ pub(super) fn render_button_with_toggle(
     cx: Scope<ButtonEvent>,
     toggle: Option<super::toggle_button::ToggleState>,
 ) -> impl IntoElement {
-    let outer_inherits = theme::surface_foreground_inheritance();
-    theme::enable_surface_foreground_inheritance();
+    theme::enable_icon_foreground_inheritance();
     provide_context(SpinnerOwner);
     let bar = use_context::<super::action_group::ActionGroup>();
     let input_group = use_context::<super::input_group::InputGroupState>();
@@ -717,8 +716,7 @@ pub(super) fn render_button_with_toggle(
                     FontWeight::MEDIUM
                 })
             } else {
-                let inherits = outer_inherits.is_some_and(|flag| flag.get());
-                let s = match props.variant.get().text_color(inherits) {
+                let s = match props.variant.get().text_color() {
                     Some(color) => s.text_color(color),
                     None => s,
                 };
@@ -1079,14 +1077,16 @@ impl ButtonVariant {
         }
     }
 
-    fn text_color(self, outer_inherits: bool) -> Option<AdaptiveColor> {
+    fn text_color(self) -> Option<AdaptiveColor> {
         match self {
             Self::Primary => Some(theme::on_accent()),
             Self::Destructive => Some(theme::on_danger_muted()),
-            Self::Secondary | Self::Ghost => (!outer_inherits).then(theme::foreground),
+            Self::Secondary | Self::Ghost => {
+                (!theme::inherits_surface_foreground()).then(theme::foreground)
+            }
             Self::Custom(name) => nsh_core::element::tokens()
                 .color(&format!("astryx-button-{name}-foreground"))
-                .or_else(|| (!outer_inherits).then(theme::foreground)),
+                .or_else(|| (!theme::inherits_surface_foreground()).then(theme::foreground)),
         }
     }
 }

@@ -101,7 +101,7 @@ pub struct CheckboxIndicatorProps {
 /// Decorative checkbox visual: a rounded square with a checkmark or dash.
 #[component]
 pub fn CheckboxIndicator(props: CheckboxIndicatorProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    theme::enable_surface_foreground_inheritance();
+    theme::enable_icon_foreground_inheritance();
     let host = cx.__host();
     let marked = move || props.state.get() != MultiSelectionIndicatorState::Unchecked;
 
@@ -182,7 +182,7 @@ pub struct RadioIndicatorProps {
 /// Decorative radio visual: a circle with a centered inner dot when checked.
 #[component]
 pub fn RadioIndicator(props: RadioIndicatorProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    theme::enable_surface_foreground_inheritance();
+    theme::enable_icon_foreground_inheritance();
     let host = cx.__host();
     let checked = move || props.state.get() == SingleSelectionIndicatorState::Checked;
 
@@ -259,7 +259,7 @@ pub struct CheckIndicatorProps {
 /// Decorative single-selection mark: a check icon when checked, nothing when unchecked.
 #[component]
 pub fn CheckIndicator(props: CheckIndicatorProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    theme::enable_surface_foreground_inheritance();
+    theme::enable_icon_foreground_inheritance();
     let host = cx.__host();
     dynamic(move || {
         if has_children(props.children) {

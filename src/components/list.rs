@@ -401,7 +401,7 @@ pub enum ListItemEvent {
 /// A static row, button or link inside a List.
 #[component]
 pub fn ListItem(props: ListItemProps, cx: Scope<ListItemEvent>) -> impl IntoElement {
-    theme::enable_surface_foreground_inheritance();
+    theme::enable_icon_foreground_inheritance();
     let host = cx.__host();
     let spacing = use_context::<ListSpacing>().unwrap_or(ListSpacing {
         density: Prop::from(ListDensity::Balanced),

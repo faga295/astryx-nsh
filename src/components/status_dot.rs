@@ -49,7 +49,7 @@ pub struct StatusDotProps {
 /// An eight-point status indicator with optional contrasting artwork.
 #[component]
 pub fn StatusDot(props: StatusDotProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    theme::enable_surface_foreground_inheritance();
+    theme::enable_icon_foreground_inheritance();
     let opacity = animated_value(1.);
     effect(move || {
         opacity.set(1.);

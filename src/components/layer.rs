@@ -142,6 +142,7 @@ pub fn NativeLayerSurface(
     props: NativeLayerSurfaceProps,
     cx: Scope<NativeLayerSurfaceEvent>,
 ) -> impl IntoElement {
+    crate::theme::restore_icon_foreground_inheritance(None);
     when(
         move || props.is_open.get(),
         move || {
@@ -154,6 +155,7 @@ pub fn NativeLayerSurface(
                 let host = cx.__host();
                 let make_surface = move || {
                     view()
+                        .text_color(crate::theme::ambient_foreground)
                         .on_press(|| {})
                         .role(move || props.role.get().unwrap_or(AccessibilityRole::None))
                         .optional_label(props.label)

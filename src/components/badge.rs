@@ -113,7 +113,7 @@ pub struct BadgeProps {
 
 #[component]
 pub fn Badge(props: BadgeProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    theme::enable_surface_foreground_inheritance();
+    theme::enable_icon_foreground_inheritance();
     let colors = computed(move || props.variant.get().colors());
     view()
         .self_start()

@@ -1208,3 +1208,635 @@ mount(() => {{
 
     Ok(())
 }
+
+fn lum(rgba: u32) -> f32 {
+    let r = ((rgba >> 24) & 0xff) as f32 / 255.0;
+    let g = ((rgba >> 16) & 0xff) as f32 / 255.0;
+    let b = ((rgba >> 8) & 0xff) as f32 / 255.0;
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+fn transpile_tsx_file(rel_path: &str, strip_pattern: Option<&str>) -> Result<String, String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let file_path = root.join(rel_path);
+    let strip_js = match strip_pattern {
+        Some(pat) => format!(".replace(/{pat}/, '')"),
+        None => String::new(),
+    };
+    let transpile_script = format!(
+        r#"
+import {{ readFileSync }} from 'node:fs';
+const raw = readFileSync({:?}, 'utf8'){strip_js};
+const transpiler = new Bun.Transpiler({{
+  loader: 'tsx',
+  tsconfig: JSON.stringify({{
+    compilerOptions: {{
+      jsx: 'react',
+      jsxFactory: '__jsx',
+    }}
+  }})
+}});
+console.log(transpiler.transformSync(raw));
+"#,
+        file_path.to_string_lossy()
+    );
+    let output = Command::new("bun")
+        .arg("-e")
+        .arg(&transpile_script)
+        .output()
+        .map_err(|e| format!("failed to invoke bun: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "bun transpile failed for {rel_path}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    String::from_utf8(output.stdout).map_err(|e| e.to_string())
+}
+
+fn inlined_theme_tsx() -> Result<String, String> {
+    let transpiled = transpile_tsx_file(
+        "src/components/theme.tsx",
+        Some(r#"export \{[\s\S]*?\} from "astryx-nsh\/SyntaxTheme";"#),
+    )?;
+    Ok(transpiled
+        .replace("export function ", "function ")
+        .replace("export { MediaTheme };", ""))
+}
+
+fn inlined_layer_tsx() -> Result<String, String> {
+    let transpiled = transpile_tsx_file("src/components/layer.tsx", None)?;
+    Ok(transpiled
+        .replace("export function ", "function ")
+        .replace("export { LayerProvider };", ""))
+}
+
+#[test]
+fn regression_two_tables_under_one_theme_isolate_row_expand_keys() -> Result<(), String> {
+    let theme_js = inlined_theme_tsx()?;
+    let stateful_source = format!(
+        r#"
+import {{ mount, Text, effect, signal }} from 'nsh';
+import {{ Table }} from 'astryx-nsh/native';
+function __jsx(type, props, ...children) {{
+  const next = Object.assign({{}}, props || {{}});
+  if (children.length === 1) next.children = children[0];
+  else if (children.length > 1) next.children = children;
+  return type(next);
+}}
+{theme_js}
+
+mount(() => {{
+  const custom = defineTheme({{
+    name: 'shared-theme',
+    componentIcons: {{
+      'table-row-expand': ({{ expanded }}) => ({{
+        icon: expanded ? 'arrowDown' : 'star',
+      }}),
+    }},
+    icons: {{
+      arrowDown: () => Text({{ children: 'OPEN-GLYPH' }}),
+      star: () => Text({{ children: 'CLOSED-GLYPH' }}),
+    }},
+  }});
+  const openA = signal(true);
+  const openB = signal(false);
+  const makeDetail = (label, openSig) => ({{
+    bindDetailRow: (binding) => {{
+      effect(() => {{
+        binding.update({{
+          expandable: true,
+          open: openSig(),
+          label,
+          clickRow: false,
+          muted: false,
+        }});
+      }});
+      return null;
+    }},
+    onToggleDetail: () => openSig.set(!openSig()),
+    renderExpanded: () => Text({{ children: `Expanded-${{label}}` }}),
+  }});
+
+  return Theme({{
+    theme: custom,
+    children: View({{ style: {{ width: 520, padding: 16, gap: 12 }}, children: [
+      Table({{
+        label: 'TableA',
+        idKey: 'id',
+        columns: [{{ key: 'name', header: 'Name' }}],
+        data: [{{ id: '1', name: 'RowA' }}],
+        plugins: {{ detail: makeDetail('RowA', openA) }},
+      }}),
+      Table({{
+        label: 'TableB',
+        idKey: 'id',
+        columns: [{{ key: 'name', header: 'Name' }}],
+        data: [{{ id: '1', name: 'RowB' }}],
+        plugins: {{ detail: makeDetail('RowB', openB) }},
+      }}),
+      Text({{ children: 'TWO_TABLES_READY' }}),
+    ]}}),
+  }});
+}});
+"#
+    );
+
+    let svg_source = format!(
+        r#"
+import {{ mount, Text, effect }} from 'nsh';
+import {{ Table }} from 'astryx-nsh/native';
+function __jsx(type, props, ...children) {{
+  const next = Object.assign({{}}, props || {{}});
+  if (children.length === 1) next.children = children[0];
+  else if (children.length > 1) next.children = children;
+  return type(next);
+}}
+{theme_js}
+
+mount(() => {{
+  const svgTheme = defineTheme({{
+    name: 'shared-svg-theme',
+    componentIcons: {{ 'table-row-expand': 'star' }},
+  }});
+  const makeDetail = (label) => ({{
+    bindDetailRow: (binding) => {{
+      effect(() => {{
+        binding.update({{ expandable: true, open: false, label, clickRow: false, muted: false }});
+      }});
+      return null;
+    }},
+    onToggleDetail: () => {{}},
+    renderExpanded: () => Text({{ children: 'Expanded' }}),
+  }});
+
+  return Theme({{
+    theme: svgTheme,
+    children: View({{ style: {{ width: 520, padding: 16, gap: 12 }}, children: [
+      Table({{
+        label: 'SvgTableA',
+        idKey: 'id',
+        columns: [{{ key: 'name', header: 'Name' }}],
+        data: [{{ id: '1', name: 'SvgRowA' }}],
+        plugins: {{ detail: makeDetail('SvgRowA') }},
+      }}),
+      Table({{
+        label: 'SvgTableB',
+        idKey: 'id',
+        columns: [{{ key: 'name', header: 'Name' }}],
+        data: [{{ id: '1', name: 'SvgRowB' }}],
+        plugins: {{ detail: makeDetail('SvgRowB') }},
+      }}),
+      Text({{ children: 'SVG_TABLES_READY' }}),
+    ]}}),
+  }});
+}});
+"#
+    );
+
+    let (mut app, _) = start_js(&stateful_source, true)?;
+    app.wait_for("text:TWO_TABLES_READY")?;
+    app.wait_for("role:button[Collapse RowA]")?;
+    app.wait_for("role:button[Expand RowB]")?;
+    app.wait(Duration::from_millis(80))?;
+    assert!(app.screen().shows("OPEN-GLYPH"), "TableA must show OPEN-GLYPH");
+    assert!(app.screen().shows("CLOSED-GLYPH"), "TableB must show CLOSED-GLYPH");
+
+    let (mut svg_app, svg_paints) = start_js(&svg_source, true)?;
+    svg_app.wait_for("text:SVG_TABLES_READY")?;
+    svg_app.wait_for("role:button[Expand SvgRowA]")?;
+    svg_app.wait_for("role:button[Expand SvgRowB]")?;
+    svg_app.wait(Duration::from_millis(80))?;
+
+    let a_canvases = descendant_canvases(&svg_app, &svg_paints, "role:button[Expand SvgRowA]")?;
+    let b_canvases = descendant_canvases(&svg_app, &svg_paints, "role:button[Expand SvgRowB]")?;
+    assert_eq!(a_canvases.len(), 1, "expected SVG expand glyph in TableA");
+    assert_eq!(b_canvases.len(), 1, "expected SVG expand glyph in TableB");
+    Ok(())
+}
+
+#[test]
+fn regression_inline_code_keeps_contrast_inside_icon_inheriting_containers() -> Result<(), String> {
+    let source = r#"
+import { mount, View, Text as NshText } from 'nsh';
+import { Badge, Button, Code, Overlay } from 'astryx-nsh/native';
+
+mount(() => View({ style: { width: 600, padding: 16, gap: 12 }, children: [
+  Button({
+    variant: 'primary',
+    label: 'Run deploy',
+    children: ['Run ', Code({ children: 'CODE_BTN' })],
+  }),
+  Overlay({
+    scrim: 'dark',
+    isOpen: true,
+    content: Code({ children: 'CODE_DARK_OV' }),
+    children: View({ style: { width: 120, height: 48 } }),
+  }),
+  Overlay({
+    scrim: 'light',
+    isOpen: true,
+    content: Code({ children: 'CODE_LIGHT_OV' }),
+    children: View({ style: { width: 120, height: 48 } }),
+  }),
+  Badge({
+    variant: 'info',
+    label: Code({ children: 'CODE_BADGE' }),
+  }),
+  NshText({ children: 'CODE_REPRO_READY' }),
+]}));
+"#;
+
+    let mut failures = Vec::new();
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let (mut app, _) = start_js(source, dark)?;
+        app.wait_for("text:CODE_REPRO_READY")?;
+        app.wait(Duration::from_millis(80))?;
+
+        for (name, text_sel) in [
+            ("Button(primary) > Code", "text:CODE_BTN"),
+            ("Overlay(scrim='dark') > Code", "text:CODE_DARK_OV"),
+            ("Overlay(scrim='light') > Code", "text:CODE_LIGHT_OV"),
+            ("Badge(info) > Code", "text:CODE_BADGE"),
+        ] {
+            let bg = app
+                .screen()
+                .view_style(text_sel)?
+                .and_then(|s| s.background_color)
+                .unwrap_or(0);
+            let fg = app.screen().span_style(text_sel)?.color.0;
+            let diff = (lum(bg) - lum(fg)).abs();
+            if diff < 0.25 {
+                failures.push(format!(
+                    "[{mode}] {name}: unreadable fg=#{fg:08x} on bg=#{bg:08x} (lum_diff={diff:.3})"
+                ));
+            }
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "Inline <Code> lost contrast inside icon-inheriting containers:\n  {}",
+        failures.join("\n  ")
+    );
+    Ok(())
+}
+
+#[test]
+fn regression_infotip_and_tooltip_react_to_text_and_link_color_flips() -> Result<(), String> {
+    let source = r#"
+import { mount, View, Text as NshText, signal } from 'nsh';
+import { Button, Icon, InfoTip, Link, Text, Tooltip } from 'astryx-nsh/native';
+
+mount(() => {
+  const colorA = signal('secondary');
+  const colorB = signal('inherit');
+  return View({ style: { width: 640, padding: 16, gap: 12 }, children: [
+    Button({
+      label: 'FlipColors',
+      onClick: () => {
+        colorA.set('inherit');
+        colorB.set('secondary');
+      },
+    }),
+    View({ testID: 'text-sec-to-inh', children: [
+      Text({
+        get color() { return colorA(); },
+        children: [
+          View({ testID: 'a-direct-icon', children: [Icon({ icon: 'star', size: 'sm' })] }),
+          View({ testID: 'a-infotip', children: [InfoTip({ content: 'Help A' })] }),
+          View({ testID: 'a-tooltip', children: [Tooltip({ content: 'Tip A', children: Icon({ icon: 'book', size: 'sm' }) })] }),
+        ],
+      }),
+    ]}),
+    View({ testID: 'text-inh-to-sec', children: [
+      Text({
+        get color() { return colorB(); },
+        children: [
+          View({ testID: 'b-direct-icon', children: [Icon({ icon: 'star', size: 'sm' })] }),
+          View({ testID: 'b-infotip', children: [InfoTip({ content: 'Help B' })] }),
+          View({ testID: 'b-tooltip', children: [Tooltip({ content: 'Tip B', children: Icon({ icon: 'book', size: 'sm' }) })] }),
+        ],
+      }),
+    ]}),
+    View({ testID: 'link-sec-to-inh', children: [
+      Link({
+        href: 'https://example.com',
+        get color() { return colorA(); },
+        children: [
+          View({ testID: 'l-infotip', children: [InfoTip({ content: 'Help L' })] }),
+        ],
+      }),
+    ]}),
+    NshText({ children: 'REACTIVE_READY' }),
+  ]});
+});
+"#;
+
+    let (mut app, paints) = start_js(source, true)?;
+    app.wait_for("text:REACTIVE_READY")?;
+    app.wait(Duration::from_millis(60))?;
+
+    app.press("role:button[FlipColors]")?;
+    app.wait(Duration::from_millis(80))?;
+
+    let white = Color::rgba(0xff, 0xff, 0xff, 0xff);
+    let secondary_dark = Color::rgba(0x9e, 0x9e, 0x9e, 0xff);
+
+    let a_direct = descendant_canvases(&app, &paints, "id:a-direct-icon")?;
+    let a_infotip = descendant_canvases(&app, &paints, "id:a-infotip")?;
+    let a_tooltip = descendant_canvases(&app, &paints, "id:a-tooltip")?;
+    let b_direct = descendant_canvases(&app, &paints, "id:b-direct-icon")?;
+    let b_infotip = descendant_canvases(&app, &paints, "id:b-infotip")?;
+    let b_tooltip = descendant_canvases(&app, &paints, "id:b-tooltip")?;
+    let l_infotip = descendant_canvases(&app, &paints, "id:l-infotip")?;
+
+    assert_eq!(a_direct[0].3, vec![white]);
+    assert_eq!(b_direct[0].3, vec![secondary_dark]);
+    assert_eq!(a_infotip[0].3, vec![white], "Text(secondary->inherit) InfoTip");
+    assert_eq!(a_tooltip[0].3, vec![white], "Text(secondary->inherit) Tooltip");
+    assert_eq!(b_infotip[0].3, vec![secondary_dark], "Text(inherit->secondary) InfoTip");
+    assert_eq!(b_tooltip[0].3, vec![secondary_dark], "Text(inherit->secondary) Tooltip");
+    assert_eq!(l_infotip[0].3, vec![white], "Link(secondary->inherit) InfoTip");
+    Ok(())
+}
+
+#[test]
+fn regression_dropdown_menu_button_data_items_and_sibling_rows_inherit_icon_foreground()
+-> Result<(), String> {
+    let data_menu_source = r#"
+import { mount, View, Text as NshText } from 'nsh';
+import { DropdownMenu, Icon } from 'astryx-nsh/native';
+
+mount(() => View({ style: { width: 720, padding: 16, gap: 16 }, children: [
+  DropdownMenu({
+    isMenuOpen: true,
+    button: {
+      variant: 'primary',
+      label: 'PrimaryMenuBtn',
+      icon: Icon({ icon: 'star', size: 'sm' }),
+    },
+    items: [
+      {
+        id: 'del-jsx',
+        label: 'DataDelJsx',
+        variant: 'destructive',
+        icon: Icon({ icon: 'delete', size: 'sm' }),
+      },
+      {
+        id: 'dis-jsx',
+        label: 'DataDisJsx',
+        isDisabled: true,
+        icon: Icon({ icon: 'archive', size: 'sm' }),
+      },
+      {
+        id: 'sub-data-dis',
+        label: 'SubDataDisabled',
+        isDisabled: true,
+        icon: 'share',
+        items: [{ id: 'inner', label: 'Inner' }],
+      },
+    ],
+  }),
+  NshText({ children: 'DD_DATA_READY' }),
+]}));
+"#;
+
+    let compound_menu_source = r#"
+import { mount, View, Text as NshText } from 'nsh';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSubMenu,
+} from 'astryx-nsh/native';
+
+mount(() => View({ style: { width: 720, padding: 16, gap: 16 }, children: [
+  DropdownMenu({
+    isMenuOpen: true,
+    button: { label: 'CompoundSiblings' },
+    children: [
+      DropdownMenuSubMenu({
+        isDisabled: true,
+        icon: 'archive',
+        label: 'SubCompoundDisabled',
+        children: NshText({ children: 'SubBody' }),
+      }),
+      DropdownMenuCheckboxItem({
+        isDisabled: true,
+        value: true,
+        icon: 'star',
+        label: 'CheckDisabled',
+      }),
+      DropdownMenuRadioGroup({
+        label: 'Group',
+        value: 'a',
+        children: DropdownMenuRadioItem({
+          isDisabled: true,
+          value: 'a',
+          icon: 'bookmark',
+          label: 'RadioDisabled',
+        }),
+      }),
+    ],
+  }),
+  NshText({ children: 'DD_COMPOUND_READY' }),
+]}));
+"#;
+
+    let mut mismatches = Vec::new();
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let on_accent = if dark {
+            Color::rgba(0x11, 0x11, 0x11, 0xff)
+        } else {
+            Color::rgba(0xff, 0xff, 0xff, 0xff)
+        };
+        let danger = if dark {
+            Color::rgba(0xff, 0x70, 0x5d, 0xff)
+        } else {
+            Color::rgba(0xc9, 0x30, 0x3a, 0xff)
+        };
+        let text_disabled = if dark {
+            Color::rgba(0x52, 0x52, 0x52, 0xff)
+        } else {
+            Color::rgba(0x91, 0x91, 0x91, 0xff)
+        };
+
+        let (mut data_app, data_paints) = start_js(data_menu_source, dark)?;
+        data_app.wait_for("text:DD_DATA_READY")?;
+        data_app.wait_for("role:menuitem[DataDelJsx]")?;
+        data_app.wait(Duration::from_millis(80))?;
+
+        let btn_canvases =
+            descendant_canvases(&data_app, &data_paints, "role:button[PrimaryMenuBtn]")?;
+        if btn_canvases.first().map(|c| c.3.as_slice()) != Some(&[on_accent]) {
+            mismatches.push(format!(
+                "[{mode}] DropdownMenu primary button JSX icon: expected [#{:08x}], got {}",
+                on_accent.0,
+                btn_canvases
+                    .first()
+                    .map(|c| fmt_colors(&c.3))
+                    .unwrap_or_default()
+            ));
+        }
+
+        for (label, sel, expected) in [
+            ("DropdownMenu(items) destructive JSX icon", "role:menuitem[DataDelJsx]", danger),
+            ("DropdownMenu(items) disabled JSX icon", "role:menuitem[DataDisJsx]", text_disabled),
+            ("DropdownMenu(items) disabled submenu icons", "role:menuitem[SubDataDisabled]", text_disabled),
+        ] {
+            let canvases = descendant_canvases(&data_app, &data_paints, sel)?;
+            assert!(!canvases.is_empty(), "expected canvases for {label}");
+            for (idx, c) in canvases.iter().enumerate() {
+                if c.3 != vec![expected] {
+                    mismatches.push(format!(
+                        "[{mode}] {label} canvas[{idx}]: expected [#{:08x}], got {}",
+                        expected.0,
+                        fmt_colors(&c.3)
+                    ));
+                }
+            }
+        }
+
+        let (mut comp_app, comp_paints) = start_js(compound_menu_source, dark)?;
+        comp_app.wait_for("text:DD_COMPOUND_READY")?;
+        comp_app.wait_for("role:menuitem[SubCompoundDisabled]")?;
+        comp_app.wait(Duration::from_millis(80))?;
+
+        for (label, sel) in [
+            ("DropdownMenuSubMenu(disabled)", "role:menuitem[SubCompoundDisabled]"),
+            ("DropdownMenuCheckboxItem(disabled)", "role:menuitemcheckbox[CheckDisabled]"),
+            ("DropdownMenuRadioItem(disabled)", "role:menuitemradio[RadioDisabled]"),
+        ] {
+            let canvases = descendant_canvases(&comp_app, &comp_paints, sel)?;
+            assert!(!canvases.is_empty(), "expected canvases for {label}");
+            for (idx, c) in canvases.iter().enumerate() {
+                if c.3 != vec![text_disabled] {
+                    mismatches.push(format!(
+                        "[{mode}] {label} canvas[{idx}]: expected [#{:08x}], got {}",
+                        text_disabled.0,
+                        fmt_colors(&c.3)
+                    ));
+                }
+            }
+        }
+    }
+
+    assert!(
+        mismatches.is_empty(),
+        "DropdownMenu icon foreground inheritance failures ({}):\n  {}",
+        mismatches.len(),
+        mismatches.join("\n  ")
+    );
+    Ok(())
+}
+
+#[test]
+fn regression_media_theme_off_and_use_layer_popups_do_not_bleed_container_foreground()
+-> Result<(), String> {
+    let layer_js = inlined_layer_tsx()?;
+    let source = format!(
+        r#"
+import {{ mount, View, Text as NshText }} from 'nsh';
+import {{
+  Banner,
+  Icon,
+  MediaTheme,
+  Overlay,
+  Text,
+}} from 'astryx-nsh/native';
+function __jsx(type, props, ...children) {{
+  const next = Object.assign({{}}, props || {{}});
+  if (children.length === 1) next.children = children[0];
+  else if (children.length > 1) next.children = children;
+  return type(next);
+}}
+{layer_js}
+
+mount(() => {{
+  const bannerLayer = useLayer({{ mode: 'fixed' }});
+  const overlayLayer = useLayer({{ mode: 'fixed' }});
+  bannerLayer.show();
+  overlayLayer.show();
+
+  return View({{ style: {{ width: 680, padding: 16, gap: 16 }}, children: [
+    Overlay({{
+      scrim: 'dark',
+      isOpen: true,
+      content: View({{ children: [
+        MediaTheme({{
+          mode: 'off',
+          children: View({{
+            testID: 'media-off-card',
+            style: {{ backgroundColor: '#ffffff', padding: 8 }},
+            children: [
+              Icon({{ icon: 'star', size: 'sm' }}),
+              Text({{ children: 'MediaOffText' }}),
+            ],
+          }}),
+        }}),
+        overlayLayer.render(
+          View({{
+            testID: 'layer-in-overlay',
+            style: {{ backgroundColor: '#ffffff', padding: 12 }},
+            children: [
+              Icon({{ icon: 'star', size: 'sm' }}),
+              Text({{ children: 'OverlayLayerText' }}),
+            ],
+          }}),
+          {{ x: 20, y: 140, role: 'dialog', 'aria-label': 'Overlay layer' }}
+        ),
+      ]}}),
+      children: View({{ style: {{ width: 200, height: 80 }} }}),
+    }}),
+    Banner({{
+      status: 'error',
+      title: 'Deploy failed',
+      description: View({{
+        children: [
+          NshText({{ children: 'Trigger context' }}),
+          bannerLayer.render(
+            View({{
+              testID: 'layer-in-banner',
+              style: {{ backgroundColor: '#ffffff', padding: 12 }},
+              children: [
+                Icon({{ icon: 'info', size: 'sm' }}),
+                Text({{ children: 'BannerLayerText' }}),
+              ],
+            }}),
+            {{ x: 20, y: 260, role: 'dialog', 'aria-label': 'Banner layer' }}
+          ),
+        ],
+      }}),
+    }}),
+    NshText({{ children: 'BLEED_REPRO_READY' }}),
+  ]}});
+}});
+"#
+    );
+
+    let (mut app, paints) = start_js(&source, false)?;
+    app.wait_for("text:BLEED_REPRO_READY")?;
+    app.wait_for("text:BannerLayerText")?;
+    app.wait_for("text:OverlayLayerText")?;
+    app.wait(Duration::from_millis(80))?;
+
+    let black = Color::rgba(0x00, 0x00, 0x00, 0xff);
+    let media_off_icons = descendant_canvases(&app, &paints, "id:media-off-card")?;
+    let media_off_text = app.screen().span_style("text:MediaOffText")?.color.0;
+    let ov_layer_icons = descendant_canvases(&app, &paints, "id:layer-in-overlay")?;
+    let ov_layer_text = app.screen().span_style("text:OverlayLayerText")?.color.0;
+    let bn_layer_icons = descendant_canvases(&app, &paints, "id:layer-in-banner")?;
+    let bn_layer_text = app.screen().span_style("text:BannerLayerText")?.color.0;
+
+    assert_eq!(media_off_icons[0].3, vec![black], "Overlay > MediaTheme(off) Icon");
+    assert_eq!(media_off_text, black.0, "Overlay > MediaTheme(off) Text");
+    assert_eq!(ov_layer_icons[0].3, vec![black], "Overlay > useLayer() Icon");
+    assert_eq!(ov_layer_text, black.0, "Overlay > useLayer() Text");
+    assert_eq!(bn_layer_icons[0].3, vec![black], "Banner(error) > useLayer() Icon");
+    assert_eq!(bn_layer_text, black.0, "Banner(error) > useLayer() Text");
+    Ok(())
+}

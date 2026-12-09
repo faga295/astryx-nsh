@@ -162,6 +162,9 @@ fn render_dropdown_menu(
     cx: Scope<DropdownMenuEvent>,
     breadcrumb_menu: Option<super::breadcrumbs::BreadcrumbMenuTrigger>,
 ) -> impl IntoElement {
+    let outer_surface = theme::inherits_surface_foreground();
+    let outer_icon = theme::icon_foreground_inheritance();
+    theme::enable_icon_foreground_inheritance();
     let own_open = signal(props.default_open.get_untracked());
     let controlled = move || props.is_menu_open.get().or_else(|| props.open.get());
     let open = computed(move || controlled().unwrap_or_else(|| own_open.get()));
@@ -437,6 +440,10 @@ fn render_dropdown_menu(
         trigger_btn.into_element()
     });
     view()
+        .style_when(
+            move || !outer_surface && !outer_icon.is_some_and(|flag| flag.get()),
+            |s| s.text_color(theme::foreground()),
+        )
         .child(menu_trigger_accessibility().is_open(open).children(trigger))
         .child(when(
             move || open.get(),
@@ -646,7 +653,7 @@ pub fn DropdownMenuItem(
     props: DropdownMenuItemProps,
     cx: Scope<DropdownMenuItemEvent>,
 ) -> impl IntoElement {
-    theme::enable_surface_foreground_inheritance();
+    theme::enable_icon_foreground_inheritance();
     let (label, label_content) = menu_text(props.label, cx.__host(), "label");
     let (description, description_content) =
         menu_text(props.description, cx.__host(), "description");
@@ -845,6 +852,7 @@ pub fn DropdownMenuSubMenu(
     props: DropdownMenuSubMenuProps,
     cx: Scope<DropdownMenuSubMenuEvent>,
 ) -> impl IntoElement {
+    theme::enable_icon_foreground_inheritance();
     let (label, label_content) = menu_text(props.label, cx.__host(), "label");
     let (description, description_content) =
         menu_text(props.description, cx.__host(), "description");
@@ -1050,6 +1058,7 @@ pub fn DropdownMenuSubMenu(
                     }
                 })
                 .size(crate::IconSize::Sm)
+                .color(crate::IconColor::Inherit)
             },
         ));
     view().child(row).child(when(
@@ -1634,6 +1643,7 @@ pub fn DropdownMenuCheckboxItem(
     props: DropdownMenuCheckboxItemProps,
     cx: Scope<DropdownMenuCheckboxItemEvent>,
 ) -> impl IntoElement {
+    theme::enable_icon_foreground_inheritance();
     let (label, label_content) = menu_text(props.label, cx.__host(), "label");
     let (description, description_content) =
         menu_text(props.description, cx.__host(), "description");
@@ -1780,6 +1790,7 @@ pub fn DropdownMenuRadioItem(
     props: DropdownMenuRadioItemProps,
     cx: Scope<NoEvent>,
 ) -> impl IntoElement {
+    theme::enable_icon_foreground_inheritance();
     let (label, label_content) = menu_text(props.label, cx.__host(), "label");
     let (description, description_content) =
         menu_text(props.description, cx.__host(), "description");

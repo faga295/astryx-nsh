@@ -44,9 +44,9 @@ impl JsValue for ThemedTextColor {
 }
 
 impl ThemedTextColor {
-    pub(super) fn resolve_with(self, inherits_surface: bool) -> Option<AdaptiveColor> {
+    pub(super) fn resolve(self) -> Option<AdaptiveColor> {
         match self {
-            Self::Builtin(color) => color.resolve_with(inherits_surface),
+            Self::Builtin(color) => color.resolve(),
             Self::Custom(name) => Some(
                 nsh_core::element::tokens()
                     .color(&format!("color-text-{name}"))
@@ -154,10 +154,10 @@ pub enum TextColor {
 }
 
 impl TextColor {
-    pub(super) fn resolve_with(self, inherits_surface: bool) -> Option<AdaptiveColor> {
+    pub(super) fn resolve(self) -> Option<AdaptiveColor> {
         Some(match self {
             Self::Primary => {
-                if inherits_surface {
+                if theme::inherits_surface_foreground() {
                     return None;
                 }
                 theme::foreground()
@@ -354,12 +354,12 @@ pub(super) fn render_paragraph(
     cx: Scope<NoEvent>,
     heading: Option<HeadingProps>,
 ) -> AnyElement {
-    let outer_inherits = theme::surface_foreground_inheritance();
+    let outer_icon = theme::icon_foreground_inheritance();
     let props_color = props.color;
     let props_text_type = props.text_type;
-    theme::provide_surface_foreground_inheritance(computed(move || {
-        let inherits = outer_inherits.is_some_and(|flag| flag.get());
-        inherits || resolve_paragraph_color(props_color, props_text_type, heading, inherits).is_some()
+    theme::provide_icon_foreground_inheritance(computed(move || {
+        outer_icon.is_some_and(|flag| flag.get())
+            || resolve_paragraph_color(props_color, props_text_type, heading).is_some()
     }));
     let lines = move || effective_lines(props.max_lines.get(), props.has_capsize.get());
     let nested = use_context::<TextParagraph>().is_some();
@@ -477,12 +477,12 @@ pub(super) fn render_paragraph(
             heading.and_then(|h| h.id.get()),
             super::outline::heading_target,
         );
-        text_root(root, props, full_text, truncated, trim, heading, outer_inherits).into_element()
+        text_root(root, props, full_text, truncated, trim, heading).into_element()
     } else {
         let text = text.when_some(heading.and_then(|h| h.id.get()), |text, id| {
             text.native_id(&id)
         });
-        text_root(text, props, full_text, truncated, trim, heading, outer_inherits).into_element()
+        text_root(text, props, full_text, truncated, trim, heading).into_element()
     }
 }
 
@@ -516,7 +516,6 @@ fn text_root<E: Interactive + Accessible>(
     truncated: impl Fn() -> bool + Copy + 'static,
     trim: Signal<(f32, f32)>,
     heading: Option<HeadingProps>,
-    outer_inherits: Option<Memo<bool>>,
 ) -> E {
     let rtl = layout_rtl();
     let lines = move || effective_lines(props.max_lines.get(), props.has_capsize.get());
@@ -531,7 +530,7 @@ fn text_root<E: Interactive + Accessible>(
             HeadingProps::outline_level,
         )
     };
-    style_text(root, props.clone(), heading, outer_inherits)
+    style_text(root, props.clone(), heading)
         .role(move || {
             if level() > 0 {
                 AccessibilityRole::Header
@@ -582,14 +581,13 @@ fn resolve_paragraph_color(
     color: Prop<Option<TextColor>>,
     text_type: Prop<TextType>,
     heading: Option<HeadingProps>,
-    outer_inherits: bool,
 ) -> Option<AdaptiveColor> {
     match heading.and_then(|h| h.color.get()) {
-        Some(color) => color.resolve_with(outer_inherits),
+        Some(color) => color.resolve(),
         None => color
             .get()
             .unwrap_or_else(|| text_type.get().color())
-            .resolve_with(outer_inherits),
+            .resolve(),
     }
 }
 
@@ -597,7 +595,6 @@ fn style_text<E: Element>(
     root: E,
     props: TextProps,
     heading: Option<HeadingProps>,
-    outer_inherits: Option<Memo<bool>>,
 ) -> E {
     root.min_w(px(0.0))
         .inline_style(move || {
@@ -631,8 +628,7 @@ fn style_text<E: Element>(
             if let Some(weight) = props.weight.get() {
                 style = style.font_weight(weight.font_weight());
             }
-            let inherits = outer_inherits.is_some_and(|flag| flag.get());
-            let color = resolve_paragraph_color(props.color, props.text_type, heading, inherits);
+            let color = resolve_paragraph_color(props.color, props.text_type, heading);
             if let Some(color) = color {
                 style = style.text_color(color);
             }

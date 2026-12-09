@@ -187,7 +187,7 @@ struct ComponentIconChildrenProps {
 #[component]
 fn ComponentIconChildren(props: ComponentIconChildrenProps) -> impl IntoElement {
     let outer = use_context::<RestoredInheritance>().and_then(|r| r.0);
-    crate::theme::restore_surface_foreground_inheritance(outer);
+    crate::theme::restore_icon_foreground_inheritance(outer);
     props.children
 }
 
@@ -207,14 +207,14 @@ pub fn ComponentIconProvider(
     props: ComponentIconProviderProps,
     cx: Scope<NoEvent>,
 ) -> impl IntoElement {
-    let outer_inherits = crate::theme::surface_foreground_inheritance();
+    let outer_icon = crate::theme::icon_foreground_inheritance();
     // Theme replacement icons (renderIcon / renderRowExpand) execute under
     // ComponentIconProvider's JS host, always mounted inside an outer Icon or
     // TableDetail button that already established DOM text_color. Enable
-    // inheritance on the provider host while restoring outer_inherits for
+    // icon-only inheritance on the provider host while restoring outer_icon for
     // regular children below.
-    crate::theme::enable_surface_foreground_inheritance();
-    provide_context(RestoredInheritance(outer_inherits));
+    crate::theme::enable_icon_foreground_inheritance();
+    provide_context(RestoredInheritance(outer_icon));
     provide_context(ThemeIconContext {
         host: cx.__host(),
         custom_icons: props.custom_icons,
@@ -232,7 +232,8 @@ pub fn ComponentIconProvider(
 pub fn Icon(props: IconProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let icon_id = cx.__host();
     let slot_size = use_context::<IconSlotSize>();
-    let outer_inherits = crate::theme::surface_foreground_inheritance();
+    let outer_surface = crate::theme::inherits_surface_foreground();
+    let outer_icon = crate::theme::icon_foreground_inheritance();
     let theme_icons = use_context::<ThemeIconContext>();
     let size = move || {
         props
@@ -281,7 +282,7 @@ pub fn Icon(props: IconProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         Some(resolved) => style.text_color(resolved),
                         None => style,
                     },
-                    None if outer_inherits.is_some_and(|flag| flag.get()) => style,
+                    None if outer_surface || outer_icon.is_some_and(|flag| flag.get()) => style,
                     None => style.text_color(crate::theme::foreground()),
                 })
                 .accessibility_elements_hidden(move || label().is_empty())

@@ -69,6 +69,7 @@ fn LayerScope(props: LayerScopeProps) -> impl IntoElement {
     }
     if props.reset_foreground.get_untracked() {
         crate::theme::reset_foreground_override();
+        crate::theme::restore_icon_foreground_inheritance(None);
     }
     match props.content.get_untracked() {
         Some(crate::NodeContent::Native(render)) => render(),
@@ -81,7 +82,8 @@ fn LayerScope(props: LayerScopeProps) -> impl IntoElement {
 // while the trigger stays in its outer table/surface.
 pub(crate) fn layer_content<E: IntoElement>(render: impl Fn() -> E + 'static) -> AnyElement {
     let has_table = use_context::<Prop<Option<TableContextValue>>>().is_some();
-    let has_fg = use_context::<crate::theme::ForegroundOverride>().is_some_and(|ov| ov.0.is_some());
+    let has_fg = use_context::<crate::theme::ForegroundOverride>().is_some_and(|ov| ov.0.is_some())
+        || crate::theme::icon_foreground_inheritance().is_some();
     if has_table || has_fg {
         layer_scope()
             .reset_table(has_table)

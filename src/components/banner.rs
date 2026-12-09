@@ -184,7 +184,7 @@ pub enum BannerEvent {
 /// A persistent status message with optional actions, disclosure and dismissal.
 #[component]
 pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
-    theme::enable_surface_foreground_inheritance();
+    theme::enable_icon_foreground_inheritance();
     let dismissed = signal(false);
     let title_ref = element_ref();
     let title_text = signal(SharedString::default());

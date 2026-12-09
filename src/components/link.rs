@@ -360,16 +360,15 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
             LinkComponentType::Anchor => None,
         }
     });
-    let outer_inherits = theme::surface_foreground_inheritance();
-    theme::provide_surface_foreground_inheritance(computed(move || {
-        let inherits = outer_inherits.is_some_and(|flag| flag.get());
-        inherits
+    let outer_icon = theme::icon_foreground_inheritance();
+    theme::provide_icon_foreground_inheritance(computed(move || {
+        outer_icon.is_some_and(|flag| flag.get())
             || (router.get().is_none()
                 && props
                     .color
                     .get()
                     .unwrap_or(TextColor::Accent.into())
-                    .resolve_with(inherits)
+                    .resolve()
                     .is_some())
     }));
     let default_view = move || {
@@ -493,25 +492,17 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                         .line_height(nsh_core::LineHeight::Points(px(20.)))
                 },
             )
-            .style_with(move |s| {
-                let inherits = outer_inherits.is_some_and(|flag| flag.get());
-                match color().resolve_with(inherits) {
-                    Some(c) => s.text_color(c),
-                    None => s,
-                }
+            .style_with(move |s| match color().resolve() {
+                Some(c) => s.text_color(c),
+                None => s,
             })
             .hover(|s| {
                 s.style_when(active, |s| s.underline())
-                    .style_with(move |s| {
-                        let inherits = outer_inherits.is_some_and(|flag| flag.get());
-                        match color().resolve_with(inherits).filter(|_| active()) {
-                            Some(c) => s.text_color(theme::button_overlay(
-                                c,
-                                "astryx-link-hover-tint",
-                                0.15,
-                            )),
-                            None => s,
+                    .style_with(move |s| match color().resolve().filter(|_| active()) {
+                        Some(c) => {
+                            s.text_color(theme::button_overlay(c, "astryx-link-hover-tint", 0.15))
                         }
+                        None => s,
                     })
             })
             .active(|s| {

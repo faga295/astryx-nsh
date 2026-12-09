@@ -68,7 +68,7 @@ pub struct OverlayProps {
 
 #[component]
 pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    theme::enable_surface_foreground_inheritance();
+    theme::enable_icon_foreground_inheritance();
     let anchor = element_ref();
     let focused = signal(false);
     let hovered = signal(false);

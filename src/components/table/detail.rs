@@ -116,8 +116,8 @@ impl DetailRow {
         }
     }
 
-    pub fn control(self, style: Appearance, _host: NodeId, id: &str) -> AnyElement {
-        let key = format!("detail:glyph:{id}");
+    pub fn control(self, style: Appearance, host: NodeId, id: &str) -> AnyElement {
+        let key = format!("detail:glyph:{host}:{id}");
         let theme = use_context::<crate::components::icon::RowExpandRenderer>();
         when(
             move || self.state.with(|s| s.expandable),

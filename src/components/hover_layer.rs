@@ -180,7 +180,8 @@ fn render_preview(
         focus_on_panel.set(false);
         request(false, p.hide_delay.get_untracked());
     });
-    let outer_inherits = theme::inherits_surface_foreground();
+    let outer_surface = theme::inherits_surface_foreground();
+    let outer_icon = theme::icon_foreground_inheritance();
     if label.is_none() {
         theme::enable_surface_foreground_inheritance();
     }
@@ -188,8 +189,12 @@ fn render_preview(
     let trigger = view()
         .element_ref(&anchor)
         .self_start()
-        .when(label.is_none() && !outer_inherits, |v| {
-            v.text_color(theme::ambient_foreground)
+        .style_with(move |s| {
+            if label.is_none() && !outer_surface && !outer_icon.is_some_and(|flag| flag.get()) {
+                s.text_color(theme::ambient_foreground())
+            } else {
+                s
+            }
         })
         .style_when(
             move || matches!(p.indication.get(), HoverIndication::Enabled(true)),
