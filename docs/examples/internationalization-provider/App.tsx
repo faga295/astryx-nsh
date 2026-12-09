@@ -1,60 +1,43 @@
-import { mount, signal, Text, View } from "nsh";
+import { mount, signal, View } from "nsh";
 import {
-  Button,
-  Field,
   InternationalizationProvider,
-  useDirection,
-  useLocale,
-  useTranslator,
-  type ProviderMessagesByLocale,
+  SegmentedControl,
+  SegmentedControlItem,
+  Selector,
+  VStack,
 } from "astryx-nsh";
 
-const locales = ["en-US", "zh-CN", "ar"] as const;
-
-const messages: ProviderMessagesByLocale = {
-  en: {
-    greeting: "Welcome, {name}",
-    summary: "Showing localized labels and writing direction.",
-  },
-  "zh-CN": {
-    greeting: "欢迎，{name}",
-    summary: "当前展示本地化文案与书写方向。",
-  },
-  ar: {
-    greeting: "مرحبًا، {name}",
-    summary: "عرض النصوص المترجمة واتجاه الكتابة.",
-  },
-};
-
-function LocalePreview() {
-  const t = useTranslator();
-  return (
-    <View class="gap-3">
-      <Text>{`Locale: ${useLocale()} (${useDirection().toUpperCase()})`}</Text>
-      <Text>{t("greeting", { name: "Astryx" })}</Text>
-      <Field label="Notes" inputID="i18n-notes" isOptional>
-        <Text>{t("summary")}</Text>
-      </Field>
-    </View>
-  );
-}
+type Locale = "en" | "zh-CN";
 
 function App() {
-  const locale = signal<(typeof locales)[number]>("en-US");
-
+  const locale = signal<Locale>("en");
+  const value = signal<string | null>(null);
   return (
-    <View class="gap-4 p-6">
-      <View class="flex-row gap-2">
-        {locales.map((code) => (
-          <Button
-            label={code}
-            variant={locale() === code ? "primary" : "secondary"}
-            onClick={() => locale.set(code)}
+    <View class="p-6">
+      <InternationalizationProvider locale={locale()}>
+        <VStack gap={4} hAlign="start">
+          <SegmentedControl
+            label="Language"
+            value={locale()}
+            onChange={(next) => locale.set(next as Locale)}
+            size="sm"
+          >
+            <SegmentedControlItem value="en" label="EN" />
+            <SegmentedControlItem value="zh-CN" label="中文" />
+          </SegmentedControl>
+          <Selector
+            width={300}
+            label="Billing region"
+            options={[
+              { value: "americas", label: "Americas" },
+              { value: "emea", label: "EMEA" },
+              { value: "apac", label: "APAC" },
+            ]}
+            value={value()}
+            onChange={(next) => value.set(next)}
+            hasClear
           />
-        ))}
-      </View>
-      <InternationalizationProvider locale={locale()} messages={messages}>
-        <LocalePreview />
+        </VStack>
       </InternationalizationProvider>
     </View>
   );

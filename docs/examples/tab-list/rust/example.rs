@@ -1,30 +1,13 @@
-use astryx_nsh::{TabMenuOption, tab, tab_list, tab_menu};
+use astryx_nsh::{tab, tab_list};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    let page = signal(SharedString::from("inbox"));
-    view()
-        .gap(px(16.))
-        .child(
-            tab_list()
-                .accessibility_label("Workspace")
-                .has_divider(true)
-                .value(move || page.get())
-                .on_change(move |value: &SharedString| page.set(value.clone()))
-                .child(tab().value("inbox").label("Inbox"))
-                .child(tab().value("sent").label("Sent"))
-                .child(tab_menu().label("More").options(vec![
-                    TabMenuOption {
-                        value: "drafts".into(),
-                        label: "Drafts".into(),
-                        icon: None,
-                    },
-                    TabMenuOption {
-                        value: "archive".into(),
-                        label: "Archive".into(),
-                        icon: None,
-                    },
-                ])),
-        )
-        .child(text(move || page.get()))
+    let value = signal(SharedString::from("tab-1"));
+    view().p(px(24.0)).child(
+        tab_list()
+            .value(move || value.get())
+            .on_change(move |next: &SharedString| value.set(next.clone()))
+            .child(tab().value("tab-1").label("Overview"))
+            .child(tab().value("tab-2").label("Activity")),
+    )
 }

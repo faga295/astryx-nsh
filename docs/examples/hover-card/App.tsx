@@ -1,6 +1,14 @@
 import { mount, View } from "nsh";
-import { HoverCard, Button } from "astryx-nsh";
+import { HoverCard, Link, Text } from "astryx-nsh";
 
-mount(() => <View class="gap-3 p-6">
-  <HoverCard label="Contributor details" content="Maintains the editor"><Button label="Contributor" /></HoverCard>
-</View>);
+mount(() => (
+  <View class="p-6">
+    <HoverCard
+      content={<Text type="body">Additional details shown on hover.</Text>}
+    >
+      <Link href="#" onClick={(event) => event.preventDefault()}>
+        Hover for details
+      </Link>
+    </HoverCard>
+  </View>
+));

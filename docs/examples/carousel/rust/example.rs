@@ -1,13 +1,26 @@
-use astryx_nsh::{card, carousel};
+use astryx_nsh::{CodeBlockLength, NodeContent, card, carousel};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    view().w(px(360.)).child(
+    view().w(px(384.)).p(px(24.)).child(
         carousel()
-            .label(Some("Featured templates".into()))
-            .has_loop(true)
-            .child(card().w(px(150.)).child(text("Template 1")))
-            .child(card().w(px(150.)).child(text("Template 2")))
-            .child(card().w(px(150.)).child(text("Template 3"))),
+            .child(
+                card()
+                    .padding(4.)
+                    .width(Some(CodeBlockLength::Points(160.)))
+                    .children(Some(NodeContent::from("Slide 1"))),
+            )
+            .child(
+                card()
+                    .padding(4.)
+                    .width(Some(CodeBlockLength::Points(160.)))
+                    .children(Some(NodeContent::from("Slide 2"))),
+            )
+            .child(
+                card()
+                    .padding(4.)
+                    .width(Some(CodeBlockLength::Points(160.)))
+                    .children(Some(NodeContent::from("Slide 3"))),
+            ),
     )
 }

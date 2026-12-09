@@ -189,12 +189,89 @@ fn spinner_tracks_its_size_and_announces_label_changes_once() -> Result<(), Stri
     Ok(())
 }
 
-#[path = "../docs/examples/icon-button/rust/example.rs"]
-mod icon_example;
-#[path = "../docs/examples/link/rust/example.rs"]
-mod link_example;
-#[path = "../docs/examples/spinner/rust/example.rs"]
-mod spinner_example;
+mod icon_example {
+    use astryx_nsh::{IconSize, NodeContent, icon, icon_button};
+    use nsh_core::prelude::*;
+
+    pub fn scene() -> impl IntoElement {
+        let copies = signal(0);
+        let glyph = |name| NodeContent::new(move || icon(name).size(IconSize::Sm));
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(12.))
+            .child(
+                icon_button("Copy", glyph("copy"))
+                    .tooltip("Copy to clipboard")
+                    .on_click(move || copies.update(|n| *n += 1)),
+            )
+            .child(icon_button("Unavailable", glyph("close")).is_disabled(true))
+            .child(text(move || format!("Copies: {}", copies.get())))
+    }
+}
+
+mod link_example {
+    use astryx_nsh::{NodeContent, link};
+    use nsh_core::prelude::*;
+
+    pub fn scene() -> impl IntoElement {
+        let status = signal("Ready");
+        view()
+            .gap(px(12.))
+            .child(
+                link(NodeContent::from("Guide"))
+                    .href("/guide")
+                    .has_underline(true)
+                    .on_click(move |e| {
+                        e.prevent_default();
+                        status.set("Opened guide");
+                    }),
+            )
+            .child(
+                link(NodeContent::from("Show details"))
+                    .on_click(move |_| status.set("Details shown")),
+            )
+            .child(
+                link(NodeContent::from("Website"))
+                    .href("https://example.com/")
+                    .is_external_link(true),
+            )
+            .child(
+                link(NodeContent::from("Archive"))
+                    .href("/archive")
+                    .is_disabled(true),
+            )
+            .child(text(move || status.get()))
+    }
+}
+
+mod spinner_example {
+    use astryx_nsh::{NodeContent, SpinnerShade, SpinnerSize, spinner};
+    use nsh_core::prelude::*;
+
+    pub fn scene() -> impl IntoElement {
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(12.))
+            .child(spinner().size(SpinnerSize::Sm))
+            .child(spinner().label(NodeContent::from("Syncing files")))
+            .child(
+                spinner()
+                    .size(SpinnerSize::Lg)
+                    .shade(SpinnerShade::Subtle)
+                    .accessibility_label("Searching"),
+            )
+            .child(
+                view().bg(rgb(0)).rounded(px(8.)).p(px(8.)).child(
+                    spinner()
+                        .size(SpinnerSize::Xl)
+                        .shade(SpinnerShade::OnMedia)
+                        .accessibility_label("Uploading"),
+                ),
+            )
+    }
+}
 
 #[component]
 fn Samples() -> impl IntoElement {

@@ -1,15 +1,16 @@
-import { mount, signal, Text, View } from "nsh";
-import { Tab, TabList, TabMenu } from "astryx-nsh";
+import { mount, signal, View } from "nsh";
+import { Tab, TabList } from "astryx-nsh";
 
 function App() {
-  const page = signal("inbox");
-  return <View class="p-4 gap-4">
-    <TabList value={page()} onChange={page.set} accessibilityLabel="Workspace" hasDivider>
-      <Tab value="inbox" label="Inbox" />
-      <Tab value="sent" label="Sent" />
-      <TabMenu label="More" options={[{ value: "drafts", label: "Drafts" }, { value: "archive", label: "Archive" }]} />
-    </TabList>
-    <Text>{page()}</Text>
-  </View>;
+  const value = signal("tab-1");
+  return (
+    <View class="p-6">
+      <TabList value={value()} onChange={(next) => value.set(next)}>
+        <Tab value="tab-1" label="Overview" />
+        <Tab value="tab-2" label="Activity" />
+      </TabList>
+    </View>
+  );
 }
+
 mount(App);

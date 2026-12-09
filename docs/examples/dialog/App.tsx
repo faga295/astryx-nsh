@@ -1,34 +1,24 @@
-import { mount, signal, Text, View } from "nsh";
-import { Button, CheckboxInput, Dialog, DialogHeader } from "astryx-nsh";
+import { mount, signal, View } from "nsh";
+import { Button, Dialog, DialogHeader, Text } from "astryx-nsh";
 
 function App() {
   const open = signal(false);
-  const saved = signal(false);
-  const draft = signal(false);
-  function edit() {
-    draft.set(saved());
-    open.set(true);
-  }
-  function save() {
-    saved.set(draft());
-    open.set(false);
-  }
+
   return (
-    <View class="flex-1 gap-4 p-6">
-      <Button label="Settings" onClick={edit} />
-      <Text>{saved() ? "Notifications on" : "Notifications off"}</Text>
+    <View class="p-6">
+      <Button label="Open dialog" onClick={() => open.set(true)} />
       <Dialog
         isOpen={open()}
         onOpenChange={(next) => open.set(next)}
+        width={400}
       >
-        <DialogHeader title="Preferences" />
-        <CheckboxInput
-          label="Notifications"
-          value={draft()}
-          onChange={(checked) => draft.set(checked)}
+        <DialogHeader
+          title="Dialog Title"
+          onOpenChange={(next) => open.set(next)}
         />
-        <Button label="Cancel" onClick={() => open.set(false)} />
-        <Button label="Save" variant="primary" onClick={save} />
+        <Text type="body">
+          Are you sure you want to proceed? This action can be undone later from settings.
+        </Text>
       </Dialog>
     </View>
   );

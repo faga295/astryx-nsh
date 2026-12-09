@@ -1,18 +1,26 @@
-use astryx_nsh::{IconSize, NodeContent, icon, icon_button};
+use astryx_nsh::{
+    IconColor, NodeContent, TextColor, TextType, icon, icon_button, text as astryx_text,
+};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    let copies = signal(0);
-    let glyph = |name| NodeContent::new(move || icon(name).size(IconSize::Sm));
+    let opened = signal(false);
     view()
-        .flex_row()
-        .items_center()
         .gap(px(12.))
+        .p(px(24.))
         .child(
-            icon_button("Copy", glyph("copy"))
-                .tooltip("Copy to clipboard")
-                .on_click(move || copies.update(|n| *n += 1)),
+            icon_button(
+                "Settings",
+                NodeContent::new(|| icon("wrench").color(IconColor::Inherit)),
+            )
+            .on_click(move || opened.set(true)),
         )
-        .child(icon_button("Unavailable", glyph("close")).is_disabled(true))
-        .child(text(move || format!("Copies: {}", copies.get())))
+        .child(when(
+            move || opened.get(),
+            || {
+                astryx_text("Settings opened")
+                    .text_type(TextType::Supporting)
+                    .color(Some(TextColor::Secondary))
+            },
+        ))
 }

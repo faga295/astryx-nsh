@@ -1,34 +1,26 @@
 use astryx_nsh::{LightboxMedia, LightboxMediaList, NodeContent, button, lightbox};
 use nsh_core::prelude::*;
 
-const SAMPLE_SLIDE: &str = "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 200'%3E%3Crect width='320' height='200' rx='16' fill='%23f1f1f1'/%3E%3Crect x='24' y='24' width='272' height='152' rx='10' fill='%23ffffff' stroke='%23d4d4d4'/%3E%3Ccircle cx='160' cy='100' r='28' fill='%231b1b1b'/%3E%3C/svg%3E";
+const SAMPLE_IMAGE: &str = "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 200'%3E%3Crect width='320' height='200' rx='16' fill='%23e8f2fc'/%3E%3Ccircle cx='252' cy='52' r='22' fill='%23f6d365'/%3E%3Cpath d='M0 132 Q80 112 160 132 T320 132 L320 200 L0 200 Z' fill='%234a90d9'/%3E%3Cpath d='M0 156 Q90 144 180 158 T320 154 L320 200 L0 200 Z' fill='%23e9d8a6'/%3E%3C/svg%3E";
 
 pub fn scene() -> impl IntoElement {
-    let open = signal(false);
-    let index = signal(0u32);
+    let is_open = signal(false);
     view()
         .gap(px(12.))
-        .child(button("Open lightbox").on_click(move || open.set(true)))
+        .p(px(24.))
+        .child(button("View image").on_click(move || is_open.set(true)))
         .child(
             lightbox()
-                .is_open(open)
-                .index(move || Some(index.get()))
-                .has_zoom(true)
-                .media(LightboxMediaList(vec![
-                    LightboxMedia {
-                        src: SAMPLE_SLIDE.into(),
-                        alt: "Astryx mark".into(),
-                        caption: Some(NodeContent::Text("Astryx icon preview".into())),
-                        media_type: None,
-                    },
-                    LightboxMedia {
-                        src: SAMPLE_SLIDE.into(),
-                        alt: "Second slide".into(),
-                        caption: Some(NodeContent::Text("Gallery navigation".into())),
-                        media_type: None,
-                    },
-                ]))
-                .on_open_change(move |next: &bool| open.set(*next))
-                .on_index_change(move |i: &u32| index.set(*i)),
+                .is_open(is_open)
+                .media(LightboxMediaList(vec![LightboxMedia {
+                    src: SAMPLE_IMAGE.into(),
+                    alt: "Coastal shoreline with ocean waves".into(),
+                    caption: Some(NodeContent::Text(
+                        "A scenic coastline with waves rolling onto a sandy beach beneath a clear sky."
+                            .into(),
+                    )),
+                    media_type: None,
+                }]))
+                .on_open_change(move |next: &bool| is_open.set(*next)),
         )
 }

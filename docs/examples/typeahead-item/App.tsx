@@ -1,6 +1,12 @@
 import { mount, View } from "nsh";
-import { TypeaheadItem } from "astryx-nsh";
+import { Avatar, TypeaheadItem } from "astryx-nsh";
 
-mount(() => <View class="gap-3 p-6">
-  <TypeaheadItem item={{id: "acme", label: "Acme"}} description="Workspace" />
-</View>);
+mount(() => (
+  <View class="p-6">
+    <TypeaheadItem
+      item={{ id: "1", label: "Alice Johnson" }}
+      icon={<Avatar name="Alice Johnson" size="md" />}
+      description="Engineer"
+    />
+  </View>
+));

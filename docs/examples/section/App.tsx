@@ -1,7 +1,21 @@
 import { mount, View } from "nsh";
-import { Section } from "astryx-nsh";
+import { Section, Text, VStack } from "astryx-nsh";
 
-mount(() => <View class="gap-3 p-6">
-  <Section padding={4} dividers={["bottom"]}>Workspace</Section>
-  <Section variant="muted" paddingInlineStart={6}>Recent files</Section>
-</View>);
+function App() {
+  return (
+    <View class="p-6">
+      <Section variant="section" padding={5}>
+        <VStack gap={1}>
+          <Text type="body" weight="bold">
+            Section
+          </Text>
+          <Text type="supporting" color="secondary">
+            White background.
+          </Text>
+        </VStack>
+      </Section>
+    </View>
+  );
+}
+
+mount(App);

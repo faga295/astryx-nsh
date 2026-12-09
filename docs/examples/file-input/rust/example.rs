@@ -2,10 +2,13 @@ use astryx_nsh::{FileInputValue, file_input};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    let files = signal(FileInputValue::Empty);
-    file_input()
-        .label("Attach a report")
-        .accept(".txt,.pdf")
-        .value(files)
-        .on_change(move |selected: &FileInputValue| files.set(selected.clone()))
+    let value = signal(FileInputValue::Empty);
+    view().p(px(24.)).child(
+        file_input()
+            .label("Upload file")
+            .width(DefiniteLength::from(px(350.)))
+            .value(value)
+            .placeholder("Drag files here or click to browse")
+            .on_change(move |selected: &FileInputValue| value.set(selected.clone())),
+    )
 }

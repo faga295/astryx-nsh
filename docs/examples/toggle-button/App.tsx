@@ -1,8 +1,17 @@
-import {mount, signal} from "nsh";
-import {ToggleButton} from "astryx-nsh";
+import { mount, signal, View } from "nsh";
+import { ToggleButton } from "astryx-nsh";
 
 function App() {
-  const bold = signal(false);
-  return <ToggleButton label="Bold" isPressed={bold()} onPressedChange={next => bold.set(next)} />;
+  const pressed = signal(false);
+  return (
+    <View class="p-6">
+      <ToggleButton
+        label="Bold"
+        isPressed={pressed()}
+        onPressedChange={(next) => pressed.set(next)}
+      />
+    </View>
+  );
 }
+
 mount(App);

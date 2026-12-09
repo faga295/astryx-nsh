@@ -1,11 +1,20 @@
-import { mount, signal } from "nsh";
+import { mount, signal, View } from "nsh";
 import { SegmentedControl, SegmentedControlItem } from "astryx-nsh";
 
 function App() {
-  const mode = signal("list");
-  return <SegmentedControl label="Display" value={mode()} onChange={next => mode.set(next)}>
-    <SegmentedControlItem label="List" value="list" />
-    <SegmentedControlItem label="Grid" value="grid" />
-  </SegmentedControl>;
+  const value = signal("option-1");
+  return (
+    <View class="p-6">
+      <SegmentedControl
+        label="Range"
+        value={value()}
+        onChange={(next) => value.set(next)}
+      >
+        <SegmentedControlItem value="option-1" label="Day" />
+        <SegmentedControlItem value="option-2" label="Week" />
+      </SegmentedControl>
+    </View>
+  );
 }
+
 mount(App);

@@ -1,51 +1,49 @@
-import { mount, signal, Text, View } from "nsh";
-import { Button, LayerProvider, useLayer, useLayerContext } from "astryx-nsh";
+import { mount, View } from "nsh";
+import {
+  Button,
+  Card,
+  Center,
+  LayerProvider,
+  Text,
+  useLayer,
+  VStack,
+} from "astryx-nsh";
 
-function LayerDemo() {
-  const ctx = useLayerContext();
-  const status = signal("Closed");
-  const panel = useLayer({
-    mode: "context",
-    lightDismiss: true,
-    onShow: () => status.set("Open"),
-    onHide: () => status.set("Closed"),
-  });
+function LayerExample() {
+  const layer = useLayer({ mode: "context", lightDismiss: true });
 
   return (
-    <View class="gap-4 p-6">
-      <View ref={panel.ref} class="flex-row gap-2">
+    <Center height={220}>
+      <View ref={layer.ref}>
         <Button
-          label={panel.isOpen ? "Hide layer" : "Open layer"}
-          variant="primary"
-          onClick={() => (panel.isOpen ? panel.hide() : panel.show())}
+          label={layer.isOpen ? "Hide layer" : "Show layer"}
+          onClick={() => (layer.isOpen ? layer.hide() : layer.show())}
         />
       </View>
-      <Text>{`Layer: ${status()} · Toast: ${ctx?.toastConfig.position ?? "bottomEnd"}`}</Text>
-      {panel.render(
-        <View class="gap-2 rounded-lg border p-3">
-          <Text>Anchored context layer</Text>
-          <Button label="Close" onClick={() => panel.hide()} />
-        </View>,
-        {
-          placement: "below",
-          alignment: "start",
-          offset: 8,
-          role: "dialog",
-          "aria-label": "Context layer",
-        },
+      {layer.render(
+        <Card padding={3}>
+          <VStack gap={1}>
+            <Text type="body" weight="bold">
+              Anchored content
+            </Text>
+            <Text type="body" color="secondary">
+              useLayer provides positioning; you own semantics and surface.
+            </Text>
+          </VStack>
+        </Card>,
+        { placement: "below", alignment: "center" },
       )}
-    </View>
+    </Center>
   );
 }
 
 function App() {
   return (
-    <LayerProvider
-      toast={{ position: "topEnd", maxVisible: 3 }}
-      inset={{ blockStart: 48 }}
-    >
-      <LayerDemo />
-    </LayerProvider>
+    <View class="p-6">
+      <LayerProvider>
+        <LayerExample />
+      </LayerProvider>
+    </View>
   );
 }
 

@@ -1,41 +1,34 @@
 import { Input } from "nsh/base";
-import { mount, signal, Text, View, type InputRef } from "nsh";
+import { mount, signal, View, type InputRef } from "nsh";
 import { Field } from "astryx-nsh";
 
 function App() {
-  const name = signal("");
-  const focused = signal(false);
+  const email = signal("");
   let control: InputRef | undefined;
   return (
     <View class="p-6">
       <Field
-        label="Display name"
-        inputID="display-name"
-        description="Shown on your profile"
-        isRequired
-        labelTooltip="Use a name your teammates recognize"
-        status={
-          name() ? { type: "success", message: "Ready to save" } : undefined
-        }
+        label="Email address"
+        inputID="email-input"
+        description="Use Field for controls that do not already provide field under the hood."
+        descriptionID="email-help"
         onLabelPress={() => control?.focus()}
       >
         <Input
           ref={(node) => {
             control = node;
           }}
-          nativeID="display-name"
-          accessibilityLabel="Display name"
-          accessibilityDescription="Shown on your profile"
-          onFocus={() => focused.set(true)}
-          onBlur={() => focused.set(false)}
-          placeholder="Your name"
+          nativeID="email-input"
+          accessibilityLabel="Email address"
+          accessibilityDescription="Use Field for controls that do not already provide field under the hood."
+          placeholder="you@example.com"
           class="h-8 rounded-lg border px-2"
-          value={name()}
-          onChange={(event) => name.set(event.value)}
+          value={email()}
+          onChange={(event) => email.set(event.value)}
         />
       </Field>
-      <Text>{focused() ? "Editing display name" : "Profile"}</Text>
     </View>
   );
 }
+
 mount(App);

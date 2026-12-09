@@ -6,11 +6,11 @@
   "copy": {
     "en": {
       "description": "Display labeled values in columns. maxNumOfItems adds a disclosure to a vertical list. Horizontal lists wrap and show every item.",
-      "keyboard": "Tab to Show more or Show less and press Space to toggle the remaining fields."
+      "keyboard": "When maxNumOfItems collapses extra rows, Tab to Show more or Show less and press Space to toggle the remaining fields."
     },
     "zh": {
       "description": "分列显示带标签的值。可通过 maxNumOfItems 为纵向列表添加展开按钮。横向列表自动换行并展示全部项。",
-      "keyboard": "用 Tab 聚焦显示更多或收起按钮，按空格切换可见字段。"
+      "keyboard": "设置 maxNumOfItems 折叠多余项时，用 Tab 聚焦显示更多或收起按钮，按空格切换可见字段。"
     }
   }
 }

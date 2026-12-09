@@ -1,11 +1,21 @@
-import { mount, signal, Text, View } from "nsh";
+import { mount, View } from "nsh";
 import { CommandPalette, createStaticSource } from "astryx-nsh";
 
-const commands = ["Open", "Save"].map(label => ({ id: label, label }));
-const source = createStaticSource(commands);
+const source = createStaticSource([
+  { id: "home", label: "Home" },
+  { id: "settings", label: "Settings" },
+  { id: "profile", label: "Profile" },
+  { id: "dashboard", label: "Dashboard" },
+  { id: "help", label: "Help" },
+]);
 
-function App() {
-  const last = signal("");
-  return <View><CommandPalette isInline isOpen searchSource={source} onValueChange={id => last.set(id)} /><Text>{last() ? "Ran " + last() : ""}</Text></View>;
-}
-mount(App);
+mount(() => (
+  <View class="p-6">
+    <CommandPalette
+      isOpen
+      isInline
+      onOpenChange={() => {}}
+      searchSource={source}
+    />
+  </View>
+));

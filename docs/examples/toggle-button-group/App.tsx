@@ -2,19 +2,20 @@ import { mount, signal, View } from "nsh";
 import { ToggleButton, ToggleButtonGroup } from "astryx-nsh";
 
 function App() {
-  const formatting = signal<string[]>(["bold"]);
-  return <View class="p-6">
-    <ToggleButtonGroup
-      label="Text formatting"
-      type="multiple"
-      value={formatting()}
-      onChange={next => formatting.set((next as string[] | null) ?? [])}
-    >
-      <ToggleButton label="Bold" value="bold" />
-      <ToggleButton label="Italic" value="italic" />
-      <ToggleButton label="Underline" value="underline" />
-    </ToggleButtonGroup>
-  </View>;
+  const view = signal<string | null>("grid");
+  return (
+    <View class="p-6">
+      <ToggleButtonGroup
+        label="View mode"
+        value={view()}
+        onChange={(next) => view.set(next as string | null)}
+      >
+        <ToggleButton value="list" label="List" />
+        <ToggleButton value="grid" label="Grid" />
+        <ToggleButton value="board" label="Board" />
+      </ToggleButtonGroup>
+    </View>
+  );
 }
 
 mount(App);

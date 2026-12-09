@@ -1,55 +1,34 @@
-import { mount, signal, Text, View } from "nsh";
-import {
-  Badge,
-  CheckboxList,
-  CheckboxListItem,
-  type CheckboxValue,
-} from "astryx-nsh";
+import { mount, signal, View } from "nsh";
+import { CheckboxList, CheckboxListItem } from "astryx-nsh";
 
 function App() {
-  const selected = signal<string[]>(["email"]);
-  const selectAll = signal<CheckboxValue>("indeterminate");
+  const value = signal<string[]>(["email"]);
 
   return (
-    <View class="w-96 gap-4 p-6">
+    <View class="p-6">
       <CheckboxList
-        label="Notification channels"
-        description="Choose how you receive project updates."
+        label="Notification preferences"
+        description="Choose how you would like to be notified"
+        value={value()}
+        onChange={(next) => value.set(next)}
         hasDividers
-        value={selected()}
-        onChange={(next) => selected.set(next)}
       >
         <CheckboxListItem
           label="Email"
           value="email"
-          description="Daily summary at 9:00"
-          endContent={<Badge label="Default" />}
+          description="Weekly digest every Monday"
         />
         <CheckboxListItem
-          label="Push"
+          label="Push notification"
           value="push"
-          description="Instant alerts on desktop and mobile"
+          description="Instant alerts on your device"
         />
         <CheckboxListItem
           label="SMS"
           value="sms"
-          description="Unavailable for this workspace plan"
-          isDisabled
+          description="Standard messaging rates apply"
         />
       </CheckboxList>
-
-      <Text>{`Selected: ${selected().length > 0 ? selected().join(", ") : "none"}`}</Text>
-
-      <CheckboxList label="Standalone tri-state">
-        <CheckboxListItem
-          label="Select all alerts"
-          description="Cycles indeterminate → checked → unchecked"
-          isChecked={selectAll()}
-          onCheck={(next) => selectAll.set(next)}
-        />
-      </CheckboxList>
-
-      <Text>{`Standalone: ${String(selectAll())}`}</Text>
     </View>
   );
 }
