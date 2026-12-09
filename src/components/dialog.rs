@@ -165,6 +165,9 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                                 .max_w(relative(1.))
                                 .max_h(props.max_height.get().unwrap_or(relative(0.75).into()))
                                 .rounded(px(12.))
+                                .border(px(1.))
+                                .border_color(theme::border())
+                                .shadow_lg()
                         };
                         if !fullscreen && let Some(position) = props.position.get() {
                             style = style.absolute();

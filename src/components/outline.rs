@@ -204,6 +204,19 @@ impl Navigation {
 
     fn navigate(&self, id: SharedString) {
         let Some(target) = self.document.target(&id) else {
+            let has_mounted_target = self
+                .props
+                .items
+                .get_untracked()
+                .iter()
+                .any(|item| self.document.target(&item.id).is_some());
+            if !has_mounted_target {
+                if self.props.active_id.get_untracked().is_some() {
+                    notify(self.props.on_active_id_change, id.clone());
+                } else {
+                    self.changed(id.clone());
+                }
+            }
             push_fragment(id);
             return;
         };
