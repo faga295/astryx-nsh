@@ -1,4 +1,4 @@
-import { cleanup, context, signal, untracked, View, type JSX } from "nsh";
+import { cleanup, context, signal, untracked, type JSX } from "nsh";
 import {
   Toast as NativeToast,
   ToastViewport as NativeToastViewport,
@@ -8,10 +8,9 @@ import {
   type ToastDismissReason,
   type ToastProps as NativeToastProps,
   type ToastType,
+  type ToastViewportEntry,
   type ToastViewportProps as NativeToastViewportProps,
 } from "astryx-nsh/native";
-import { useLayerContext } from "astryx-nsh/Layer";
-import { InternationalizationContext } from "astryx-nsh/i18n";
 
 export type { ToastContent, ToastDismissReason, ToastType };
 
@@ -63,7 +62,7 @@ export type ToastProps = Omit<
 
 export type ToastViewportProps = Omit<
   NativeToastViewportProps,
-  "__overlayContent" | "__overlayOpen"
+  "__entries" | "onEntryDismiss"
 >;
 
 interface ToastEntry {
@@ -88,45 +87,11 @@ function generateToastId(): string {
   return `astryx-toast-${nextToastSeq}`;
 }
 
-const TOAST_OVERRIDE_KEYS = new Set([
-  "type",
-  "isAutoHide",
-  "autoHideDuration",
-  "gestureDirection",
-]);
-
-const VIEWPORT_OVERRIDE_KEYS = new Set([
-  "position",
-  "maxVisible",
-  "inset",
-  "children",
-  "__overlayContent",
-  "__overlayOpen",
-]);
-
-function forwardProps<T extends object>(
-  props: T,
-  skip: ReadonlySet<string>,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  const descriptors = Object.getOwnPropertyDescriptors(props);
-  for (const key of Object.keys(descriptors)) {
-    if (!skip.has(key)) {
-      Object.defineProperty(out, key, descriptors[key]);
-    }
-  }
-  return out;
-}
-
 /** A transient notification whose owner removes it after a dismissal request. */
 export function Toast(props: ToastProps): JSX.Element {
-  const nativeProps = forwardProps(
-    props,
-    TOAST_OVERRIDE_KEYS,
-  ) as unknown as NativeToastProps;
   return (
     <NativeToast
-      {...nativeProps}
+      {...(props as unknown as NativeToastProps)}
       type={props.type ?? "info"}
       isAutoHide={props.isAutoHide ?? (props.type ?? "info") !== "error"}
       autoHideDuration={props.autoHideDuration ?? 5000}
@@ -137,8 +102,6 @@ export function Toast(props: ToastProps): JSX.Element {
 
 /** Hosts imperative toasts triggered via `useToast()` in a viewport-anchored overlay stack. */
 export function ToastViewport(props: ToastViewportProps): JSX.Element {
-  const layer = useLayerContext();
-  const i18n = InternationalizationContext();
   const entries = signal<ToastEntry[]>([]);
 
   const addToast = (entry: ToastEntry): boolean => {
@@ -192,93 +155,47 @@ export function ToastViewport(props: ToastViewportProps): JSX.Element {
     }
   });
 
-  const resolvedPosition = (): ToastPosition =>
-    props.position ?? layer?.toastConfig.position ?? "bottomEnd";
-
-  const resolvedMaxVisible = (): number =>
-    props.maxVisible ?? layer?.toastConfig.maxVisible ?? 5;
-
-  const visibleEntries = (): ToastEntry[] => {
-    const cap = resolvedMaxVisible();
-    if (cap <= 0) return [];
-    const all = entries();
-    if (all.length <= cap) return all;
-    return all.slice(all.length - cap);
+  const sanitizedMaxVisible = (): number | undefined => {
+    const value = props.maxVisible;
+    if (value == null || !Number.isFinite(value)) {
+      return undefined;
+    }
+    return Math.max(0, Math.trunc(value));
   };
 
-  const gestureDirection = (): number => {
-    const pos = resolvedPosition();
-    return pos === "topStart" || pos === "topEnd" ? -1 : 1;
-  };
+  const nativeEntries = (): ToastViewportEntry[] =>
+    entries().map((entry) => ({
+      id: entry.id,
+      rowKey: entry.rowKey,
+      revision: entry.revision,
+      body: entry.options.body,
+      type: entry.options.type ?? "info",
+      isAutoHide:
+        entry.options.isAutoHide ?? (entry.options.type ?? "info") !== "error",
+      autoHideDuration: entry.options.autoHideDuration ?? 5000,
+      endContent: entry.options.endContent ?? undefined,
+      renderContent: entry.options.renderContent ?? undefined,
+    }));
 
-  const isTop = (): boolean => {
-    const pos = resolvedPosition();
-    return pos === "topStart" || pos === "topEnd";
-  };
-
-  const isStart = (): boolean => {
-    const pos = resolvedPosition();
-    return pos === "topStart" || pos === "bottomStart";
-  };
-
-  const alignLeft = (): boolean => isStart() !== (i18n.direction === "rtl");
-
-  const overlayContent = (
-    <View
-      style={{
-        flexDirection: isTop() ? "column-reverse" : "column",
-        alignItems: alignLeft() ? "flex-start" : "flex-end",
-        gap: 8,
-      }}
-    >
-      <Each of={visibleEntries()} key={(entry) => entry.rowKey}>
-        {(entry) => (
-          <NativeToast
-            type={entry().options.type ?? "info"}
-            body={entry().options.body}
-            endContent={entry().options.endContent}
-            isAutoHide={
-              entry().options.isAutoHide ??
-              (entry().options.type ?? "info") !== "error"
-            }
-            autoHideDuration={entry().options.autoHideDuration ?? 5000}
-            renderContent={entry().options.renderContent}
-            gestureDirection={gestureDirection()}
-            timerKey={`${entry().rowKey}:${entry().revision}`}
-            onDismiss={(reason) => removeToast(entry().id, reason)}
-          />
-        )}
-      </Each>
-    </View>
-  );
-
-  const nativeProps = forwardProps(
-    props,
-    VIEWPORT_OVERRIDE_KEYS,
-  ) as unknown as NativeToastViewportProps;
-  const hasChildren = Object.prototype.hasOwnProperty.call(props, "children");
+  const viewportProps = props as unknown as NativeToastViewportProps;
 
   return (
     <ToastContext.Provider value={ctxValue}>
-      {hasChildren ? (
+      {"children" in props ? (
         <NativeToastViewport
-          {...nativeProps}
-          position={resolvedPosition()}
-          maxVisible={resolvedMaxVisible()}
-          inset={props.inset ?? layer?.toastConfig.inset}
-          __overlayOpen={visibleEntries().length > 0}
-          __overlayContent={overlayContent}
+          {...viewportProps}
+          maxVisible={sanitizedMaxVisible()}
+          __entries={nativeEntries()}
+          onEntryDismiss={(event) => removeToast(event.id, event.reason)}
         >
           {props.children}
         </NativeToastViewport>
       ) : (
         <NativeToastViewport
-          {...nativeProps}
-          position={resolvedPosition()}
-          maxVisible={resolvedMaxVisible()}
-          inset={props.inset ?? layer?.toastConfig.inset}
-          __overlayOpen={visibleEntries().length > 0}
-          __overlayContent={overlayContent}
+          {...viewportProps}
+          maxVisible={sanitizedMaxVisible()}
+          __entries={nativeEntries()}
+          onEntryDismiss={(event) => removeToast(event.id, event.reason)}
         />
       )}
     </ToastContext.Provider>

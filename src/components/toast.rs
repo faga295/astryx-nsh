@@ -1,9 +1,11 @@
 use super::{
     field::local,
+    i18n::{I18nContext, TextDirection},
     layer::{LayerContextScope, LayerToastInset, LayerToastPosition},
 };
 use crate::{ContentRenderer, NodeContent, theme};
 use nsh_core::{
+    NodeId,
     element::{Arg, Class, Instance, JsHost, JsIn, JsOwned, PropError, Ret, TsTypes, layout_rtl},
     overlay::OverlayAnchor,
     prelude::*,
@@ -120,7 +122,9 @@ pub struct ShowToast {
 }
 
 #[derive(Clone, Copy)]
-struct InsideToastViewport;
+struct InsideToastViewport {
+    render_host: NodeId,
+}
 
 impl ShowToast {
     pub fn show(&self, options: ToastOptions) -> ToastDismissFn {
@@ -360,7 +364,11 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         }
     };
     theme::provide_foreground_override(fg_memo);
-    let in_viewport = use_context::<InsideToastViewport>().is_some();
+    let viewport = use_context::<InsideToastViewport>();
+    let in_viewport = viewport.is_some();
+    let render_host = viewport
+        .map(|vp| vp.render_host)
+        .unwrap_or_else(|| cx.__host());
     let mounted = signal(0u64);
     let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
     let mut root = view().element_ref(&anchor);
@@ -436,7 +444,7 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
                         mounted.set(current);
                     }
                 })
-                .child(render.render_value(cx.__host(), "renderContent".into(), value))
+                .child(render.render_value(render_host, "renderContent".into(), value))
                 .into_element();
         }
         view()
@@ -449,8 +457,8 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
                     mounted.set(current);
                 }
             })
-            .child(view().flex_1().child(body.render(cx.__host(), "body")))
-            .child(end.map(|node| node.render(cx.__host(), "endContent")))
+            .child(view().flex_1().child(body.render(render_host, "body")))
+            .child(end.map(|node| node.render(render_host, "endContent")))
             .child(
                 view()
                     .role(AccessibilityRole::Button)
@@ -463,6 +471,79 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
     }))
 }
 
+/// Internal toast entry passed from TSX `ToastViewport` into the native overlay stack.
+#[derive(Clone, Debug, JsObject)]
+pub struct ToastViewportEntry {
+    /// Unique invocation identifier used for dismissal callbacks.
+    pub id: SharedString,
+    /// Stable row key preserved across `overwrite` collisions so the toast instance is reused.
+    pub row_key: SharedString,
+    /// Monotonic revision incremented on `overwrite` collisions to reset the auto-hide timer.
+    pub revision: u32,
+    /// Primary toast message content.
+    pub body: NodeContent,
+    /// Toast status type controlling color.
+    pub r#type: ToastType,
+    /// Whether the toast auto-dismisses.
+    pub is_auto_hide: bool,
+    /// Duration in ms before auto-dismiss.
+    pub auto_hide_duration: u32,
+    /// Optional trailing content rendered beside the dismiss button.
+    pub end_content: Option<NodeContent>,
+    /// Optional custom content renderer.
+    pub render_content: Option<ContentRenderer<ToastContentRenderProps>>,
+}
+
+impl PartialEq for ToastViewportEntry {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.row_key == other.row_key && self.revision == other.revision
+    }
+}
+
+/// Dismissal payload emitted when a TSX-managed toast entry requests dismissal.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct ToastEntryDismiss {
+    /// Entry identifier originally supplied in `__entries`.
+    pub id: SharedString,
+    /// Whether dismissal came from auto-hide timeout or user action.
+    pub reason: ToastDismissReason,
+}
+
+/// Events emitted by [`ToastViewport`].
+#[derive(Clone, Debug, PartialEq, Event)]
+pub enum ToastViewportEvent {
+    /// A TSX-managed toast entry requested dismissal.
+    #[args(event)]
+    EntryDismiss(ToastEntryDismiss),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum ToastDismissTarget {
+    Rust(u64),
+    Js(SharedString),
+}
+
+#[derive(Clone)]
+struct ViewportToastItem {
+    row_key: SharedString,
+    revision: u64,
+    dismiss_target: ToastDismissTarget,
+    kind: ToastType,
+    body: NodeContent,
+    end_content: Option<NodeContent>,
+    is_auto_hide: bool,
+    auto_hide_duration: u32,
+    render_content: Option<ContentRenderer<ToastContentRenderProps>>,
+}
+
+impl PartialEq for ViewportToastItem {
+    fn eq(&self, other: &Self) -> bool {
+        self.row_key == other.row_key
+            && self.revision == other.revision
+            && self.dismiss_target == other.dismiss_target
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct ToastViewportProps {
     /// Viewport corner where toasts stack. Defaults to `LayerProvider` config or `bottomEnd`.
@@ -471,23 +552,23 @@ pub struct ToastViewportProps {
     pub max_visible: Prop<Option<u32>>,
     /// Edge inset overrides in points.
     pub inset: Prop<Option<ToastInset>>,
-    #[prop(rename = "__overlayOpen", default = true)]
-    pub overlay_open: Prop<bool>,
-    #[prop(rename = "__overlayContent")]
-    pub overlay_content: Prop<Option<NodeContent>>,
+    /// Internal TSX-managed toast entries rendered by the native viewport stack.
+    #[prop(rename = "__entries")]
+    pub js_entries: Prop<Vec<ToastViewportEntry>>,
     /// Application subtree rendered under this toast viewport.
     pub children: Prop<Children>,
 }
 
 /// Hosts imperative toasts triggered via [`use_toast`] in a viewport-anchored overlay stack.
 #[component]
-pub fn ToastViewport(props: ToastViewportProps, cx: Scope<NoEvent>) -> impl IntoElement {
+pub fn ToastViewport(props: ToastViewportProps, cx: Scope<ToastViewportEvent>) -> impl IntoElement {
     let entries = signal(Vec::<ToastEntry>::new());
     let next_id = stored(0u64);
     let controller = ShowToast { entries, next_id };
     provide_context(controller);
 
     let layer = use_context::<LayerContextScope>();
+    let i18n = use_context::<I18nContext>();
     let position = computed(move || {
         props
             .position
@@ -517,35 +598,59 @@ pub fn ToastViewport(props: ToastViewportProps, cx: Scope<NoEvent>) -> impl Into
             ToastPosition::TopStart | ToastPosition::BottomStart
         )
     });
-    let align_left = computed(move || is_start.get() ^ layout_rtl());
-    let visible_entries = computed(move || {
+    let is_rtl = computed(move || {
+        i18n.map(|ctx| ctx.direction.get() == TextDirection::Rtl)
+            .unwrap_or_else(layout_rtl)
+    });
+    let align_left = computed(move || is_start.get() ^ is_rtl.get());
+    let visible_items = computed(move || {
         let cap = max_visible.get();
         if cap == 0 {
             return Vec::new();
         }
-        entries.with(|all| {
-            if all.len() <= cap {
-                all.clone()
-            } else {
-                all[all.len() - cap..].to_vec()
-            }
-        })
+        let mut combined = Vec::new();
+        entries.with(|rust_all| {
+            combined.extend(rust_all.iter().map(|entry| ViewportToastItem {
+                row_key: SharedString::from(format!("rust:{}", entry.row_key)),
+                revision: entry.revision,
+                dismiss_target: ToastDismissTarget::Rust(entry.id),
+                kind: entry.options.kind,
+                body: entry.options.body.clone(),
+                end_content: entry.options.end_content.clone(),
+                is_auto_hide: entry.options.resolved_auto_hide(),
+                auto_hide_duration: entry.options.auto_hide_duration,
+                render_content: entry.options.render_content.clone(),
+            }));
+        });
+        props.js_entries.with(|js_all| {
+            combined.extend(js_all.iter().map(|entry| ViewportToastItem {
+                row_key: SharedString::from(format!("js:{}", entry.row_key)),
+                revision: u64::from(entry.revision),
+                dismiss_target: ToastDismissTarget::Js(entry.id.clone()),
+                kind: entry.r#type,
+                body: entry.body.clone(),
+                end_content: entry.end_content.clone(),
+                is_auto_hide: entry.is_auto_hide,
+                auto_hide_duration: entry.auto_hide_duration,
+                render_content: entry.render_content.clone(),
+            }));
+        });
+        if combined.len() <= cap {
+            combined
+        } else {
+            combined.split_off(combined.len() - cap)
+        }
     });
 
-    let host = cx.__host();
-    let has_js_overlay = computed(move || {
-        props.overlay_open.get()
-            && props
-                .overlay_content
-                .with(|content| content.as_ref().is_some_and(super::chat::visible))
-    });
-    let has_content =
-        computed(move || !visible_entries.with(Vec::is_empty) || has_js_overlay.get());
+    let has_content = computed(move || !visible_items.with(Vec::is_empty));
 
+    let viewport_host = cx.__host();
     let toast_overlay = when(
         move || has_content.get(),
         move || {
-            provide_context(InsideToastViewport);
+            provide_context(InsideToastViewport {
+                render_host: viewport_host,
+            });
             let stack = view()
                 .gap(px(8.))
                 .style_when(move || is_top.get(), |s| s.flex_col_reverse())
@@ -553,38 +658,38 @@ pub fn ToastViewport(props: ToastViewportProps, cx: Scope<NoEvent>) -> impl Into
                 .style_when(move || align_left.get(), |s| s.items_start())
                 .style_when(move || !align_left.get(), |s| s.items_end())
                 .child(each(
-                    visible_entries,
-                    |entry| entry.row_key,
-                    move |entry, _| {
-                        let row_key = entry.get_untracked().row_key;
+                    visible_items,
+                    |item| item.row_key.clone(),
+                    move |item, _| {
+                        let row_key = item.get_untracked().row_key;
                         toast()
                             .key(format!("toast-{row_key}"))
-                            .kind(move || entry.get().options.kind)
-                            .body(move || entry.get().options.body)
-                            .end_content(move || entry.get().options.end_content)
-                            .is_auto_hide(move || entry.get().options.resolved_auto_hide())
-                            .auto_hide_duration(move || entry.get().options.auto_hide_duration)
-                            .render_content(move || entry.get().options.render_content)
+                            .kind(move || item.get().kind)
+                            .body(move || item.get().body)
+                            .end_content(move || item.get().end_content)
+                            .is_auto_hide(move || item.get().is_auto_hide)
+                            .auto_hide_duration(move || item.get().auto_hide_duration)
+                            .render_content(move || item.get().render_content)
                             .gesture_direction(move || if is_top.get() { -1 } else { 1 })
                             .timer_key(move || {
-                                let e = entry.get();
-                                Some(format!("{}:{}", e.row_key, e.revision).into())
+                                let current = item.get();
+                                Some(format!("{}:{}", current.row_key, current.revision).into())
                             })
                             .on_dismiss(move |reason: &ToastDismissReason| {
-                                controller.dismiss(entry.get_untracked().id, *reason);
+                                match item.get_untracked().dismiss_target {
+                                    ToastDismissTarget::Rust(id) => {
+                                        controller.dismiss(id, *reason);
+                                    }
+                                    ToastDismissTarget::Js(id) => {
+                                        cx.emit(ToastViewportEvent::EntryDismiss(
+                                            ToastEntryDismiss {
+                                                id,
+                                                reason: *reason,
+                                            },
+                                        ));
+                                    }
+                                }
                             })
-                    },
-                ))
-                .child(when(
-                    move || has_js_overlay.get(),
-                    move || {
-                        dynamic(move || {
-                            props
-                                .overlay_content
-                                .get()
-                                .filter(super::chat::visible)
-                                .map(|content| content.render(host, "toast-viewport:overlay"))
-                        })
                     },
                 ));
 
@@ -634,17 +739,11 @@ pub fn ToastViewport(props: ToastViewportProps, cx: Scope<NoEvent>) -> impl Into
         },
     );
 
-    if props.children.get_untracked().is_empty() {
-        view()
-            .absolute()
-            .w(px(0.))
-            .h(px(0.))
-            .child(toast_overlay)
-            .into_element()
-    } else {
-        view()
-            .child(Children::from(props.children))
-            .child(toast_overlay)
-            .into_element()
-    }
+    view()
+        .style_when(
+            move || props.children.with(Children::is_empty),
+            |s| s.absolute().w(px(0.)).h(px(0.)),
+        )
+        .child(Children::from(props.children))
+        .child(toast_overlay)
 }

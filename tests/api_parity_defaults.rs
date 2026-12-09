@@ -3,10 +3,10 @@
 use astryx_nsh::{
     PowerSearchConfig, PowerSearchDateRangeEndpoint, PowerSearchDateUnit, PowerSearchField,
     PowerSearchFilter, PowerSearchFilterValue, PowerSearchOperator, PowerSearchOperatorValue,
-    SearchableItem, SelectorOptionData, StatusDotVariant, SyntaxThemePresetId,
-    ToastCollisionBehavior, ToastDismissReason, ToastOptions, ToastType, button, code_block,
-    dracula, power_search, status_dot, syntax_theme, syntax_theme_preset, toast, toast_viewport,
-    use_toast,
+    SearchableItem, SelectorOptionData, StatusDotVariant, SyntaxThemePresetId, TextDirection,
+    ToastCollisionBehavior, ToastDismissReason, ToastOptions, ToastPosition, ToastType, button,
+    code_block, dracula, internationalization_provider, power_search, status_dot, syntax_theme,
+    syntax_theme_preset, toast, toast_viewport, use_toast,
 };
 use nsh_core::{
     geometry::{px, size},
@@ -203,21 +203,18 @@ function TestToastViewport(props) {
     value: ctx,
     get children() {
       return ToastViewport({
-        get __overlayContent() {
-          const list = entries();
-          if (list.length === 0) return null;
-          return View({
-            children: list.map((entry) => Toast({
-              key: entry.rowKey,
-              type: entry.options.type ?? 'info',
-              body: entry.options.body,
-              isAutoHide: entry.options.isAutoHide ?? (entry.options.type ?? 'info') !== 'error',
-              autoHideDuration: entry.options.autoHideDuration ?? 5000,
-              timerKey: `${entry.rowKey}:${entry.revision}`,
-              onDismiss: (reason) => removeToast(entry.id, reason),
-            })),
-          });
+        get __entries() {
+          return entries().map((entry) => ({
+            id: entry.id,
+            rowKey: entry.rowKey,
+            revision: entry.revision,
+            body: entry.options.body,
+            type: entry.options.type ?? 'info',
+            isAutoHide: entry.options.isAutoHide ?? (entry.options.type ?? 'info') !== 'error',
+            autoHideDuration: entry.options.autoHideDuration ?? 5000,
+          }));
         },
+        onEntryDismiss: (event) => removeToast(event.id, event.reason),
         get children() {
           return props.children;
         },
@@ -893,6 +890,153 @@ fn power_search_boolean_filter_value_renders_and_edits() -> Result<(), String> {
     assert!(
         !apply_state.disabled,
         "Apply button must be enabled for valid boolean filter value"
+    );
+    Ok(())
+}
+
+#[component]
+fn RustDynamicChildrenViewportScene() -> impl IntoElement {
+    let ready = signal(false);
+    view()
+        .flex_1()
+        .gap(px(20.0))
+        .child(
+            view()
+                .test_id("dynamic-sibling-main")
+                .flex_1()
+                .child(button("Make Ready").on_click(move || ready.set(true))),
+        )
+        .child(toast_viewport().child(when(
+            move || ready.get(),
+            || text("Rust Dynamic Child Loaded"),
+        )))
+}
+
+#[test]
+fn rust_toast_viewport_renders_dynamic_children_that_start_empty() -> Result<(), String> {
+    let mut config = EngineConfig::new(windowed_root::<RustDynamicChildrenViewportScene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.viewport = size(px(900.0), px(700.0));
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+
+    app.wait_for("Make Ready")?;
+    let before = app
+        .screen()
+        .layout("id:dynamic-sibling-main")?
+        .expect("dynamic-sibling-main")
+        .bounds;
+    assert_eq!(
+        before.size.height.0, 700.0,
+        "empty dynamic ToastViewport must not consume parent flex gap"
+    );
+
+    app.press("Make Ready")?;
+    app.wait_for("Rust Dynamic Child Loaded")?;
+    Ok(())
+}
+
+#[component]
+fn RustRtlToastChild() -> impl IntoElement {
+    let show = use_toast();
+    view()
+        .p(px(16.0))
+        .gap(px(8.0))
+        .child(button("Show Short").on_click(move || {
+            let _ = show.show(
+                ToastOptions::new("Short")
+                    .end_content("END_SHORT")
+                    .is_auto_hide(false),
+            );
+        }))
+        .child(button("Show Wide").on_click(move || {
+            let _ = show.show(
+                ToastOptions::new("A much longer toast notification message for trailing edge")
+                    .end_content("END_WIDE")
+                    .is_auto_hide(false),
+            );
+        }))
+}
+
+#[component]
+fn RustRtlToastScene() -> impl IntoElement {
+    let locale = signal(SharedString::from("ar"));
+    let dir = computed(move || {
+        if locale.get() == "ar" {
+            Some(TextDirection::Rtl)
+        } else {
+            Some(TextDirection::Ltr)
+        }
+    });
+    internationalization_provider()
+        .locale(locale)
+        .dir(dir)
+        .child(
+            view()
+                .child(button("Toggle Locale").on_click(move || {
+                    locale.set(if locale.get_untracked() == "ar" {
+                        SharedString::from("en")
+                    } else {
+                        SharedString::from("ar")
+                    });
+                }))
+                .child(
+                    toast_viewport()
+                        .position(Some(ToastPosition::BottomEnd))
+                        .child(rust_rtl_toast_child()),
+                ),
+        )
+}
+
+#[test]
+fn rust_toast_viewport_under_internationalization_provider_rtl_positions_at_bottom_left()
+-> Result<(), String> {
+    let mut config = EngineConfig::new(windowed_root::<RustRtlToastScene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.viewport = size(px(900.0), px(700.0));
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+
+    app.wait_for("Show Short")?;
+    app.press("Show Short")?;
+    app.wait_for("END_SHORT")?;
+    app.press("Show Wide")?;
+    app.wait_for("END_WIDE")?;
+
+    let short_bounds = app.screen().layout("Short")?.expect("Short").bounds;
+    let wide_bounds = app
+        .screen()
+        .layout("A much longer toast notification message for trailing edge")?
+        .expect("Wide")
+        .bounds;
+    assert!(
+        short_bounds.origin.x.0 < 200.0,
+        "expected RTL BottomEnd toast on left side (<200px), got x={}",
+        short_bounds.origin.x.0
+    );
+    assert!(
+        (short_bounds.origin.x.0 - wide_bounds.origin.x.0).abs() <= 2.0,
+        "expected RTL BottomEnd toasts aligned on left edge, got short={} wide={}",
+        short_bounds.origin.x.0,
+        wide_bounds.origin.x.0
+    );
+
+    app.press("Toggle Locale")?;
+    std::thread::sleep(Duration::from_millis(60));
+    let ltr_short = app.screen().layout("END_SHORT")?.expect("END_SHORT").bounds;
+    let ltr_wide = app.screen().layout("END_WIDE")?.expect("END_WIDE").bounds;
+    assert!(
+        ltr_short.origin.x.0 > 500.0,
+        "expected LTR BottomEnd toast on right side (>500px), got x={}",
+        ltr_short.origin.x.0
+    );
+    let short_right = ltr_short.origin.x.0 + ltr_short.size.width.0;
+    let wide_right = ltr_wide.origin.x.0 + ltr_wide.size.width.0;
+    assert!(
+        (short_right - wide_right).abs() <= 2.0,
+        "expected LTR BottomEnd toasts aligned on right edge, got short_right={} wide_right={}",
+        short_right,
+        wide_right
     );
     Ok(())
 }
