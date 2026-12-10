@@ -5,3 +5,4 @@ unset RUSTUP_TOOLCHAIN
 rustup toolchain install --no-self-update
 core_package=$(cargo pkgid --locked nsh-core)
 CARGO_PROFILE_DEV_DEBUG=0 cargo install --locked --debug --version "=${core_package##*@}" nsh-cli
+git config core.hooksPath .githooks

@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/check [--staged | --all | --full]
+
+  --staged  Run checks scoped to git staged files (used by .githooks/pre-commit).
+  --all     Run static guards, workspace cargo check, package_surface test, and nsh checks (default).
+  --full    Run --all plus the full `cargo test --locked -p astryx-nsh` suite.
+EOF
+}
+
+mode="all"
+case "${1-}" in
+  ""|--all) mode="all" ;;
+  --staged) mode="staged" ;;
+  --full) mode="full" ;;
+  -h|--help) usage; exit 0 ;;
+  *)
+    printf 'Unknown option: %s\n' "$1" >&2
+    usage >&2
+    exit 2
+    ;;
+esac
+
+check_shell_scripts() {
+  local script
+  for script in "$@"; do
+    [[ -f "$script" ]] || continue
+    bash -n "$script"
+  done
+}
+
+check_tsx_proxy_guards() {
+  local mode_arg="$1"
+  shift
+  local file failed=0
+  for file in "$@"; do
+    [[ -f "$file" ]] || continue
+    if grep -nE 'Object\.getOwnPropertyDescriptors\(|hasOwnProperty\.call\(props\b' "$file"; then
+      if [[ "$mode_arg" != "staged" && "$file" == "src/components/complex-selector.tsx" ]]; then
+        printf 'warning: %s has pre-existing prop descriptor introspection; migrate to JSX spread when editing this file.\n' "$file" >&2
+        continue
+      fi
+      printf 'error: %s uses a prop introspection pattern that breaks nsh-platform-web merge Proxy (use JSX spread `{...props}` and `"children" in props`).\n' "$file" >&2
+      failed=1
+    fi
+  done
+  return "$failed"
+}
+
+run_nsh_check() {
+  local dir="$1"
+  if ! command -v nsh >/dev/null 2>&1; then
+    printf 'error: `nsh` not found in PATH. Run `./scripts/setup` first.\n' >&2
+    return 1
+  fi
+  printf '\n==> nsh check %s\n' "$dir"
+  nsh check "$dir"
+}
+
+run_rust=0
+run_examples=0
+run_e2e=0
+run_full_tests=0
+shell_targets=()
+tsx_targets=()
+
+if [[ "$mode" == "staged" ]]; then
+  staged=()
+  while IFS= read -r path; do
+    [[ -n "$path" ]] && staged+=("$path")
+  done < <(git diff --cached --name-only)
+
+  if [[ "${#staged[@]}" -eq 0 ]]; then
+    exit 0
+  fi
+
+  for path in "${staged[@]}"; do
+    case "$path" in
+      scripts/*|.githooks/*)
+        [[ -f "$path" ]] && shell_targets+=("$path")
+        ;;
+    esac
+    case "$path" in
+      src/*.tsx)
+        [[ -f "$path" ]] && tsx_targets+=("$path")
+        ;;
+    esac
+    case "$path" in
+      *.rs|Cargo.toml|Cargo.lock|nsh.json|rust-toolchain.toml|.cargo/*|src/*.ts|src/*.tsx|src/components/icons/*.svg)
+        run_rust=1
+        ;;
+    esac
+    case "$path" in
+      src/*|nsh.json|Cargo.toml|Cargo.lock|docs/examples/*)
+        run_examples=1
+        ;;
+    esac
+    case "$path" in
+      src/*|nsh.json|Cargo.toml|Cargo.lock|tests/e2e/*)
+        run_e2e=1
+        ;;
+    esac
+  done
+else
+  run_rust=1
+  run_examples=1
+  run_e2e=1
+  [[ "$mode" == "full" ]] && run_full_tests=1
+  for path in scripts/* .githooks/*; do
+    [[ -f "$path" ]] && shell_targets+=("$path")
+  done
+  while IFS= read -r path; do
+    [[ -n "$path" ]] && tsx_targets+=("$path")
+  done < <(find src -type f -name '*.tsx' | sort)
+fi
+
+if [[ "${#shell_targets[@]}" -gt 0 ]]; then
+  printf '==> bash -n (%d scripts)\n' "${#shell_targets[@]}"
+  check_shell_scripts "${shell_targets[@]}"
+fi
+
+if [[ "${#tsx_targets[@]}" -gt 0 ]]; then
+  printf '==> tsx proxy guard (%d files)\n' "${#tsx_targets[@]}"
+  check_tsx_proxy_guards "$mode" "${tsx_targets[@]}"
+fi
+
+if [[ "$run_rust" -eq 1 ]]; then
+  printf '\n==> cargo check --locked --workspace --all-targets\n'
+  cargo check --locked --workspace --all-targets
+
+  printf '\n==> cargo test --locked -p astryx-nsh --test package_surface\n'
+  cargo test --locked -p astryx-nsh --test package_surface
+fi
+
+if [[ "$run_examples" -eq 1 ]]; then
+  run_nsh_check docs/examples
+fi
+
+if [[ "$run_e2e" -eq 1 ]]; then
+  run_nsh_check tests/e2e
+fi
+
+if [[ "$run_full_tests" -eq 1 ]]; then
+  printf '\n==> cargo test --locked -p astryx-nsh\n'
+  cargo test --locked -p astryx-nsh
+fi
