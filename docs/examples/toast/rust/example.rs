@@ -1,22 +1,30 @@
-use astryx_nsh::{ToastDismissReason, ToastType, button, toast};
+use astryx_nsh::{
+    ButtonSize, ButtonVariant, NodeContent, ToastDismissReason, ToastOptions, button, toast,
+    toast_viewport, use_toast,
+};
 use nsh_core::prelude::*;
 
+#[component]
+fn ToastDemo() -> impl IntoElement {
+    let show_toast = use_toast();
+
+    view().p(px(24.)).child(
+        toast()
+            .body("Changes saved")
+            .end_content(Some(NodeContent::new(move || {
+                button("Show toast")
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Sm)
+                    .on_click(move || {
+                        let _ = show_toast.show(ToastOptions::new("Changes saved"));
+                    })
+            })))
+            .is_auto_hide(false)
+            .auto_hide_duration(5000u32)
+            .on_dismiss(|_: &ToastDismissReason| {}),
+    )
+}
+
 pub fn scene() -> impl IntoElement {
-    let open = signal(false);
-    view()
-        .gap(px(12.))
-        .p(px(24.))
-        .child(button("Show toast").on_click(move || open.set(true)))
-        .child(when(
-            move || open.get(),
-            move || {
-                toast()
-                    .kind(ToastType::Info)
-                    .body("Changes saved")
-                    .is_auto_hide(true)
-                    .auto_hide_duration(5000u32)
-                    .gesture_direction(1i32)
-                    .on_dismiss(move |_: &ToastDismissReason| open.set(false))
-            },
-        ))
+    toast_viewport().child(toast_demo())
 }

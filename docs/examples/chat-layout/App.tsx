@@ -5,6 +5,8 @@ import {
   ChatMessage,
   ChatMessageBubble,
   ChatMessageList,
+  ChatTokenizedText,
+  type ChatComposerToken,
 } from "astryx-nsh";
 
 interface Message {
@@ -12,8 +14,12 @@ interface Message {
   body: string;
 }
 
+const TOKENS: ChatComposerToken[] = [
+  { value: "/review", label: "/review", variant: "blue" },
+];
+
 const INITIAL_MESSAGES: Message[] = [
-  { sender: "user", body: "Review the changes in this file" },
+  { sender: "user", body: "/review the changes in this file" },
   { sender: "assistant", body: "Reading the file now..." },
 ];
 
@@ -38,7 +44,13 @@ function App() {
               <ChatMessageBubble
                 variant={message.sender === "assistant" ? "ghost" : "filled"}
               >
-                {message.body}
+                {message.sender === "user" ? (
+                  <ChatTokenizedText tokens={TOKENS}>
+                    {message.body}
+                  </ChatTokenizedText>
+                ) : (
+                  message.body
+                )}
               </ChatMessageBubble>
             </ChatMessage>
           ))}

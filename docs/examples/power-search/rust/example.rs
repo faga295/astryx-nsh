@@ -1,12 +1,17 @@
 use astryx_nsh::{
     PowerSearchChangeType, PowerSearchConfig, PowerSearchField, PowerSearchFilter,
-    PowerSearchOperator, PowerSearchOperatorValue, SelectorOptionData, SyncCallbackProp,
-    power_search,
+    PowerSearchFilterValue, PowerSearchOperator, PowerSearchOperatorValue, SelectorOptionData,
+    SyncCallbackProp, power_search,
 };
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    let filters = signal(Vec::<PowerSearchFilter>::new());
+    let filters = signal(vec![PowerSearchFilter {
+        field: "status".into(),
+        operator: "is".into(),
+        value: PowerSearchFilterValue::enum_value("open"),
+        ..Default::default()
+    }]);
     let config = PowerSearchConfig {
         name: "IssueSearch".into(),
         content_search_field_key: None,

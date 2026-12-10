@@ -37,8 +37,12 @@ const config: PowerSearchConfig = {
   ],
 };
 
+const initialFilters: PowerSearchFilter[] = [
+  { field: "status", operator: "is", value: { type: "enum", value: "open" } },
+];
+
 function App() {
-  const filters = signal<PowerSearchFilter[]>([]);
+  const filters = signal<PowerSearchFilter[]>(initialFilters);
   return (
     <View class="p-6">
       <PowerSearch

@@ -1,5 +1,6 @@
 use astryx_nsh::{
-    CallbackProp, CodeBlockLength, TextType, button, drawer, drawer_header, v_stack,
+    CallbackProp, CodeBlockLength, NodeContent, TextType, button, drawer, drawer_header, layout,
+    layout_content,
 };
 use nsh_core::prelude::*;
 
@@ -16,19 +17,22 @@ pub fn scene() -> impl IntoElement {
                 .label("Details")
                 .width(Some(CodeBlockLength::Points(360.0)))
                 .child(
-                    v_stack()
-                        .gap(3.0)
-                        .child(
-                            drawer_header()
-                                .title("Details")
-                                .on_open_change(Some(CallbackProp::sync(move |next: bool| {
+                    layout()
+                        .header(Some(NodeContent::new(move || {
+                            drawer_header().title("Details").on_open_change(Some(
+                                CallbackProp::sync(move |next: bool| {
                                     open.set(next);
-                                }))),
-                        )
-                        .child(
-                            astryx_nsh::text("Close with Escape, the scrim, or the close button.")
-                                .text_type(TextType::Body),
-                        ),
+                                }),
+                            ))
+                        })))
+                        .content(Some(NodeContent::new(|| {
+                            layout_content().children(Some(NodeContent::new(|| {
+                                astryx_nsh::text(
+                                    "Close with Escape, the scrim, or the close button.",
+                                )
+                                .text_type(TextType::Body)
+                            })))
+                        }))),
                 ),
         )
 }

@@ -14,6 +14,16 @@ pub fn scene() -> impl IntoElement {
             .child(
                 chat_system_message()
                     .children(NodeContent::from("Alex joined the conversation")),
+            )
+            .child(chat_system_message().children(NodeContent::from("Agent is thinking…")))
+            .child(
+                chat_system_message()
+                    .variant(ChatSystemMessageVariant::Divider)
+                    .children(NodeContent::from("Today")),
+            )
+            .child(
+                chat_system_message()
+                    .children(NodeContent::from("Conversation marked as resolved")),
             ),
     )
 }
