@@ -1,6 +1,6 @@
 use astryx_nsh::{
-    ButtonSize, ButtonVariant, NodeContent, ToastDismissReason, ToastOptions, button, toast,
-    toast_viewport, use_toast,
+    ButtonSize, ButtonVariant, NodeContent, ToastDismissReason, ToastOptions, ToastType, button,
+    toast, toast_viewport, use_toast,
 };
 use nsh_core::prelude::*;
 
@@ -10,17 +10,19 @@ fn ToastDemo() -> impl IntoElement {
 
     view().p(px(24.)).child(
         toast()
-            .body("Changes saved")
+            .kind(ToastType::Info)
+            .body("Document saved successfully")
             .end_content(Some(NodeContent::new(move || {
                 button("Show toast")
                     .variant(ButtonVariant::Ghost)
                     .size(ButtonSize::Sm)
                     .on_click(move || {
-                        let _ = show_toast.show(ToastOptions::new("Changes saved"));
+                        let _ = show_toast.show(ToastOptions::new("Document saved successfully"));
                     })
             })))
             .is_auto_hide(false)
             .auto_hide_duration(5000u32)
+            .is_exiting(false)
             .on_dismiss(|_: &ToastDismissReason| {}),
     )
 }

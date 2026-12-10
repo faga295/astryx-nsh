@@ -2,31 +2,50 @@ import { mount, signal, View } from "nsh";
 import {
   BottomSheet,
   Button,
+  CheckboxList,
+  CheckboxListItem,
+  Divider,
   Heading,
   Section,
-  Text,
   VStack,
 } from "astryx-nsh";
 
 function App() {
-  const open = signal(false);
+  const isOpen = signal(false);
+  const inStock = signal(false);
+  const onSale = signal(false);
+  const freeShipping = signal(false);
 
   return (
     <View class="p-6">
-      <Button label="Open sheet" onClick={() => open.set(true)} />
+      <Button label="Open sheet" onClick={() => isOpen.set(true)} />
       <BottomSheet
-        isOpen={open()}
-        onOpenChange={(next) => open.set(next)}
+        isOpen={isOpen()}
+        onOpenChange={(next) => isOpen.set(next)}
         label="Filters"
-        height="hug"
       >
         <Section padding={4}>
-          <VStack gap={2}>
+          <VStack gap={4}>
             <Heading level={3}>Filters</Heading>
-            <Text type="body">
-              Choose filters to narrow the results.
-            </Text>
-            <Button label="Done" onClick={() => open.set(false)} />
+            <Divider />
+            <CheckboxList label="Filters" isLabelHidden>
+              <CheckboxListItem
+                label="In stock"
+                isChecked={inStock()}
+                onCheck={(next) => inStock.set(next)}
+              />
+              <CheckboxListItem
+                label="On sale"
+                isChecked={onSale()}
+                onCheck={(next) => onSale.set(next)}
+              />
+              <CheckboxListItem
+                label="Free shipping"
+                isChecked={freeShipping()}
+                onCheck={(next) => freeShipping.set(next)}
+              />
+            </CheckboxList>
+            <Button label="Apply" onClick={() => isOpen.set(false)} />
           </VStack>
         </Section>
       </BottomSheet>

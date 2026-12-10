@@ -1,14 +1,21 @@
 import { mount, View } from "nsh";
-import { Card, Stack } from "astryx-nsh";
+import { HStack, Token, VStack } from "astryx-nsh";
 
 function App() {
   return (
     <View class="p-6">
-      <Stack direction="horizontal" gap={2}>
-        <Card padding={3}>Item 1</Card>
-        <Card padding={3}>Item 2</Card>
-        <Card padding={3}>Item 3</Card>
-      </Stack>
+      <HStack gap={10} hAlign="center" wrap="wrap">
+        <HStack gap={2} vAlign="center">
+          <Token label="Horizontal" />
+          <Token label="Horizontal" />
+          <Token label="Horizontal" />
+        </HStack>
+        <VStack gap={2}>
+          <Token label="Vertical" />
+          <Token label="Vertical" />
+          <Token label="Vertical" />
+        </VStack>
+      </HStack>
     </View>
   );
 }

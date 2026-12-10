@@ -10,7 +10,7 @@ function App() {
         width={350}
         value={value()}
         onChange={(next) => value.set(next)}
-        placeholder="Drag files here or click to browse"
+        placeholder="Click to browse"
       />
     </View>
   );

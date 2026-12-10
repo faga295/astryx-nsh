@@ -4,7 +4,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
   Selector,
-  VStack,
+  Stack,
 } from "astryx-nsh";
 
 type Locale = "en" | "zh-CN";
@@ -15,7 +15,7 @@ function App() {
   return (
     <View class="p-6">
       <InternationalizationProvider locale={locale()}>
-        <VStack gap={4} hAlign="start">
+        <Stack direction="vertical" gap={4} hAlign="center">
           <SegmentedControl
             label="Language"
             value={locale()}
@@ -37,7 +37,7 @@ function App() {
             onChange={(next) => value.set(next)}
             hasClear
           />
-        </VStack>
+        </Stack>
       </InternationalizationProvider>
     </View>
   );

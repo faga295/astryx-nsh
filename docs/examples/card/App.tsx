@@ -1,16 +1,16 @@
 import { mount, View } from "nsh";
-import { Card, Heading, Text, VStack } from "astryx-nsh";
+import { Card, Heading, Stack, Text } from "astryx-nsh";
 
 mount(() => (
   <View class="p-6">
-    <Card>
-      <VStack gap={2}>
-        <Heading level={3}>Card Title</Heading>
-        <Text type="body">
-          Card content goes here. This is a standard card with a heading and
-          body text.
+    <Card width={320}>
+      <Stack direction="vertical" gap={2}>
+        <Heading level={4}>Card title</Heading>
+        <Text type="body" color="secondary">
+          Cards group related content with a border and background. Use them for
+          profiles, settings panels, or data summaries.
         </Text>
-      </VStack>
+      </Stack>
     </Card>
   </View>
 ));

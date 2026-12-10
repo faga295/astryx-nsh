@@ -1,6 +1,6 @@
 use astryx_nsh::{
-    ChatDictationState, NodeContent, SpacingStep, TextColor, TextType, chat_composer,
-    chat_dictation_button, v_stack,
+    ChatDictationState, NodeContent, SpacingStep, StackCrossAlignment, TextColor, TextType,
+    chat_composer, chat_dictation_button, h_stack, theme, v_stack,
 };
 use nsh_core::prelude::*;
 
@@ -9,12 +9,18 @@ pub fn scene() -> impl IntoElement {
 
     view().p(px(24.)).child(
         v_stack()
-            .gap(SpacingStep::from(2.))
+            .gap(SpacingStep::from(4.))
             .width(DefiniteLength::from(px(450.)))
             .max_width(DefiniteLength::from(relative(1.)))
             .child(
+                astryx_nsh::text(
+                    "Click the microphone to start dictating. Speech is transcribed into the input.",
+                )
+                .text_type(TextType::Supporting)
+                .color(Some(TextColor::Secondary)),
+            )
+            .child(
                 chat_composer()
-                    .placeholder("Type or dictate a message\u{2026}")
                     .on_submit(|_| {})
                     .send_actions(Some(NodeContent::new(move || {
                         chat_dictation_button()
@@ -38,9 +44,29 @@ pub fn scene() -> impl IntoElement {
                     }))),
             )
             .child(when(listening, || {
-                astryx_nsh::text("Listening\u{2026}")
-                    .text_type(TextType::Supporting)
-                    .color(TextColor::Secondary)
+                h_stack()
+                    .gap(SpacingStep::from(2.))
+                    .v_align(Some(StackCrossAlignment::Center))
+                    .child(
+                        astryx_nsh::text("Speaking detected")
+                            .text_type(TextType::Supporting)
+                            .color(Some(TextColor::Secondary)),
+                    )
+                    .child(
+                        view()
+                            .w(px(80.))
+                            .h(px(6.))
+                            .rounded(px(3.))
+                            .overflow_hidden()
+                            .bg(theme::neutral)
+                            .child(
+                                view()
+                                    .w(px(80. * (0.14_f32 * 2.).min(1.)))
+                                    .h(px(6.))
+                                    .rounded(px(3.))
+                                    .bg(theme::accent),
+                            ),
+                    )
             })),
     )
 }

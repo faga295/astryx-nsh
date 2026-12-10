@@ -4,18 +4,25 @@ import { ChatToolCalls } from "astryx-nsh";
 mount(() => (
   <View class="p-6">
     <ChatToolCalls
+      defaultIsExpanded
       calls={[
         {
-          name: "read_file",
+          name: "bash",
+          target: "git diff --stat",
           status: "complete",
-          target: "Button.tsx",
-          duration: "120ms",
+          duration: "340ms",
         },
         {
-          name: "run_tests",
+          name: "read",
+          target: "src/utils/formatDate.ts",
           status: "complete",
-          target: "yarn test",
-          duration: "1.2s",
+          duration: "45ms",
+        },
+        {
+          name: "edit",
+          target: "src/utils/formatDate.ts",
+          status: "complete",
+          duration: "120ms",
           additions: 12,
           deletions: 3,
         },

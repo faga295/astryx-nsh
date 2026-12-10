@@ -1,13 +1,28 @@
-use astryx_nsh::{StackDirection, card, stack};
+use astryx_nsh::{
+    StackCrossAlignment, StackMainAlignment, StackWrap, h_stack, token, v_stack,
+};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
     view().p(px(24.0)).child(
-        stack()
-            .direction(StackDirection::Horizontal)
-            .gap(2.)
-            .child(card().padding(3.).children(Some("Item 1".into())))
-            .child(card().padding(3.).children(Some("Item 2".into())))
-            .child(card().padding(3.).children(Some("Item 3".into()))),
+        h_stack()
+            .gap(10.0)
+            .h_align(Some(StackMainAlignment::Center))
+            .wrap(StackWrap::Wrap)
+            .child(
+                h_stack()
+                    .gap(2.0)
+                    .v_align(Some(StackCrossAlignment::Center))
+                    .child(token().label("Horizontal"))
+                    .child(token().label("Horizontal"))
+                    .child(token().label("Horizontal")),
+            )
+            .child(
+                v_stack()
+                    .gap(2.0)
+                    .child(token().label("Vertical"))
+                    .child(token().label("Vertical"))
+                    .child(token().label("Vertical")),
+            ),
     )
 }

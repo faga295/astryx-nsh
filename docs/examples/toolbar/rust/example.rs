@@ -1,39 +1,60 @@
 use astryx_nsh::{
-    ButtonSize, ButtonVariant, FieldSize, NodeContent, SectionEdge, SyncCallbackProp, button,
-    selector, tab, tab_list, toolbar,
+    ButtonVariant, CodeBlockLength, NodeContent, SectionEdge, ToastOptions, button, card, heading,
+    icon, section, toast_viewport, toolbar, use_toast,
 };
 use nsh_core::prelude::*;
 
-pub fn scene() -> impl IntoElement {
-    let current_tab = signal(SharedString::from("overview"));
-    let status = signal(None::<SharedString>);
+#[component]
+fn ToolbarDemo() -> impl IntoElement {
+    let show_toast = use_toast();
+
     view().p(px(24.)).child(
-        toolbar()
-            .label("Table actions")
-            .size(Some(ButtonSize::Sm))
-            .dividers(vec![SectionEdge::Bottom])
-            .start_content(Some(NodeContent::new(move || {
-                tab_list()
-                    .value(move || current_tab.get())
-                    .on_change(move |next: &SharedString| current_tab.set(next.clone()))
-                    .child(tab().label("Overview").value("overview"))
-                    .child(tab().label("Activity").value("activity"))
-            })))
-            .end_content(Some(NodeContent::List(vec![
+        card()
+            .width(Some(CodeBlockLength::Points(600.)))
+            .max_width(Some(CodeBlockLength::Css("100%".into())))
+            .children(Some(NodeContent::List(vec![
                 NodeContent::new(move || {
-                    selector("Status")
-                        .is_label_hidden(true)
-                        .placeholder("Status")
-                        .size(FieldSize::Sm)
-                        .options(vec!["Open".into(), "In progress".into(), "Done".into()])
-                        .value(status)
-                        .on_change(Some(SyncCallbackProp::new(move |next| status.set(next))))
+                    toolbar()
+                        .label("Document toolbar")
+                        .dividers(vec![SectionEdge::Bottom])
+                        .start_content(Some(NodeContent::new(move || {
+                            button("Back")
+                                .variant(ButtonVariant::Ghost)
+                                .icon(Some(NodeContent::new(|| icon("chevronLeft"))))
+                                .is_icon_only(true)
+                                .on_click(move || {
+                                    let _ = show_toast.show(ToastOptions::new(
+                                        "Demo: the previous page would open here",
+                                    ));
+                                })
+                        })))
+                        .center_content(Some(NodeContent::new(|| heading(4, "Title"))))
+                        .end_content(Some(NodeContent::List(vec![
+                            NodeContent::new(move || {
+                                button("Discard")
+                                    .variant(ButtonVariant::Secondary)
+                                    .on_click(move || {
+                                        let _ = show_toast.show(ToastOptions::new(
+                                            "Demo: your changes would be discarded here",
+                                        ));
+                                    })
+                            }),
+                            NodeContent::new(move || {
+                                button("Save")
+                                    .variant(ButtonVariant::Primary)
+                                    .on_click(move || {
+                                        let _ = show_toast.show(ToastOptions::new(
+                                            "Demo: your changes would be saved here",
+                                        ));
+                                    })
+                            }),
+                        ])))
                 }),
-                NodeContent::new(|| {
-                    button("New item")
-                        .variant(ButtonVariant::Primary)
-                        .size(Some(ButtonSize::Sm))
-                }),
+                NodeContent::new(section),
             ]))),
     )
+}
+
+pub fn scene() -> impl IntoElement {
+    toast_viewport().child(toolbar_demo())
 }

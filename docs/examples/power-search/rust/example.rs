@@ -6,14 +6,22 @@ use astryx_nsh::{
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    let filters = signal(vec![PowerSearchFilter {
-        field: "status".into(),
-        operator: "is".into(),
-        value: PowerSearchFilterValue::enum_value("open"),
-        ..Default::default()
-    }]);
+    let filters = signal(vec![
+        PowerSearchFilter {
+            field: "status".into(),
+            operator: "is".into(),
+            value: PowerSearchFilterValue::enum_value("open"),
+            ..Default::default()
+        },
+        PowerSearchFilter {
+            field: "title".into(),
+            operator: "contains".into(),
+            value: PowerSearchFilterValue::string("dashboard"),
+            ..Default::default()
+        },
+    ]);
     let config = PowerSearchConfig {
-        name: "IssueSearch".into(),
+        name: "BasicSearch".into(),
         content_search_field_key: None,
         fields: vec![
             PowerSearchField {
@@ -29,6 +37,11 @@ pub fn scene() -> impl IntoElement {
                             SelectorOptionData {
                                 value: "open".into(),
                                 label: Some("Open".into()),
+                                ..Default::default()
+                            },
+                            SelectorOptionData {
+                                value: "in_progress".into(),
+                                label: Some("In Progress".into()),
                                 ..Default::default()
                             },
                             SelectorOptionData {
@@ -62,13 +75,16 @@ pub fn scene() -> impl IntoElement {
     };
 
     view().p(px(24.0)).child(
-        power_search()
-            .config(config)
-            .filters(filters)
-            .on_change(Some(SyncCallbackProp::new(
-                move |(next, _, _): (Vec<PowerSearchFilter>, PowerSearchChangeType, u32)| {
-                    filters.set(next)
-                },
-            ))),
+        view().w(relative(1.0)).max_w(px(400.0)).child(
+            power_search()
+                .config(config)
+                .filters(filters)
+                .placeholder("Search by status, title...")
+                .on_change(Some(SyncCallbackProp::new(
+                    move |(next, _, _): (Vec<PowerSearchFilter>, PowerSearchChangeType, u32)| {
+                        filters.set(next)
+                    },
+                ))),
+        ),
     )
 }

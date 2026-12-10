@@ -3,6 +3,6 @@ import { Timestamp } from "astryx-nsh";
 
 mount(() => (
   <View class="p-6">
-    <Timestamp value="2026-02-19T17:00:00Z" />
+    <Timestamp value="2026-03-25T12:00:00Z" color="primary" />
   </View>
 ));

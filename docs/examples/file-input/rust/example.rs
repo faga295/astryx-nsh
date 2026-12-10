@@ -8,7 +8,7 @@ pub fn scene() -> impl IntoElement {
             .label("Upload file")
             .width(DefiniteLength::from(px(350.)))
             .value(value)
-            .placeholder("Drag files here or click to browse")
+            .placeholder("Click to browse")
             .on_change(move |selected: &FileInputValue| value.set(selected.clone())),
     )
 }

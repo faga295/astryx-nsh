@@ -7,17 +7,19 @@ function ToastDemo() {
   return (
     <View class="p-6">
       <Toast
-        body="Changes saved"
+        type="info"
+        body="Document saved successfully"
         endContent={
           <Button
             label="Show toast"
             variant="ghost"
             size="sm"
-            onClick={() => showToast({ body: "Changes saved" })}
+            onClick={() => showToast({ body: "Document saved successfully" })}
           />
         }
         isAutoHide={false}
         autoHideDuration={5000}
+        isExiting={false}
         onDismiss={() => {}}
       />
     </View>

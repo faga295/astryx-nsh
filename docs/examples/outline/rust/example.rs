@@ -3,10 +3,11 @@ use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
     let items = [
-        ("overview", "Overview", 2),
-        ("installation", "Installation", 2),
-        ("configuration", "Configuration", 3),
-        ("api-reference", "API reference", 2),
+        ("showcase-overview", "Overview", 2),
+        ("showcase-installation", "Installation", 2),
+        ("showcase-theming", "Theming", 2),
+        ("showcase-tokens", "Tokens", 3),
+        ("showcase-accessibility", "Accessibility", 2),
     ]
     .map(|(id, label, level)| OutlineItem {
         id: id.into(),
@@ -15,7 +16,9 @@ pub fn scene() -> impl IntoElement {
     })
     .to_vec();
 
-    view()
-        .p(px(24.0))
-        .child(view().w(px(240.0)).child(outline().items(items)))
+    view().p(px(24.0)).child(
+        view()
+            .w(px(240.0))
+            .child(outline().items(items).active_id("showcase-theming")),
+    )
 }

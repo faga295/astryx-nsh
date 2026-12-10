@@ -1,22 +1,24 @@
-use astryx_nsh::markdown;
+use astryx_nsh::{center, markdown};
 use nsh_core::prelude::*;
 
-const CONTENT: &str = r#"## Getting Started
+const CONTENT: &str = "\
+# Markdown Demo
 
-Install the package:
+Renders **markdown** with *design-system-consistent* styling.
 
-```bash
-npm install @astryxdesign/core
-```
+## Features
 
-Then import and use any component:
+- Headings mapped to the Astryx type scale
+- **Bold**, *italic*, and ~~strikethrough~~ text
+- [Links](https://example.com) with external detection
 
-```tsx
-import {Button} from '@astryxdesign/core/Button';
-```
-
-**Bold**, *italic*, and `inline code` all work."#;
+> Block quote indented text";
 
 pub fn scene() -> impl IntoElement {
-    view().p(px(24.0)).child(markdown(CONTENT))
+    view().p(px(24.0)).child(
+        center()
+            .width(DefiniteLength::from(px(400.0)))
+            .max_width(DefiniteLength::from(relative(1.0)))
+            .child(markdown(CONTENT)),
+    )
 }

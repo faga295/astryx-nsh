@@ -1,10 +1,60 @@
-use astryx_nsh::{CodeBlockLength, skeleton};
+use astryx_nsh::{CodeBlockLength, SkeletonRadius, StackCrossAlignment, h_stack, skeleton, v_stack};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
     view().p(px(24.0)).child(
-        skeleton()
-            .width(Some(CodeBlockLength::Points(320.)))
-            .height(Some(CodeBlockLength::Points(80.))),
+        v_stack()
+            .gap(4.0)
+            .width(DefiniteLength::from(px(300.0)))
+            .child(
+                h_stack()
+                    .gap(4.0)
+                    .v_align(Some(StackCrossAlignment::Center))
+                    .child(
+                        skeleton()
+                            .width(Some(CodeBlockLength::Points(64.0)))
+                            .height(Some(CodeBlockLength::Points(64.0)))
+                            .radius(SkeletonRadius::Rounded)
+                            .index(0u32),
+                    )
+                    .child(
+                        v_stack()
+                            .gap(2.0)
+                            .child(
+                                skeleton()
+                                    .width(Some(CodeBlockLength::Points(160.0)))
+                                    .height(Some(CodeBlockLength::Points(20.0)))
+                                    .index(1u32),
+                            )
+                            .child(
+                                skeleton()
+                                    .width(Some(CodeBlockLength::Points(80.0)))
+                                    .height(Some(CodeBlockLength::Points(16.0)))
+                                    .index(2u32),
+                            ),
+                    ),
+            )
+            .child(
+                v_stack()
+                    .gap(2.0)
+                    .child(
+                        skeleton()
+                            .width(Some(CodeBlockLength::Css("90%".into())))
+                            .height(Some(CodeBlockLength::Points(16.0)))
+                            .index(3u32),
+                    )
+                    .child(
+                        skeleton()
+                            .width(Some(CodeBlockLength::Css("100%".into())))
+                            .height(Some(CodeBlockLength::Points(16.0)))
+                            .index(4u32),
+                    )
+                    .child(
+                        skeleton()
+                            .width(Some(CodeBlockLength::Css("75%".into())))
+                            .height(Some(CodeBlockLength::Points(16.0)))
+                            .index(5u32),
+                    ),
+            ),
     )
 }

@@ -1,26 +1,24 @@
 import { mount, View } from "nsh";
-import { Markdown } from "astryx-nsh";
+import { Center, Markdown } from "astryx-nsh";
 
 const content = [
-  "## Getting Started",
+  "# Markdown Demo",
   "",
-  "Install the package:",
+  "Renders **markdown** with *design-system-consistent* styling.",
   "",
-  "```bash",
-  "npm install @astryxdesign/core",
-  "```",
+  "## Features",
   "",
-  "Then import and use any component:",
+  "- Headings mapped to the Astryx type scale",
+  "- **Bold**, *italic*, and ~~strikethrough~~ text",
+  "- [Links](https://example.com) with external detection",
   "",
-  "```tsx",
-  "import {Button} from '@astryxdesign/core/Button';",
-  "```",
-  "",
-  "**Bold**, *italic*, and `inline code` all work.",
+  "> Block quote indented text",
 ].join("\n");
 
 mount(() => (
   <View class="p-6">
-    <Markdown>{content}</Markdown>
+    <Center width={400} maxWidth="100%">
+      <Markdown>{content}</Markdown>
+    </Center>
   </View>
 ));

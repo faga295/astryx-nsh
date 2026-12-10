@@ -1,37 +1,72 @@
-import { mount, signal, View } from "nsh";
-import { Button, Selector, Tab, TabList, Toolbar } from "astryx-nsh";
+import { mount, View } from "nsh";
+import {
+  Button,
+  Card,
+  Heading,
+  Icon,
+  Section,
+  ToastViewport,
+  Toolbar,
+  useToast,
+} from "astryx-nsh";
 
-function App() {
-  const tab = signal("overview");
-  const status = signal<string | null>(null);
+function ToolbarDemo() {
+  const showToast = useToast();
+
   return (
     <View class="p-6">
-      <Toolbar
-        label="Table actions"
-        size="sm"
-        dividers={["bottom"]}
-        startContent={
-          <TabList value={tab()} onChange={(next) => tab.set(next)}>
-            <Tab label="Overview" value="overview" />
-            <Tab label="Activity" value="activity" />
-          </TabList>
-        }
-        endContent={
-          <>
-            <Selector
-              label="Status"
-              isLabelHidden
-              placeholder="Status"
-              size="sm"
-              options={["Open", "In progress", "Done"]}
-              value={status()}
-              onChange={(next) => status.set(next)}
+      <Card width={600} maxWidth="100%">
+        <Toolbar
+          label="Document toolbar"
+          dividers={["bottom"]}
+          startContent={
+            <Button
+              label="Back"
+              variant="ghost"
+              icon={<Icon icon="chevronLeft" />}
+              isIconOnly
+              onClick={() =>
+                showToast({
+                  body: "Demo: the previous page would open here",
+                })
+              }
             />
-            <Button label="New item" variant="primary" size="sm" />
-          </>
-        }
-      />
+          }
+          centerContent={<Heading level={4}>Title</Heading>}
+          endContent={
+            <>
+              <Button
+                label="Discard"
+                variant="secondary"
+                onClick={() =>
+                  showToast({
+                    body: "Demo: your changes would be discarded here",
+                  })
+                }
+              />
+              <Button
+                label="Save"
+                variant="primary"
+                onClick={() =>
+                  showToast({
+                    body: "Demo: your changes would be saved here",
+                  })
+                }
+              />
+            </>
+          }
+        />
+        <Section />
+      </Card>
     </View>
+  );
+}
+
+function App() {
+  return (
+    <ToastViewport>
+      <ToolbarDemo />
+    </ToastViewport>
   );
 }
 
