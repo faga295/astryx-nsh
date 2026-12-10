@@ -1,8 +1,15 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-use nsh_core::platform::{Idiom, Os};
+use nsh_core::{
+    MountItem, NodeId,
+    platform::{Idiom, Os},
+};
 use nsh_engine::{Bundle, EngineConfig};
 use nsh_testing::Headless;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 fn app(source: &str) -> Result<Headless, String> {
     let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
@@ -268,8 +275,32 @@ mount(() => {
 });
 "#,
     )?;
+    let scroll_configs = Arc::new(Mutex::new(HashMap::<NodeId, (bool, bool)>::new()));
+    {
+        let captured = scroll_configs.clone();
+        app.observe(move |_, batch| {
+            let mut map = captured.lock().unwrap();
+            for item in &batch.items {
+                if let MountItem::ScrollConfig {
+                    id,
+                    horizontal,
+                    scrollbar_visible,
+                    ..
+                } = item
+                {
+                    map.insert(*id, (*horizontal, *scrollbar_visible));
+                }
+            }
+        });
+    }
     app.wait_for("role:region[Gallery]")?;
     app.wait_for("Slide 1")?;
+    let scroller_id = app.screen().id("role:group[Gallery]")?;
+    assert_eq!(
+        scroll_configs.lock().unwrap().get(&scroller_id).copied(),
+        Some((true, false)),
+        "Carousel scroller must be horizontal with scrollbar hidden"
+    );
     app.press("role:button[Check handle]")?;
     app.wait_for("CanNext true")?;
     Ok(())

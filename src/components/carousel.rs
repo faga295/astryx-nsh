@@ -278,6 +278,7 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
         .child(
             scroll()
                 .horizontal()
+                .scrollbar(false)
                 .element_ref(&scroller)
                 .flex_1()
                 .min_w(px(0.))
