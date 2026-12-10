@@ -40,7 +40,8 @@ pub fn TopNav(props: TopNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .unwrap_or_else(|| local("Top navigation", "顶部导航").into())
     };
     let start_slot = move || props.start_content.get().or_else(|| props.children.get());
-    let standalone = !super::app_shell::in_app_shell();
+    let standalone = !super::app_shell::in_app_shell_top_nav(host);
+    super::app_shell::reset_app_shell_top_nav_slot();
 
     view()
         .w_full()

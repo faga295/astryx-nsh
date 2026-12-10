@@ -152,8 +152,37 @@ pub fn use_app_shell_mobile() -> MobileShellScope {
     })
 }
 
-pub(crate) fn in_app_shell() -> bool {
-    use_context::<MobileShellScope>().is_some()
+#[derive(Clone, Copy)]
+struct AppShellTopNavSlot {
+    native: bool,
+    top_nav: Prop<Option<NodeContent>>,
+}
+
+fn contains_host(content: &NodeContent, host: nsh_core::NodeId) -> bool {
+    match content {
+        NodeContent::List(children) => children.iter().any(|child| contains_host(child, host)),
+        content => content.node_id() == Some(host),
+    }
+}
+
+pub(crate) fn in_app_shell_top_nav(host: nsh_core::NodeId) -> bool {
+    use_context::<AppShellTopNavSlot>().is_some_and(|slot| {
+        slot.native
+            || slot
+                .top_nav
+                .get_untracked()
+                .as_ref()
+                .is_some_and(|content| contains_host(content, host))
+    })
+}
+
+pub(crate) fn reset_app_shell_top_nav_slot() {
+    if use_context::<AppShellTopNavSlot>().is_some() {
+        provide_context(AppShellTopNavSlot {
+            native: false,
+            top_nav: Prop::from(None),
+        });
+    }
 }
 
 /// Arrange navigation and page content around a responsive main region.
@@ -191,6 +220,10 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
         local,
     };
     provide_context(ctx);
+    provide_context(AppShellTopNavSlot {
+        native: false,
+        top_nav: props.top_nav,
+    });
     super::list::provide_list_padding(|| px(0.), || px(0.));
     let fill = move || props.height.get() == AppShellHeight::Fill;
     let section = move || props.variant.get() == AppShellVariant::Section;
@@ -342,11 +375,14 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             },
                         ))
                         .child(when(
-                            move || !top_in_drawer(),
+                            move || !top_in_drawer() && props.top_nav.get().is_some(),
                             move || {
-                                NodeContent::place(props.top_nav, cx.__host(), "top-nav", |v| {
-                                    v.flex_1()
-                                })
+                                view().flex_1().child(
+                                    top_nav_slot()
+                                        .host(cx.__host())
+                                        .slot_key("top-nav")
+                                        .content(props.top_nav),
+                                )
                             },
                         )),
                 )
@@ -519,12 +555,17 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                                 .into_element(),
                                         )
                                     } else if top_in_drawer() {
-                                        props.top_nav.get().map(|top| {
+                                        props.top_nav.get().is_some().then(|| {
                                             scroll()
                                                 .flex_1()
                                                 .min_h(px(0.))
                                                 .min_w(px(0.))
-                                                .child(top.render(host, "drawer"))
+                                                .child(
+                                                    top_nav_slot()
+                                                        .host(host)
+                                                        .slot_key("drawer")
+                                                        .content(props.top_nav),
+                                                )
                                                 .into_element()
                                         })
                                     } else {
@@ -535,6 +576,28 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     }))
             },
         ))
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+struct TopNavSlotProps {
+    host: Prop<nsh_core::NodeId>,
+    slot_key: Prop<SharedString>,
+    content: Prop<Option<NodeContent>>,
+}
+#[component]
+fn TopNavSlot(props: TopNavSlotProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    provide_context(AppShellTopNavSlot {
+        native: true,
+        top_nav: props.content,
+    });
+    let host = props.host.get_untracked();
+    let key = props.slot_key.get_untracked();
+    dynamic(move || {
+        props
+            .content
+            .get()
+            .map(|content| content.render(host, key.as_str()))
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]

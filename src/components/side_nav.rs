@@ -224,7 +224,7 @@ pub fn SideNav(props: SideNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .min_h(px(0.))
                 .gap(px(4.))
                 .child(when(
-                    move || props.header.get().is_some(),
+                    move || props.header.get().as_ref().is_some_and(super::chat::visible),
                     move || {
                         view()
                             .pb(px(12.))
@@ -481,11 +481,15 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                                 .style_when(props.is_selected, |s| s.bg(theme::neutral))
                                 .style_when(props.is_disabled, |s| s.opacity(0.5))
                                 .hover(move |s| {
-                                    if !props.is_disabled.get() && !props.is_selected.get() {
-                                        s.bg(|| theme::button_hover(AdaptiveColor::TRANSPARENT))
-                                    } else {
-                                        s
-                                    }
+                                    s.bg(move || {
+                                        if props.is_selected.get() {
+                                            theme::neutral()
+                                        } else if props.is_disabled.get() {
+                                            AdaptiveColor::TRANSPARENT
+                                        } else {
+                                            theme::button_hover(AdaptiveColor::TRANSPARENT)
+                                        }
+                                    })
                                 })
                                 .focus_visible(|s| {
                                     s.outline(px(2.)).outline_color(theme::focus)
@@ -653,36 +657,42 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
         move |title: Prop<Option<SharedString>>, href: Prop<Option<LinkDestination>>, heading| {
             dynamic(move || {
                 title.get().map(|t| {
+                    let render_text = move |value: SharedString| {
+                        if heading {
+                            text(value)
+                                .role(AccessibilityRole::Header)
+                                .text_size(px(17.))
+                                .line_height(LineHeight::Multiple(24. / 17.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::foreground)
+                        } else {
+                            text(value)
+                                .text_size(px(12.))
+                                .text_color(theme::secondary_foreground)
+                        }
+                    };
                     if href.get().is_some() {
-                        crate::link(NodeContent::from(t))
+                        crate::link(NodeContent::new(move || render_text(t.clone())))
                             .href(href)
                             .link_as(props.link_as)
-                            .into_element()
-                    } else if heading {
-                        text(t)
-                            .role(AccessibilityRole::Header)
-                            .text_size(px(17.))
-                            .line_height(LineHeight::Multiple(24. / 17.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::foreground)
+                            .has_underline(false)
                             .into_element()
                     } else {
-                        text(t)
-                            .text_size(px(12.))
-                            .text_color(theme::secondary_foreground)
-                            .into_element()
+                        render_text(t).into_element()
                     }
                 })
             })
         };
+    let collapsed = move || nav.is_some_and(|n| n.collapsed.get());
     let make_row = move || {
         view()
             .flex_row()
             .items_center()
-            .gap(px(10.))
+            .style_when(collapsed, |s| s.w_full().justify_center())
+            .gap(move || px(if collapsed() { 0. } else { 10. }))
             .child(slot(props.icon, host, "icon"))
             .child(when(
-                move || !nav.is_some_and(|n| n.collapsed.get()),
+                move || !collapsed(),
                 move || {
                     view()
                         .flex_1()
