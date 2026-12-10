@@ -38,6 +38,10 @@ fn ChatMessageMetadataDemo() -> impl IntoElement {
                                                 button("Retry")
                                                     .variant(ButtonVariant::Ghost)
                                                     .size(ButtonSize::Sm)
+                                                    .icon(Some(NodeContent::new(|| {
+                                                        icon("redo").size(IconSize::Sm)
+                                                    })))
+                                                    .is_icon_only(true)
                                                     .on_click(move || {
                                                         let _ = show_toast.show(ToastOptions::new(
                                                             "Demo: the answer would be generated again here",
@@ -101,6 +105,48 @@ fn ChatMessageMetadataDemo() -> impl IntoElement {
                                                         .on_click(move || {
                                                             let _ = show_toast
                                                                 .show(ToastOptions::new("Copied"));
+                                                        }),
+                                                )
+                                                .child(
+                                                    button("Retry")
+                                                        .variant(ButtonVariant::Ghost)
+                                                        .size(ButtonSize::Sm)
+                                                        .icon(Some(NodeContent::new(|| {
+                                                            icon("redo").size(IconSize::Sm)
+                                                        })))
+                                                        .is_icon_only(true)
+                                                        .on_click(move || {
+                                                            let _ = show_toast.show(ToastOptions::new(
+                                                                "Demo: the answer would be generated again here",
+                                                            ));
+                                                        }),
+                                                )
+                                                .child(
+                                                    button("Good response")
+                                                        .variant(ButtonVariant::Ghost)
+                                                        .size(ButtonSize::Sm)
+                                                        .icon(Some(NodeContent::new(|| {
+                                                            icon("arrowUp").size(IconSize::Sm)
+                                                        })))
+                                                        .is_icon_only(true)
+                                                        .on_click(move || {
+                                                            let _ = show_toast.show(ToastOptions::new(
+                                                                "Demo: your thumbs-up would be sent here",
+                                                            ));
+                                                        }),
+                                                )
+                                                .child(
+                                                    button("Bad response")
+                                                        .variant(ButtonVariant::Ghost)
+                                                        .size(ButtonSize::Sm)
+                                                        .icon(Some(NodeContent::new(|| {
+                                                            icon("arrowDown").size(IconSize::Sm)
+                                                        })))
+                                                        .is_icon_only(true)
+                                                        .on_click(move || {
+                                                            let _ = show_toast.show(ToastOptions::new(
+                                                                "Demo: your thumbs-down would be sent here",
+                                                            ));
                                                         }),
                                                 )
                                                 .child(

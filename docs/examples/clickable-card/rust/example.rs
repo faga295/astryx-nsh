@@ -1,21 +1,26 @@
-use astryx_nsh::{NodeContent, TextType, clickable_card, heading, v_stack};
+use astryx_nsh::{
+    CodeBlockLength, NodeContent, StackDirection, TextColor, TextType, clickable_card, heading,
+    stack, text,
+};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
     view().p(px(24.0)).child(
         clickable_card()
-            .label("View product details")
+            .label("Settings")
             .href("#")
-            .padding(4.0)
+            .width(Some(CodeBlockLength::Points(320.0)))
             .children(Some(NodeContent::element(
-                v_stack()
-                    .gap(1.0)
-                    .child(heading(3, "Wireless Headphones"))
+                stack()
+                    .direction(StackDirection::Vertical)
+                    .gap(2.0)
+                    .child(heading(4, "Settings"))
                     .child(
-                        astryx_nsh::text(
-                            "Noise-cancelling over-ear headphones with 30-hour battery life.",
+                        text(
+                            "Click anywhere on this card to navigate. Nested buttons and links work independently.",
                         )
-                        .text_type(TextType::Body),
+                        .text_type(TextType::Body)
+                        .color(Some(TextColor::Secondary)),
                     ),
             ))),
     )

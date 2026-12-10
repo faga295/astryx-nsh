@@ -1,6 +1,6 @@
 use astryx_nsh::{
-    ButtonSize, SelectorItem, SelectorOptionData, StackCrossAlignment, SyncCallbackProp,
-    internationalization_provider, segmented_control, segmented_control_item, selector, v_stack,
+    ButtonSize, SelectorItem, SelectorOptionData, StackAlignment, StackDirection, SyncCallbackProp,
+    internationalization_provider, segmented_control, segmented_control_item, selector, stack,
 };
 use nsh_core::prelude::*;
 
@@ -9,9 +9,10 @@ pub fn scene() -> impl IntoElement {
     let value = signal(None::<SharedString>);
     view().p(px(24.)).child(
         internationalization_provider().locale(locale).child(
-            v_stack()
+            stack()
+                .direction(StackDirection::Vertical)
                 .gap(4.0)
-                .h_align(StackCrossAlignment::Start)
+                .h_align(Some(StackAlignment::Center))
                 .child(
                     segmented_control()
                         .label("Language")

@@ -1,23 +1,84 @@
 import { mount, View } from "nsh";
-import { Button, MediaTheme, Text, VStack } from "astryx-nsh";
+import {
+  Badge,
+  Button,
+  Icon,
+  MediaTheme,
+  Section,
+  Stack,
+  Text,
+  ToastViewport,
+  useToast,
+} from "astryx-nsh";
 
-mount(() => (
-  <View class="p-6">
-    <MediaTheme mode="auto">
+function MediaThemeDemo() {
+  const showToast = useToast();
+  return (
+    <View class="p-6">
       <View
-        class="rounded-xl p-4"
-        style={{ maxWidth: 360, backgroundColor: "#18181b" }}
+        class="max-w-full justify-end rounded-xl"
+        style={{ width: 360, minHeight: 230, backgroundColor: "#0a1317" }}
       >
-        <VStack gap={2} hAlign="start">
-          <Text type="body" weight="bold">
-            Media overlay
-          </Text>
-          <Text type="supporting" color="secondary">
-            Text and actions adapt to the dark media surface.
-          </Text>
-          <Button label="Watch now" variant="secondary" size="sm" />
-        </VStack>
+        <Section variant="transparent" padding={4}>
+          <MediaTheme mode="dark">
+            <Stack direction="vertical" gap={3}>
+              <Stack direction="horizontal" gap={2} vAlign="center">
+                <Icon icon="info" size="md" />
+                <Text type="body" weight="bold">
+                  Media overlay
+                </Text>
+                <Badge label="Live" />
+              </Stack>
+              <Text type="supporting" color="secondary">
+                Text, icons, badges, and button variants inherit legible colors
+                on top of the dark image treatment.
+              </Text>
+              <Stack direction="horizontal" gap={2} wrap="wrap">
+                <Button
+                  label="Primary"
+                  variant="primary"
+                  size="sm"
+                  onClick={() =>
+                    showToast({
+                      body: "Demo: the primary action would run here",
+                    })
+                  }
+                />
+                <Button
+                  label="Secondary"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    showToast({
+                      body: "Demo: the secondary action would run here",
+                    })
+                  }
+                />
+                <Button
+                  label="Ghost"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    showToast({
+                      body: "Demo: the ghost action would run here",
+                    })
+                  }
+                />
+              </Stack>
+            </Stack>
+          </MediaTheme>
+        </Section>
       </View>
-    </MediaTheme>
-  </View>
-));
+    </View>
+  );
+}
+
+function App() {
+  return (
+    <ToastViewport>
+      <MediaThemeDemo />
+    </ToastViewport>
+  );
+}
+
+mount(App);

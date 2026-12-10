@@ -1,18 +1,20 @@
 import { mount, View } from "nsh";
-import { Card, ContextMenu, Text } from "astryx-nsh";
+import { Card, Center, ContextMenu, Text } from "astryx-nsh";
 
 mount(() => (
   <View class="p-6">
     <ContextMenu
+      presentation="adaptive"
       items={[
-        { label: "Edit" },
-        { label: "Duplicate" },
-        { type: "divider" },
-        { label: "Delete" },
+        { label: "Cut", onClick: () => {} },
+        { label: "Copy", onClick: () => {} },
+        { label: "Paste", onClick: () => {} },
       ]}
     >
-      <Card padding={6}>
-        <Text color="secondary">Right-click this area</Text>
+      <Card padding={10}>
+        <Center>
+          <Text color="secondary">Long-press or right-click this area</Text>
+        </Center>
       </Card>
     </ContextMenu>
   </View>

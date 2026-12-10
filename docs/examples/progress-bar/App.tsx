@@ -3,6 +3,6 @@ import { ProgressBar } from "astryx-nsh";
 
 mount(() => (
   <View class="p-6">
-    <ProgressBar label="Uploading files" value={60} />
+    <ProgressBar value={60} label="Progress" style={{ width: 300 }} />
   </View>
 ));

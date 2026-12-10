@@ -1,16 +1,18 @@
 import { mount, signal, View } from "nsh";
-import { TimeInput } from "astryx-nsh";
+import { Stack, TimeInput } from "astryx-nsh";
 
 function App() {
-  const value = signal<string | null>(null);
+  const time = signal<string | null>(null);
   return (
     <View class="p-6">
-      <TimeInput
-        label="Time"
-        placeholder="Select a time"
-        value={value()}
-        onChange={(next) => value.set(next)}
-      />
+      <Stack direction="vertical" width="100%" maxWidth={400}>
+        <TimeInput
+          label="Time"
+          placeholder="Select a time"
+          value={time()}
+          onChange={(next) => time.set(next)}
+        />
+      </Stack>
     </View>
   );
 }

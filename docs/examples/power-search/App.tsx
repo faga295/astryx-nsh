@@ -6,7 +6,7 @@ import {
 } from "astryx-nsh";
 
 const config: PowerSearchConfig = {
-  name: "IssueSearch",
+  name: "BasicSearch",
   fields: [
     {
       key: "status",
@@ -20,6 +20,7 @@ const config: PowerSearchConfig = {
             type: "enum",
             values: [
               { value: "open", label: "Open" },
+              { value: "in_progress", label: "In Progress" },
               { value: "closed", label: "Closed" },
             ],
           },
@@ -39,17 +40,26 @@ const config: PowerSearchConfig = {
 
 const initialFilters: PowerSearchFilter[] = [
   { field: "status", operator: "is", value: { type: "enum", value: "open" } },
+  {
+    field: "title",
+    operator: "contains",
+    value: { type: "string", value: "dashboard" },
+  },
 ];
 
 function App() {
   const filters = signal<PowerSearchFilter[]>(initialFilters);
+
   return (
     <View class="p-6">
-      <PowerSearch
-        config={config}
-        filters={filters()}
-        onChange={(next) => filters.set(next)}
-      />
+      <View style={{ width: "100%", maxWidth: 400 }}>
+        <PowerSearch
+          config={config}
+          filters={filters()}
+          onChange={(next) => filters.set([...next])}
+          placeholder="Search by status, title..."
+        />
+      </View>
     </View>
   );
 }

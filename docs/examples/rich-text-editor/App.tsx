@@ -1,24 +1,16 @@
-import { mount, signal, View } from "nsh";
-import {
-  RichTextEditor,
-  RichTextEditorToolbar,
-  markdownToEditorStateJSON,
-} from "astryx-nsh";
+import { mount, View } from "nsh";
+import { RichTextEditor, RichTextEditorToolbar } from "astryx-nsh";
 
-function App() {
-  const value = signal(
-    markdownToEditorStateJSON("Write **formatted** notes here."),
-  );
-  return (
-    <View class="p-6">
+mount(() => (
+  <View class="p-6">
+    <View style={{ width: 480, maxWidth: "100%" }}>
       <RichTextEditor
-        label="Notes"
-        value={value()}
+        label="Release notes"
+        description="Capture formatted context for your team."
+        placeholder="Write an update…"
         toolbar={<RichTextEditorToolbar />}
-        onChange={(next) => value.set(next)}
+        minHeight={112}
       />
     </View>
-  );
-}
-
-mount(App);
+  </View>
+));

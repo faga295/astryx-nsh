@@ -1,12 +1,21 @@
 import { mount, View } from "nsh";
-import { Banner } from "astryx-nsh";
+import { Banner, Stack } from "astryx-nsh";
 
 mount(() => (
   <View class="p-6">
-    <Banner
-      status="info"
-      title="System maintenance scheduled"
-      description="The platform will be briefly unavailable on Sunday from 2–4 AM PST."
-    />
+    <Stack direction="vertical" gap={3} maxWidth={800}>
+      <Banner status="info" title="A new software update is available." />
+      <Banner status="success" title="Your changes have been saved." />
+      <Banner
+        status="warning"
+        title="Your trial expires in 3 days."
+        description="Upgrade to keep access to all features."
+      />
+      <Banner
+        status="error"
+        title="Payment failed."
+        description="Update your billing information to continue."
+      />
+    </Stack>
   </View>
 ));

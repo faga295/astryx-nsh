@@ -1,4 +1,4 @@
-use astryx_nsh::{CallbackProp, SearchSource, SearchableItem, typeahead};
+use astryx_nsh::{CallbackProp, SearchSource, SearchableItem, stack, typeahead};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
@@ -21,7 +21,7 @@ pub fn scene() -> impl IntoElement {
         .to_vec()
     };
     let source = SearchSource {
-        bootstrap: CallbackProp::sync(move |()| fruits()),
+        bootstrap: CallbackProp::sync(move |()| fruits().into_iter().take(5).collect()),
         search: CallbackProp::sync(move |(query, _): (SharedString, _)| {
             fruits()
                 .into_iter()
@@ -32,11 +32,13 @@ pub fn scene() -> impl IntoElement {
     };
     let value = signal(None::<SearchableItem>);
     view().p(px(24.)).child(
-        typeahead()
-            .label("Fruit")
-            .placeholder("Search fruits...")
-            .search_source(source)
-            .value(value)
-            .on_change(move |next: &Option<SearchableItem>| value.set(next.clone())),
+        stack().width(DefiniteLength::from(px(320.))).child(
+            typeahead()
+                .label("Fruit")
+                .placeholder("Search fruits...")
+                .search_source(source)
+                .value(value)
+                .on_change(move |next: &Option<SearchableItem>| value.set(next.clone())),
+        ),
     )
 }

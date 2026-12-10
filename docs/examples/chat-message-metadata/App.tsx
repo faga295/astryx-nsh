@@ -38,6 +38,8 @@ function ChatMessageMetadataDemo() {
                         label="Retry"
                         variant="ghost"
                         size="sm"
+                        icon={<Icon icon="redo" size="sm" />}
+                        isIconOnly
                         onClick={() =>
                           showToast({
                             body: "Demo: the answer would be generated again here",
@@ -84,6 +86,42 @@ function ChatMessageMetadataDemo() {
                         icon={<Icon icon="copy" size="sm" />}
                         isIconOnly
                         onClick={() => showToast({ body: "Copied" })}
+                      />
+                      <Button
+                        label="Retry"
+                        variant="ghost"
+                        size="sm"
+                        icon={<Icon icon="redo" size="sm" />}
+                        isIconOnly
+                        onClick={() =>
+                          showToast({
+                            body: "Demo: the answer would be generated again here",
+                          })
+                        }
+                      />
+                      <Button
+                        label="Good response"
+                        variant="ghost"
+                        size="sm"
+                        icon={<Icon icon="arrowUp" size="sm" />}
+                        isIconOnly
+                        onClick={() =>
+                          showToast({
+                            body: "Demo: your thumbs-up would be sent here",
+                          })
+                        }
+                      />
+                      <Button
+                        label="Bad response"
+                        variant="ghost"
+                        size="sm"
+                        icon={<Icon icon="arrowDown" size="sm" />}
+                        isIconOnly
+                        onClick={() =>
+                          showToast({
+                            body: "Demo: your thumbs-down would be sent here",
+                          })
+                        }
                       />
                       <Text type="supporting" color="secondary">
                         Claude Opus 4.6

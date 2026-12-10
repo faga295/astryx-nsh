@@ -1,4 +1,6 @@
-use astryx_nsh::{TextType, dialog, heading, v_stack};
+use astryx_nsh::{
+    CallbackProp, NodeContent, TextType, dialog, dialog_header, layout, layout_content,
+};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
@@ -6,17 +8,19 @@ pub fn scene() -> impl IntoElement {
         dialog("")
             .is_open(Some(true))
             .is_inline(true)
-            .width(DefiniteLength::from(px(400.0)))
+            .on_open_change(|_: &bool| {})
             .child(
-                v_stack()
-                    .gap(2.0)
-                    .child(heading(3, "Dialog Title"))
-                    .child(
-                        astryx_nsh::text(
-                            "Are you sure you want to proceed? This action can be undone later from settings.",
-                        )
-                        .text_type(TextType::Body),
-                    ),
+                layout()
+                    .header(Some(NodeContent::new(|| {
+                        dialog_header()
+                            .title(Some(NodeContent::from("Modal Title")))
+                            .on_open_change(Some(CallbackProp::sync(|_: bool| {})))
+                    })))
+                    .content(Some(NodeContent::new(|| {
+                        layout_content().children(Some(NodeContent::new(|| {
+                            astryx_nsh::text("Dialog content goes here.").text_type(TextType::Body)
+                        })))
+                    }))),
             ),
     )
 }

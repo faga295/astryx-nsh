@@ -1,7 +1,8 @@
-import { mount, signal, View } from "nsh";
+import { colorScheme, mount, signal, View } from "nsh";
 import {
   ChatComposer,
   ChatDictationButton,
+  HStack,
   Text,
   VStack,
   type UseSpeechRecognitionReturn,
@@ -47,16 +48,45 @@ function App() {
 
   return (
     <View class="p-6">
-      <VStack gap={2} width={450} maxWidth="100%">
+      <VStack gap={4} width={450} maxWidth="100%">
+        <Text type="supporting" color="secondary">
+          Click the microphone to start dictating. Speech is transcribed into
+          the input.
+        </Text>
         <ChatComposer
-          placeholder="Type or dictate a message…"
           onSubmit={() => {}}
           sendActions={<ChatDictationButton dictation={dictation} />}
         />
-        {listening() && (
-          <Text type="supporting" color="secondary">
-            Listening…
-          </Text>
+        {dictation.isListening && (
+          <HStack gap={2} vAlign="center">
+            <Text type="supporting" color="secondary">
+              {dictation.isSpeaking ? "Speaking detected" : "Listening..."}
+            </Text>
+            <View
+              class="overflow-hidden rounded-full"
+              style={{
+                width: 80,
+                height: 6,
+                backgroundColor:
+                  colorScheme() === "dark" ? "#262626" : "#e5e5e5",
+              }}
+            >
+              <View
+                class="rounded-full"
+                style={{
+                  width: Math.round(80 * Math.min(dictation.volume * 2, 1)),
+                  height: 6,
+                  backgroundColor: dictation.isSpeaking
+                    ? colorScheme() === "dark"
+                      ? "#f1f1f1"
+                      : "#1b1b1b"
+                    : colorScheme() === "dark"
+                      ? "#9e9e9e"
+                      : "#474747",
+                }}
+              />
+            </View>
+          </HStack>
         )}
       </VStack>
     </View>

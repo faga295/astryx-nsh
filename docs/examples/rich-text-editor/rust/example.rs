@@ -1,17 +1,15 @@
-use astryx_nsh::{
-    NodeContent, markdown_to_editor_state_json, rich_text_editor, rich_text_editor_toolbar,
-};
+use astryx_nsh::{NodeContent, rich_text_editor, rich_text_editor_toolbar};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    let value = signal(SharedString::from(markdown_to_editor_state_json(
-        "Write **formatted** notes here.",
-    )));
     view().p(px(24.0)).child(
-        rich_text_editor()
-            .label("Notes")
-            .value(move || Some(value.get()))
-            .toolbar(NodeContent::element(rich_text_editor_toolbar()))
-            .on_change(move |next: &SharedString| value.set(next.clone())),
+        view().w(px(480.0)).max_w(relative(1.0)).child(
+            rich_text_editor()
+                .label("Release notes")
+                .description("Capture formatted context for your team.")
+                .placeholder("Write an update…")
+                .toolbar(NodeContent::element(rich_text_editor_toolbar()))
+                .min_height(Some(DefiniteLength::from(px(112.0)))),
+        ),
     )
 }

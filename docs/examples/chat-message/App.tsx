@@ -1,17 +1,57 @@
 import { mount, View } from "nsh";
-import { Avatar, ChatMessage, ChatMessageBubble, Stack } from "astryx-nsh";
+import {
+  ChatMessage,
+  ChatMessageBubble,
+  ChatMessageList,
+  ChatMessageMetadata,
+  Text,
+  Timestamp,
+  VStack,
+} from "astryx-nsh";
 
 mount(() => (
   <View class="p-6">
-    <Stack width={480}>
-      <ChatMessage
-        sender="assistant"
-        avatar={<Avatar name="Astra" size="sm" />}
-      >
-        <ChatMessageBubble>
-          Here is the summary you asked for.
-        </ChatMessageBubble>
-      </ChatMessage>
-    </Stack>
+    <VStack maxWidth={600}>
+      <ChatMessageList>
+        <ChatMessage sender="user">
+          <ChatMessageBubble group="first">
+            I just pushed the refactored auth module.
+          </ChatMessageBubble>
+          <ChatMessageBubble
+            group="last"
+            metadata={
+              <ChatMessageMetadata
+                timestamp={
+                  <Timestamp value="2026-04-28T14:30:00" format="time" />
+                }
+                status="read"
+              />
+            }
+          >
+            Can you review the token validation changes?
+          </ChatMessageBubble>
+        </ChatMessage>
+        <ChatMessage sender="assistant">
+          <ChatMessageBubble
+            variant="ghost"
+            metadata={
+              <ChatMessageMetadata
+                timestamp={
+                  <Timestamp value="2026-04-28T14:31:00" format="time" />
+                }
+                footer={
+                  <Text type="supporting" color="secondary">
+                    Claude Opus 4.6
+                  </Text>
+                }
+              />
+            }
+          >
+            Looks good — the refresh token rotation is solid and the error
+            handling covers all the edge cases. Ship it.
+          </ChatMessageBubble>
+        </ChatMessage>
+      </ChatMessageList>
+    </VStack>
   </View>
 ));

@@ -1,14 +1,15 @@
 import { mount, View } from "nsh";
-import { Card, Center, Text } from "astryx-nsh";
+import { Center, Heading, Stack, Text } from "astryx-nsh";
 
 mount(() => (
   <View class="p-6">
-    <View class="self-start">
-      <Card variant="muted" padding={0}>
-        <Center width={240} height={120}>
-          <Text type="body">Centered content</Text>
-        </Center>
-      </Card>
-    </View>
+    <Center axis="both" width="100%" height={240}>
+      <Stack direction="vertical" gap={2} hAlign="center">
+        <Heading level={4}>Centered content</Heading>
+        <Text type="body" color="secondary">
+          Horizontally and vertically aligned.
+        </Text>
+      </Stack>
+    </Center>
   </View>
 ));

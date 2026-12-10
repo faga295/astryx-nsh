@@ -1,6 +1,8 @@
-use astryx_nsh::icon;
+use astryx_nsh::{IconColor, IconSize, icon};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    view().p(px(24.)).child(icon("search"))
+    view()
+        .p(px(24.))
+        .child(icon("search").color(IconColor::Primary).size(IconSize::Md))
 }

@@ -1,7 +1,16 @@
 import { mount, signal, View } from "nsh";
 import { Button, Icon, MobileNav, SideNavItem, SideNavSection } from "astryx-nsh";
 
-const items = ["Dashboard", "Projects", "Settings"] as const;
+const mainItems = [
+  { label: "Dashboard", href: "/dashboard" },
+  { label: "Projects", href: "/projects" },
+  { label: "Analytics", href: "/analytics" },
+] as const;
+
+const settingsItems = [
+  { label: "General", href: "/settings" },
+  { label: "Team", href: "/team" },
+] as const;
 
 function App() {
   const isOpen = signal(false);
@@ -11,8 +20,10 @@ function App() {
     <View class="p-6">
       <Button
         label="Open Navigation"
-        icon={<Icon icon="menu" />}
+        icon={<Icon icon="menu" color="inherit" />}
+        variant="ghost"
         onClick={() => isOpen.set(true)}
+        isIconOnly
       />
       <MobileNav
         isOpen={isOpen()}
@@ -20,11 +31,27 @@ function App() {
         header="Navigation"
       >
         <SideNavSection title="Main">
-          {items.map((label) => (
+          {mainItems.map(({ label, href }) => (
             <SideNavItem
               label={label}
+              href={href}
               isSelected={selected() === label}
-              onClick={() => {
+              onClick={(event) => {
+                event.preventDefault();
+                selected.set(label);
+                isOpen.set(false);
+              }}
+            />
+          ))}
+        </SideNavSection>
+        <SideNavSection title="Settings">
+          {settingsItems.map(({ label, href }) => (
+            <SideNavItem
+              label={label}
+              href={href}
+              isSelected={selected() === label}
+              onClick={(event) => {
+                event.preventDefault();
                 selected.set(label);
                 isOpen.set(false);
               }}

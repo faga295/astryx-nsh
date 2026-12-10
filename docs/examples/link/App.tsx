@@ -3,8 +3,8 @@ import { Link } from "astryx-nsh";
 
 mount(() => (
   <View class="p-6">
-    <Link href="#" onClick={(event) => event.preventDefault()}>
-      Learn more
+    <Link href="#" isStandalone onClick={(event) => event.preventDefault()}>
+      Documentation
     </Link>
   </View>
 ));

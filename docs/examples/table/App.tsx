@@ -1,22 +1,51 @@
 import { mount, View } from "nsh";
-import { Table, type TableColumn } from "astryx-nsh";
+import { Card, pixel, proportional, Table, type TableColumn } from "astryx-nsh";
 
-const columns: TableColumn[] = [
-  { key: "name", header: "Name" },
-  { key: "role", header: "Role" },
-  { key: "status", header: "Status" },
+interface User extends Record<string, unknown> {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  age: number;
+}
+
+const users: User[] = [
+  {
+    id: "1",
+    name: "Alice Johnson",
+    email: "alice@example.com",
+    role: "Engineer",
+    age: 30,
+  },
+  {
+    id: "2",
+    name: "Bob Smith",
+    email: "bob@example.com",
+    role: "Designer",
+    age: 25,
+  },
+  {
+    id: "3",
+    name: "Charlie Brown",
+    email: "charlie@example.com",
+    role: "PM",
+    age: 35,
+  },
 ];
 
-const data = [
-  { name: "Alice Chen", role: "Engineer", status: "Active" },
-  { name: "Bob Smith", role: "Designer", status: "Active" },
-  { name: "Carol Wu", role: "PM", status: "Away" },
+const columns: TableColumn<User>[] = [
+  { key: "name", header: "Name", width: proportional(1) },
+  { key: "email", header: "Email", width: proportional(2) },
+  { key: "role", header: "Role", width: proportional(1) },
+  { key: "age", header: "Age", width: pixel(80) },
 ];
 
 function App() {
   return (
     <View class="p-6">
-      <Table columns={columns} data={data} />
+      <Card width={600} maxWidth="100%">
+        <Table data={users} columns={columns} idKey="id" hasHover />
+      </Card>
     </View>
   );
 }
