@@ -102,6 +102,7 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
         props.is_open.get().unwrap_or_else(|| props.open.get()) && !props.is_inline.get()
     });
     super::table::reset_table_context();
+    super::app_shell::reset_app_shell_top_nav_slot();
     provide_context(None::<super::form_layout::FormDefaults>);
     let header_name = signal(None::<SharedString>);
     provide_context(DialogContext {

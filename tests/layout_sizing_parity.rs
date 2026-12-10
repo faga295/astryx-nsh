@@ -1199,7 +1199,7 @@ fn RustMultiChildSideNavScene() -> impl IntoElement {
                         .children(NodeContent::List(items))
                 }),
             ])))
-            .children(NodeContent::new(|| text("Main area"))),
+            .child(text("Main area")),
     )
 }
 

@@ -466,3 +466,432 @@ mount(() => View({ style: { width: 200, height: 400, flexDirection: 'row', gap: 
     );
     Ok(())
 }
+
+fn start_js_viewport(
+    source: &str,
+    dark: bool,
+    viewport: (f32, f32),
+) -> Result<(Headless, ViewStyles), String> {
+    let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
+    config.ui_sets = astryx_nsh::package_ui_sets();
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.environment.color_scheme = if dark {
+        ColorScheme::Dark
+    } else {
+        ColorScheme::Light
+    };
+    config.viewport = size(px(viewport.0), px(viewport.1));
+    let mut app = Headless::start(config).map_err(|error| error.to_string())?;
+    let styles = attach_style_observer(&mut app);
+    Ok((app, styles))
+}
+
+#[test]
+fn wrapped_top_nav_in_app_shell_top_nav_slot_inherits_shell_chrome() -> Result<(), String> {
+    let desktop_source = r#"
+import { mount, View } from 'nsh';
+import { AppShell, InternationalizationProvider, LinkProvider, TopNav, TopNavHeading } from 'astryx-nsh/native';
+
+function CustomHeader() {
+  return TopNav({
+    label: 'FnComponentShellTopNav',
+    heading: TopNavHeading({ heading: 'FnShell' })
+  });
+}
+
+mount(() => View({ style: { width: 1200, height: 600, flexDirection: 'row' }, children: [
+  View({ style: { width: 300, height: 600 }, children: [
+    AppShell({
+      variant: 'wash',
+      topNav: View({
+        style: { width: '100%' },
+        children: [
+          TopNav({ label: 'ViewWrappedShellTopNav', heading: TopNavHeading({ heading: 'ViewWrap' }) })
+        ]
+      }),
+      children: View({})
+    })
+  ]}),
+  View({ style: { width: 300, height: 600 }, children: [
+    AppShell({
+      variant: 'wash',
+      topNav: LinkProvider({
+        component: 'a',
+        children: [
+          TopNav({ label: 'LinkProviderWrappedShellTopNav', heading: TopNavHeading({ heading: 'Routed' }) })
+        ]
+      }),
+      children: View({})
+    })
+  ]}),
+  View({ style: { width: 300, height: 600 }, children: [
+    AppShell({
+      variant: 'wash',
+      topNav: InternationalizationProvider({
+        locale: 'ar-SA',
+        children: [
+          TopNav({ label: 'I18nWrappedShellTopNav', heading: TopNavHeading({ heading: 'RtlWrap' }) })
+        ]
+      }),
+      children: View({})
+    })
+  ]}),
+  View({ style: { width: 300, height: 600 }, children: [
+    AppShell({
+      variant: 'wash',
+      topNav: CustomHeader,
+      children: View({})
+    })
+  ]})
+]}));
+"#;
+
+    for dark in [false, true] {
+        let (mut app, styles) = start_js_viewport(desktop_source, dark, (1200., 600.))?;
+        for sel in [
+            "role:navigation[ViewWrappedShellTopNav]",
+            "role:navigation[LinkProviderWrappedShellTopNav]",
+            "role:navigation[I18nWrappedShellTopNav]",
+            "role:navigation[FnComponentShellTopNav]",
+        ] {
+            app.wait_for(sel)?;
+            assert_eq!(
+                inspect_nav_chrome(&app, &styles, sel)?,
+                (None, 0.0),
+                "desktop dark={dark} {sel} should inherit shell chrome"
+            );
+        }
+    }
+
+    let mobile_source = r#"
+import { mount, View } from 'nsh';
+import { AppShell, TopNav, TopNavHeading, TopNavItem } from 'astryx-nsh/native';
+mount(() => View({ style: { width: 375, height: 600 }, children: [
+  AppShell({
+    variant: 'wash',
+    topNav: View({
+      style: { width: '100%' },
+      children: [
+        TopNav({
+          label: 'WrappedMobileTopNav',
+          heading: TopNavHeading({ heading: 'Brand' }),
+          children: TopNavItem({ label: 'Pricing' })
+        })
+      ]
+    }),
+    children: View({})
+  })
+]}));
+"#;
+    let (mut mobile_app, mobile_styles) = start_js_viewport(mobile_source, false, (375., 600.))?;
+    mobile_app.wait_for("role:navigation[WrappedMobileTopNav]")?;
+    assert_eq!(
+        inspect_nav_chrome(
+            &mobile_app,
+            &mobile_styles,
+            "role:navigation[WrappedMobileTopNav]",
+        )?,
+        (None, 0.0),
+        "mobile header wrapped TopNav should inherit shell chrome"
+    );
+    mobile_app.press("role:button[Navigation menu]")?;
+    mobile_app.wait_for("role:button[Close menu]")?;
+    mobile_app.wait_for("role:navigation[WrappedMobileTopNav]")?;
+    assert_eq!(
+        inspect_nav_chrome(
+            &mobile_app,
+            &mobile_styles,
+            "role:navigation[WrappedMobileTopNav]",
+        )?,
+        (None, 0.0),
+        "mobile drawer wrapped TopNav should inherit shell chrome"
+    );
+    Ok(())
+}
+
+#[test]
+fn linked_side_nav_heading_renders_with_link_provider_and_as_prop() -> Result<(), String> {
+    let source = r#"
+import { mount, Text, View } from 'nsh';
+import { Link, LinkProvider, SideNavHeading } from 'astryx-nsh/native';
+
+function CustomRouterLink(props) {
+  return View({
+    accessibilityRole: 'link',
+    accessibilityLabel: `routed:${String(props.href)}`,
+    children: [
+      Text({ children: `Route(${String(props.href)}):` }),
+      typeof props.children === 'string'
+        ? Text({ children: props.children })
+        : props.children
+    ]
+  });
+}
+
+mount(() => View({ style: { width: 400, height: 400 }, children: [
+  LinkProvider({
+    component: CustomRouterLink,
+    children: [
+      Link({ href: '/control', children: 'ControlLinkWorks' }),
+      SideNavHeading({
+        heading: 'ProviderLinkedHeading',
+        headingHref: '/home',
+        superheading: 'ProviderSuper',
+        superheadingHref: '/org',
+        subheading: 'ProviderSub',
+        subheadingHref: '/team'
+      })
+    ]
+  }),
+  SideNavHeading({
+    as: CustomRouterLink,
+    heading: 'AsPropLinkedHeading',
+    headingHref: '/direct'
+  })
+]}));
+"#;
+    let (mut app, _) = start_js_viewport(source, false, (400., 400.))?;
+    app.wait_for("text:ControlLinkWorks")?;
+    app.wait(Duration::from_millis(50))?;
+    assert!(app.screen().shows("ProviderLinkedHeading"));
+    assert!(app.screen().shows("ProviderSuper"));
+    assert!(app.screen().shows("ProviderSub"));
+    assert!(app.screen().shows("AsPropLinkedHeading"));
+    Ok(())
+}
+
+#[test]
+fn rust_card_dialog_popover_in_top_nav_slot_keep_standalone_chrome() -> Result<(), String> {
+    #[component]
+    fn RustHeaderWithOverlays() -> impl IntoElement {
+        astryx_nsh::app_shell()
+            .variant(astryx_nsh::AppShellVariant::Wash)
+            .top_nav(Some(astryx_nsh::NodeContent::new(|| {
+                view()
+                    .w_full()
+                    .child(
+                        astryx_nsh::top_nav()
+                            .label(Some("RustHeaderTopNav".into()))
+                            .heading(Some(astryx_nsh::NodeContent::new(|| {
+                                astryx_nsh::top_nav_heading().heading(Some("Shell".into()))
+                            }))),
+                    )
+                    .child(astryx_nsh::card().children(astryx_nsh::NodeContent::new(|| {
+                        astryx_nsh::top_nav()
+                            .label(Some("RustTopSlotCardTopNav".into()))
+                            .heading(Some(astryx_nsh::NodeContent::new(|| {
+                                astryx_nsh::top_nav_heading().heading(Some("Card".into()))
+                            })))
+                    })))
+                    .child(
+                        astryx_nsh::dialog("Modal")
+                            .is_open(true)
+                            .children(astryx_nsh::NodeContent::new(|| {
+                                astryx_nsh::top_nav()
+                                    .label(Some("RustTopSlotDialogTopNav".into()))
+                                    .heading(Some(astryx_nsh::NodeContent::new(|| {
+                                        astryx_nsh::top_nav_heading()
+                                            .heading(Some("Dialog".into()))
+                                    })))
+                            })),
+                    )
+                    .child(
+                        astryx_nsh::popover()
+                            .is_open(Some(true))
+                            .trigger(Some(astryx_nsh::NodeContent::new(|| {
+                                astryx_nsh::button("Open preview")
+                            })))
+                            .children(Some(astryx_nsh::PopoverChildren::from(
+                                astryx_nsh::NodeContent::new(|| {
+                                    astryx_nsh::top_nav()
+                                        .label(Some("RustTopSlotPopoverTopNav".into()))
+                                        .heading(Some(astryx_nsh::NodeContent::new(|| {
+                                            astryx_nsh::top_nav_heading()
+                                                .heading(Some("Popover".into()))
+                                        })))
+                                }),
+                            ))),
+                    )
+            })))
+            .child(view())
+    }
+
+    let mut cfg = EngineConfig::new(windowed_root::<RustHeaderWithOverlays>());
+    cfg.viewport = size(px(1024.), px(600.));
+    let mut app = Headless::start(cfg).map_err(|e| e.to_string())?;
+    let styles = attach_style_observer(&mut app);
+
+    for sel in [
+        "role:navigation[RustHeaderTopNav]",
+        "role:navigation[RustTopSlotCardTopNav]",
+        "role:navigation[RustTopSlotDialogTopNav]",
+        "role:navigation[RustTopSlotPopoverTopNav]",
+    ] {
+        app.wait_for(sel)?;
+    }
+
+    assert_eq!(
+        inspect_nav_chrome(&app, &styles, "role:navigation[RustHeaderTopNav]")?,
+        (None, 0.0)
+    );
+    for sel in [
+        "role:navigation[RustTopSlotCardTopNav]",
+        "role:navigation[RustTopSlotDialogTopNav]",
+        "role:navigation[RustTopSlotPopoverTopNav]",
+    ] {
+        assert_eq!(
+            inspect_nav_chrome(&app, &styles, sel)?,
+            (Some(0xffffffff), 1.0),
+            "{sel} inside Card/Dialog/Popover must keep standalone surface bg and 1pt bottom border"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn side_nav_heading_with_menu_centers_icon_without_overlap_in_collapsed_rail()
+-> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import {
+  Icon,
+  NavHeadingMenu,
+  NavHeadingMenuItem,
+  NavIcon,
+  SideNav,
+  SideNavHeading,
+  SideNavItem
+} from 'astryx-nsh/native';
+
+mount(() => View({ style: { width: 300, height: 400 }, children: [
+  SideNav({
+    collapsible: { defaultIsCollapsed: true, hasButton: true },
+    header: SideNavHeading({
+      heading: 'Workspace',
+      icon: NavIcon({ testID: 'menu-rail-nav-icon', icon: Icon({ icon: 'box' }) }),
+      menu: NavHeadingMenu({
+        children: [NavHeadingMenuItem({ label: 'Switch workspace' })]
+      })
+    }),
+    children: [SideNavItem({ label: 'HomeMenuRail', icon: 'home', isSelected: true })]
+  })
+]}));
+"#;
+    let (mut app, _) = start_js_viewport(source, false, (300., 400.))?;
+    app.wait_for("id:menu-rail-nav-icon")?;
+
+    let trigger_bounds = app
+        .screen()
+        .layout("role:button[Workspace]")?
+        .expect("menu trigger bounds")
+        .bounds;
+    let nav_icon_bounds = app
+        .screen()
+        .layout("id:menu-rail-nav-icon")?
+        .expect("nav icon bounds")
+        .bounds;
+    let trigger_id = app.screen().id("role:button[Workspace]")?;
+    let item_id = app.screen().id("role:button[HomeMenuRail]")?;
+    let nodes = app.screen().layout_nodes();
+
+    let is_descendant = |mut cur: Option<NodeId>, ancestor: NodeId| -> bool {
+        while let Some(id) = cur {
+            if id == ancestor {
+                return true;
+            }
+            cur = nodes
+                .iter()
+                .find(|c| c.id == id)
+                .map(|c| c.parent)
+                .filter(|&p| p != id && p != 0);
+        }
+        false
+    };
+
+    let trigger_canvases: Vec<_> = nodes
+        .iter()
+        .filter(|n| n.kind == ViewKind::Canvas && is_descendant(Some(n.id), trigger_id))
+        .map(|n| n.bounds)
+        .collect();
+    assert_eq!(
+        trigger_canvases.len(),
+        1,
+        "collapsed rail menu trigger should render only the heading icon without chevronDown"
+    );
+
+    let item_canvas = nodes
+        .iter()
+        .find(|n| n.kind == ViewKind::Canvas && is_descendant(Some(n.id), item_id))
+        .expect("SideNavItem icon canvas")
+        .bounds;
+    let nav_center = nav_icon_bounds.origin.x.0 + nav_icon_bounds.size.width.0 / 2.0;
+    let item_center = item_canvas.origin.x.0 + item_canvas.size.width.0 / 2.0;
+    assert!(
+        (nav_center - item_center).abs() <= 0.5,
+        "collapsed menu NavIcon center ({nav_center}) must align with SideNavItem icon center ({item_center})"
+    );
+    assert!(
+        nav_icon_bounds.origin.x.0 >= trigger_bounds.origin.x.0 - 0.5
+            && nav_icon_bounds.origin.x.0 + nav_icon_bounds.size.width.0
+                <= trigger_bounds.origin.x.0 + trigger_bounds.size.width.0 + 0.5
+            && trigger_bounds.origin.x.0 + trigger_bounds.size.width.0 <= 48.0,
+        "collapsed menu trigger ({trigger_bounds:?}) and NavIcon ({nav_icon_bounds:?}) must stay within 48pt rail"
+    );
+
+    // Clicking the collapsed trigger still opens the NavHeadingMenu.
+    app.press("role:button[Workspace]")?;
+    app.wait_for("text:Switch workspace")?;
+    Ok(())
+}
+
+#[test]
+fn top_nav_updates_chrome_reactively_on_dynamic_slot_move() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View } from 'nsh';
+import { AppShell, Button, TopNav, TopNavHeading } from 'astryx-nsh/native';
+
+mount(() => {
+  const inHeader = signal(false);
+  const nav = TopNav({
+    label: 'MovableTopNav',
+    heading: TopNavHeading({ heading: 'Movable' })
+  });
+  return View({ style: { width: 1024, height: 600 }, children: [
+    AppShell({
+      variant: 'wash',
+      get topNav() { return inHeader() ? nav : undefined; },
+      children: [
+        Button({ label: 'MoveNav', onClick: () => inHeader.update(v => !v) }),
+        View({ get children() { return inHeader() ? [] : [nav]; } })
+      ]
+    })
+  ]});
+});
+"#;
+    let (mut app, styles) = start_js_viewport(source, false, (1024., 600.))?;
+    app.wait_for("role:navigation[MovableTopNav]")?;
+    assert_eq!(
+        inspect_nav_chrome(&app, &styles, "role:navigation[MovableTopNav]")?,
+        (Some(0xffffffff), 1.0)
+    );
+
+    // Move from main children -> AppShell.topNav
+    app.press("role:button[MoveNav]")?;
+    app.wait(Duration::from_millis(80))?;
+    app.wait_for("role:navigation[MovableTopNav]")?;
+    assert_eq!(
+        inspect_nav_chrome(&app, &styles, "role:navigation[MovableTopNav]")?,
+        (None, 0.0)
+    );
+
+    // Move back from AppShell.topNav -> main children
+    app.press("role:button[MoveNav]")?;
+    app.wait(Duration::from_millis(80))?;
+    app.wait_for("role:navigation[MovableTopNav]")?;
+    assert_eq!(
+        inspect_nav_chrome(&app, &styles, "role:navigation[MovableTopNav]")?,
+        (Some(0xffffffff), 1.0)
+    );
+    Ok(())
+}

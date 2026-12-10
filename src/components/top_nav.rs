@@ -40,8 +40,9 @@ pub fn TopNav(props: TopNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .unwrap_or_else(|| local("Top navigation", "顶部导航").into())
     };
     let start_slot = move || props.start_content.get().or_else(|| props.children.get());
-    let standalone = !super::app_shell::in_app_shell_top_nav(host);
+    let shell_slot = super::app_shell::current_app_shell_top_nav_slot();
     super::app_shell::reset_app_shell_top_nav_slot();
+    let standalone = move || !shell_slot.is_some_and(|slot| slot.matches(host));
 
     view()
         .w_full()
@@ -53,14 +54,11 @@ pub fn TopNav(props: TopNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .items_center()
         .justify_between()
         .gap(px(12.))
-        .style_when(
-            move || standalone,
-            |s| {
-                s.bg(theme::surface)
-                    .border_b(px(1.))
-                    .border_color(theme::border)
-            },
-        )
+        .style_when(standalone, |s| {
+            s.bg(theme::surface)
+                .border_b(px(1.))
+                .border_color(theme::border)
+        })
         .role(AccessibilityRole::Navigation)
         .label(nav_label)
         .child(

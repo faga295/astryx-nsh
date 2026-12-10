@@ -244,10 +244,20 @@ pub struct LinkProviderProps {
     /// Content rendered under this router.
     pub children: Prop<Children>,
 }
+#[derive(Clone, Copy)]
+pub(crate) struct LinkRenderHost(pub(crate) nsh_core::NodeId);
+
+pub(crate) fn provide_link_render_host(host: nsh_core::NodeId) {
+    if use_context::<LinkRenderHost>().is_none() {
+        provide_context(LinkRenderHost(host));
+    }
+}
+
 /// Supply a default navigation renderer to descendants.
 #[component]
-pub fn LinkProvider(props: LinkProviderProps) -> impl IntoElement {
+pub fn LinkProvider(props: LinkProviderProps, cx: Scope<NoEvent>) -> impl IntoElement {
     provide_context(props.component);
+    provide_link_render_host(cx.__host());
     Children::from(props.children)
 }
 /// Select an explicit renderer, the nearest provider, or the native anchor.
@@ -615,9 +625,15 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
             props.target.get()
         };
         let rel = anchor_rel(target.as_deref(), props.rel.get());
+        let render_host = use_context::<LinkRenderHost>().map_or(cx.__host(), |h| h.0);
+        let render_key = if render_host == cx.__host() {
+            "link".into()
+        } else {
+            format!("link:{:?}", cx.__host())
+        };
         renderer.render(
-            cx.__host(),
-            "link".into(),
+            render_host,
+            render_key,
             LinkRenderProps {
                 to: props.to.get().or_else(|| href.clone()),
                 href,

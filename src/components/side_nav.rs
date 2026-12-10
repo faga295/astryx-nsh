@@ -1,7 +1,7 @@
 use super::{chat::slot, field::local, interactive_card::activate};
 use crate::{
-    ButtonClickHandler, ButtonSize, CallbackProp, LinkComponentType, LinkDestination, NodeContent,
-    ResizableRegion, ResizeController, theme,
+    ButtonClickHandler, ButtonSize, CallbackProp, LinkComponentType, LinkDestination, LinkTextType,
+    NodeContent, ResizableRegion, ResizeController, TextColor, TextType, ThemedTextColor, theme,
 };
 use nsh_core::{
     AccessibilityCurrent, AccessibilityState, LineHeight,
@@ -178,6 +178,7 @@ pub struct SideNavProps {
 /// A navigation landmark with a scrollable body and an optional collapsible icon rail.
 #[component]
 pub fn SideNav(props: SideNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    super::app_shell::reset_app_shell_top_nav_slot();
     let region = computed(move || match props.resizable.get() {
         Some(SideNavResize::Region(r)) => Some(r),
         _ => None,
@@ -648,6 +649,7 @@ pub struct SideNavHeadingProps {
 #[component]
 pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let host = cx.__host();
+    super::link::provide_link_render_host(host);
     let nav = use_context::<Collapse>();
     let open = signal(false);
     provide_context(super::nav_menu::NavHeadingCloseScope {
@@ -657,28 +659,38 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
         move |title: Prop<Option<SharedString>>, href: Prop<Option<LinkDestination>>, heading| {
             dynamic(move || {
                 title.get().map(|t| {
-                    let render_text = move |value: SharedString| {
-                        if heading {
-                            text(value)
-                                .role(AccessibilityRole::Header)
-                                .text_size(px(17.))
-                                .line_height(LineHeight::Multiple(24. / 17.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme::foreground)
-                        } else {
-                            text(value)
-                                .text_size(px(12.))
-                                .text_color(theme::secondary_foreground)
-                        }
-                    };
                     if href.get().is_some() {
-                        crate::link(NodeContent::new(move || render_text(t.clone())))
+                        let (text_type, color) = if heading {
+                            (
+                                LinkTextType::Builtin(TextType::Large),
+                                ThemedTextColor::Builtin(TextColor::Primary),
+                            )
+                        } else {
+                            (
+                                LinkTextType::Builtin(TextType::Supporting),
+                                ThemedTextColor::Builtin(TextColor::Secondary),
+                            )
+                        };
+                        crate::link(NodeContent::from(t))
                             .href(href)
                             .link_as(props.link_as)
+                            .text_type(text_type)
+                            .color(Some(color))
                             .has_underline(false)
                             .into_element()
+                    } else if heading {
+                        text(t)
+                            .role(AccessibilityRole::Header)
+                            .text_size(px(17.))
+                            .line_height(LineHeight::Multiple(24. / 17.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::foreground)
+                            .into_element()
                     } else {
-                        render_text(t).into_element()
+                        text(t)
+                            .text_size(px(12.))
+                            .text_color(theme::secondary_foreground)
+                            .into_element()
                     }
                 })
             })
@@ -714,31 +726,52 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
     dynamic(move || {
         if let Some(menu) = props.menu.get() {
             let label = props.heading.get();
-            crate::popover()
-                .is_open(move || Some(open.get()))
-                .on_open_change(move |next: &bool| open.set(*next))
-                .role(crate::PopoverRole::Dialog)
-                .label(Some(label.clone()))
-                .trigger(Some(NodeContent::new(move || {
-                    crate::button(label.clone())
-                        .variant(crate::ButtonVariant::Ghost)
-                        .children(Some(NodeContent::new(move || {
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(6.))
-                                .child(make_row())
-                                .child(crate::icon("chevronDown").size(crate::IconSize::Xsm))
+            view()
+                .style_when(collapsed, |s| s.w_full().items_center())
+                .child(
+                    crate::popover()
+                        .is_open(move || Some(open.get()))
+                        .on_open_change(move |next: &bool| open.set(*next))
+                        .role(crate::PopoverRole::Dialog)
+                        .label(Some(label.clone()))
+                        .trigger(Some(NodeContent::new(move || {
+                            let label = label.clone();
+                            dynamic(move || {
+                                if collapsed() {
+                                    crate::button(label.clone())
+                                        .variant(crate::ButtonVariant::Ghost)
+                                        .is_icon_only(true)
+                                        .icon(Some(NodeContent::new(move || {
+                                            slot(props.icon, host, "icon")
+                                        })))
+                                        .into_element()
+                                } else {
+                                    crate::button(label.clone())
+                                        .variant(crate::ButtonVariant::Ghost)
+                                        .children(Some(NodeContent::new(move || {
+                                            view()
+                                                .flex_row()
+                                                .items_center()
+                                                .gap(px(6.))
+                                                .child(make_row())
+                                                .child(
+                                                    crate::icon("chevronDown")
+                                                        .size(crate::IconSize::Xsm),
+                                                )
+                                        })))
+                                        .into_element()
+                                }
+                            })
                         })))
-                })))
-                .children(Some(crate::PopoverChildren::from(NodeContent::new(
-                    move || {
-                        provide_context(super::nav_menu::NavHeadingCloseScope {
-                            close: std::rc::Rc::new(move || open.set(false)),
-                        });
-                        view().p(px(8.)).child(menu.render(host, "menu"))
-                    },
-                ))))
+                        .children(Some(crate::PopoverChildren::from(NodeContent::new(
+                            move || {
+                                provide_context(super::nav_menu::NavHeadingCloseScope {
+                                    close: std::rc::Rc::new(move || open.set(false)),
+                                });
+                                view().p(px(8.)).child(menu.render(host, "menu"))
+                            },
+                        )))),
+                )
                 .into_element()
         } else {
             make_row().into_element()

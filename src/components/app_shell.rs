@@ -103,7 +103,7 @@ pub struct AppShellProps {
     #[prop(default)]
     pub height: Prop<AppShellHeight>,
     /// Content of the main region.
-    pub children: Prop<NodeContent>,
+    pub children: Prop<Children>,
 }
 #[derive(Clone, Copy)]
 pub struct MobileShellScope {
@@ -153,9 +153,18 @@ pub fn use_app_shell_mobile() -> MobileShellScope {
 }
 
 #[derive(Clone, Copy)]
-struct AppShellTopNavSlot {
-    native: bool,
+pub(crate) struct AppShellTopNavSlot {
+    in_slot: bool,
     top_nav: Prop<Option<NodeContent>>,
+}
+
+impl AppShellTopNavSlot {
+    pub(crate) fn matches(self, host: nsh_core::NodeId) -> bool {
+        self.top_nav
+            .get()
+            .as_ref()
+            .is_some_and(|content| self.in_slot || contains_host(content, host))
+    }
 }
 
 fn contains_host(content: &NodeContent, host: nsh_core::NodeId) -> bool {
@@ -165,21 +174,19 @@ fn contains_host(content: &NodeContent, host: nsh_core::NodeId) -> bool {
     }
 }
 
-pub(crate) fn in_app_shell_top_nav(host: nsh_core::NodeId) -> bool {
-    use_context::<AppShellTopNavSlot>().is_some_and(|slot| {
-        slot.native
-            || slot
-                .top_nav
-                .get_untracked()
-                .as_ref()
-                .is_some_and(|content| contains_host(content, host))
-    })
+pub(crate) fn current_app_shell_top_nav_slot() -> Option<AppShellTopNavSlot> {
+    use_context::<AppShellTopNavSlot>()
+}
+
+pub(crate) fn has_app_shell_top_nav_slot() -> bool {
+    use_context::<AppShellTopNavSlot>()
+        .is_some_and(|slot| slot.in_slot || slot.top_nav.get_untracked().is_some())
 }
 
 pub(crate) fn reset_app_shell_top_nav_slot() {
     if use_context::<AppShellTopNavSlot>().is_some() {
         provide_context(AppShellTopNavSlot {
-            native: false,
+            in_slot: false,
             top_nav: Prop::from(None),
         });
     }
@@ -221,7 +228,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
     };
     provide_context(ctx);
     provide_context(AppShellTopNavSlot {
-        native: false,
+        in_slot: true,
         top_nav: props.top_nav,
     });
     super::list::provide_list_padding(|| px(0.), || px(0.));
@@ -268,11 +275,18 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
         })
         .child(text("Skip to main content"));
     let body = move || {
-        shell_content()
-            .padding(padding)
-            .child(dynamic(move || {
-                props.children.get().render(cx.__host(), "main")
-            }))
+        view()
+            .p(move || padding.get().points())
+            .children_each(props.children, move |child, _| {
+                shell_content()
+                    .padding(padding)
+                    .top_nav(props.top_nav)
+                    .child(if child.__is_string() {
+                        text("").child(child).into_element()
+                    } else {
+                        child.into_element()
+                    })
+            })
             .on_layout(move |bounds: &Bounds<Points>| content_height.set(bounds.size.height))
     };
     let main_content = dynamic(move || {
@@ -587,7 +601,7 @@ struct TopNavSlotProps {
 #[component]
 fn TopNavSlot(props: TopNavSlotProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     provide_context(AppShellTopNavSlot {
-        native: true,
+        in_slot: true,
         top_nav: props.content,
     });
     let host = props.host.get_untracked();
@@ -603,22 +617,18 @@ fn TopNavSlot(props: TopNavSlotProps, _cx: Scope<NoEvent>) -> impl IntoElement {
 #[derive(Debug, Clone, PartialEq, Props)]
 struct ShellContentProps {
     padding: Prop<SpacingStep>,
+    top_nav: Prop<Option<NodeContent>>,
     children: Prop<Children>,
 }
 #[component]
 fn ShellContent(props: ShellContentProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    provide_context(AppShellTopNavSlot {
+        in_slot: false,
+        top_nav: props.top_nav,
+    });
     super::list::provide_list_padding(
         move || props.padding.get().points(),
         move || props.padding.get().points(),
     );
-    view()
-        .p(move || props.padding.get().points())
-        .child(props.children)
-}
-impl AppShellElement {
-    pub fn child(mut self, child: impl IntoElement) -> Self {
-        let previous = self.__element().__props_mut().children;
-        let child = NodeContent::element(child);
-        self.children(move || NodeContent::List(vec![previous.get(), child.clone()]))
-    }
+    Children::from(props.children)
 }
