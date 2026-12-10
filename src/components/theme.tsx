@@ -55,6 +55,7 @@ const iconNames = [
   "funnel", "eyeSlash", "viewColumns", "copy", "checkDouble", "wrench", "stop", "microphone",
   "undo", "redo", "star", "bookmark", "notification", "tag", "download", "share", "delete",
   "rocket", "book", "code", "shield", "edit", "archive", "settings",
+  "box", "home", "chart", "document", "users",
 ] as const;
 type IconName = typeof iconNames[number];
 const points = { xsm: 12, sm: 16, md: 20, lg: 24 };

@@ -59,6 +59,8 @@ struct LayerScopeProps {
     reset_table: Prop<bool>,
     #[prop(default)]
     reset_foreground: Prop<bool>,
+    #[prop(default)]
+    reset_top_nav_slot: Prop<bool>,
     content: Prop<Option<crate::NodeContent>>,
 }
 
@@ -70,6 +72,9 @@ fn LayerScope(props: LayerScopeProps) -> impl IntoElement {
     if props.reset_foreground.get_untracked() {
         crate::theme::reset_foreground_override();
         crate::theme::restore_icon_foreground_inheritance(None);
+    }
+    if props.reset_top_nav_slot.get_untracked() {
+        crate::components::app_shell::reset_app_shell_top_nav_slot();
     }
     match props.content.get_untracked() {
         Some(crate::NodeContent::Native(render)) => render(),
@@ -84,10 +89,12 @@ pub(crate) fn layer_content<E: IntoElement>(render: impl Fn() -> E + 'static) ->
     let has_table = use_context::<Prop<Option<TableContextValue>>>().is_some();
     let has_fg = use_context::<crate::theme::ForegroundOverride>().is_some_and(|ov| ov.0.is_some())
         || crate::theme::icon_foreground_inheritance().is_some();
-    if has_table || has_fg {
+    let has_top_nav = crate::components::app_shell::has_app_shell_top_nav_slot();
+    if has_table || has_fg || has_top_nav {
         layer_scope()
             .reset_table(has_table)
             .reset_foreground(has_fg)
+            .reset_top_nav_slot(has_top_nav)
             .content(Some(crate::NodeContent::new(render)))
             .into_element()
     } else {

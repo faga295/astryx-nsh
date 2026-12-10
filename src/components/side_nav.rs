@@ -1,10 +1,10 @@
 use super::{chat::slot, field::local, interactive_card::activate};
 use crate::{
-    ButtonClickHandler, ButtonSize, CallbackProp, LinkComponentType, LinkDestination, NodeContent,
-    ResizableRegion, ResizeController, theme,
+    ButtonClickHandler, ButtonSize, CallbackProp, LinkComponentType, LinkDestination, LinkTextType,
+    NodeContent, ResizableRegion, ResizeController, TextColor, TextType, ThemedTextColor, theme,
 };
 use nsh_core::{
-    AccessibilityCurrent, AccessibilityState,
+    AccessibilityCurrent, AccessibilityState, LineHeight,
     element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
     prelude::*,
 };
@@ -178,6 +178,7 @@ pub struct SideNavProps {
 /// A navigation landmark with a scrollable body and an optional collapsible icon rail.
 #[component]
 pub fn SideNav(props: SideNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    super::app_shell::reset_app_shell_top_nav_slot();
     let region = computed(move || match props.resizable.get() {
         Some(SideNavResize::Region(r)) => Some(r),
         _ => None,
@@ -219,15 +220,26 @@ pub fn SideNav(props: SideNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         48.
                     })
                 })
+                .px(move || px(if expanded() { 12. } else { 6. }))
+                .py(px(12.))
                 .min_h(px(0.))
                 .gap(px(4.))
-                .child(slot(props.header, cx.__host(), "header"))
+                .child(when(
+                    move || props.header.get().as_ref().is_some_and(super::chat::visible),
+                    move || {
+                        view()
+                            .pb(px(12.))
+                            .child(slot(props.header, cx.__host(), "header"))
+                    },
+                ))
                 .child(when(expanded, move || {
                     slot(props.top_content, cx.__host(), "topContent")
                 }))
-                .child(scroll().flex_auto().min_h(px(0.)).child(dynamic(move || {
-                    props.children.get().render(cx.__host(), "children")
-                })))
+                .child(scroll().flex_auto().min_h(px(0.)).child(
+                    view().gap(px(2.)).child(dynamic(move || {
+                        props.children.get().render(cx.__host(), "children")
+                    })),
+                ))
                 .child(when(expanded, move || {
                     slot(props.footer, cx.__host(), "footer")
                 }))
@@ -377,11 +389,13 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
         }
     };
     let name = move || props.label.get();
+    theme::enable_icon_foreground_inheritance();
     let body = move || {
         view()
             .flex_row()
             .items_center()
-            .gap(px(6.))
+            .style_when(rail, |s| s.justify_center())
+            .gap(px(10.))
             .child(dynamic(move || {
                 (if props.is_selected.get() {
                     props.selected_icon.get()
@@ -389,14 +403,43 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                     None
                 })
                 .or_else(|| props.icon.get())
-                .map(|i| super::icon::render_icon(&i, cx.__host(), "icon", px(16.)))
+                .map(|i| {
+                    view()
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .text_color(move || {
+                            if props.is_selected.get() {
+                                theme::foreground()
+                            } else {
+                                theme::secondary_foreground()
+                            }
+                        })
+                        .child(super::icon::render_icon(&i, cx.__host(), "icon", px(16.)))
+                })
             }))
-            .child(when(move || !rail(), move || text(name)))
+            .child(when(
+                move || !rail(),
+                move || {
+                    text(name)
+                        .text_size(px(14.))
+                        .line_height(LineHeight::Multiple(20. / 14.))
+                        .text_color(theme::foreground)
+                        .style_with(move |s| {
+                            if props.is_selected.get() {
+                                s.font_weight(FontWeight::MEDIUM)
+                            } else {
+                                s.font_weight(FontWeight::NORMAL)
+                            }
+                        })
+                },
+            ))
     };
     when(
         move || !rail() || props.icon.get().is_some(),
         move || {
             view()
+                .text_color(theme::foreground)
                 .child(
                     view()
                         .flex_row()
@@ -435,7 +478,23 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                                     }),
                                     ..Default::default()
                                 })
+                                .rounded(px(8.))
                                 .style_when(props.is_selected, |s| s.bg(theme::neutral))
+                                .style_when(props.is_disabled, |s| s.opacity(0.5))
+                                .hover(move |s| {
+                                    s.bg(move || {
+                                        if props.is_selected.get() {
+                                            theme::neutral()
+                                        } else if props.is_disabled.get() {
+                                            AdaptiveColor::TRANSPARENT
+                                        } else {
+                                            theme::button_hover(AdaptiveColor::TRANSPARENT)
+                                        }
+                                    })
+                                })
+                                .focus_visible(|s| {
+                                    s.outline(px(2.)).outline_color(theme::focus)
+                                })
                                 .min_h(move || {
                                     px(match props.size.get() {
                                         ButtonSize::Sm => 28.,
@@ -443,7 +502,8 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                                         ButtonSize::Lg => 40.,
                                     })
                                 })
-                                .px(px(6.))
+                                .px(move || px(if rail() { 0. } else { 8. }))
+                                .py(px(4.))
                                 .justify_center()
                                 .on_press(move |p: &PressEvent| {
                                     if !props.is_disabled.get() {
@@ -537,25 +597,32 @@ pub fn SideNavSection(props: SideNavSectionProps, cx: Scope<NoEvent>) -> impl In
     view()
         .role(AccessibilityRole::Group)
         .label(props.title)
+        .gap(px(2.))
         .text_color(theme::foreground)
         .child(when(
             move || !props.is_header_hidden.get() && !nav.is_some_and(|n| n.collapsed.get()),
             move || {
                 view()
                     .flex_row()
+                    .items_center()
+                    .px(px(8.))
+                    .py(px(4.))
                     .child(
                         view()
                             .flex_1()
                             .child(
                                 text(props.title)
                                     .role(AccessibilityRole::Header)
-                                    .text_color(theme::foreground),
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::secondary_foreground),
                             )
                             .child(dynamic(move || {
-                                props
-                                    .subtitle
-                                    .get()
-                                    .map(|s| text(s).text_color(theme::secondary_foreground))
+                                props.subtitle.get().map(|s| {
+                                    text(s)
+                                        .text_size(px(12.))
+                                        .text_color(theme::secondary_foreground)
+                                })
                             })),
                     )
                     .child(slot(props.end_content, cx.__host(), "endContent"))
@@ -582,6 +649,7 @@ pub struct SideNavHeadingProps {
 #[component]
 pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let host = cx.__host();
+    super::link::provide_link_render_host(host);
     let nav = use_context::<Collapse>();
     let open = signal(false);
     provide_context(super::nav_menu::NavHeadingCloseScope {
@@ -592,30 +660,51 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
             dynamic(move || {
                 title.get().map(|t| {
                     if href.get().is_some() {
+                        let (text_type, color) = if heading {
+                            (
+                                LinkTextType::Builtin(TextType::Large),
+                                ThemedTextColor::Builtin(TextColor::Primary),
+                            )
+                        } else {
+                            (
+                                LinkTextType::Builtin(TextType::Supporting),
+                                ThemedTextColor::Builtin(TextColor::Secondary),
+                            )
+                        };
                         crate::link(NodeContent::from(t))
                             .href(href)
                             .link_as(props.link_as)
+                            .text_type(text_type)
+                            .color(Some(color))
+                            .has_underline(false)
                             .into_element()
                     } else if heading {
                         text(t)
                             .role(AccessibilityRole::Header)
+                            .text_size(px(17.))
+                            .line_height(LineHeight::Multiple(24. / 17.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::foreground)
                             .into_element()
                     } else {
                         text(t)
+                            .text_size(px(12.))
                             .text_color(theme::secondary_foreground)
                             .into_element()
                     }
                 })
             })
         };
+    let collapsed = move || nav.is_some_and(|n| n.collapsed.get());
     let make_row = move || {
         view()
             .flex_row()
             .items_center()
+            .style_when(collapsed, |s| s.w_full().justify_center())
+            .gap(move || px(if collapsed() { 0. } else { 10. }))
             .child(slot(props.icon, host, "icon"))
             .child(when(
-                move || !nav.is_some_and(|n| n.collapsed.get()),
+                move || !collapsed(),
                 move || {
                     view()
                         .flex_1()
@@ -637,31 +726,52 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
     dynamic(move || {
         if let Some(menu) = props.menu.get() {
             let label = props.heading.get();
-            crate::popover()
-                .is_open(move || Some(open.get()))
-                .on_open_change(move |next: &bool| open.set(*next))
-                .role(crate::PopoverRole::Dialog)
-                .label(Some(label.clone()))
-                .trigger(Some(NodeContent::new(move || {
-                    crate::button(label.clone())
-                        .variant(crate::ButtonVariant::Ghost)
-                        .children(Some(NodeContent::new(move || {
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(6.))
-                                .child(make_row())
-                                .child(crate::icon("chevronDown").size(crate::IconSize::Xsm))
+            view()
+                .style_when(collapsed, |s| s.w_full().items_center())
+                .child(
+                    crate::popover()
+                        .is_open(move || Some(open.get()))
+                        .on_open_change(move |next: &bool| open.set(*next))
+                        .role(crate::PopoverRole::Dialog)
+                        .label(Some(label.clone()))
+                        .trigger(Some(NodeContent::new(move || {
+                            let label = label.clone();
+                            dynamic(move || {
+                                if collapsed() {
+                                    crate::button(label.clone())
+                                        .variant(crate::ButtonVariant::Ghost)
+                                        .is_icon_only(true)
+                                        .icon(Some(NodeContent::new(move || {
+                                            slot(props.icon, host, "icon")
+                                        })))
+                                        .into_element()
+                                } else {
+                                    crate::button(label.clone())
+                                        .variant(crate::ButtonVariant::Ghost)
+                                        .children(Some(NodeContent::new(move || {
+                                            view()
+                                                .flex_row()
+                                                .items_center()
+                                                .gap(px(6.))
+                                                .child(make_row())
+                                                .child(
+                                                    crate::icon("chevronDown")
+                                                        .size(crate::IconSize::Xsm),
+                                                )
+                                        })))
+                                        .into_element()
+                                }
+                            })
                         })))
-                })))
-                .children(Some(crate::PopoverChildren::from(NodeContent::new(
-                    move || {
-                        provide_context(super::nav_menu::NavHeadingCloseScope {
-                            close: std::rc::Rc::new(move || open.set(false)),
-                        });
-                        view().p(px(8.)).child(menu.render(host, "menu"))
-                    },
-                ))))
+                        .children(Some(crate::PopoverChildren::from(NodeContent::new(
+                            move || {
+                                provide_context(super::nav_menu::NavHeadingCloseScope {
+                                    close: std::rc::Rc::new(move || open.set(false)),
+                                });
+                                view().p(px(8.)).child(menu.render(host, "menu"))
+                            },
+                        )))),
+                )
                 .into_element()
         } else {
             make_row().into_element()

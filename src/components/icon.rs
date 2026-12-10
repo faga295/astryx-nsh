@@ -375,6 +375,11 @@ fn named_svg(name: &str) -> Option<Svg> {
         "edit" => include_str!("icons/pencil.svg"),
         "archive" => include_str!("icons/archive.svg"),
         "settings" => include_str!("icons/settings.svg"),
+        "box" => include_str!("icons/box.svg"),
+        "home" => include_str!("icons/house.svg"),
+        "chart" => include_str!("icons/chart-no-axes-column.svg"),
+        "document" => include_str!("icons/file-text.svg"),
+        "users" => include_str!("icons/users.svg"),
         "numberInput:stepperUp" => {
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 14.25l4.5-4.5 4.5 4.5" /></svg>"#
         }
