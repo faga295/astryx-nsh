@@ -152,6 +152,10 @@ pub fn use_app_shell_mobile() -> MobileShellScope {
     })
 }
 
+pub(crate) fn in_app_shell() -> bool {
+    use_context::<MobileShellScope>().is_some()
+}
+
 /// Arrange navigation and page content around a responsive main region.
 #[component]
 pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
