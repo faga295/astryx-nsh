@@ -4,16 +4,38 @@ import { Section, Text, VStack } from "astryx-nsh";
 function App() {
   return (
     <View class="p-6">
-      <Section variant="section" padding={5}>
-        <VStack gap={1}>
-          <Text type="body" weight="bold">
-            Section
-          </Text>
-          <Text type="supporting" color="secondary">
-            White background.
-          </Text>
-        </VStack>
-      </Section>
+      <VStack gap={6}>
+        <Section variant="section" padding={5}>
+          <VStack gap={1}>
+            <Text type="body" weight="bold">
+              Section
+            </Text>
+            <Text type="supporting" color="secondary">
+              White background.
+            </Text>
+          </VStack>
+        </Section>
+        <Section variant="muted" padding={5}>
+          <VStack gap={1}>
+            <Text type="body" weight="bold">
+              Wash
+            </Text>
+            <Text type="supporting" color="secondary">
+              Gray background.
+            </Text>
+          </VStack>
+        </Section>
+        <Section variant="transparent" padding={5}>
+          <VStack gap={1}>
+            <Text type="body" weight="bold">
+              Transparent
+            </Text>
+            <Text type="supporting" color="secondary">
+              No background, shows the color behind it.
+            </Text>
+          </VStack>
+        </Section>
+      </VStack>
     </View>
   );
 }

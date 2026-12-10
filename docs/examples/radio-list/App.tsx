@@ -2,7 +2,7 @@ import { mount, signal, View } from "nsh";
 import { RadioList, RadioListItem } from "astryx-nsh";
 
 function App() {
-  const value = signal("email");
+  const value = signal("");
   return (
     <View class="p-6">
       <RadioList

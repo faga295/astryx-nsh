@@ -4,7 +4,7 @@ import { StatusDot } from "astryx-nsh";
 function App() {
   return (
     <View class="p-6">
-      <StatusDot label="Online" variant="success" />
+      <StatusDot label="Online" />
     </View>
   );
 }

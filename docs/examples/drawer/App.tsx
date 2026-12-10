@@ -1,5 +1,12 @@
 import { mount, signal, View } from "nsh";
-import { Button, Drawer, DrawerHeader, Text, VStack } from "astryx-nsh";
+import {
+  Button,
+  Drawer,
+  DrawerHeader,
+  Layout,
+  LayoutContent,
+  Text,
+} from "astryx-nsh";
 
 function App() {
   const open = signal(false);
@@ -13,15 +20,21 @@ function App() {
         label="Details"
         width={360}
       >
-        <VStack gap={3}>
-          <DrawerHeader
-            title="Details"
-            onOpenChange={(next) => open.set(next)}
-          />
-          <Text type="body">
-            Close with Escape, the scrim, or the close button.
-          </Text>
-        </VStack>
+        <Layout
+          header={
+            <DrawerHeader
+              title="Details"
+              onOpenChange={(next) => open.set(next)}
+            />
+          }
+          content={
+            <LayoutContent>
+              <Text type="body">
+                Close with Escape, the scrim, or the close button.
+              </Text>
+            </LayoutContent>
+          }
+        />
       </Drawer>
     </View>
   );

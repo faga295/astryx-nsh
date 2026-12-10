@@ -2,7 +2,7 @@ use astryx_nsh::{radio_list, radio_list_item};
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    let value = signal(SharedString::new_static("email"));
+    let value = signal(SharedString::default());
     view().p(px(24.0)).child(
         radio_list()
             .label("Notification preference")

@@ -1,22 +1,34 @@
-import { mount, signal, View } from "nsh";
-import { Button, Toast } from "astryx-nsh";
+import { mount, View } from "nsh";
+import { Button, Toast, ToastViewport, useToast } from "astryx-nsh";
+
+function ToastDemo() {
+  const showToast = useToast();
+
+  return (
+    <View class="p-6">
+      <Toast
+        body="Changes saved"
+        endContent={
+          <Button
+            label="Show toast"
+            variant="ghost"
+            size="sm"
+            onClick={() => showToast({ body: "Changes saved" })}
+          />
+        }
+        isAutoHide={false}
+        autoHideDuration={5000}
+        onDismiss={() => {}}
+      />
+    </View>
+  );
+}
 
 function App() {
-  const open = signal(false);
   return (
-    <View class="gap-3 p-6">
-      <Button label="Show toast" onClick={() => open.set(true)} />
-      {open() && (
-        <Toast
-          type="info"
-          body="Changes saved"
-          isAutoHide
-          autoHideDuration={5000}
-          gestureDirection={1}
-          onDismiss={() => open.set(false)}
-        />
-      )}
-    </View>
+    <ToastViewport>
+      <ToastDemo />
+    </ToastViewport>
   );
 }
 

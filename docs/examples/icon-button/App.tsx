@@ -1,21 +1,24 @@
-import { mount, signal, View } from "nsh";
-import { Icon, IconButton, Text } from "astryx-nsh";
+import { mount, View } from "nsh";
+import { Icon, IconButton, ToastViewport, useToast } from "astryx-nsh";
 
-function App() {
-  const opened = signal(false);
+function IconButtonDemo() {
+  const showToast = useToast();
   return (
-    <View class="gap-3 p-6">
+    <View class="p-6">
       <IconButton
         label="Settings"
         icon={<Icon icon="wrench" color="inherit" />}
-        onClick={() => opened.set(true)}
+        onClick={() => showToast({ body: "Demo: settings would open here" })}
       />
-      {opened() && (
-        <Text type="supporting" color="secondary">
-          Settings opened
-        </Text>
-      )}
     </View>
+  );
+}
+
+function App() {
+  return (
+    <ToastViewport>
+      <IconButtonDemo />
+    </ToastViewport>
   );
 }
 

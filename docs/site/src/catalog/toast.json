@@ -5,11 +5,11 @@
   "tsxExample": "examples/toast/App.tsx",
   "copy": {
     "en": {
-      "description": "Show a transient notification. The owner removes it when onDismiss reports a manual or automatic dismissal.",
+      "description": "Show a transient notification. Use ToastViewport with useToast (toast_viewport and use_toast in Rust) for imperative stacking and lifecycle management, or render Toast directly with onDismiss.",
       "keyboard": "The timer pauses while a control inside the toast has focus. The dismiss button closes it immediately."
     },
     "zh": {
-      "description": "显示临时通知。onDismiss 会告知手动或自动关闭原因，由调用方移除通知。",
+      "description": "显示临时通知。可通过 ToastViewport 搭配 useToast（Rust 中为 toast_viewport 与 use_toast）命令式弹出并管理堆叠生命周期，也可直接渲染 Toast 并通过 onDismiss 处理关闭。",
       "keyboard": "通知内的控件拥有焦点时，倒计时暂停。可激活关闭按钮立即关闭。"
     }
   }

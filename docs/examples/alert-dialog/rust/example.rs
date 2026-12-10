@@ -1,25 +1,32 @@
-use astryx_nsh::{ButtonVariant, alert_dialog, button};
+use astryx_nsh::alert_dialog;
 use nsh_core::prelude::*;
 
 pub fn scene() -> impl IntoElement {
-    let open = signal(false);
+    let confirm_open = signal(false);
 
     view()
         .p(px(24.))
         .child(
-            button("Delete item")
-                .variant(ButtonVariant::Destructive)
-                .on_click(move || open.set(true)),
-        )
-        .child(
             alert_dialog()
-                .is_open(move || open.get())
+                .is_open(true)
+                .is_inline(true)
                 .title("Delete item?")
                 .description(
                     "This action cannot be undone. The item and all its data will be permanently removed.",
                 )
                 .action_label("Delete")
-                .on_open_change(move |next: &bool| open.set(*next))
-                .on_action(move || open.set(false)),
+                .on_open_change(|_: &bool| {})
+                .on_action(move || confirm_open.set(true)),
+        )
+        .child(
+            alert_dialog()
+                .is_open(move || confirm_open.get())
+                .title("Delete item?")
+                .description(
+                    "This action cannot be undone. The item and all its data will be permanently removed.",
+                )
+                .action_label("Delete")
+                .on_open_change(move |next: &bool| confirm_open.set(*next))
+                .on_action(move || confirm_open.set(false)),
         )
 }

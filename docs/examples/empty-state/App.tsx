@@ -1,28 +1,33 @@
-import { mount, signal, View } from "nsh";
-import { Button, EmptyState, Icon, Text } from "astryx-nsh";
+import { mount, View } from "nsh";
+import { Button, EmptyState, Icon, ToastViewport, useToast } from "astryx-nsh";
 
-function App() {
-  const cleared = signal(false);
+function EmptyStateDemo() {
+  const showToast = useToast();
   return (
-    <View class="gap-3 p-6">
+    <View class="p-6">
       <EmptyState
         icon={<Icon icon="search" size="lg" />}
         title="No results found"
-        description="Try adjusting your search or filter criteria."
+        description="Try adjusting your search or filters to find what you need."
         actions={
           <Button
             label="Clear filters"
             variant="secondary"
-            onClick={() => cleared.set(true)}
+            onClick={() =>
+              showToast({ body: "Demo: your filters would be cleared here" })
+            }
           />
         }
       />
-      {cleared() && (
-        <Text type="supporting" color="secondary" justify="center">
-          Filters cleared
-        </Text>
-      )}
     </View>
+  );
+}
+
+function App() {
+  return (
+    <ToastViewport>
+      <EmptyStateDemo />
+    </ToastViewport>
   );
 }
 
