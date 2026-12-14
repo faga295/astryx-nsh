@@ -90,6 +90,13 @@ impl CodeBlockLength {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum CodeBlockWidthMode {
+    FitContent,
+    Auto,
+    Explicit(DefiniteLength),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Props)]
 pub struct CodeBlockProps {
     /// Source to display and copy verbatim, including its final newline.
@@ -314,29 +321,41 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
     provide_context(super::media_theme::MediaThemeScope(media_side));
     let details = element_ref();
     let controls = move || controls(&props, cx);
+    let width_mode = move || match props.width.get() {
+        None => CodeBlockWidthMode::FitContent,
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.eq_ignore_ascii_case("fit-content") {
+                CodeBlockWidthMode::FitContent
+            } else if trimmed.eq_ignore_ascii_case("auto") {
+                CodeBlockWidthMode::Auto
+            } else if let Some(length) = CodeBlockLength::Css(raw).length() {
+                CodeBlockWidthMode::Explicit(length)
+            } else {
+                CodeBlockWidthMode::Auto
+            }
+        }
+    };
     view()
         .min_w(px(0.))
         .overflow_hidden()
         .text_color(theme::foreground)
         .app_class(move || {
-            let fit_width = props
-                .width
-                .get()
-                .and_then(|s| CodeBlockLength::Css(s).length())
-                .is_none();
-            Some(if fit_width { "w-fit h-fit" } else { "h-fit" }.into())
+            Some(
+                match width_mode() {
+                    CodeBlockWidthMode::FitContent => "w-fit h-fit",
+                    CodeBlockWidthMode::Auto | CodeBlockWidthMode::Explicit(_) => "h-fit",
+                }
+                .into(),
+            )
         })
         .style_with(move |style| {
-            let mut style = style;
-            if let Some(length) = props
-                .width
-                .get()
-                .and_then(|s| CodeBlockLength::Css(s).length())
-            {
-                style = style.w(length);
-            } else {
-                style = style.max_w(relative(1.));
-            }
+            let mut style = match width_mode() {
+                CodeBlockWidthMode::Explicit(length) => style.w(length).max_w(relative(1.)),
+                CodeBlockWidthMode::FitContent | CodeBlockWidthMode::Auto => {
+                    style.max_w(relative(1.))
+                }
+            };
             if props.container.get() == CodeBlockContainer::Card {
                 style = style
                     .border_1()
@@ -352,12 +371,7 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
         // The intrinsic floor contributes to the preferred width. Applying a
         // minimum to the root would override its 100% maximum in narrow parents.
         .child(when(
-            move || {
-                props
-                    .width
-                    .get()
-                    .is_none_or(|w| w.as_ref() == "fit-content")
-            },
+            move || matches!(width_mode(), CodeBlockWidthMode::FitContent),
             || view().w(px(400.)).h(px(0.)),
         ))
         .child(when(

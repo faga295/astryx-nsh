@@ -103,8 +103,8 @@ pub struct HeadingProps {
     pub weight: Prop<Option<TextWeight>>,
     /// Foreground; defaults to primary.
     pub color: Prop<Option<HeadingColor>>,
-    /// Respects parent flex alignment by default; set block to stretch across non-stretching columns.
-    /// Clamped and non-start justified headings stretch to the available width.
+    /// Respects parent flex alignment by default; set block for full width.
+    /// Clamped headings and headings with an explicit `justify` prop take full available width.
     pub display: Prop<Option<TextDisplay>>,
     /// Maximum visible lines; zero leaves the paragraph unconstrained.
     #[prop(default)]
@@ -114,9 +114,8 @@ pub struct HeadingProps {
     pub has_truncate_tooltip: Prop<TextTruncateTooltip>,
     /// Control how the heading wraps.
     pub text_wrap: Prop<Option<TextWrap>>,
-    /// Logical alignment; defaults to start.
-    #[prop(default)]
-    pub justify: Prop<TextJustify>,
+    /// Logical alignment; omit to follow parent flex alignment.
+    pub justify: Prop<Option<TextJustify>>,
     /// Trim the top and bottom to the font metrics.
     #[prop(default)]
     pub has_capsize: Prop<bool>,
@@ -152,16 +151,16 @@ pub fn Heading(props: HeadingProps, cx: Scope<NoEvent>) -> impl IntoElement {
         weight: props.weight,
         display: Prop::bind(move || {
             props.display.get().unwrap_or_else(|| {
-                if props.justify.get() == TextJustify::Start {
-                    TextDisplay::Inline
-                } else {
+                if props.justify.get().is_some() {
                     TextDisplay::Block
+                } else {
+                    TextDisplay::Inline
                 }
             })
         }),
         max_lines: props.max_lines,
         text_wrap: props.text_wrap,
-        justify: props.justify,
+        justify: Prop::bind(move || props.justify.get().unwrap_or_default()),
         has_capsize: props.has_capsize,
         has_strikethrough: props.has_strikethrough,
         has_truncate_tooltip: props.has_truncate_tooltip,

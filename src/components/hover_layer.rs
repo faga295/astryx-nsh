@@ -188,6 +188,7 @@ fn render_preview(
     let touch = matches!(idiom(), Idiom::Phone | Idiom::Pad);
     let trigger = view()
         .element_ref(&anchor)
+        .pointer_events(PointerEvents::BoxNone)
         .style_with(move |s| {
             if label.is_none() && !outer_surface && !outer_icon.is_some_and(|flag| flag.get()) {
                 s.text_color(theme::ambient_foreground())
@@ -221,11 +222,7 @@ fn render_preview(
     } else {
         trigger
     };
-    view()
-        .app_class(Some("w-fit h-fit".into()))
-        .max_w(relative(1.))
-        .child(trigger)
-        .child(when(
+    trigger.child(when(
         move || shown.get(),
         move || {
             cleanup(move || {

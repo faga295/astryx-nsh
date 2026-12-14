@@ -830,3 +830,360 @@ mount(() => View({
     );
     Ok(())
 }
+
+#[test]
+fn issue_99_hover_layer_preserves_stretching_and_percent_width_children() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import {
+  Button, Card, CodeBlock, Divider, HoverCard, ProgressBar,
+  SegmentedControl, SegmentedControlItem, Skeleton, Text, TextInput,
+  Tooltip, VStack
+} from 'astryx-nsh/native';
+
+mount(() => View({
+  style: { width: 500, padding: 20 },
+  children: [
+    VStack({
+      width: 400,
+      gap: 4,
+      children: [
+        Tooltip({
+          testID: 'tip-btn',
+          content: 'Requires selection',
+          delay: 0,
+          children: Button({ testID: 'wrapped-btn', isDisabled: true, label: 'Apply' }),
+        }),
+        Tooltip({
+          testID: 'tip-btn-self-stretch',
+          class: 'self-stretch',
+          content: 'Caller self-stretch override',
+          children: Button({ testID: 'wrapped-btn-stretch', isDisabled: true, label: 'Apply' }),
+        }),
+        Tooltip({
+          testID: 'tip-seg-fill',
+          content: 'Switch mode',
+          children: SegmentedControl({
+            testID: 'wrapped-seg-fill',
+            label: 'Mode',
+            value: 'a',
+            layout: 'fill',
+            children: [
+              SegmentedControlItem({ value: 'a', label: 'One' }),
+              SegmentedControlItem({ value: 'b', label: 'Two' }),
+            ],
+          }),
+        }),
+        Tooltip({
+          testID: 'tip-progress',
+          content: '65% complete',
+          children: ProgressBar({ testID: 'wrapped-progress', label: 'Upload', isLabelHidden: true, value: 65 }),
+        }),
+        Tooltip({
+          testID: 'tip-input',
+          content: 'Locked field',
+          children: TextInput({ testID: 'wrapped-input', label: 'Email', width: '100%', isDisabled: true }),
+        }),
+        HoverCard({
+          testID: 'hc-card',
+          content: Text({ children: 'Preview' }),
+          children: Card({ testID: 'wrapped-card', width: '100%', children: Text({ children: 'Card body' }) }),
+        }),
+        Tooltip({
+          testID: 'tip-cb100',
+          content: 'Code tip',
+          children: CodeBlock({ testID: 'wrapped-cb100', width: '100%', code: 'const x = 1;' }),
+        }),
+        Tooltip({
+          testID: 'tip-skeleton',
+          content: 'Loading',
+          children: Skeleton({ testID: 'wrapped-skeleton', width: '100%', height: 20 }),
+        }),
+        Tooltip({
+          testID: 'tip-divider',
+          content: 'Section break',
+          children: Divider({ testID: 'wrapped-divider' }),
+        }),
+      ],
+    }),
+  ],
+}));
+"#;
+
+    let (mut app, _) = start_js(source, 600., 1200.)?;
+    app.wait_for("id:wrapped-cb100")?;
+    app.wait(Duration::from_millis(80))?;
+
+    for (id, label) in [
+        ("id:wrapped-btn", "wrapped_btn"),
+        ("id:wrapped-btn-stretch", "wrapped_btn_stretch"),
+        ("id:wrapped-seg-fill", "wrapped_seg_fill"),
+        ("id:wrapped-progress", "wrapped_progress"),
+        ("id:wrapped-input", "wrapped_input"),
+        ("id:wrapped-card", "wrapped_card"),
+        ("id:wrapped-cb100", "wrapped_cb100"),
+        ("id:wrapped-skeleton", "wrapped_skeleton"),
+        ("id:wrapped-divider", "wrapped_divider"),
+    ] {
+        let w = app
+            .screen()
+            .layout(id)?
+            .map_or(0.0, |node| node.bounds.size.width.0);
+        assert!(
+            (w - 400.0).abs() <= 2.0,
+            "{label} collapsed inside HoverLayer: width={w}pt (expected 400pt)"
+        );
+    }
+
+    app.hover("id:wrapped-btn")?;
+    app.wait(Duration::from_millis(80))?;
+    assert!(
+        app.screen().shows("Requires selection"),
+        "hovering disabled Button inside BoxNone Tooltip must open Tooltip"
+    );
+    Ok(())
+}
+
+#[test]
+fn issue_99_hover_layer_single_root_preserves_caller_layout_and_anchor() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import { Button, HoverCard, Text, Tooltip } from 'astryx-nsh/native';
+
+mount(() => View({
+  style: { width: 600, padding: 20, gap: 24 },
+  children: [
+    Tooltip({
+      testID: 'tip-row',
+      class: 'flex-row items-center gap-2',
+      content: 'TIP_ROW',
+      delay: 0,
+      children: [
+        View({ testID: 'row-icon', style: { width: 16, height: 16 } }),
+        Text({ testID: 'row-label', children: 'Help label' }),
+      ],
+    }),
+    View({
+      style: { position: 'relative' },
+      children: [
+        Tooltip({
+          testID: 'tip-tall',
+          style: { width: 240, height: 80 },
+          content: 'TIP_TALL_OPEN',
+          delay: 0,
+          hideDelay: 0,
+          placement: 'below',
+          alignment: 'center',
+          children: Button({ testID: 'tall-btn', label: 'Action' }),
+        }),
+        View({ testID: 'hover-tall-upper', style: { position: 'absolute', left: 115, top: 12, width: 10, height: 10, pointerEvents: 'none' } }),
+      ],
+    }),
+    View({
+      style: { position: 'relative' },
+      children: [
+        HoverCard({
+          testID: 'hc-padded',
+          style: { padding: 20, pointerEvents: 'auto' },
+          content: Text({ children: 'HC_PADDED_OPEN' }),
+          delay: 0,
+          hideDelay: 0,
+          children: Text({ testID: 'hc-badge', children: 'Badge' }),
+        }),
+        View({ testID: 'hover-hc-padding', style: { position: 'absolute', left: 4, top: 4, width: 8, height: 8, pointerEvents: 'none' } }),
+      ],
+    }),
+  ],
+}));
+"#;
+
+    let (mut app, _) = start_js(source, 600., 600.)?;
+    app.wait_for("id:hc-badge")?;
+    app.wait(Duration::from_millis(80))?;
+
+    let row_icon = app.screen().layout("id:row-icon")?.unwrap().bounds;
+    let row_label = app.screen().layout("id:row-label")?.unwrap().bounds;
+    let tip_tall = app.screen().layout("id:tip-tall")?.unwrap().bounds;
+    let tip_tall_bottom = tip_tall.origin.y.0 + tip_tall.size.height.0;
+
+    app.hover("id:hover-tall-upper")?;
+    app.wait(Duration::from_millis(80))?;
+    let overlay = app.screen().layout("text:TIP_TALL_OPEN")?.unwrap().bounds;
+
+    app.hover("id:hover-hc-padding")?;
+    app.wait(Duration::from_millis(80))?;
+    let opened_on_padding = app.screen().shows("HC_PADDED_OPEN");
+
+    assert!(
+        row_label.origin.x.0 >= row_icon.origin.x.0 + row_icon.size.width.0,
+        "Tooltip class='flex-row' must lay out children horizontally: icon={row_icon:?}, label={row_label:?}"
+    );
+    assert!(
+        overlay.origin.y.0 >= tip_tall_bottom,
+        "Tooltip placement='below' must anchor below explicit 80pt root: bottom={tip_tall_bottom}, overlay={overlay:?}"
+    );
+    assert!(
+        opened_on_padding,
+        "HoverCard with caller pointerEvents='auto' + padding must open when hovering padding"
+    );
+    Ok(())
+}
+
+#[test]
+fn issue_99_heading_justify_preserves_row_centering_and_explicit_start_in_end_column()
+-> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import { Heading, VStack } from 'astryx-nsh/native';
+
+function stage(id, child) {
+  return View({
+    testID: id,
+    style: {
+      width: 600,
+      height: 160,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: 20,
+    },
+    children: [child],
+  });
+}
+
+mount(() => View({
+  style: { width: 640, padding: 20, gap: 16 },
+  children: [
+    stage('stage-h-start', Heading({ testID: 'h-row-start', level: 4, children: 'Centered heading' })),
+    stage('stage-h-center', Heading({ testID: 'h-row-center', level: 4, justify: 'center', children: 'Centered heading' })),
+    stage('stage-h-end', Heading({ testID: 'h-row-end', level: 4, justify: 'end', children: 'Centered heading' })),
+    VStack({
+      width: 400,
+      hAlign: 'end',
+      gap: 4,
+      children: [
+        Heading({ testID: 'h-col-explicit-start', level: 3, justify: 'start', children: 'ExplicitStart' }),
+        Heading({ testID: 'h-col-explicit-center', level: 3, justify: 'center', children: 'ExplicitCenter' }),
+      ],
+    }),
+  ],
+}));
+"#;
+
+    let (mut app, _) = start_js(source, 700., 900.)?;
+    app.wait_for("id:h-col-explicit-center")?;
+    app.wait(Duration::from_millis(80))?;
+
+    let stage_center = app.screen().layout("id:stage-h-center")?.unwrap().bounds;
+    let h_row_start = app.screen().layout("id:h-row-start")?.unwrap().bounds;
+    let h_row_center = app.screen().layout("id:h-row-center")?.unwrap().bounds;
+    let h_row_end = app.screen().layout("id:h-row-end")?.unwrap().bounds;
+    let h_col_start = app.screen().layout("id:h-col-explicit-start")?.unwrap().bounds;
+    let h_col_center = app.screen().layout("id:h-col-explicit-center")?.unwrap().bounds;
+
+    let stage_center_cy = stage_center.origin.y.0 + stage_center.size.height.0 / 2.0;
+    let glyph_center_cy = h_row_center.origin.y.0 + h_row_center.size.height.0 / 2.0;
+
+    assert!(
+        (h_row_center.size.height.0 - h_row_start.size.height.0).abs() <= 2.0
+            && (h_row_end.size.height.0 - h_row_start.size.height.0).abs() <= 2.0
+            && (glyph_center_cy - stage_center_cy).abs() <= 2.0
+            && (h_col_start.origin.x.0 - h_col_center.origin.x.0).abs() <= 2.0
+            && (h_col_start.size.width.0 - 400.0).abs() <= 2.0,
+        "Heading justify failed: row_start={h_row_start:?}, row_center={h_row_center:?} (cy={glyph_center_cy} vs {stage_center_cy}), row_end={h_row_end:?}, col_start={h_col_start:?}, col_center={h_col_center:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn issue_99_segmented_control_fill_in_row_centers_vertically_and_fills_width() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import { SegmentedControl, SegmentedControlItem } from 'astryx-nsh/native';
+
+mount(() => View({
+  style: { width: 640, padding: 20, gap: 16 },
+  children: [
+    View({
+      testID: 'stage-seg-fill',
+      style: {
+        width: 600,
+        height: 160,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 20,
+      },
+      children: [
+        SegmentedControl({
+          testID: 'seg-row-fill',
+          label: 'Fill in row',
+          value: 'a',
+          layout: 'fill',
+          children: [
+            SegmentedControlItem({ value: 'a', label: 'One' }),
+            SegmentedControlItem({ value: 'b', label: 'Two' }),
+          ],
+        }),
+      ],
+    }),
+  ],
+}));
+"#;
+
+    let (mut app, _) = start_js(source, 700., 300.)?;
+    app.wait_for("id:seg-row-fill")?;
+    app.wait(Duration::from_millis(80))?;
+
+    let stage = app.screen().layout("id:stage-seg-fill")?.unwrap().bounds;
+    let seg_row_fill = app.screen().layout("id:seg-row-fill")?.unwrap().bounds;
+    let stage_cy = stage.origin.y.0 + stage.size.height.0 / 2.0;
+    let seg_cy = seg_row_fill.origin.y.0 + seg_row_fill.size.height.0 / 2.0;
+
+    assert!(
+        (seg_cy - stage_cy).abs() <= 2.0 && (seg_row_fill.size.width.0 - 560.0).abs() <= 2.0,
+        "SegmentedControl layout='fill' in row broke: {seg_row_fill:?} (cy={seg_cy} vs {stage_cy}, expected width=560)"
+    );
+    Ok(())
+}
+
+#[test]
+fn issue_99_code_block_width_keywords_auto_and_trimmed_fit_content() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import { CodeBlock, VStack } from 'astryx-nsh/native';
+
+mount(() => View({
+  style: { width: 640, padding: 20 },
+  children: [
+    VStack({
+      width: 600,
+      gap: 4,
+      children: [
+        CodeBlock({ testID: 'cb-default', code: 'const x = 1;' }),
+        CodeBlock({ testID: 'cb-auto', width: 'auto', code: 'const x = 1;' }),
+        CodeBlock({ testID: 'cb-padded-fit', width: ' fit-content ', code: 'const x = 1;' }),
+      ],
+    }),
+  ],
+}));
+"#;
+
+    let (mut app, _) = start_js(source, 700., 500.)?;
+    app.wait_for("id:cb-padded-fit")?;
+    app.wait(Duration::from_millis(80))?;
+
+    let cb_default = app.screen().layout("id:cb-default")?.unwrap().bounds;
+    let cb_auto = app.screen().layout("id:cb-auto")?.unwrap().bounds;
+    let cb_padded_fit = app.screen().layout("id:cb-padded-fit")?.unwrap().bounds;
+
+    assert!(
+        (cb_auto.size.width.0 - 600.0).abs() <= 2.0
+            && (cb_padded_fit.size.width.0 - cb_default.size.width.0).abs() <= 2.0,
+        "CodeBlock width keywords broken: default={}, auto={}, padded_fit={}",
+        cb_default.size.width.0,
+        cb_auto.size.width.0,
+        cb_padded_fit.size.width.0
+    );
+    Ok(())
+}

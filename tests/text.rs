@@ -63,7 +63,6 @@ mod example {
             .child(
                 view()
                     .w(px(240.0))
-                    .items_start()
                     .child(text("Inline").test_id("inline"))
                     .child(text("Block").display(TextDisplay::Block).test_id("block"))
                     .child(

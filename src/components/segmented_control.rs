@@ -58,7 +58,7 @@ pub fn SegmentedControl(
         })
         .style_when(
             move || props.layout.get() == TabListLayout::Fill,
-            |s| s.self_stretch(),
+            |s| s.w_full(),
         )
         .child(props.children)
 }
