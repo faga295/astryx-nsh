@@ -1,11 +1,87 @@
 //! Shared date, calendar grid, time, and datetime domain logic.
 use super::field::local;
-use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Weekday};
+use crate::SyncCallbackProp;
+use chrono::{
+    DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike, Weekday,
+};
 use chrono_tz::Tz;
 use nsh_core::{
     element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes, locale_settings},
     prelude::*,
 };
+
+/// Calendar date marshaled to JavaScript as a native `Date` for `dateConstraints` callbacks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConstraintDate {
+    pub date: NaiveDate,
+    js_millis: f64,
+}
+
+impl Eq for ConstraintDate {}
+
+impl ConstraintDate {
+    /// Captures the host timezone on the reactive engine thread so `JsValue::to_js` can build
+    /// the JS `Date` without touching reactive signals on the JS VM thread.
+    pub fn from_naive(date: NaiveDate) -> Self {
+        Self {
+            date,
+            js_millis: date_to_js_millis(date),
+        }
+    }
+}
+
+/// Converts a calendar `NaiveDate` to epoch milliseconds matching local midnight in the active
+/// host timezone (or UTC noon when the host timezone is unknown, preserving the exact calendar
+/// day and weekday across timezones in `new Date(ms)`).
+pub fn date_to_js_millis(date: NaiveDate) -> f64 {
+    let tz_str = locale_settings().time_zone;
+    if let Ok(tz) = tz_str.as_str().parse::<Tz>()
+        && let Some(midnight) = date.and_hms_opt(0, 0, 0)
+        && let Some(local_dt) = tz.from_local_datetime(&midnight).earliest()
+    {
+        return local_dt.timestamp_millis() as f64;
+    }
+    date.and_hms_opt(12, 0, 0)
+        .map(|dt| dt.and_utc().timestamp_millis() as f64)
+        .unwrap_or(0.0)
+}
+
+impl JsValue for ConstraintDate {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "Date".into()
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        let Some(ms) = value.host().date(value.raw()) else {
+            return Err(value.expected("a Date"));
+        };
+        let instant = DateTime::from_timestamp_millis(ms as i64)
+            .ok_or_else(|| value.expected("a valid Date"))?;
+        Ok(Self {
+            date: instant.date_naive(),
+            js_millis: ms,
+        })
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        Ok(JsOwned::new(host, host.new_date(self.js_millis)?))
+    }
+}
+
+/// Custom date constraint predicate. Returning `false` disables the date.
+pub type DateConstraint = SyncCallbackProp<ConstraintDate, bool>;
+
+/// Evaluates all `dateConstraints` predicates for `date`. Returns `false` if any predicate
+/// rejects the date.
+pub async fn date_passes_constraints(constraints: &[DateConstraint], date: NaiveDate) -> bool {
+    let arg = ConstraintDate::from_naive(date);
+    for constraint in constraints {
+        if let Ok(false) = constraint.call(arg).await {
+            return false;
+        }
+    }
+    true
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, JsObject)]
 pub struct DateRange {
@@ -339,7 +415,7 @@ pub fn month_title(year: i32, month: u32) -> SharedString {
 }
 
 pub fn weekday_headers(week_starts_on: u8) -> [(SharedString, SharedString); 7] {
-    const EN_SHORT: [&str; 7] = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+    const EN_SHORT: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const EN_LONG: [&str; 7] = [
         "Sunday",
         "Monday",
@@ -533,6 +609,62 @@ pub fn parse_flexible_time(input: &str) -> Option<NaiveTime> {
     NaiveTime::from_hms_opt(hour, minute, second)
 }
 
+pub fn is_complete_time_text(
+    input: &str,
+    hour_format: TimeHourFormat,
+    has_seconds: bool,
+) -> bool {
+    let raw = input.trim();
+    if raw.is_empty() {
+        return false;
+    }
+    let upper = raw.to_ascii_uppercase();
+    let (has_meridiem, body) = if let Some(b) = upper.strip_suffix("AM") {
+        (true, b.trim())
+    } else if let Some(b) = upper.strip_suffix("PM") {
+        (true, b.trim())
+    } else {
+        (false, upper.as_str())
+    };
+    let parts: Vec<&str> = body.split(':').collect();
+    match parts.as_slice() {
+        [h] if h.len() == 4 && h.chars().all(|c| c.is_ascii_digit()) => !has_seconds,
+        [h] if has_meridiem && !h.is_empty() && h.chars().all(|c| c.is_ascii_digit()) => {
+            !has_seconds
+        }
+        [h, m]
+            if !h.is_empty()
+                && h.len() <= 2
+                && m.len() == 2
+                && h.chars().all(|c| c.is_ascii_digit())
+                && m.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            if has_seconds {
+                return false;
+            }
+            match hour_format {
+                TimeHourFormat::H12 => has_meridiem || h.parse::<u32>().is_ok_and(|n| n == 0 || n >= 13),
+                TimeHourFormat::H24 => true,
+            }
+        }
+        [h, m, s]
+            if !h.is_empty()
+                && h.len() <= 2
+                && m.len() == 2
+                && s.len() == 2
+                && h.chars().all(|c| c.is_ascii_digit())
+                && m.chars().all(|c| c.is_ascii_digit())
+                && s.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            match hour_format {
+                TimeHourFormat::H12 => has_meridiem || h.parse::<u32>().is_ok_and(|n| n == 0 || n >= 13),
+                TimeHourFormat::H24 => true,
+            }
+        }
+        _ => false,
+    }
+}
+
 pub fn is_time_in_range(time: NaiveTime, min: Option<NaiveTime>, max: Option<NaiveTime>) -> bool {
     if let Some(lo) = min
         && time < lo
@@ -609,6 +741,7 @@ pub fn format_iso_datetime(dt: NaiveDateTime, has_seconds: bool) -> SharedString
 pub fn date_error_message(kind: &str) -> SharedString {
     match kind {
         "outOfRange" => local("Date is outside the allowed range", "日期超出允许范围").into(),
+        "unavailable" => local("Date is not available", "该日期不可选").into(),
         "unreadable" => local("Enter a valid date", "请输入有效日期").into(),
         _ => local("Invalid date", "日期无效").into(),
     }

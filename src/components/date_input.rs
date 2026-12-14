@@ -2,15 +2,24 @@
 use super::action_lifecycle::OptimisticAction;
 use super::calendar::{CalendarMode, CalendarValue};
 use super::date_time_core::{
-    DateInputEntryError, DateInputFormat, DayOfWeek, date_error_message,
-    format_date_display, format_iso_date, parse_flexible_date, parse_iso_date,
+    DateConstraint, DateInputEntryError, DateInputFormat, DayOfWeek, date_error_message,
+    date_passes_constraints, format_date_display, format_iso_date, parse_flexible_date,
+    parse_iso_date,
 };
-use super::field::{FieldLabelIds, announce_busy, field_props, local, tip};
+use super::field::{
+    FieldLabelIds, accent_muted, announce_busy, body_input_font_size, control_foreground,
+    control_surface, effective_rtl, field_props, hover_inset_ring_color, inline_row,
+    input_clear_button, input_group_item_class, local, tip,
+};
+use super::interaction::{self, InteractiveChromeOptions};
 use crate::{
-    EntryErrorBehavior, FieldSize, IconSize, InputStatus, InputStatusType, LayerPlacement,
-    NodeContent, SpinnerSize, SyncCallbackProp, theme,
+    EntryErrorBehavior, FieldSize, IconColor, IconSize, InputStatus, InputStatusType,
+    LayerPlacement, NodeContent, SpinnerSize, SyncCallbackProp, theme,
 };
-use nsh_core::{element::{input, spawn}, prelude::*};
+use nsh_core::{
+    element::{input, spawn},
+    prelude::*,
+};
 
 #[derive(Clone, Debug, Event)]
 pub enum DateInputEvent {
@@ -26,13 +35,17 @@ field_props! {
         pub default_value: Prop<Option<SharedString>>,
         pub min: Prop<Option<SharedString>>,
         pub max: Prop<Option<SharedString>>,
-        pub placeholder: Prop<Option<SharedString>>,
+        /// Custom date constraint functions. A date is disabled if any predicate returns `false`.
         #[prop(default)]
-        pub size: Prop<FieldSize>,
+        pub date_constraints: Prop<Vec<DateConstraint>>,
+        pub placeholder: Prop<Option<SharedString>>,
+        pub size: Prop<Option<FieldSize>>,
         #[prop(default)]
         pub format: Prop<DateInputFormat>,
         #[prop(default)]
         pub has_clear: Prop<bool>,
+        #[prop(default)]
+        pub has_auto_focus: Prop<bool>,
         #[prop(default = 1u32)]
         pub number_of_months: Prop<u32>,
         #[prop(default)]
@@ -44,28 +57,55 @@ field_props! {
         #[prop(default)]
         pub is_loading: Prop<bool>,
         pub disabled_message: Prop<Option<SharedString>>,
-        #[prop(default)]
-        pub entry_error_behavior: Prop<EntryErrorBehavior>,
+        pub entry_error_behavior: Prop<Option<EntryErrorBehavior>>,
         pub change_action: Prop<Option<SyncCallbackProp<Option<SharedString>>>>,
+        /// NSH utility classes applied to the control surface.
+        pub control_class_name: Prop<Option<SharedString>>,
+        /// Native style applied to the control surface.
+        #[prop(default)]
+        pub control_style: Prop<nsh_core::element::Style>,
     }
 }
 
 #[component]
 pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoElement {
     let host = cx.__host();
+    let mut field = props.field();
+    let input_group = use_context::<super::input_group::InputGroupState>();
+    let in_group = input_group.is_some();
+    if let Some(group) = input_group {
+        let own_disabled = field.disabled;
+        field.disabled = Prop::bind(move || own_disabled.get() || group.disabled.get());
+    }
+    let effective_size = computed(move || {
+        props
+            .size
+            .get()
+            .or_else(|| input_group.map(|g| g.size.get()))
+            .unwrap_or_default()
+    });
+    let form_error_behavior = field.form.map(|f| f.entry_errors);
+    let effective_error_behavior = move || {
+        props
+            .entry_error_behavior
+            .get_untracked()
+            .or_else(|| form_error_behavior.and_then(|p| p.get_untracked()))
+            .unwrap_or_default()
+    };
+
     let internal_value = signal(props.default_value.get_untracked());
     let action = OptimisticAction::<Option<SharedString>>::new();
-    let effective_value = move || {
-        action.value(|| props.value.get().or_else(|| internal_value.get()))
-    };
+    let effective_value =
+        move || action.value(|| props.value.get().or_else(|| internal_value.get()));
 
     let open = signal(false);
     let draft = signal(Option::<SharedString>::None);
     let entry_error = signal(Option::<DateInputEntryError>::None);
     let focused = signal(false);
+    let validation_gen = stored(0u64);
 
     let busy = move || props.is_loading.get() || action.is_pending();
-    let frozen = move || props.is_disabled.get() || busy();
+    let frozen = move || field.disabled.get() || busy();
     announce_busy(busy);
 
     let set_entry_error = move |next: Option<DateInputEntryError>| {
@@ -76,7 +116,8 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
     };
 
     let commit_value = move |next: Option<SharedString>| {
-        if props.value.get_untracked().is_none() {
+        validation_gen.with(|g| *g += 1);
+        if next.is_none() || props.value.get_untracked().is_none() {
             internal_value.set(next.clone());
         }
         draft.set(None);
@@ -92,6 +133,10 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
     };
 
     let validate_and_commit_text = move |raw: &str, final_commit: bool| {
+        let token = validation_gen.with(|g| {
+            *g += 1;
+            *g
+        });
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             if final_commit {
@@ -103,25 +148,59 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
         }
         match parse_flexible_date(trimmed) {
             Some(date) => {
-                let min_d = props.min.get_untracked().as_deref().and_then(parse_iso_date);
-                let max_d = props.max.get_untracked().as_deref().and_then(parse_iso_date);
+                let min_d = props
+                    .min
+                    .get_untracked()
+                    .as_deref()
+                    .and_then(parse_iso_date);
+                let max_d = props
+                    .max
+                    .get_untracked()
+                    .as_deref()
+                    .and_then(parse_iso_date);
                 let iso = format_iso_date(date);
                 let out_of_range =
                     min_d.is_some_and(|lo| date < lo) || max_d.is_some_and(|hi| date > hi);
                 if out_of_range {
-                    if final_commit
-                        || props.entry_error_behavior.get_untracked()
-                            == EntryErrorBehavior::Complete
-                    {
+                    if final_commit || effective_error_behavior() == EntryErrorBehavior::Complete {
                         set_entry_error(Some(DateInputEntryError {
                             kind: "outOfRange".into(),
                             text: trimmed.to_owned().into(),
                             date: Some(iso),
                         }));
                     }
-                } else {
-                    commit_value(Some(iso));
+                    return;
                 }
+                let constraints = props.date_constraints.get_untracked();
+                if constraints.is_empty() {
+                    if final_commit {
+                        commit_value(Some(iso));
+                    } else {
+                        set_entry_error(None);
+                    }
+                    return;
+                }
+                let trimmed_owned: SharedString = trimmed.to_owned().into();
+                let complete_mode = effective_error_behavior() == EntryErrorBehavior::Complete;
+                spawn(async move {
+                    let allowed = date_passes_constraints(&constraints, date).await;
+                    if validation_gen.get() != token {
+                        return;
+                    }
+                    if !allowed {
+                        if final_commit || complete_mode {
+                            set_entry_error(Some(DateInputEntryError {
+                                kind: "unavailable".into(),
+                                text: trimmed_owned,
+                                date: Some(iso),
+                            }));
+                        }
+                    } else if final_commit {
+                        commit_value(Some(iso));
+                    } else {
+                        set_entry_error(None);
+                    }
+                });
             }
             None => {
                 if final_commit {
@@ -135,7 +214,6 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
         }
     };
 
-    let mut field = props.field();
     let status_prop = props.status;
     field.status = Prop::bind(move || {
         if let Some(err) = entry_error.get() {
@@ -175,55 +253,139 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
     };
 
     let disabled_tip = tip(move || {
-        if props.is_disabled.get() {
+        if field.disabled.get() {
             props.disabled_message.get().unwrap_or_default()
         } else {
             SharedString::default()
         }
     });
 
-    let input_row = view()
-        .flex_row()
+    let calendar_toggle_btn = interaction::interactive_chrome(
+        view()
+            .role(AccessibilityRole::Button)
+            .disabled(frozen)
+            .focusable(move || !frozen())
+            .label(move || {
+                if open.get() {
+                    local("Close calendar", "关闭日历")
+                } else {
+                    local("Open calendar", "打开日历")
+                }
+            })
+            .accessibility_state(move || AccessibilityState {
+                expanded: Some(open.get()),
+                ..Default::default()
+            })
+            .w(px(20.))
+            .h(px(20.))
+            .flex_shrink_0()
+            .rounded(theme::radius_inner)
+            .items_center()
+            .justify_center()
+            .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
+            .on_press(move || {
+                if !frozen() {
+                    open.set(!open.get_untracked());
+                }
+            })
+            .child(
+                crate::icon("calendar")
+                    .size(IconSize::Sm)
+                    .color(IconColor::Secondary),
+            ),
+        move || !frozen(),
+        interaction::transparent_fill,
+        InteractiveChromeOptions::default(),
+    );
+
+    let mut input_row = view()
+        .app_class(move || {
+            let extra = in_group.then(input_group_item_class);
+            match (props.control_class_name.get(), extra) {
+                (Some(c), Some(e)) => Some(format!("{c} {e}").into()),
+                (Some(c), None) => Some(c),
+                (None, Some(e)) => Some(e),
+                (None, None) => None,
+            }
+        })
+        .inline_style(props.control_style)
+        .style_with(move |s| inline_row(s, effective_rtl()))
         .items_center()
-        .gap(px(6.))
-        .px(px(10.))
-        .min_w(px(180.))
-        .h(move || props.size.get().height())
-        .rounded(px(6.))
-        .border_1()
-        .border_color(move || {
-            if focused.get() && !field.invalid() {
-                theme::focus()
-            } else {
-                field.status_color()
-            }
+        .gap(px(8.))
+        .px(px(8.))
+        .h(move || effective_size.get().height())
+        .z_index(1)
+        .rounded(theme::radius_element)
+        .border(px(1.))
+        .border_color(move || field.status_color())
+        .bg(control_surface)
+        .text_color(control_foreground)
+        .project_data("disabled", field.disabled)
+        .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
+        .hover(move |s| {
+            s.inset_ring(move || {
+                if focused.get() || !field.disabled.get() {
+                    px(2.)
+                } else {
+                    px(0.)
+                }
+            })
+            .inset_ring_color(move || {
+                if focused.get() {
+                    accent_muted()
+                } else {
+                    hover_inset_ring_color(field.status.get())
+                }
+            })
         })
-        .bg(move || {
-            if props.is_disabled.get() {
-                theme::neutral()
-            } else {
-                theme::surface()
-            }
+        .focus_within(move |s| {
+            s.z_index(2)
+                .border_color(move || {
+                    if field.status.get().is_some() {
+                        field.status_color()
+                    } else {
+                        theme::accent()
+                    }
+                })
+                .inset_ring(px(2.))
+                .inset_ring_color(accent_muted)
         })
+        .opacity(move || if field.disabled.get() { 0.5_f32 } else { 1. })
+        .style_when(move || field.disabled.get(), |s| s.cursor(Cursor::Default))
         .tooltip(disabled_tip)
+        .child(calendar_toggle_btn)
         .child(
             input()
                 .element_ref(&entry_ref)
+                .role(AccessibilityRole::Combobox)
                 .label(move || field.name())
                 .accessibility_state(move || AccessibilityState {
                     invalid: field.invalid(),
-                    disabled: props.is_disabled.get(),
                     busy: busy(),
+                    expanded: Some(open.get()),
+                    has_popup: true,
                     ..Default::default()
                 })
                 .optional_accessibility_description(move || {
                     field.description(props.disabled_message.get(), false)
                 })
-                .disabled(props.is_disabled)
+                .focusable(true)
+                .project_data("disabled", field.disabled)
+                .style_when(move || field.disabled.get(), |s| s.cursor(Cursor::Default))
                 .readonly(frozen)
+                .auto_focus(props.has_auto_focus)
                 .min_w(px(0.))
                 .flex_1()
-                .text_color(theme::foreground)
+                .h(move || px((effective_size.get().height().0 - 2.0).max(16.0)))
+                .text_size(body_input_font_size)
+                .style_with(|s| s.placeholder_color(theme::secondary_foreground))
+                .text_color(move || {
+                    if entry_error.get().is_some() {
+                        theme::secondary_foreground()
+                    } else {
+                        control_foreground()
+                    }
+                })
                 .value(display_text)
                 .placeholder(placeholder_text)
                 .on_focus(move || focused.set(true))
@@ -234,24 +396,8 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                     draft.set(Some(next.to_owned().into()));
                     if next.trim().is_empty() {
                         set_entry_error(None);
-                    } else if props.entry_error_behavior.get_untracked()
-                        == EntryErrorBehavior::Complete
-                    {
-                        if let Some(d) = parse_flexible_date(next) {
-                            let min_d =
-                                props.min.get_untracked().as_deref().and_then(parse_iso_date);
-                            let max_d =
-                                props.max.get_untracked().as_deref().and_then(parse_iso_date);
-                            if min_d.is_some_and(|lo| d < lo) || max_d.is_some_and(|hi| d > hi) {
-                                set_entry_error(Some(DateInputEntryError {
-                                    kind: "outOfRange".into(),
-                                    text: next.trim().to_owned().into(),
-                                    date: Some(format_iso_date(d)),
-                                }));
-                            } else {
-                                set_entry_error(None);
-                            }
-                        }
+                    } else if effective_error_behavior() == EntryErrorBehavior::Complete {
+                        validate_and_commit_text(next, false);
                     }
                 })
                 .on_submit(move |val: &str| {
@@ -266,6 +412,20 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                     {
                         validate_and_commit_text(&raw, true);
                     }
+                })
+                .on_key_down(move |key: &KeyEvent| {
+                    if frozen() {
+                        return;
+                    }
+                    match key.key.as_ref() {
+                        "ArrowDown" | "down" if !open.get_untracked() => {
+                            open.set(true);
+                        }
+                        "Escape" | "escape" if open.get_untracked() => {
+                            open.set(false);
+                        }
+                        _ => {}
+                    }
                 }),
         )
         .child(when(
@@ -276,49 +436,30 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                     && !frozen()
             },
             move || {
-                view()
-                    .role(AccessibilityRole::Button)
-                    .focusable(true)
-                    .label(local("Clear date", "清除日期"))
-                    .w(px(20.))
-                    .h(px(20.))
-                    .rounded(px(4.))
-                    .items_center()
-                    .justify_center()
-                    .hover(|s| s.bg(theme::neutral))
-                    .on_press(move || {
+                input_clear_button(
+                    move || local("Clear date", "清除日期").to_owned(),
+                    move || {
                         commit_value(None);
                         focus_entry();
-                    })
-                    .child(crate::icon("close").size(IconSize::Xsm))
+                    },
+                )
             },
         ))
         .child(when(busy, || crate::spinner().size(SpinnerSize::Sm)))
-        .child(when(move || !busy(), move || field.indicator()))
-        .child(
-            view()
-                .role(AccessibilityRole::Button)
-                .focusable(move || !frozen())
-                .label(local("Open calendar", "打开日历"))
-                .accessibility_state(move || AccessibilityState {
-                    expanded: Some(open.get()),
-                    disabled: frozen(),
-                    ..Default::default()
-                })
-                .w(px(24.))
-                .h(px(24.))
-                .rounded(px(4.))
-                .items_center()
-                .justify_center()
-                .hover(move |h| if !frozen() { h.bg(theme::neutral) } else { h })
-                .text_color(theme::foreground)
-                .on_press(move || {
-                    if !frozen() {
-                        open.set(!open.get_untracked());
-                    }
-                })
-                .child(crate::icon("calendar").size(IconSize::Sm)),
-        );
+        .child(when(move || !busy(), move || field.indicator()));
+
+    if in_group {
+        input_row = input_row
+            .min_w(px(0.))
+            .w(move || field.width.get().map_or(Length::Auto, Length::from))
+            .style_when(move || field.width.get().is_none(), |s| s.flex_1())
+            .style_when(
+                move || field.width.get().is_some(),
+                |s| s.flex_shrink(1.0_f32),
+            );
+    } else {
+        input_row = input_row.min_w(px(180.));
+    }
 
     let effective_months = computed(move || {
         super::calendar::responsive_months(
@@ -343,24 +484,49 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
         .on_open_change(move |next: &bool| open.set(*next))
         .content(move || {
             NodeContent::element(
-                crate::calendar()
-                    .mode(CalendarMode::Single)
-                    .value(move || effective_value().map(CalendarValue::Single))
-                    .min(props.min)
-                    .max(props.max)
-                    .number_of_months(move || effective_months.get())
-                    .week_starts_on(props.week_starts_on)
-                    .has_outside_days(props.has_outside_days)
-                    .has_week_numbers(props.has_week_numbers)
-                    .on_change(move |val: &CalendarValue| {
-                        if let CalendarValue::Single(iso) = val {
-                            commit_value(Some(iso.clone()));
-                            open.set(false);
-                        }
-                    }),
+                view().p(px(12.)).child(
+                    crate::calendar()
+                        .mode(CalendarMode::Single)
+                        .value(move || effective_value().map(CalendarValue::Single))
+                        .min(props.min)
+                        .max(props.max)
+                        .date_constraints(props.date_constraints)
+                        .number_of_months(move || effective_months.get())
+                        .week_starts_on(props.week_starts_on)
+                        .has_outside_days(props.has_outside_days)
+                        .has_week_numbers(props.has_week_numbers)
+                        .on_change(move |val: &CalendarValue| {
+                            if let CalendarValue::Single(iso) = val {
+                                commit_value(Some(iso.clone()));
+                                open.set(false);
+                            }
+                        }),
+                ),
             )
         })
         .child(input_row);
 
-    field.wrap(popover, focus_entry, None, FieldLabelIds::default(), host)
+    if in_group {
+        view()
+            .min_w(px(0.))
+            .w(move || field.width.get().map_or(Length::Auto, Length::from))
+            .style_when(move || field.width.get().is_none(), |s| s.flex_1())
+            .style_when(
+                move || field.width.get().is_some(),
+                |s| s.flex_shrink(1.0_f32),
+            )
+            .child(popover)
+            .into_element()
+    } else {
+        field
+            .wrap_sized(
+                popover,
+                focus_entry,
+                None,
+                FieldLabelIds::default(),
+                host,
+                effective_size,
+            )
+            .into_element()
+    }
 }
