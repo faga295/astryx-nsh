@@ -1,4 +1,4 @@
-import { mount, signal, View, type ViewRef } from "nsh";
+import { colorScheme, mount, signal, View, type ViewRef } from "nsh";
 import {
   BaseTypeahead,
   createStaticSource,
@@ -32,12 +32,18 @@ function App() {
         <View
           ref={(node) => wrapperRef.set(node ?? null)}
           class="flex-row items-center gap-2 rounded-lg border px-3"
+          style={{
+            borderColor: colorScheme() === "dark" ? "#525252" : "#d4d4d4",
+          }}
         >
           <Icon icon="search" size="sm" color="secondary" />
           <View class="flex-1 min-w-0">
             <BaseTypeahead
               aria-label="Search commands"
               placeholder="Search commands..."
+              style={{
+                color: colorScheme() === "dark" ? "#f5f5f5" : "#111111",
+              }}
               searchSource={commandSource}
               value={selected()}
               onChange={(item) => selected.set(item)}

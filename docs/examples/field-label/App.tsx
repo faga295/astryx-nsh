@@ -1,5 +1,5 @@
 import { Input } from "nsh/base";
-import { mount, signal, View, type InputRef } from "nsh";
+import { colorScheme, mount, signal, View, type InputRef } from "nsh";
 import { FieldLabel, Stack } from "astryx-nsh";
 
 function App() {
@@ -29,6 +29,10 @@ function App() {
             accessibilityLabel="Workspace slug"
             accessibilityDescription="Lowercase letters, numbers, and hyphens."
             class="h-8 rounded-lg border px-3"
+            style={{
+              color: colorScheme() === "dark" ? "#f5f5f5" : "#111111",
+              borderColor: colorScheme() === "dark" ? "#525252" : "#d4d4d4",
+            }}
             value={slug()}
             onChange={(event) => slug.set(event.value)}
           />

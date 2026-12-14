@@ -172,8 +172,6 @@ pub fn scene() -> impl IntoElement {
                     .input(Some(NodeContent::new(move || {
                         chat_composer_input()
                             .component_ref(&editor_ref)
-                            .value(move || Some(draft.get()))
-                            .on_change(move |next: &SharedString| draft.set(next.clone()))
                             .label("Message input")
                             .placeholder("Type @ for people or / for commands\u{2026}")
                             .max_rows(Some(4_u32))

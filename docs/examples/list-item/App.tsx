@@ -44,7 +44,7 @@ function App() {
           </List>
         </Card>
         <Text type="supporting" color="secondary">
-          Selected section: {selected()}
+          {`Selected section: ${selected()}`}
         </Text>
       </Stack>
     </View>

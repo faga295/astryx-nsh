@@ -67,6 +67,18 @@ function App() {
     current: null,
   };
 
+  const composerInput = (
+    <ChatComposerInput
+      handleRef={editorRef}
+      label="Message input"
+      placeholder="Type @ for people or / for commands…"
+      maxRows={4}
+      hasHistory={true}
+      debounceMs={0}
+      triggers={TRIGGERS}
+    />
+  );
+
   return (
     <View class="p-6">
       <VStack gap={3} width={480} maxWidth="100%">
@@ -102,19 +114,7 @@ function App() {
           value={draft()}
           onChange={(value) => draft.set(value)}
           onSubmit={(value) => lastSent.set(value)}
-          input={
-            <ChatComposerInput
-              handleRef={editorRef}
-              value={draft()}
-              onChange={(value) => draft.set(value)}
-              label="Message input"
-              placeholder="Type @ for people or / for commands…"
-              maxRows={4}
-              hasHistory={true}
-              debounceMs={0}
-              triggers={TRIGGERS}
-            />
-          }
+          input={composerInput}
         />
         <Text type="supporting" color="secondary">
           {draft() === ""

@@ -16,25 +16,25 @@ function App() {
   const presetTokens: ChatComposerToken[] = [
     {
       value: "@alex",
-      label: "Alex Chen",
+      label: <Text size="sm">Alex Chen</Text>,
       variant: "blue",
       icon: <Icon icon="user" size="xsm" />,
     },
     {
       value: "/review",
-      label: "/review",
+      label: <Text size="sm">/review</Text>,
       variant: "purple",
       icon: <Icon icon="code" size="xsm" />,
     },
     {
       value: "file:schema.json",
-      label: "schema.json",
+      label: <Text size="sm">schema.json</Text>,
       variant: "green",
       icon: <Icon icon="document" size="xsm" />,
     },
     {
       value: "#pr-153",
-      label: "#pr-153 · Ready",
+      label: <Text size="sm">#pr-153 · Ready</Text>,
       variant: "teal",
       icon: <Icon icon="tag" size="xsm" />,
     },
@@ -42,7 +42,7 @@ function App() {
 
   const interactiveToken = (): ChatComposerToken => ({
     value: "@astryx",
-    label: "@astryx",
+    label: <Text size="sm">@astryx</Text>,
     variant: variant() === "neutral" ? undefined : variant(),
     icon: <Icon icon="tag" size="xsm" />,
   });

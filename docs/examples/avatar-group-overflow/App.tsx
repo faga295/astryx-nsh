@@ -72,7 +72,9 @@ function App() {
               <Avatar name={name} />
             ))}
             <AvatarGroupOverflow count={12} label="12 more reviewers">
-              12+
+              <Text size="sm" weight="medium">
+                12+
+              </Text>
             </AvatarGroupOverflow>
           </AvatarGroup>
         </Stack>

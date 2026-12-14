@@ -13,6 +13,7 @@ export interface PropDoc {
 
 export interface ApiInterfaceDoc {
   name: string;
+  kind?: "interface" | "props";
   description?: string;
   extendsText?: string;
   props: PropDoc[];
@@ -147,8 +148,8 @@ const relatedTypes = new Map<string, string[]>([
   ["Button", ["ButtonClickEvent"]],
   ["Calendar", ["CalendarHandle", "CalendarValue", "DateRange"]],
   ["Carousel", ["CarouselHandle"]],
-  ["CheckIndicator", ["IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
-  ["CheckboxIndicator", ["IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
+  ["CheckIndicator", ["IndicatorProps", "IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
+  ["CheckboxIndicator", ["IndicatorProps", "IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
   ["CheckboxInput", ["CheckboxChangeEvent", "CheckboxFocusEvent", "CheckboxValue"]],
   [
     "CodeBlock",
@@ -170,7 +171,6 @@ const relatedTypes = new Map<string, string[]>([
       "LayerContextValue",
       "LayerInset",
       "LayerToastConfig",
-      "LayerToastPosition",
       "LayerEscapeBehavior",
       "UseLayerDismissalOptions",
       "UseLayerDismissalReturn",
@@ -178,13 +178,13 @@ const relatedTypes = new Map<string, string[]>([
   ],
   ["Lightbox", ["LightboxMedia", "UseLightboxOptions", "UseLightboxReturn"]],
   ["Link", ["LinkifyPattern", "UseLinkifyOptions"]],
-  ["LinkProvider", ["LinkComponentType", "LinkRenderProps"]],
+  ["LinkProvider", ["LinkComponentType"]],
   ["List", ["Swipe", "CreateSwipeOptions"]],
   ["MediaTheme", ["MediaThemeMode", "MediaThemeFallback"]],
   ["Outline", ["OutlineItem", "ParseOutlineFromMarkdownOptions"]],
   ["Pagination", ["PageRangeItem"]],
   ["PowerSearch", ["FieldDefinition", "InferData", "PowerSearchConfig", "PowerSearchFilter"]],
-  ["RadioIndicator", ["IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
+  ["RadioIndicator", ["IndicatorProps", "IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
   ["RichTextEditor", ["RichTextEditorHandle"]],
   ["SyntaxTheme", ["SyntaxThemeInput", "SyntaxThemeDefinition"]],
   ["TabList", ["TabMenuOption", "TabListState"]],
@@ -218,7 +218,6 @@ const subpathOwners: Record<string, string> = {
 
 const subpathOverrides: Record<string, string> = {
   AlertDialog: "astryx-nsh/AlertDialog",
-  BaseTypeahead: "astryx-nsh/Typeahead",
   ChatDictationButton: "astryx-nsh/ChatDictation",
   CheckIndicator: "astryx-nsh/Indicator",
   CheckboxIndicator: "astryx-nsh/Indicator",
@@ -280,6 +279,16 @@ interface ParsedApiIndex {
 let cachedIndex: ParsedApiIndex | null = null;
 let cachedManifestExports: Record<string, string> | null = null;
 let cachedSubpathSymbols: Map<string, string[]> | null = null;
+const cachedModuleExportSets = new Map<string, Set<string>>();
+
+function loadModuleExportedNameSet(specifier: string): Set<string> {
+  const cached = cachedModuleExportSets.get(specifier);
+  if (cached) return cached;
+  const relPath = loadManifestExports()[specifier];
+  const names = relPath ? new Set(collectModuleExportedNames(relPath)) : new Set<string>();
+  cachedModuleExportSets.set(specifier, names);
+  return names;
+}
 
 function loadManifestExports(): Record<string, string> {
   if (cachedManifestExports) return cachedManifestExports;
@@ -706,6 +715,8 @@ function buildRustImport(componentId: string): string {
 
 export function getComponentApiModel(componentId: string): ComponentApiModel {
   const index = loadApiIndex();
+  const subpath = resolveSubpath(componentId);
+  const advertisedExports = loadModuleExportedNameSet(subpath ?? "astryx-nsh");
   const ownedComponents = [componentId, ...(relatedProps.get(componentId) ?? [])];
   const ownedComponentSet = new Set(ownedComponents);
   const propsNames = ownedComponents.map((name) => `${name}Props`);
@@ -715,19 +726,31 @@ export function getComponentApiModel(componentId: string): ComponentApiModel {
   const types: ApiDeclarationDoc[] = [];
   const seen = new Set<string>();
 
-  for (const name of propsNames) {
+  for (let i = 0; i < propsNames.length; i += 1) {
+    const name = propsNames[i];
+    const ownerName = ownedComponents[i];
     if (seen.has(name)) continue;
     const stmts = index.statementsByName.get(name);
     if (!stmts?.length) continue;
     seen.add(name);
+    const isExportedName = advertisedExports.has(name);
     for (const stmt of stmts) {
       if (ts.isInterfaceDeclaration(stmt)) {
-        interfaces.push(parseInterfaceDoc(stmt, index));
+        const parsed = parseInterfaceDoc(stmt, index);
+        interfaces.push(
+          isExportedName
+            ? parsed
+            : { ...parsed, name: ownerName, kind: "props", extendsText: undefined },
+        );
       } else if (ts.isTypeAliasDeclaration(stmt)) {
         const parsed = parseTypeAliasInterfaceDoc(stmt, index);
         if (parsed) {
-          interfaces.push(parsed);
-        } else {
+          interfaces.push(
+            isExportedName
+              ? parsed
+              : { ...parsed, name: ownerName, kind: "props", extendsText: undefined },
+          );
+        } else if (isExportedName) {
           types.push({
             name,
             kind: statementKindLabel(stmt),
@@ -735,7 +758,7 @@ export function getComponentApiModel(componentId: string): ComponentApiModel {
             description: extractLeadingJsDoc(index.source, stmt) || undefined,
           });
         }
-      } else {
+      } else if (isExportedName) {
         types.push({
           name,
           kind: statementKindLabel(stmt),
@@ -755,7 +778,8 @@ export function getComponentApiModel(componentId: string): ComponentApiModel {
           const props = parseMemberList(paramType.members, index);
           if (props.length > 0) {
             interfaces.push({
-              name: `${componentId}Props`,
+              name: componentId,
+              kind: "props",
               description: extractLeadingJsDoc(index.source, stmt) || undefined,
               props,
             });
@@ -814,7 +838,6 @@ export function getComponentApiModel(componentId: string): ComponentApiModel {
 
   helpers.push(...fnHelpers, ...constHelpers);
 
-  const subpath = resolveSubpath(componentId);
   return {
     tsxImport: buildTsxImport(componentId, subpath),
     rustImport: buildRustImport(componentId),
