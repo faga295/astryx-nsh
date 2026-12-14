@@ -642,9 +642,9 @@ mount(()=>{
         Os::MacOs,
     )?;
     app.wait_for("Changes saved")?;
-    app.press("role:button[Dismiss]")?;
+    app.press("role:button[Dismiss notification]")?;
     app.wait_for("Reasons manual")?;
-    app.press("role:button[Dismiss]")?;
+    app.press("role:button[Dismiss notification]")?;
     app.press("role:button[Restart]")?;
     app.wait_for("Reasons manual auto")?;
     Ok(())

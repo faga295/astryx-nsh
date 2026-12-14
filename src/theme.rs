@@ -160,6 +160,37 @@ pub(crate) fn secondary_foreground() -> AdaptiveColor {
         None => base,
     }
 }
+pub(crate) fn icon_secondary() -> AdaptiveColor {
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = named("astryx-icon-secondary", 0x6a6a6a, 0x9e9e9e);
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
+pub(crate) fn toggle_pressed() -> AdaptiveColor {
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = nsh_core::element::tokens()
+        .color("astryx-overlay-pressed")
+        .unwrap_or_else(|| {
+            AdaptiveColor::new(rgb(0).opacity(0.1), rgb(0xffffff).opacity(26. / 255.))
+        });
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
+pub(crate) fn button_group_secondary_divider() -> AdaptiveColor {
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = AdaptiveColor::new(rgb(0).opacity(0.08), rgb(0xffffff).opacity(26. / 255.));
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
 pub(crate) fn text_accent() -> AdaptiveColor {
     adaptive("astryx-text-accent", accent())
 }
@@ -304,9 +335,17 @@ pub(crate) fn button_overlay(fill: AdaptiveColor, key: &str, opacity: f32) -> Ad
         }
     }
 
-    let overlay = nsh_core::element::tokens()
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base_overlay = nsh_core::element::tokens()
         .color(key)
         .unwrap_or_else(|| AdaptiveColor::rgb(0, 0xffffff).opacity(opacity));
+    let overlay = match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base_overlay.dark, base_overlay.dark),
+        Some(ResolvedMediaSide::Light) => {
+            AdaptiveColor::new(base_overlay.light, base_overlay.light)
+        }
+        None => base_overlay,
+    };
     AdaptiveColor::new(
         over(fill.light.into(), overlay.light.into()),
         over(fill.dark.into(), overlay.dark.into()),

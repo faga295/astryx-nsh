@@ -108,7 +108,6 @@ export {
   Outline,
   OutlineTarget,
   OverflowList,
-  Overlay,
   Pagination,
   Popover,
   ProgressBar,
@@ -484,9 +483,6 @@ export type {
   OverflowCollapseFrom,
   OverflowItem,
   OverflowListProps,
-  OverlayPosition,
-  OverlayProps,
-  OverlayShowOn,
   PageRangeItem,
   PaginationProps,
   PaginationSize,
@@ -1032,6 +1028,13 @@ export {
   type MediaThemeMode,
   type MediaThemeProps,
 } from "astryx-nsh/Theme";
+
+export {
+  Overlay,
+  type OverlayPosition,
+  type OverlayProps,
+  type OverlayShowOn,
+} from "./components/overlay";
 
 export {
   SyntaxTheme,

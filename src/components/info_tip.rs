@@ -90,7 +90,7 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
             if outer_surface || outer_icon.is_some_and(|flag| flag.get()) {
                 s
             } else {
-                s.text_color(theme::ambient_foreground())
+                s.text_color(theme::icon_secondary())
             }
         })
         .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))

@@ -269,7 +269,7 @@ mount(() => TestToastViewport({ get children() { return Inner(); } }));
 "#,
     )?;
     js_app.wait_for("Saved")?;
-    js_app.press("role:button[Dismiss]")?;
+    js_app.press("role:button[Dismiss notification]")?;
     js_app.wait_for("Dismissed=manual Hook=none")?;
     js_app.press("JS Show")?;
     js_app.wait_for("JS imperative toast")?;

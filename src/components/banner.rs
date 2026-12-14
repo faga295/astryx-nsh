@@ -265,7 +265,7 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                     "description",
                     |slot| {
                         slot.text_size(px(12.0))
-                            .line_height(LineHeight::Points(px(16.0)))
+                            .line_height(LineHeight::Points(px(20.0)))
                     },
                 ));
 

@@ -1554,11 +1554,11 @@ mount(() => {
 
     assert_eq!(a_direct[0].3, vec![white]);
     assert_eq!(b_direct[0].3, vec![secondary_dark]);
-    assert_eq!(a_infotip[0].3, vec![white], "Text(secondary->inherit) InfoTip");
+    assert_eq!(a_infotip[0].3, vec![secondary_dark], "Text(secondary->inherit) InfoTip");
     assert_eq!(a_tooltip[0].3, vec![white], "Text(secondary->inherit) Tooltip");
     assert_eq!(b_infotip[0].3, vec![secondary_dark], "Text(inherit->secondary) InfoTip");
     assert_eq!(b_tooltip[0].3, vec![secondary_dark], "Text(inherit->secondary) Tooltip");
-    assert_eq!(l_infotip[0].3, vec![white], "Link(secondary->inherit) InfoTip");
+    assert_eq!(l_infotip[0].3, vec![secondary_dark], "Link(secondary->inherit) InfoTip");
     Ok(())
 }
 

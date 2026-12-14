@@ -29,6 +29,23 @@ struct LayoutDefaults {
     fill: Memo<bool>,
 }
 
+/// Returns the default layout padding when a component is placed directly in a
+/// `Layout` slot (such as `DialogHeader` inside `Layout.header`) without an
+/// enclosing padded `LayoutHeader`/`LayoutContent` region.
+pub(super) fn direct_layout_padding() -> Option<Memo<Points>> {
+    let parent = use_context::<LayoutDefaults>()?;
+    if use_container_padding().is_some() {
+        return None;
+    }
+    Some(computed(move || {
+        parent
+            .padding
+            .get()
+            .unwrap_or(SpacingStep::from(4.))
+            .points()
+    }))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Props)]
 pub struct LayoutProps {
     pub content: Prop<Option<NodeContent>>,
