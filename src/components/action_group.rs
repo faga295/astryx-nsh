@@ -1,7 +1,6 @@
 use super::{
     chat::{slot, visible},
     collection_focus::{CollectionFocus, bind},
-    scrollable_area::BleedHost,
 };
 use crate::{ButtonElevation, ButtonSize, NodeContent, SectionEdge, SectionVariant, SpacingStep};
 use nsh_core::{element::layout_rtl, geometry::Axis, prelude::*};
@@ -107,7 +106,6 @@ pub struct ToolbarProps {
 #[component]
 pub fn Toolbar(props: ToolbarProps, cx: Scope<NoEvent>) -> impl IntoElement {
     provide_actions(props.size, Prop::default(), props.orientation, false);
-    provide_context(Some(BleedHost(cx.__host())));
     let center = move || props.center_content.get().as_ref().is_some_and(visible);
     let lane = move |content, key, align: Align| {
         view()

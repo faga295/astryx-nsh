@@ -231,6 +231,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
         in_slot: true,
         top_nav: props.top_nav,
     });
+    super::scrollable_area::reset_container_padding();
     super::list::provide_list_padding(|| px(0.), || px(0.));
     let fill = move || props.height.get() == AppShellHeight::Fill;
     let section = move || props.variant.get() == AppShellVariant::Section;

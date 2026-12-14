@@ -113,6 +113,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
         props.is_open.get() && props.has_scrim.get()
     });
     super::table::reset_table_context();
+    super::scrollable_area::reset_container_padding();
     provide_context(None::<super::form_layout::FormDefaults>);
 
     let padding = move || {

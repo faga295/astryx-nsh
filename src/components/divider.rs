@@ -1,5 +1,5 @@
 use super::{
-    chat::visible, list::ListContainerPadding, scrollable_area::ContainerPadding,
+    chat::visible, list::ListContainerPadding, scrollable_area::use_container_padding,
     theme_variant::theme_variant,
 };
 use crate::{NodeContent, theme};
@@ -28,7 +28,7 @@ pub struct DividerProps {
 #[component]
 pub fn Divider(props: DividerProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let inline = use_context::<ListContainerPadding>();
-    let padding = use_context::<ContainerPadding>();
+    let padding = use_container_padding();
     let horizontal = move || props.orientation.get() == Axis::Horizontal;
     let line = move || {
         view()

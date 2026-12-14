@@ -485,11 +485,9 @@ fn stack_size(mut style: StyleRefinement, props: &StackProps) -> StyleRefinement
 
 fn stack_fill(style: StyleRefinement, props: &StackProps) -> StyleRefinement {
     if props.height.get().is_some() {
-        style.flex_1().min_h(px(0.))
-    } else if props.min_height.get().is_some() {
-        style.flex_grow(1.)
+        style.flex_auto().min_h(px(0.)).h(relative(1.))
     } else {
-        style
+        style.flex_grow(1.)
     }
 }
 
@@ -538,28 +536,42 @@ pub fn StackItem(props: StackItemProps, cx: Scope<NoEvent>) -> impl IntoElement 
 fn StackItemProjection(projection: StackProjectionProps) -> impl IntoElement {
     let props = use_context::<StackItemProps>().expect("StackItem provides its layout");
     let parent = use_context::<StackProps>();
-    let limit = move |style: StyleRefinement| {
+    let outer_limit = move |style: StyleRefinement| {
         let mut style = item_layout(style, &props);
         if props.size.get() == StackItemSize::Fill
             && let Some(parent) = parent
         {
             if let Some(height) = parent.height.get() {
-                style = style.max_h(height);
+                style = match height {
+                    DefiniteLength::Absolute(_) => style.max_h(height),
+                    DefiniteLength::Fraction(_) => style.max_h(relative(1.)),
+                };
             }
             if let Some(width) = parent.width.get() {
-                style = style.max_w(width);
+                style = match width {
+                    DefiniteLength::Absolute(_) => style.max_w(width),
+                    DefiniteLength::Fraction(_) => style.max_w(relative(1.)),
+                };
             }
         }
         style
     };
+    let inner_fill = move |style: StyleRefinement| {
+        let style = style.min_w(px(0.)).min_h(px(0.));
+        if props.size.get() == StackItemSize::Fill {
+            style.flex_auto().h(relative(1.))
+        } else {
+            style.flex_grow(1.)
+        }
+    };
     let mode = changing_layout(move || (props.tag.get(), props.is_scrollable.get()));
     let (registry, children) = movable_children(projection.children);
     view()
-        .style_with(limit)
+        .style_with(outer_limit)
         .child(registry)
         .child(dynamic(move || {
             let Some((tag, scrolling)) = mode.get() else {
-                return view().style_with(limit).into_element();
+                return view().into_element();
             };
             if scrolling {
                 stack_tag(
@@ -569,7 +581,7 @@ fn StackItemProjection(projection: StackProjectionProps) -> impl IntoElement {
                     ),
                     tag,
                 )
-                .style_with(limit)
+                .style_with(inner_fill)
                 .role(AccessibilityRole::Group)
                 .label(move || scroll_label(props.accessibility_label))
                 .into_element()
@@ -577,7 +589,7 @@ fn StackItemProjection(projection: StackProjectionProps) -> impl IntoElement {
                 stack_tag(view(), tag)
                     .flex_col()
                     .optional_label(props.accessibility_label)
-                    .style_with(limit)
+                    .style_with(inner_fill)
                     .children(place_children(children))
                     .into_element()
             }
