@@ -68,8 +68,18 @@ PROBE_JS = r"""() => {
   ]);
   const noPointer = [];
   for (const el of interactive) {
-    const disabled = el.getAttribute('aria-disabled') === 'true' || Boolean(el.disabled);
     const cs = getComputedStyle(el);
+    const desc = (el.getAttribute('aria-description') || '').trim();
+    const focusableDisabled =
+      cs.cursor === 'default' &&
+      (el.hasAttribute('data-disabled') ||
+        desc
+          .split(/\.\s+/)
+          .some((seg) => /^disabled\b/i.test(seg.trim()) || seg.includes('已禁用')));
+    const disabled =
+      el.getAttribute('aria-disabled') === 'true' ||
+      Boolean(el.disabled) ||
+      focusableDisabled;
     const r = el.getBoundingClientRect();
     if (!disabled && !interactiveCursors.has(cs.cursor) && r.width > 0 && r.height > 0) {
       noPointer.push({
@@ -89,6 +99,34 @@ PROBE_JS = r"""() => {
       const cs = getComputedStyle(el);
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) continue;
+      let clippedHidden = false;
+      let anc = el;
+      while (anc && anc !== stage) {
+        const acs = getComputedStyle(anc);
+        const clips =
+          acs.overflow === 'hidden' ||
+          acs.overflow === 'clip' ||
+          acs.overflowX === 'hidden' ||
+          acs.overflowX === 'clip' ||
+          acs.overflowY === 'hidden' ||
+          acs.overflowY === 'clip';
+        if (clips) {
+          const ar = anc.getBoundingClientRect();
+          if (
+            ar.width <= 1 ||
+            ar.height <= 1 ||
+            r.right <= ar.left ||
+            r.left >= ar.right ||
+            r.bottom <= ar.top ||
+            r.top >= ar.bottom
+          ) {
+            clippedHidden = true;
+            break;
+          }
+        }
+        anc = anc.parentElement;
+      }
+      if (clippedHidden) continue;
       const directText = Array.from(el.childNodes).some(
         (n) => n.nodeType === 3 && n.textContent.trim().length > 0,
       );
@@ -212,6 +250,42 @@ def local_exported_identifiers() -> set[str]:
     return set(re.findall(r"\b([A-Z][A-Za-z0-9_]*)\b", source))
 
 
+def display_path(path: Path) -> str:
+    try:
+        return str(path.resolve().relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def discover_upstream_components(upstream_dir: Path) -> tuple[set[str], list[str]]:
+    """Collect PascalCase non-hook component names from upstream core & richtext packages."""
+    components: set[str] = set()
+    errors: list[str] = []
+    for pkg in ("core", "richtext"):
+        pkg_src = upstream_dir / "packages" / pkg / "src"
+        if not pkg_src.is_dir():
+            errors.append(f"upstream package directory not found: {pkg_src}")
+            continue
+        for entry in pkg_src.iterdir():
+            name = entry.name
+            if not name[:1].isupper():
+                continue
+            if entry.is_dir():
+                if name not in UPSTREAM_IGNORED_DIRS:
+                    components.add(name)
+            elif (
+                entry.is_file()
+                and entry.suffix == ".tsx"
+                and ".test." not in name
+                and ".spec." not in name
+                and ".stories." not in name
+            ):
+                stem = entry.stem
+                if stem not in UPSTREAM_IGNORED_DIRS:
+                    components.add(stem)
+    return components, errors
+
+
 def check_catalog_parity(
     catalog: list[dict[str, str]],
     selected: list[dict[str, str]],
@@ -220,15 +294,16 @@ def check_catalog_parity(
     upstream_dir: Path | None,
     strict: bool,
     scoped: bool,
-) -> tuple[list[str], list[str], list[str]]:
-    """Returns (errors, stale_gaps, detected_upstream_gaps)."""
-    errors: list[str] = []
+) -> tuple[list[str], list[str], list[str], list[str]]:
+    """Returns (fatal_errors, policy_errors, stale_gaps, detected_upstream_gaps)."""
+    fatal_errors: list[str] = []
+    policy_errors: list[str] = []
     stale_gaps: list[str] = []
 
     for item in selected:
         page_html = dist_dir / item["slug"] / "index.html"
         if not page_html.is_file():
-            errors.append(f"missing built docs page: {page_html.relative_to(REPO_ROOT)}")
+            fatal_errors.append(f"missing built docs page: {display_path(page_html)}")
 
     exported = local_exported_identifiers()
     catalog_ids = {item["id"] for item in catalog}
@@ -241,35 +316,25 @@ def check_catalog_parity(
 
     detected_gaps = list(tracked_gaps)
     if upstream_dir is not None:
-        upstream_components: set[str] = set()
-        for pkg in ("core", "richtext"):
-            pkg_src = upstream_dir / "packages" / pkg / "src"
-            if not pkg_src.is_dir():
-                errors.append(f"upstream package directory not found: {pkg_src}")
-                continue
-            for entry in pkg_src.iterdir():
-                if (
-                    entry.is_dir()
-                    and entry.name[:1].isupper()
-                    and entry.name not in UPSTREAM_IGNORED_DIRS
-                ):
-                    upstream_components.add(entry.name)
-        detected_gaps = sorted(upstream_components - present_locally)
-        if not strict:
-            untracked = sorted(set(detected_gaps) - set(tracked_gaps))
-            if untracked:
-                errors.append(
-                    "untracked upstream non-hook component gap(s): "
-                    + ", ".join(untracked)
-                )
+        upstream_components, scan_errors = discover_upstream_components(upstream_dir)
+        fatal_errors.extend(scan_errors)
+        if not scan_errors:
+            detected_gaps = sorted(upstream_components - present_locally)
+            if not strict:
+                untracked = sorted(set(detected_gaps) - set(tracked_gaps))
+                if untracked:
+                    policy_errors.append(
+                        "untracked upstream non-hook component gap(s): "
+                        + ", ".join(untracked)
+                    )
 
-    if strict and not scoped and detected_gaps:
-        errors.append(
+    if strict and not scoped and not fatal_errors and detected_gaps:
+        policy_errors.append(
             "strict catalog parity failed; missing upstream non-hook component(s): "
             + ", ".join(detected_gaps)
         )
 
-    return errors, stale_gaps, detected_gaps
+    return fatal_errors, policy_errors, stale_gaps, detected_gaps
 
 
 def make_handler(directory: Path) -> type[http.server.SimpleHTTPRequestHandler]:
@@ -435,14 +500,16 @@ def main(argv: list[str]) -> int:
     scoped = args.components is not None
     baseline = load_baseline(args.baseline)
 
-    catalog_errors, stale_gaps, detected_gaps = check_catalog_parity(
-        catalog=catalog,
-        selected=selected,
-        dist_dir=args.dist,
-        baseline=baseline,
-        upstream_dir=args.upstream,
-        strict=args.strict,
-        scoped=scoped,
+    catalog_fatal_errors, catalog_policy_errors, stale_gaps, detected_gaps = (
+        check_catalog_parity(
+            catalog=catalog,
+            selected=selected,
+            dist_dir=args.dist,
+            baseline=baseline,
+            upstream_dir=args.upstream,
+            strict=args.strict,
+            scoped=scoped,
+        )
     )
 
     print(
@@ -484,11 +551,17 @@ def main(argv: list[str]) -> int:
             focusable_opt_slugs.append(slug)
 
     if args.update_baseline:
-        if page_err_slugs:
-            print(
-                f"error: refusing to update baseline while page/WASM errors exist: {page_err_slugs}",
-                file=sys.stderr,
-            )
+        if page_err_slugs or catalog_fatal_errors:
+            if page_err_slugs:
+                print(
+                    f"error: refusing to update baseline while page/WASM errors exist: {page_err_slugs}",
+                    file=sys.stderr,
+                )
+            for err in catalog_fatal_errors:
+                print(
+                    f"error: refusing to update baseline: {err}",
+                    file=sys.stderr,
+                )
             return 1
         swept_set = {item["slug"] for item in selected}
         for key, measured in (
@@ -503,8 +576,20 @@ def main(argv: list[str]) -> int:
         )
         save_baseline(args.baseline, baseline)
         print(f"Updated baseline at {args.baseline}")
+        # Re-evaluate catalog policy against the newly saved baseline.
+        catalog_fatal_errors, catalog_policy_errors, stale_gaps, detected_gaps = (
+            check_catalog_parity(
+                catalog=catalog,
+                selected=selected,
+                dist_dir=args.dist,
+                baseline=baseline,
+                upstream_dir=args.upstream,
+                strict=args.strict,
+                scoped=scoped,
+            )
+        )
 
-    failures: list[str] = list(catalog_errors)
+    failures: list[str] = list(catalog_fatal_errors) + list(catalog_policy_errors)
     if page_err_slugs:
         failures.append(f"page/WASM errors ({len(page_err_slugs)}): {', '.join(page_err_slugs)}")
 

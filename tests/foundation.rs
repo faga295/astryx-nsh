@@ -225,3 +225,150 @@ fn parity_baseline_entries_reference_valid_catalog_slugs() {
         "parity-baseline.json must track upstreamNonHookCatalogGaps"
     );
 }
+
+#[test]
+fn scripts_check_rejects_extra_args_and_handles_empty_parity_args_on_bash_3_2() {
+    use std::process::Command;
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let check_script = root.join("scripts/check");
+
+    // Extra args on --staged / --full must fail with exit code 2 rather than silently dropping them.
+    for args in [&["--staged", "--parity"][..], &["--full", "--parity"][..]] {
+        let output = Command::new("/bin/bash")
+            .arg(&check_script)
+            .args(args)
+            .current_dir(root)
+            .output()
+            .expect("run scripts/check");
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "expected exit 2 for {:?}, got {:?}: {}",
+            args,
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    // Exercise the exact Bash 3.2 arg parser + empty parity_args branch from scripts/check.
+    let script_body = fs::read_to_string(&check_script).expect("read scripts/check");
+    let lines: Vec<&str> = script_body.lines().collect();
+    let esac_idx = lines
+        .iter()
+        .position(|line| line.trim() == "esac")
+        .expect("case block in scripts/check");
+    let parity_idx = lines
+        .iter()
+        .position(|line| line.trim() == r#"if [[ "$mode" == "parity" ]]; then"#)
+        .expect("parity block in scripts/check");
+    let mut snippet_lines: Vec<String> =
+        lines[..=esac_idx].iter().map(|l| (*l).to_owned()).collect();
+    for line in &lines[parity_idx..] {
+        snippet_lines.push(line.replace("./scripts/parity-check", "echo WOULD_RUN_PARITY"));
+    }
+    let snippet = snippet_lines.join("\n");
+    let output = Command::new("/bin/bash")
+        .args(["-s", "--", "--parity"])
+        .current_dir(root)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            use std::io::Write;
+            child
+                .stdin
+                .take()
+                .expect("stdin")
+                .write_all(snippet.as_bytes())?;
+            child.wait_with_output()
+        })
+        .expect("run bash 3.2 parity snippet");
+    assert!(
+        output.status.success(),
+        "Bash 3.2 empty parity_args branch failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("WOULD_RUN_PARITY"),
+        "expected parity-check invocation on stdout"
+    );
+}
+
+#[test]
+fn parity_check_handles_external_or_relative_dist_and_upstream_tsx_components() {
+    use std::process::Command;
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let script = root.join("scripts/parity_check.py");
+    let unique = format!(
+        "astryx-parity-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos()
+    );
+    let tmp = std::env::temp_dir().join(unique);
+    fs::create_dir_all(&tmp).expect("create temp dir");
+
+    // 1) External empty --dist must fail cleanly with structured error, not ValueError traceback.
+    let empty_dist = tmp.join("empty-dist");
+    fs::create_dir_all(&empty_dist).expect("create empty dist");
+    let out = Command::new("python3")
+        .arg(&script)
+        .args([
+            "--dist",
+            empty_dist.to_str().unwrap(),
+            "--components",
+            "button",
+        ])
+        .current_dir(root)
+        .output()
+        .expect("run parity_check.py with external empty dist");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(
+        !stderr.contains("Traceback") && !stderr.contains("ValueError"),
+        "unexpected traceback on external --dist: {stderr}"
+    );
+    assert!(
+        stderr.contains("missing built docs page"),
+        "expected missing built docs page error, got: {stderr}"
+    );
+
+    // 2) Upstream discovery must include top-level PascalCase .tsx files in packages/richtext/src
+    // and refuse to corrupt baseline when --upstream is invalid.
+    let fake_upstream = tmp.join("upstream");
+    fs::create_dir_all(fake_upstream.join("packages/core/src/NewCoreControl")).expect("core dir");
+    fs::create_dir_all(fake_upstream.join("packages/richtext/src")).expect("richtext dir");
+    fs::write(
+        fake_upstream.join("packages/richtext/src/NewRichTextControl.tsx"),
+        "export const NewRichTextControl = () => null;\n",
+    )
+    .expect("richtext tsx");
+    fs::write(
+        fake_upstream.join("packages/richtext/src/NewRichTextControl.test.tsx"),
+        "export {};\n",
+    )
+    .expect("richtext test tsx");
+
+    let py_check = Command::new("python3")
+        .args([
+            "-B",
+            "-c",
+            "import pathlib, sys; sys.path.insert(0, sys.argv[1]); import parity_check as pc; comps, errs = pc.discover_upstream_components(pathlib.Path(sys.argv[2])); assert not errs, errs; assert 'NewCoreControl' in comps, comps; assert 'NewRichTextControl' in comps, comps; assert 'NewRichTextControl.test' not in comps, comps",
+            root.join("scripts").to_str().unwrap(),
+            fake_upstream.to_str().unwrap(),
+        ])
+        .output()
+        .expect("verify discover_upstream_components");
+    assert!(
+        py_check.status.success(),
+        "discover_upstream_components failed: {}",
+        String::from_utf8_lossy(&py_check.stderr)
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}

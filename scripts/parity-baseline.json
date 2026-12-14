@@ -4,8 +4,7 @@
   "darkBlackText": [
     "field",
     "typeahead",
-    "typeahead-item",
-    "visually-hidden"
+    "typeahead-item"
   ],
   "noPointer": [
     "app-shell",

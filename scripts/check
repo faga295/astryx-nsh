@@ -18,9 +18,30 @@ EOF
 mode="all"
 parity_args=()
 case "${1-}" in
-  ""|--all) mode="all" ;;
-  --staged) mode="staged" ;;
-  --full) mode="full" ;;
+  ""|--all)
+    if [[ "$#" -gt 1 ]]; then
+      printf 'Unexpected extra argument(s) for %s: %s\n' "${1:-"--all"}" "${*:2}" >&2
+      usage >&2
+      exit 2
+    fi
+    mode="all"
+    ;;
+  --staged)
+    if [[ "$#" -gt 1 ]]; then
+      printf 'Unexpected extra argument(s) for --staged: %s\n' "${*:2}" >&2
+      usage >&2
+      exit 2
+    fi
+    mode="staged"
+    ;;
+  --full)
+    if [[ "$#" -gt 1 ]]; then
+      printf 'Unexpected extra argument(s) for --full: %s\n' "${*:2}" >&2
+      usage >&2
+      exit 2
+    fi
+    mode="full"
+    ;;
   --parity)
     mode="parity"
     shift
@@ -170,5 +191,9 @@ fi
 
 if [[ "$mode" == "parity" ]]; then
   printf '\n==> scripts/parity-check\n'
-  ./scripts/parity-check "${parity_args[@]}"
+  if [[ "${#parity_args[@]}" -gt 0 ]]; then
+    ./scripts/parity-check "${parity_args[@]}"
+  else
+    ./scripts/parity-check
+  fi
 fi
