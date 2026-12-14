@@ -546,7 +546,7 @@ fn text_root<E: Interactive + Accessible>(
             {
                 style.self_stretch()
             } else {
-                style.self_start()
+                style
             };
             if props.has_capsize.get() {
                 let (top, bottom) = trim.get();

@@ -34,15 +34,15 @@ impl HeadingLevel {
     }
 
     pub(super) fn typography(self) -> (f32, f32, FontWeight) {
-        let (size, line_height) = match self.0 {
-            1 => (24., 32.),
-            2 => (20., 28.),
-            3 => (17., 24.),
-            4 => (14., 20.),
-            5 => (12., 20.),
-            _ => (10., 16.),
+        let (size, line_height, weight) = match self.0 {
+            1 => (24., 32., FontWeight::SEMIBOLD),
+            2 => (20., 28., FontWeight::SEMIBOLD),
+            3 => (17., 24., FontWeight::BOLD),
+            4 => (14., 20., FontWeight::BOLD),
+            5 => (12., 20., FontWeight::SEMIBOLD),
+            _ => (10., 16., FontWeight::SEMIBOLD),
         };
-        (size, line_height / size, FontWeight::SEMIBOLD)
+        (size, line_height / size, weight)
     }
 }
 
@@ -149,7 +149,7 @@ pub fn Heading(props: HeadingProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let text = TextProps {
         children: props.children,
         weight: props.weight,
-        display: Prop::bind(move || props.display.get().unwrap_or(TextDisplay::Block)),
+        display: Prop::bind(move || props.display.get().unwrap_or(TextDisplay::Inline)),
         max_lines: props.max_lines,
         text_wrap: props.text_wrap,
         justify: props.justify,

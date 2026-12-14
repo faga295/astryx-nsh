@@ -327,7 +327,7 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
             {
                 style = style.w(length);
             } else {
-                style = style.self_start().max_w(relative(1.));
+                style = style.max_w(relative(1.));
             }
             if props.container.get() == CodeBlockContainer::Card {
                 style = style

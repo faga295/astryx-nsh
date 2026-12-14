@@ -188,7 +188,6 @@ fn render_preview(
     let touch = matches!(idiom(), Idiom::Phone | Idiom::Pad);
     let trigger = view()
         .element_ref(&anchor)
-        .self_start()
         .style_with(move |s| {
             if label.is_none() && !outer_surface && !outer_icon.is_some_and(|flag| flag.get()) {
                 s.text_color(theme::ambient_foreground())

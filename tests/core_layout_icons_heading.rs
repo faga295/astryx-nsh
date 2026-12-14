@@ -1,0 +1,580 @@
+#![cfg(not(target_arch = "wasm32"))]
+
+use nsh_core::{
+    MountItem, NodeId, ViewKind,
+    canvas::{CanvasOp, Paint},
+    geometry::{px, size},
+    platform::{ColorScheme, Idiom, Os},
+};
+use nsh_engine::{Bundle, EngineConfig};
+use nsh_testing::Headless;
+use std::{
+    collections::HashMap,
+    path::Path,
+    process::Command,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+#[derive(Default, Clone)]
+struct CanvasInfo {
+    has_fill: bool,
+    has_stroke: bool,
+}
+
+type CanvasMap = Arc<Mutex<HashMap<NodeId, CanvasInfo>>>;
+
+fn start_js(source: &str, width: f32, height: f32) -> Result<(Headless, CanvasMap), String> {
+    let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
+    config.ui_sets = astryx_nsh::package_ui_sets();
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.environment.color_scheme = ColorScheme::Light;
+    config.environment.window = size(px(width), px(height));
+    config.viewport = size(px(width), px(height));
+    let mut app = Headless::start(config).map_err(|error| error.to_string())?;
+    let canvases: CanvasMap = Arc::new(Mutex::new(HashMap::new()));
+    let tracked = Arc::clone(&canvases);
+    app.observe(move |_step, batch| {
+        let mut map = tracked.lock().unwrap();
+        for item in &batch.items {
+            match item {
+                MountItem::Canvas { id, drawing } => {
+                    let mut info = CanvasInfo::default();
+                    for op in &drawing.ops {
+                        match op {
+                            CanvasOp::FillStyle(Paint::Color(_)) | CanvasOp::Fill(_, _) => {
+                                info.has_fill = true;
+                            }
+                            CanvasOp::StrokeStyle(Paint::Color(_)) | CanvasOp::Stroke(_) => {
+                                info.has_stroke = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                    map.insert(*id, info);
+                }
+                MountItem::Delete { id } => {
+                    map.remove(id);
+                }
+                _ => {}
+            }
+        }
+    });
+    app.set_viewport(size(px(width), px(height)))?;
+    Ok((app, canvases))
+}
+
+fn descendant_canvases(
+    app: &Headless,
+    canvases: &CanvasMap,
+    selector: &str,
+) -> Result<Vec<(NodeId, f32, f32, CanvasInfo)>, String> {
+    let root = app.screen().id(selector)?;
+    let nodes = app.screen().layout_nodes();
+    let map = canvases.lock().unwrap();
+    let mut out = Vec::new();
+    for node in &nodes {
+        if node.kind != ViewKind::Canvas {
+            continue;
+        }
+        let mut cursor = Some(node.id);
+        while let Some(id) = cursor {
+            if id == root {
+                out.push((
+                    node.id,
+                    node.bounds.size.width.0,
+                    node.bounds.size.height.0,
+                    map.get(&node.id).cloned().unwrap_or_default(),
+                ));
+                break;
+            }
+            cursor = nodes
+                .iter()
+                .find(|candidate| candidate.id == id)
+                .map(|candidate| candidate.parent)
+                .filter(|&parent| parent != id && parent != 0);
+        }
+    }
+    Ok(out)
+}
+
+#[test]
+fn issue_99_components_respect_parent_flex_centering_and_stretch() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import {
+  Button, CodeBlock, Heading, HoverCard, Kbd,
+  SegmentedControl, SegmentedControlItem, Stack, Text, Thumbnail, Toast, Tooltip, VStack
+} from 'astryx-nsh/native';
+
+function stage(id, child) {
+  return View({
+    testID: id,
+    style: {
+      width: 600,
+      height: 220,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: 24,
+    },
+    children: [child],
+  });
+}
+
+mount(() => View({
+  style: { width: 640, gap: 12 },
+  children: [
+    stage('stage-btn', Button({ testID: 'center-btn', label: 'Action' })),
+    stage('stage-tooltip', Tooltip({ content: 'Hint', children: Button({ testID: 'center-tooltip-btn', label: 'Hover me' }) })),
+    stage('stage-hovercard', HoverCard({ content: Text({ children: 'Card' }), children: Button({ testID: 'center-hover-btn', label: '@user' }) })),
+    stage('stage-toast', Toast({ testID: 'center-toast', body: 'Saved', isAutoHide: false })),
+    stage('stage-kbd', Kbd({ testID: 'center-kbd', keys: 'mod+k' })),
+    stage('stage-codeblock', CodeBlock({ testID: 'center-codeblock', code: 'const x = 1;', language: 'typescript' })),
+    stage('stage-thumbnail', Thumbnail({ testID: 'center-thumbnail', label: 'Preview' })),
+    stage('stage-segmented', SegmentedControl({
+      testID: 'center-segmented',
+      label: 'Mode',
+      value: 'a',
+      children: [
+        SegmentedControlItem({ value: 'a', label: 'One' }),
+        SegmentedControlItem({ value: 'b', label: 'Two' }),
+      ],
+    })),
+    stage('stage-text', Text({ testID: 'center-text', children: 'Centered text' })),
+    stage('stage-heading', Heading({ testID: 'center-heading', level: 4, children: 'Centered heading' })),
+
+    VStack({
+      testID: 'vstack-stretch',
+      width: 400,
+      gap: 8,
+      children: [
+        Button({ testID: 'stretch-btn', label: 'Apply' }),
+      ],
+    }),
+
+    View({
+      testID: 'vstack-center',
+      style: { width: 400 },
+      children: [
+        Stack({
+          direction: 'vertical',
+          width: 400,
+          gap: 8,
+          hAlign: 'center',
+          children: [
+            Heading({ testID: 'stack-h4', level: 4, children: 'Centered content' }),
+            Text({ testID: 'stack-text', children: '1 : 1' }),
+            Button({ testID: 'stack-btn', label: 'Open gallery' }),
+            SegmentedControl({
+              testID: 'stack-seg-auto',
+              label: 'Auto mode',
+              value: 'en',
+              children: [
+                SegmentedControlItem({ value: 'en', label: 'EN' }),
+                SegmentedControlItem({ value: 'zh', label: 'ZH' }),
+              ],
+            }),
+            SegmentedControl({
+              testID: 'stack-seg-fill',
+              label: 'Fill mode',
+              value: 'en',
+              layout: 'fill',
+              children: [
+                SegmentedControlItem({ value: 'en', label: 'EN' }),
+                SegmentedControlItem({ value: 'zh', label: 'ZH' }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+  ],
+}));
+"#;
+
+    let (mut app, _) = start_js(source, 700., 3600.)?;
+    app.wait_for("id:stack-seg-fill")?;
+    app.wait(Duration::from_millis(80))?;
+
+    for (stage_id, child_id) in [
+        ("id:stage-btn", "id:center-btn"),
+        ("id:stage-tooltip", "id:center-tooltip-btn"),
+        ("id:stage-hovercard", "id:center-hover-btn"),
+        ("id:stage-toast", "id:center-toast"),
+        ("id:stage-kbd", "id:center-kbd"),
+        ("id:stage-codeblock", "id:center-codeblock"),
+        ("id:stage-thumbnail", "id:center-thumbnail"),
+        ("id:stage-segmented", "id:center-segmented"),
+        ("id:stage-text", "id:center-text"),
+        ("id:stage-heading", "id:center-heading"),
+    ] {
+        let stage = app
+            .screen()
+            .layout(stage_id)?
+            .ok_or_else(|| format!("missing {stage_id}"))?
+            .bounds;
+        let child = app
+            .screen()
+            .layout(child_id)?
+            .ok_or_else(|| format!("missing {child_id}"))?
+            .bounds;
+        let stage_cy = stage.origin.y.0 + stage.size.height.0 / 2.0;
+        let child_cy = child.origin.y.0 + child.size.height.0 / 2.0;
+        assert!(
+            (stage_cy - child_cy).abs() <= 2.0,
+            "{child_id} did not vertically center inside {stage_id}: stage={stage:?} (cy={stage_cy}), child={child:?} (cy={child_cy})"
+        );
+    }
+
+    let stretch_btn = app
+        .screen()
+        .layout("id:stretch-btn")?
+        .ok_or("missing stretch-btn")?
+        .bounds;
+    assert!(
+        (stretch_btn.size.width.0 - 400.0).abs() <= 2.0,
+        "Button inside default VStack must stretch to 400pt, got {:?}",
+        stretch_btn
+    );
+
+    let vstack_center = app
+        .screen()
+        .layout("id:vstack-center")?
+        .ok_or("missing vstack-center")?
+        .bounds;
+    let stack_cx = vstack_center.origin.x.0 + vstack_center.size.width.0 / 2.0;
+
+    for (child_id, max_intrinsic_w) in [
+        ("id:stack-h4", 260.0_f32),
+        ("id:stack-text", 120.0_f32),
+        ("id:stack-btn", 220.0_f32),
+        ("id:stack-seg-auto", 260.0_f32),
+    ] {
+        let child = app
+            .screen()
+            .layout(child_id)?
+            .ok_or_else(|| format!("missing {child_id}"))?
+            .bounds;
+        let child_cx = child.origin.x.0 + child.size.width.0 / 2.0;
+        assert!(
+            child.size.width.0 < max_intrinsic_w,
+            "{child_id} stretched instead of keeping intrinsic width inside hAlign='center' Stack: {child:?}"
+        );
+        assert!(
+            (child_cx - stack_cx).abs() <= 2.0,
+            "{child_id} did not horizontally center inside hAlign='center' Stack (cx={stack_cx}): {child:?} (child_cx={child_cx})"
+        );
+    }
+
+    let fill_seg = app
+        .screen()
+        .layout("id:stack-seg-fill")?
+        .ok_or("missing stack-seg-fill")?
+        .bounds;
+    assert!(
+        (fill_seg.size.width.0 - 400.0).abs() <= 2.0,
+        "SegmentedControl layout='fill' must still stretch to 400pt, got {:?}",
+        fill_seg
+    );
+
+    Ok(())
+}
+
+#[test]
+fn issue_100_missing_builtin_icons_render_and_register_in_theme() -> Result<(), String> {
+    let added_icons = [
+        "scissors",
+        "cut",
+        "clipboard",
+        "paste",
+        "arrowLeft",
+        "bookmarkFilled",
+        "speaker",
+        "volume",
+        "audio",
+        "folder",
+        "helpCircle",
+        "help",
+        "userCircle",
+        "apps",
+        "grid",
+        "layoutGrid",
+        "user",
+        "person",
+        "refresh",
+        "rotateCcw",
+        "thumbsUp",
+        "thumbsDown",
+    ];
+
+    let mut items: Vec<String> = added_icons
+        .iter()
+        .map(|name| format!("View({{ testID: 'icon-{name}', children: [Icon({{ icon: '{name}' }})] }})"))
+        .collect();
+    items.push("View({ testID: 'icon-bookmark-outline', children: [Icon({ icon: 'bookmark' })] })".into());
+
+    let source = format!(
+        r#"
+import {{ mount, Text, View }} from 'nsh';
+import {{ Icon }} from 'astryx-nsh/native';
+mount(() => View({{ style: {{ padding: 16, flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}, children: [
+  {},
+  Text({{ children: 'icons-ready' }})
+]}}));
+"#,
+        items.join(",\n  ")
+    );
+
+    let (mut app, canvases) = start_js(&source, 800., 600.)?;
+    app.wait_for("icons-ready")?;
+    app.wait(Duration::from_millis(60))?;
+
+    for name in added_icons {
+        let found = descendant_canvases(&app, &canvases, &format!("id:icon-{name}"))?;
+        assert_eq!(
+            found.len(),
+            1,
+            "built-in icon {name:?} failed to render an SVG canvas"
+        );
+        assert_eq!(
+            (found[0].1, found[0].2),
+            (20.0, 20.0),
+            "built-in icon {name:?} should default to 20x20, got {}x{}",
+            found[0].1,
+            found[0].2
+        );
+        assert!(
+            found[0].3.has_stroke || found[0].3.has_fill,
+            "built-in icon {name:?} produced no paint ops"
+        );
+    }
+
+    let filled = descendant_canvases(&app, &canvases, "id:icon-bookmarkFilled")?;
+    assert!(
+        filled[0].3.has_fill,
+        "bookmarkFilled must paint a filled bookmark path"
+    );
+    let outline = descendant_canvases(&app, &canvases, "id:icon-bookmark-outline")?;
+    assert!(
+        !outline[0].3.has_fill && outline[0].3.has_stroke,
+        "outline bookmark must paint stroke only"
+    );
+
+    // Verify src/components/theme.tsx registers every new built-in icon in iconNames
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let theme_tsx_path = root.join("src/components/theme.tsx");
+    let transpile_script = format!(
+        r#"
+import {{ readFileSync }} from 'node:fs';
+const raw = readFileSync({:?}, 'utf8')
+  .replace(/export \{{[\s\S]*?\}} from "astryx-nsh\/SyntaxTheme";/, '');
+const transpiler = new Bun.Transpiler({{
+  loader: 'tsx',
+  tsconfig: JSON.stringify({{
+    compilerOptions: {{
+      jsx: 'react',
+      jsxFactory: '__jsx',
+    }}
+  }})
+}});
+console.log(transpiler.transformSync(raw));
+"#,
+        theme_tsx_path.to_string_lossy()
+    );
+    let output = Command::new("bun")
+        .arg("-e")
+        .arg(&transpile_script)
+        .output()
+        .map_err(|e| format!("failed to invoke bun: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "bun transpile failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    let transpiled = String::from_utf8(output.stdout).map_err(|e| e.to_string())?;
+    let inlined = transpiled
+        .replace("export function ", "function ")
+        .replace("export { MediaTheme };", "");
+    let overrides: Vec<String> = added_icons
+        .iter()
+        .map(|name| format!("{name}: () => Text({{ children: 'THEME-{name}' }})"))
+        .collect();
+    let rendered: Vec<String> = added_icons
+        .iter()
+        .map(|name| format!("Icon({{ icon: '{name}' }})"))
+        .collect();
+    let theme_bundle = format!(
+        r#"
+import {{ mount, Text }} from 'nsh';
+function __jsx(type, props, ...children) {{
+  const next = Object.assign({{}}, props || {{}});
+  if (children.length === 1) next.children = children[0];
+  else if (children.length > 1) next.children = children;
+  return type(next);
+}}
+{inlined}
+mount(() => {{
+  const custom = defineTheme({{
+    name: 'issue-100',
+    icons: {{
+      {}
+    }}
+  }});
+  return Theme({{
+    theme: custom,
+    children: [
+      {},
+      Text({{ children: 'theme-ready' }})
+    ]
+  }});
+}});
+"#,
+        overrides.join(",\n      "),
+        rendered.join(",\n      ")
+    );
+
+    let (mut theme_app, _) = start_js(&theme_bundle, 800., 600.)?;
+    theme_app.wait_for("theme-ready")?;
+    theme_app.wait(Duration::from_millis(60))?;
+    let texts = theme_app.screen().texts();
+    let missing: Vec<&str> = added_icons
+        .into_iter()
+        .filter(|name| !texts.iter().any(|t| *t == format!("THEME-{name}")))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "theme.tsx iconNames dropped new built-in icon overrides: {missing:?}"
+    );
+
+    Ok(())
+}
+
+#[test]
+fn issue_101_tsx_icon_inside_button_icon_button_and_toggle_button_respects_slot_size()
+-> Result<(), String> {
+    let source = r#"
+import { mount, signal, View } from 'nsh';
+import { Button, Icon, IconButton, ToggleButton } from 'astryx-nsh/native';
+
+mount(() => {
+  const pressed = signal(false);
+  const dynamicSize = signal('md');
+  return View({
+    style: { padding: 16, gap: 12 },
+    children: [
+      View({ testID: 'standalone-icon', children: [Icon({ icon: 'wrench' })] }),
+      Button({ testID: 'btn-sm', size: 'sm', label: 'Small', icon: Icon({ icon: 'wrench' }) }),
+      Button({ testID: 'btn-md', size: 'md', label: 'Medium', icon: Icon({ icon: 'wrench' }) }),
+      Button({ testID: 'btn-lg', size: 'lg', label: 'Large', icon: Icon({ icon: 'wrench' }) }),
+      IconButton({ testID: 'icon-btn-md', label: 'Settings', icon: Icon({ icon: 'wrench' }) }),
+      IconButton({ testID: 'icon-btn-lg', size: 'lg', label: 'Large settings', icon: Icon({ icon: 'wrench' }) }),
+      IconButton({ testID: 'icon-btn-explicit-lg', label: 'Explicit', icon: Icon({ icon: 'wrench', size: 'lg' }) }),
+      ToggleButton({
+        testID: 'toggle-btn',
+        label: 'Bookmark',
+        get isPressed() { return pressed(); },
+        onPressedChange: (next) => pressed.set(next),
+        icon: Icon({ icon: 'bookmark' }),
+        pressedIcon: Icon({ icon: 'bookmarkFilled' }),
+      }),
+      Button({
+        testID: 'dynamic-btn',
+        get size() { return dynamicSize(); },
+        label: 'Grow',
+        icon: Icon({ icon: 'wrench' }),
+        onClick: () => dynamicSize.set('lg'),
+      }),
+    ],
+  });
+});
+"#;
+
+    let (mut app, canvases) = start_js(source, 800., 800.)?;
+    app.wait_for("id:dynamic-btn")?;
+    app.wait(Duration::from_millis(80))?;
+
+    let expect_size = |app: &Headless, id: &str, expected: f32, context: &str| -> Result<(), String> {
+        let found = descendant_canvases(app, &canvases, id)?;
+        assert_eq!(found.len(), 1, "{context}: expected 1 SVG canvas inside {id}, got {}", found.len());
+        assert_eq!(
+            (found[0].1, found[0].2),
+            (expected, expected),
+            "{context}: expected {expected}x{expected} inside {id}, got {}x{}",
+            found[0].1,
+            found[0].2
+        );
+        Ok(())
+    };
+
+    expect_size(&app, "id:standalone-icon", 20.0, "standalone Icon")?;
+    expect_size(&app, "id:btn-sm", 16.0, "Button size='sm'")?;
+    expect_size(&app, "id:btn-md", 16.0, "Button size='md'")?;
+    expect_size(&app, "id:btn-lg", 20.0, "Button size='lg'")?;
+    expect_size(&app, "id:icon-btn-md", 16.0, "IconButton default size='md'")?;
+    expect_size(&app, "id:icon-btn-lg", 20.0, "IconButton size='lg'")?;
+    expect_size(&app, "id:icon-btn-explicit-lg", 24.0, "IconButton with explicit Icon size='lg'")?;
+    expect_size(&app, "id:toggle-btn", 16.0, "ToggleButton unpressed icon")?;
+    expect_size(&app, "id:dynamic-btn", 16.0, "Dynamic Button initial size='md'")?;
+
+    app.press("role:button[Bookmark]")?;
+    app.wait(Duration::from_millis(80))?;
+    expect_size(&app, "id:toggle-btn", 16.0, "ToggleButton pressedIcon")?;
+
+    app.press("role:button[Grow]")?;
+    app.wait(Duration::from_millis(80))?;
+    expect_size(&app, "id:dynamic-btn", 20.0, "Dynamic Button updated size='lg'")?;
+
+    Ok(())
+}
+
+#[test]
+fn issue_102_heading_default_font_weights_match_upstream() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import { Heading } from 'astryx-nsh/native';
+
+mount(() => View({
+  style: { padding: 16, gap: 8 },
+  children: [
+    Heading({ level: 1, children: 'Heading Level 1' }),
+    Heading({ level: 2, children: 'Heading Level 2' }),
+    Heading({ level: 3, children: 'Heading Level 3' }),
+    Heading({ level: 4, children: 'Heading Level 4' }),
+    Heading({ level: 5, children: 'Heading Level 5' }),
+    Heading({ level: 6, children: 'Heading Level 6' }),
+    Heading({ level: 4, weight: 'normal', children: 'Normal Weight Override' }),
+  ],
+}));
+"#;
+
+    let (mut app, _) = start_js(source, 800., 600.)?;
+    app.wait_for("Normal Weight Override")?;
+
+    for (label, expected_size, expected_weight) in [
+        ("Heading Level 1", 24.0_f32, 600_u16),
+        ("Heading Level 2", 20.0, 600),
+        ("Heading Level 3", 17.0, 700),
+        ("Heading Level 4", 14.0, 700),
+        ("Heading Level 5", 12.0, 600),
+        ("Heading Level 6", 10.0, 600),
+        ("Normal Weight Override", 14.0, 400),
+    ] {
+        let style = app.screen().span_style(&format!("text:{label}"))?;
+        assert_eq!(
+            style.font_size,
+            px(expected_size),
+            "{label} font_size mismatch"
+        );
+        assert_eq!(
+            style.font_weight,
+            expected_weight,
+            "{label} font_weight mismatch: expected {expected_weight}, got {}",
+            style.font_weight
+        );
+    }
+
+    Ok(())
+}
