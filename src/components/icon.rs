@@ -380,6 +380,19 @@ fn named_svg(name: &str) -> Option<Svg> {
         "chart" => include_str!("icons/chart-no-axes-column.svg"),
         "document" => include_str!("icons/file-text.svg"),
         "users" => include_str!("icons/users.svg"),
+        "scissors" | "cut" => include_str!("icons/scissors.svg"),
+        "clipboard" | "paste" => include_str!("icons/clipboard.svg"),
+        "arrowLeft" => include_str!("icons/arrow-left.svg"),
+        "bookmarkFilled" => include_str!("icons/bookmark-filled.svg"),
+        "speaker" | "volume" | "audio" => include_str!("icons/volume-2.svg"),
+        "folder" => include_str!("icons/folder.svg"),
+        "helpCircle" | "help" => include_str!("icons/help-circle.svg"),
+        "userCircle" => include_str!("icons/circle-user.svg"),
+        "apps" | "grid" | "layoutGrid" => include_str!("icons/layout-grid.svg"),
+        "user" | "person" => include_str!("icons/user.svg"),
+        "refresh" | "rotateCcw" => include_str!("icons/rotate-ccw.svg"),
+        "thumbsUp" => include_str!("icons/thumbs-up.svg"),
+        "thumbsDown" => include_str!("icons/thumbs-down.svg"),
         "numberInput:stepperUp" => {
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 14.25l4.5-4.5 4.5 4.5" /></svg>"#
         }

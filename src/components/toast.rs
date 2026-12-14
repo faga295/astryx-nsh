@@ -365,16 +365,12 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
     };
     theme::provide_foreground_override(fg_memo);
     let viewport = use_context::<InsideToastViewport>();
-    let in_viewport = viewport.is_some();
     let render_host = viewport
         .map(|vp| vp.render_host)
         .unwrap_or_else(|| cx.__host());
     let mounted = signal(0u64);
     let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
-    let mut root = view().element_ref(&anchor);
-    if !in_viewport {
-        root = root.self_start();
-    }
+    let root = view().element_ref(&anchor);
     let root = root
         .min_w(px(240.))
         .max_w(move || px((window().width.0 - 32.).clamp(200., 360.)))

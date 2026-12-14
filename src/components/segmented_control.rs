@@ -46,13 +46,20 @@ pub fn SegmentedControl(
         .max_w(relative(1.))
         .rounded(px(10.))
         .bg(theme::neutral)
-        .style_with(move |s| {
-            if props.layout.get() == TabListLayout::Fill {
-                s.self_stretch()
-            } else {
-                s.self_start()
-            }
+        .app_class(move || {
+            Some(
+                if props.layout.get() == TabListLayout::Fill {
+                    "h-fit"
+                } else {
+                    "w-fit h-fit"
+                }
+                .into(),
+            )
         })
+        .style_when(
+            move || props.layout.get() == TabListLayout::Fill,
+            |s| s.w_full(),
+        )
         .child(props.children)
 }
 

@@ -43,7 +43,6 @@ pub fn Kbd(props: KbdProps) -> impl IntoElement {
             .unzip();
         view()
             .flex_row()
-            .self_start()
             .items_center()
             .gap(px(4.))
             .flex_shrink_0()

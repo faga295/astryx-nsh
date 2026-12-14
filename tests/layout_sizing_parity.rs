@@ -988,7 +988,7 @@ mount(() => View({
         multi_gap <= 2.0
             && (after_empty.size.height.0 - empty_box.size.height.0).abs() <= 2.0
             && r_plain_child.size.height.0 < r_plain_box.size.height.0 / 2.0
-            && r_btn_child.size.width.0 < 120.0,
+            && r_btn_child.size.height.0 < r_plain_box.size.height.0 / 2.0,
         "AspectRatio broke multi-child, empty-string prefix, or Rust non-size-full children: multi_gap={multi_gap}pt (m1={:?}, m2={:?}) | after_empty={:?} vs box={:?} | rust_plain={:?} vs box={:?} | rust_btn={:?}",
         m1,
         m2,

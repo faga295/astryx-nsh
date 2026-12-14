@@ -345,6 +345,10 @@ pub(super) fn render_button_with_toggle(
             })
             .unwrap_or_default()
     };
+    provide_context(super::icon::IconSlotSize(computed(move || match size() {
+        ButtonSize::Sm | ButtonSize::Md => crate::IconSize::Sm,
+        ButtonSize::Lg => crate::IconSize::Md,
+    })));
     let parent_disabled = bar.as_ref().map(|group| group.disabled);
     let disabled = computed(move || {
         props.is_disabled.get()
@@ -555,10 +559,6 @@ pub(super) fn render_button_with_toggle(
             .child(when(
                 move || props.icon.get().is_some_and(is_renderable),
                 move || {
-                    provide_context(super::icon::IconSlotSize(computed(move || match size() {
-                        ButtonSize::Sm | ButtonSize::Md => crate::IconSize::Sm,
-                        ButtonSize::Lg => crate::IconSize::Md,
-                    })));
                     NodeContent::place(props.icon, cx.__host(), "icon", move |slot| {
                         slot.size(move || size().icon_size())
                             .flex_shrink_0()
@@ -664,7 +664,6 @@ pub(super) fn render_button_with_toggle(
         .focusable(move || router.get().is_none() && stop.is_none_or(|s| s.get() == Some(handle)))
         .disabled(disabled)
         .relative()
-        .self_start()
         .items_center()
         .justify_center()
         .hit_slop(move || {
@@ -677,8 +676,8 @@ pub(super) fn render_button_with_toggle(
                 };
             EdgeInsets::all(px(extra))
         })
-        .min_h(move || {
-            if breadcrumb.is_some() {
+        .style_with(move |s| {
+            let height = if breadcrumb.is_some() {
                 px(match size() {
                     ButtonSize::Sm => 24.0,
                     ButtonSize::Md => 28.0,
@@ -686,7 +685,8 @@ pub(super) fn render_button_with_toggle(
                 })
             } else {
                 size().height()
-            }
+            };
+            s.h(height).min_h(height)
         })
         .rounded(px(if breadcrumb.is_some() { 6.0 } else { 10.0 }))
         .app_class(move || {

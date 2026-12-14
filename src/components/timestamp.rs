@@ -225,6 +225,8 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
         wrapper.on_focus_out(move || focused.set(false));
         view()
             .element_ref(&wrapper)
+            .app_class(Some("w-fit".into()))
+            .max_w(relative(1.))
             .label(move || {
                 let label = display.get();
                 if matches!(effective.get(), TimestampFormat::Absolute(_)) {

@@ -116,7 +116,6 @@ pub fn Thumbnail(props: ThumbnailProps) -> impl IntoElement {
         .element_ref(&anchor)
         .size(px(64.))
         .relative()
-        .self_start()
         .on_mouse_enter(move |_: &MouseEvent| inside.set(true))
         .on_mouse_leave(move |_: &MouseEvent| inside.set(false))
         .style_when(props.is_disabled, |s| s.opacity(0.5))

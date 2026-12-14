@@ -539,14 +539,19 @@ fn text_root<E: Interactive + Accessible>(
             }
         })
         .accessibility_level(level)
+        .app_class(move || {
+            let inline_unclamped = lines() == 0
+                && !props.has_capsize.get()
+                && props.display.get() != TextDisplay::Block;
+            inline_unclamped.then(|| "w-fit".into())
+        })
         .style_with(move |style| {
-            let style = if lines() > 0
-                || props.has_capsize.get()
-                || props.display.get() == TextDisplay::Block
-            {
+            let style = if lines() > 0 || props.has_capsize.get() {
                 style.self_stretch()
+            } else if props.display.get() == TextDisplay::Block {
+                style.w_full()
             } else {
-                style.self_start()
+                style.max_w(relative(1.0))
             };
             if props.has_capsize.get() {
                 let (top, bottom) = trim.get();
