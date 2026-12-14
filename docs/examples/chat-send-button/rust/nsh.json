@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ChatSendButton",
+  "id": "dev.astryx.nsh.chatsendbutton",
+  "rust": "../../settings",
+  "root": "ChatSendButtonExample"
+}

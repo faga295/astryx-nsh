@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ChatComposerDrawer",
+  "id": "dev.astryx.nsh.chatcomposerdrawer",
+  "rust": "../../settings",
+  "root": "ChatComposerDrawerExample"
+}

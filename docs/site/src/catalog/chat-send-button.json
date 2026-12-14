@@ -1,0 +1,26 @@
+{
+  "id": "ChatSendButton",
+  "slug": "chat-send-button/",
+  "rustExample": "examples/chat-send-button/rust/example.rs",
+  "tsxExample": "examples/chat-send-button/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Icon-only send and stop toggle button for chat composers. Reads composer state automatically inside ChatComposer, or accepts explicit props for standalone use.",
+      "keyboard": "Focus with Tab and press Enter or Space to trigger onSend or onStop. The accessible name switches automatically between Send and Stop. Disabled send buttons leave the tab order, while the stop state remains interactive.",
+      "notes": [
+        "Without an enclosing ChatComposer, isDisabled defaults to true so standalone buttons stay inactive until you pass isDisabled={false} along with onSend or onStop.",
+        "isDisabled applies only to the send state; when isStopShown is true the button switches to a secondary Stop action that remains clickable even while input is disabled.",
+        "Use size (sm or md) to match toolbar height, and sendIcon or stopIcon to supply custom glyphs while keeping the localized accessible name."
+      ]
+    },
+    "zh": {
+      "description": "用于聊天编写器的纯图标发送/停止切换按钮。放在 ChatComposer 内会自动读取上下文状态，也可通过显式 props 独立使用。",
+      "keyboard": "用 Tab 聚焦，按回车或空格触发 onSend 或 onStop。无障碍名称会在“发送”与“停止”间自动切换。禁用态发送按钮移出 Tab 顺序，而停止状态始终保持可交互。",
+      "notes": [
+        "脱离 ChatComposer 独立使用时，isDisabled 默认为 true；需要显式传入 isDisabled={false} 以及 onSend / onStop 回调。",
+        "isDisabled 仅作用于发送状态；当 isStopShown 为 true 时按钮切换为次要样式的停止操作，即使输入被禁用仍可点击。",
+        "可通过 size（sm 或 md）调整尺寸，通过 sendIcon 或 stopIcon 替换图标同时保留本地化无障碍名称。"
+      ]
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "id": "ChatMessageList",
+  "slug": "chat-message-list/",
+  "rustExample": "examples/chat-message-list/rust/example.rs",
+  "tsxExample": "examples/chat-message-list/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Focusable message container that propagates density to child messages, renders an optional empty state and supports top pagination when scrolled to the start.",
+      "keyboard": "Tab focuses the message list with a visible focus ring. The list exposes a polite live region and sets busy state while isStreaming or top pagination is active.",
+      "notes": [
+        "density defaults to balanced and flows to descendant ChatMessage and ChatMessageBubble components unless overridden. gap overrides row spacing with a four-point spacing step.",
+        "align defaults to bottom so short conversations rest above the composer; set align to top to start messages at the upper edge.",
+        "Provide scrollToTopAction to load earlier history when the top enters view; concurrent invocations are guarded while the previous promise is still pending."
+      ]
+    },
+    "zh": {
+      "description": "可聚焦的消息列表容器，向子消息传递密度上下文，支持空状态占位与滚动到顶部时加载更早消息。",
+      "keyboard": "按 Tab 可聚焦消息列表并显示焦点环。列表提供礼貌实时播报区域，并在 isStreaming 为 true 或顶部加载期间标记为忙碌状态。",
+      "notes": [
+        "density 默认为 balanced，并自动传递给子级 ChatMessage 与 ChatMessageBubble（除非子级单独覆盖）；gap 可使用 4 点步进覆盖行间距。",
+        "align 默认为 bottom，使简短对话贴靠底部输入框；设为 top 可从容器顶部开始排列。",
+        "传入 scrollToTopAction 可在滚动到顶部时异步加载历史消息；上一次请求未完成前不会重复触发。"
+      ]
+    }
+  }
+}

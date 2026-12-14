@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ChatComposerTokenElement",
+  "id": "dev.astryx.nsh.chatcomposertokenelement",
+  "rust": "../../settings",
+  "root": "ChatComposerTokenElementExample"
+}

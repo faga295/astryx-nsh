@@ -1,0 +1,24 @@
+{
+  "id": "ChatComposerTokenElement",
+  "slug": "chat-composer-token-element/",
+  "rustExample": "examples/chat-composer-token-element/rust/example.rs",
+  "tsxExample": "examples/chat-composer-token-element/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Render a single chat composer token as a styled pill badge or custom content. Use it to display mentions, slash commands or file references with the same token schema used by ChatComposerInput and ChatTokenizedText.",
+      "keyboard": "Token badges are static presentation elements and add no tab stops. Custom token renderers manage their own keyboard behavior if they include interactive controls.",
+      "notes": [
+        "Pass a structured badge token ({ value, label, variant, icon }) for standard pills, or a custom token ({ value, render }) for full rendering control.",
+        "Supported badge variants include neutral (default), info, blue, success, green, warning, yellow, error, red, cyan, orange, pink, purple and teal."
+      ]
+    },
+    "zh": {
+      "description": "将单个聊天编写器令牌渲染为样式化徽标胶囊或自定义内容。与 ChatComposerInput、ChatTokenizedText 共用相同的令牌数据结构，用于展示 @提及、斜杠命令或文件引用。",
+      "keyboard": "标准令牌徽标为静态展示元素，不会新增 Tab 停靠点。自定义令牌渲染器若包含交互控件，则由调用方自行管理键盘行为。",
+      "notes": [
+        "常规场景传入结构化徽标令牌（{ value, label, variant, icon }），需要完全自定义视觉时传入自定义令牌（{ value, render }）。",
+        "徽标支持 neutral（默认）、info、blue、success、green、warning、yellow、error、red、cyan、orange、pink、purple 和 teal 变体。"
+      ]
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "id": "ChatComposerInput",
+  "slug": "chat-composer-input/",
+  "rustExample": "examples/chat-composer-input/rust/example.rs",
+  "tsxExample": "examples/chat-composer-input/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Multiline chat input with trigger completion menus, token insertion, history recall and paste or file-drop handling. Pass it to the input slot of ChatComposer or use it standalone.",
+      "keyboard": "Enter sends and Shift+Enter inserts a line break. When a trigger menu is open, Up and Down move the highlight, Enter selects the highlighted suggestion and Escape closes the menu. At the start or end of the draft, Up and Down recall drafts sent with Enter.",
+      "notes": [
+        "When controlling value inside ChatComposer, pass the same value and onChange to both ChatComposer and ChatComposerInput so the composer stays synchronized and enables Send.",
+        "handleRef in TSX and component_ref in Rust expose focus, getValue, insertText, insertToken and expandToken. Long plain-text pastes over 200 characters convert into a token badge unless pasteAsToken is false or customized.",
+        "NSH stores the draft as plain text and displays active token badges beneath the native multiline field. Each trigger configures a character such as @ or /, a searchSource with bootstrap and search, and an onSelect handler returning text or a token."
+      ]
+    },
+    "zh": {
+      "description": "支持触发补全菜单、令牌插入、历史回溯及粘贴/拖放文件的多行聊天输入框。可传入 ChatComposer 的 input 插槽，也可单独使用。",
+      "keyboard": "回车发送，Shift+回车换行。触发菜单打开时，上下方向键移动高亮项，回车选中当前建议，Escape 关闭菜单。在草稿开头或末尾时，上下方向键可回溯经回车发送过的历史消息。",
+      "notes": [
+        "在 ChatComposer 内受控使用 value 时，请同时向 ChatComposer 与 ChatComposerInput 传入相同的 value 和 onChange，否则编写器状态不会同步且发送按钮保持禁用。",
+        "TSX 的 handleRef 与 Rust 的 component_ref 提供 focus、getValue、insertText、insertToken 和 expandToken。超过 200 字符的纯文本粘贴默认转为令牌徽标，传入 pasteAsToken={false} 可关闭。",
+        "NSH 以纯文本保存草稿，并在原生多行输入框下方展示活动令牌徽标。每个触发器配置触发字符（如 @ 或 /）、包含 bootstrap 与 search 的 searchSource，以及返回文本或令牌的 onSelect 回调。"
+      ]
+    }
+  }
+}

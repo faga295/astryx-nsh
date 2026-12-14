@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ChatComposerInput",
+  "id": "dev.astryx.nsh.chatcomposerinput",
+  "rust": "../../settings",
+  "root": "ChatComposerInputExample"
+}
