@@ -1,18 +1,19 @@
 mod parse;
 use super::{
     field::{
-        FieldLabelIds, accent_muted, body_input_font_size, field_props, hover_inset_ring_color,
-        input_clear_button, input_group_item_class, local, secondary_icon_slot, tip,
+        FieldLabelIds, accent_muted, body_input_font_size, control_foreground, control_surface,
+        field_props, hover_inset_ring_color, input_clear_button, input_group_item_class, local,
+        secondary_icon_slot, tip,
     },
     interaction::{self, InteractiveChromeOptions},
 };
 use crate::{
     EntryErrorBehavior, FieldSize, IconColor, InputStatus, InputStatusType, NodeContent,
-    SyncCallbackProp, TextEntryEvent, TextEntryHandler, theme,
+    SyncCallbackProp, TextDirection, TextEntryEvent, TextEntryHandler, theme,
 };
 use nsh_core::{
     AccessibilityState, AccessibilityValue, AutoFill, KeyboardType, SubmitBehavior,
-    element::{KeyOptions, idiom, input, locale, on_key_with, timer},
+    element::{KeyOptions, idiom, input, layout_rtl, locale, on_key_with, timer},
     keymap::When,
     platform::Idiom,
     prelude::*,
@@ -187,6 +188,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
     };
     let control = element_ref();
     let draft = signal(None::<SharedString>);
+    let hold_draft = signal(None::<f64>);
     let error = signal(None::<NumberInputEntryError>);
     let focused = signal(false);
     let edit_start = signal(None);
@@ -231,7 +233,10 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
             report(None);
         }
     });
-    let display = move || {
+    let display = move || -> SharedString {
+        if let Some(held) = hold_draft.get() {
+            return held.to_string().into();
+        }
         draft.get().unwrap_or_else(|| {
             if focused.get() {
                 props
@@ -274,11 +279,17 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
     };
     let stepped = move |up| {
         let limits = limits.get();
-        let current = draft
+        let current = hold_draft
             .get()
-            .and_then(|s| parse::parse(&s, locale()))
-            .filter(|n| {
-                *n >= limits.min && *n <= limits.max && (!limits.integers || n.fract() == 0.)
+            .or_else(|| {
+                draft
+                    .get()
+                    .and_then(|s| parse::parse(&s, locale()))
+                    .filter(|n| {
+                        *n >= limits.min
+                            && *n <= limits.max
+                            && (!limits.integers || n.fract() == 0.)
+                    })
             })
             .or_else(|| props.value.get());
         limits.stepped(current, up)
@@ -371,7 +382,6 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
         .label(move || field.name())
         .accessibility_state(move || AccessibilityState {
             invalid: field.invalid(),
-            disabled: field.disabled.get(),
             ..Default::default()
         })
         .optional_accessibility_description(move || {
@@ -388,8 +398,12 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
                     .map(|unit| format!("{} {unit}", formatted.get()).into()),
             })
         })
+        // Disabled and read-only spinbuttons stay in Tab order (spec:AST-085 / architecture-invariants §5):
+        // explicit `.focusable(true)` keeps `readonly(true)` spinbuttons reachable by Tab on desktop/headless.
+        .focusable(true)
+        .project_data("disabled", field.disabled)
+        .style_when(move || field.disabled.get(), |s| s.cursor(Cursor::Default))
         .readonly(frozen)
-        .disabled(field.disabled)
         .auto_focus(props.has_auto_focus)
         .select_text_on_focus(true)
         .auto_fill(move || {
@@ -416,7 +430,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
             if error.get().is_some() {
                 theme::secondary_foreground()
             } else {
-                theme::foreground()
+                control_foreground()
             }
         })
         .h(move || px((effective_size.get().height().0 - 2.0).max(16.0)))
@@ -493,12 +507,17 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
 
     let hold_gen = stored(0_u64);
     let did_hold_step = stored(false);
+    let pending_hold_commit = stored(None::<f64>);
     cleanup(move || {
         hold_gen.replace(hold_gen.get().wrapping_add(1));
+        hold_draft.set(None);
+        pending_hold_commit.replace(None);
     });
     effect(move || {
         if frozen() {
             hold_gen.replace(hold_gen.get().wrapping_add(1));
+            hold_draft.set(None);
+            pending_hold_commit.replace(None);
         }
     });
 
@@ -507,17 +526,20 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
             && !props.is_read_only.get()
             && !matches!(idiom(), Idiom::Phone | Idiom::Pad)
     };
+    let is_rtl = move || super::i18n::current_direction() == TextDirection::Rtl || layout_rtl();
     let in_group = input_group.is_some();
 
     let stepper = move |up| {
-        let enabled = move || !frozen() && stepped(up).is_some();
+        // Keep the stepper button enabled while an active press-and-hold is in progress so
+        // reaching min/max mid-hold still fires `on_press` on release to commit the draft once.
+        let enabled = move || !frozen() && (hold_draft.get().is_some() || stepped(up).is_some());
         let mut btn = interaction::interactive_chrome(
             view()
                 .flex_1()
                 .min_h(px(0.))
                 .items_center()
                 .justify_center()
-                .bg(theme::surface)
+                .bg(control_surface)
                 .role(AccessibilityRole::Button)
                 .focusable(false)
                 .label(move || {
@@ -533,10 +555,12 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
                 })
                 .disabled(move || !enabled())
                 .on_press_down(move |_: &PressEvent| {
-                    if !enabled() {
+                    if frozen() || stepped(up).is_none() {
                         return;
                     }
                     control.focus();
+                    hold_draft.set(None);
+                    pending_hold_commit.replace(None);
                     did_hold_step.replace(false);
                     let token = hold_gen.get().wrapping_add(1);
                     hold_gen.replace(token);
@@ -549,7 +573,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
                             }
                             if let Some(next) = stepped(up) {
                                 did_hold_step.replace(true);
-                                write(Some(next));
+                                hold_draft.set(Some(next));
                             } else {
                                 break;
                             }
@@ -560,14 +584,23 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
                 })
                 .on_press_up(move |_: &PressEvent| {
                     hold_gen.replace(hold_gen.get().wrapping_add(1));
+                    pending_hold_commit.replace(hold_draft.get_untracked());
+                    hold_draft.set(None);
                 })
                 .on_press(move || {
                     hold_gen.replace(hold_gen.get().wrapping_add(1));
+                    let held = pending_hold_commit.replace(None);
+                    hold_draft.set(None);
                     if did_hold_step.replace(false) {
                         control.focus();
+                        if !frozen()
+                            && let Some(next) = held
+                        {
+                            write(Some(next));
+                        }
                         return;
                     }
-                    if !enabled() {
+                    if frozen() || stepped(up).is_none() {
                         return;
                     }
                     control.focus();
@@ -581,7 +614,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
                     })
                     .size(crate::IconSize::Xsm)
                     .color(move || {
-                        if enabled() {
+                        if !frozen() && stepped(up).is_some() {
                             IconColor::Secondary
                         } else {
                             IconColor::Disabled
@@ -589,7 +622,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
                     }),
                 ),
             enabled,
-            theme::surface,
+            control_surface,
             InteractiveChromeOptions::default(),
         );
         if !up {
@@ -609,26 +642,40 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
         })
         .inline_style(props.control_style)
         .z_index(1)
+        .overflow_hidden()
         .flex_row()
         .gap(px(4.))
         .items_center()
-        .pl(px(8.))
-        .pr(move || if show_steppers() { px(0.) } else { px(8.) })
+        .style_with(move |s| {
+            let end_pad = if show_steppers() { px(0.) } else { px(8.) };
+            if is_rtl() {
+                s.pr(px(8.)).pl(end_pad)
+            } else {
+                s.pl(px(8.)).pr(end_pad)
+            }
+        })
         .h(move || effective_size.get().height())
         .border_1()
         .border_color(move || field.status_color())
-        .bg(theme::surface)
-        .text_color(theme::foreground)
+        .bg(control_surface)
+        .text_color(control_foreground)
+        .project_data("disabled", field.disabled)
         .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
         .hover(move |s| {
             s.inset_ring(move || {
-                if !field.disabled.get() && !focused.get() {
+                if focused.get() || !field.disabled.get() {
                     px(2.)
                 } else {
                     px(0.)
                 }
             })
-            .inset_ring_color(move || hover_inset_ring_color(field.status.get()))
+            .inset_ring_color(move || {
+                if focused.get() {
+                    accent_muted()
+                } else {
+                    hover_inset_ring_color(field.status.get())
+                }
+            })
         })
         .focus_within(move |s| {
             s.z_index(2)
@@ -695,18 +742,31 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
         ))
         .child(field.indicator())
         .child(when(show_steppers, move || {
-            let mut column = view()
+            view()
                 .self_stretch()
                 .flex_col()
                 .flex_shrink_0()
                 .w(px(16.))
-                .border_l(px(1.))
+                .style_with(move |s| {
+                    let s = if is_rtl() {
+                        s.border_r(px(1.))
+                    } else {
+                        s.border_l(px(1.))
+                    };
+                    if !in_group {
+                        if is_rtl() {
+                            s.rounded_l(theme::radius_element())
+                        } else {
+                            s.rounded_r(theme::radius_element())
+                        }
+                    } else {
+                        s
+                    }
+                })
                 .border_color(theme::border)
-                .overflow_hidden();
-            if !in_group {
-                column = column.rounded_r(theme::radius_element);
-            }
-            column.child(stepper(true)).child(stepper(false))
+                .overflow_hidden()
+                .child(stepper(true))
+                .child(stepper(false))
         }));
     if in_group {
         row.into_element()

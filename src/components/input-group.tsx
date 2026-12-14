@@ -30,17 +30,22 @@ export function useInputGroup(): InputGroupContextValue | null {
 
 export function InputGroup(props: InputGroupProps): JSX.Element {
   const seq = ++nextInputGroupId;
-  const labelID = props.labelID ?? `astryx-input-group-label-${seq}`;
-  const descriptionID = `astryx-input-group-desc-${seq}`;
-  const statusID = `astryx-input-group-status-${seq}`;
+  const fallbackLabelID = `astryx-input-group-label-${seq}`;
+  const fallbackDescriptionID = `astryx-input-group-desc-${seq}`;
+  const fallbackStatusID = `astryx-input-group-status-${seq}`;
+  const resolveLabelID = () => props.labelID ?? fallbackLabelID;
+  const resolveDescriptionID = () => props.descriptionID ?? fallbackDescriptionID;
+  const resolveStatusID = () => props.statusID ?? fallbackStatusID;
 
   const value: InputGroupContextValue = {
     isInGroup: true,
-    labelID,
+    get labelID() {
+      return resolveLabelID();
+    },
     get describedByIDs() {
       const ids: string[] = [];
-      if (props.description) ids.push(descriptionID);
-      if (props.status?.message) ids.push(statusID);
+      if (props.description) ids.push(resolveDescriptionID());
+      if (props.status?.message) ids.push(resolveStatusID());
       return ids.length > 0 ? ids.join(" ") : undefined;
     },
   };
@@ -49,9 +54,9 @@ export function InputGroup(props: InputGroupProps): JSX.Element {
     <inputGroupContext.Provider value={value}>
       <NativeInputGroup
         {...props}
-        labelID={labelID}
-        descriptionID={props.description ? descriptionID : undefined}
-        statusID={props.status?.message ? statusID : undefined}
+        labelID={resolveLabelID()}
+        descriptionID={props.description ? resolveDescriptionID() : undefined}
+        statusID={props.status?.message ? resolveStatusID() : undefined}
       />
     </inputGroupContext.Provider>
   );

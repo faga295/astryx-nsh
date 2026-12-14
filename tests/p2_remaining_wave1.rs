@@ -345,7 +345,16 @@ mount(() => {
     app.wait_for("Clicks=1 Blocked=0 Amount=42")?;
 
     assert!(app.screen().accessibility_state("role:button[Blocked action]")?.disabled);
-    assert!(app.screen().accessibility_state("role:textbox[Domain]")?.disabled);
+    let domain_a11y = app.screen().accessibility(Some("role:textbox[Domain]"))?.unwrap();
+    assert!(
+        domain_a11y
+            .description
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Disabled"),
+        "disabled InputGroup TextInput must announce Disabled in description: {domain_a11y:?}"
+    );
+    let _ = app.type_text("role:textbox[Domain]", "mutated");
     let _ = app.press("role:button[Blocked action]");
     assert!(app.screen().shows("Clicks=1 Blocked=0 Amount=42"));
     Ok(())

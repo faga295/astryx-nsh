@@ -67,83 +67,89 @@ pub fn FieldStatus(props: FieldStatusProps) -> impl IntoElement {
     let is_detached = move || props.variant.get() == FieldStatusVariant::Detached;
     let colors = move || theme::input_status_colors(props.status_type.get());
 
-    let mut container = view()
-        .bg(move || colors().0)
-        .text_color(move || colors().1)
-        .text_size(px(12.))
-        .line_height(LineHeight::Points(px(20.)))
-        .accessibility_live_region(move || {
-            if props.status_type.get() == InputStatusType::Error {
-                LiveRegion::Assertive
-            } else {
-                LiveRegion::Polite
-            }
-        })
-        .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST_MAX))
-        .opacity(move || {
-            if entered.get() || reduce_motion() {
-                1.0_f32
-            } else {
-                0.0_f32
-            }
-        })
-        .translate_y(move || {
-            px(if entered.get() || reduce_motion() {
-                0.0
-            } else {
-                -theme::LAYER_ENTER_STEP
+    dynamic(move || {
+        let mut container = view()
+            .bg(move || colors().0)
+            .text_color(move || colors().1)
+            .text_size(px(12.))
+            .line_height(LineHeight::Points(px(20.)))
+            .accessibility_live_region(move || {
+                if props.status_type.get() == InputStatusType::Error {
+                    LiveRegion::Assertive
+                } else {
+                    LiveRegion::Polite
+                }
             })
-        })
-        .style_with(move |s| {
-            if is_attached() {
-                let ov = overlap();
-                let s = s
-                    .mt(px(-ov))
-                    .pt(px(ov + 8.))
-                    .pb(px(8.))
-                    .px(px(8.))
-                    .rounded_b(theme::radius_element())
-                    .pointer_events(PointerEvents::None);
-                if in_field { s.z_index(-1) } else { s }
-            } else {
-                s.mt(px(4.)).p(px(8.)).rounded(theme::radius_element())
-            }
-        })
-        .child(dynamic(move || {
-            let fg_color = colors().1;
-            if is_detached() {
-                let status_type = props.status_type.get();
-                view()
-                    .flex_row()
-                    .items_start()
-                    .gap(px(4.))
-                    .child(
-                        view()
-                            .h(px(20.))
-                            .justify_center()
-                            .flex_shrink_0()
-                            .accessibility_elements_hidden(true)
-                            .child(
-                                crate::icon(status_icon_name(status_type))
-                                    .size(IconSize::Sm)
-                                    .color(IconColor::Inherit),
-                            ),
-                    )
-                    .child(
-                        text(props.message)
-                            .flex_shrink(1_f32)
-                            .min_w(px(0.))
-                            .text_color(fg_color),
-                    )
-                    .into_element()
-            } else {
-                text(props.message).text_color(fg_color).into_element()
-            }
-        }));
+            .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST_MAX))
+            .opacity(move || {
+                if entered.get() || reduce_motion() {
+                    1.0_f32
+                } else {
+                    0.0_f32
+                }
+            })
+            .translate_y(move || {
+                px(if entered.get() || reduce_motion() {
+                    0.0
+                } else {
+                    -theme::LAYER_ENTER_STEP
+                })
+            })
+            .style_with(move |s| {
+                if is_attached() {
+                    let ov = overlap();
+                    let s = s
+                        .mt(px(-ov))
+                        .pt(px(ov + 8.))
+                        .pb(px(8.))
+                        .px(px(8.))
+                        .rounded_b(theme::radius_element())
+                        .pointer_events(PointerEvents::None);
+                    if in_field && ov > 0.0 {
+                        s.z_index(-1)
+                    } else {
+                        s
+                    }
+                } else {
+                    s.mt(px(4.)).p(px(8.)).rounded(theme::radius_element())
+                }
+            })
+            .child(dynamic(move || {
+                let fg_color = colors().1;
+                if is_detached() {
+                    let status_type = props.status_type.get();
+                    view()
+                        .flex_row()
+                        .items_start()
+                        .gap(px(4.))
+                        .child(
+                            view()
+                                .h(px(20.))
+                                .justify_center()
+                                .flex_shrink_0()
+                                .accessibility_elements_hidden(true)
+                                .child(
+                                    crate::icon(status_icon_name(status_type))
+                                        .size(IconSize::Sm)
+                                        .color(IconColor::Inherit),
+                                ),
+                        )
+                        .child(
+                            text(props.message)
+                                .flex_shrink(1_f32)
+                                .min_w(px(0.))
+                                .text_color(fg_color),
+                        )
+                        .into_element()
+                } else {
+                    text(props.message).text_color(fg_color).into_element()
+                }
+            }));
 
-    if let Some(id) = props.id.get_untracked() {
-        container = container.native_id(&id);
-    }
+        if let Some(id) = props.id.get() {
+            container = container.native_id(&id);
+        }
 
-    container
+        container
+    })
 }

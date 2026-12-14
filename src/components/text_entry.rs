@@ -2,9 +2,9 @@
 use super::{
     action_lifecycle::{Cancellation, OptimisticAction},
     field::{
-        FieldLabelIds, FieldParts, accent_muted, body_input_font_size, field_props,
-        hover_inset_ring_color, input_clear_button, input_group_item_class, local,
-        secondary_icon_slot, tip,
+        FieldLabelIds, FieldParts, accent_muted, body_input_font_size, control_foreground,
+        control_surface, field_props, hover_inset_ring_color, input_clear_button,
+        input_group_item_class, local, secondary_icon_slot, tip,
     },
 };
 use crate::{CallbackProp, FieldSize, NodeContent, SyncCallbackProp, TextDirection, theme};
@@ -773,7 +773,7 @@ fn edit(
         .flex_1()
         .min_w(px(0.))
         .h(height)
-        .text_color(theme::foreground)
+        .text_color(control_foreground)
         .style_with(|s| s.placeholder_color(theme::secondary_foreground))
         .text_size(body_input_font_size)
         .placeholder(move || props.placeholder.get().unwrap_or_default().to_string())
@@ -804,7 +804,13 @@ fn edit(
             busy: busy(),
             ..Default::default()
         })
-        .disabled(field.disabled)
+        // Disabled and read-only inputs keep their Tab stop (spec:AST-085 / architecture-invariants §5):
+        // explicit `.focusable(true)` keeps `readonly(true)` inputs in Tab order on desktop/headless
+        // as well as Web, while readonly + guarded callbacks prevent editing and
+        // disabled_accessibility_description announces disabled state for disabledMessage tooltips.
+        .focusable(true)
+        .project_data("disabled", field.disabled)
+        .style_when(move || field.disabled.get(), |s| s.cursor(Cursor::Default))
         .readonly(frozen)
         .auto_focus(move || restored_focus || props.autofocus.get())
         .keyboard_type(move || match props.mode.get() {
@@ -992,18 +998,25 @@ fn edit(
         .z_index(1)
         .border(px(1.))
         .border_color(move || field.status_color())
-        .bg(theme::surface)
-        .text_color(theme::foreground)
+        .bg(control_surface)
+        .text_color(control_foreground)
+        .project_data("disabled", field.disabled)
         .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
         .hover(move |s| {
             s.inset_ring(move || {
-                if !field.disabled.get() && !focused.get() {
+                if focused.get() || !field.disabled.get() {
                     px(2.)
                 } else {
                     px(0.)
                 }
             })
-            .inset_ring_color(move || hover_inset_ring_color(field.status.get()))
+            .inset_ring_color(move || {
+                if focused.get() {
+                    accent_muted()
+                } else {
+                    hover_inset_ring_color(field.status.get())
+                }
+            })
         })
         .focus_within(move |s| {
             s.z_index(2)
@@ -1110,7 +1123,7 @@ fn edit(
                                 s.right(px(8.))
                             }
                         })
-                        .pointer_events(PointerEvents::None)
+                        .pointer_events(PointerEvents::BoxNone)
                         .flex_row()
                         .items_center()
                         .gap(px(8.))
@@ -1128,12 +1141,12 @@ fn edit(
                         .bottom(px(4.))
                         .style_with(move |s| {
                             if is_rtl() {
-                                s.left(px(8.))
+                                s.left(px(20.))
                             } else {
-                                s.right(px(8.))
+                                s.right(px(20.))
                             }
                         })
-                        .pointer_events(PointerEvents::None)
+                        .pointer_events(PointerEvents::BoxNone)
                         .flex_row()
                         .items_center()
                         .gap(px(4.))
@@ -1168,16 +1181,30 @@ fn edit(
                     .h(px(12.))
                     .justify_center()
                     .items_center()
-                    .cursor(Cursor::NsResize)
+                    .cursor(move || {
+                        if field.disabled.get() {
+                            Cursor::Default
+                        } else {
+                            Cursor::NsResize
+                        }
+                    })
                     .label(local("Resize text area", "调整文本框高度"))
                     .focusable(false)
-                    .claim_touches(TouchClaim::on_start().ask(|claim: &ClaimRequest| claim.claim()))
+                    .claim_touches(TouchClaim::on_start().ask(move |claim: &ClaimRequest| {
+                        if !field.disabled.get_untracked() {
+                            claim.claim();
+                        }
+                    }))
                     .keep_touches(true)
                     .on_responder_grant(move |_: &ResponderEvent| {
-                        drag_start.replace(height().0);
+                        if !field.disabled.get_untracked() {
+                            drag_start.replace(height().0);
+                        }
                     })
                     .on_responder_move(move |e: &ResponderEvent| {
-                        resized.set(Some((drag_start.get() + e.gesture.delta.y.0).max(28.)))
+                        if !field.disabled.get_untracked() {
+                            resized.set(Some((drag_start.get() + e.gesture.delta.y.0).max(28.)));
+                        }
                     })
                     .child(view().w(px(8.)).h(px(2.)).bg(theme::border)),
             );

@@ -69,11 +69,8 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
     let effective_disabled =
         computed(move || props.is_disabled.get() || parent.is_some_and(|p| p.disabled.get()));
 
-    let resolved_label_id: SharedString = props
-        .label_id
-        .get_untracked()
-        .unwrap_or_else(|| format!("input-group-label-{host}").into());
-    let label_id = stored(resolved_label_id);
+    let fallback_label_id: SharedString = format!("input-group-label-{host}").into();
+    let label_id = stored(fallback_label_id);
 
     let state = InputGroupState {
         size: effective_size,
@@ -97,7 +94,27 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
         placement: Prop::new(crate::FieldStatusPlacement::Detached),
     };
 
-    let beside = move || form.is_some_and(|f| f.beside()) && !props.is_label_hidden.get();
+    let beside = move || form.is_some_and(|f| f.beside());
+    let fg_override = use_context::<theme::ForegroundOverride>().and_then(|ov| ov.0);
+    let desc_color = move || {
+        if let Some(Some(ov)) = fg_override.and_then(|m| m.try_get()) {
+            ov
+        } else {
+            theme::secondary_foreground()
+        }
+    };
+    let hide_beside_desc = move |style: nsh_core::element::StyleRefinement| {
+        if props.is_label_hidden.get() {
+            style
+                .absolute()
+                .w(px(1.))
+                .h(px(1.))
+                .overflow_hidden()
+                .opacity(0.)
+        } else {
+            style.mb(px(4.))
+        }
+    };
 
     let label = field_label()
         .input_id(format!("input-group-control-{host}"))
@@ -108,7 +125,7 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
         .is_required(props.is_required)
         .is_group_label(true)
         .label_tooltip(props.label_tooltip)
-        .label_id(move || Some(label_id.get()))
+        .label_id(move || Some(props.label_id.get().unwrap_or_else(|| label_id.get())))
         .description_id(move || {
             if beside() {
                 None
@@ -150,7 +167,7 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
             invalid: parts.invalid(),
             ..AccessibilityState::default()
         })
-        .disabled(move || effective_disabled.get())
+        .project_data("disabled", move || effective_disabled.get())
         .flex_row()
         .items_stretch()
         .min_w(px(0.))
@@ -174,10 +191,10 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
                     }
                     props.description.get().filter(|s| !s.is_empty()).map(|desc| {
                         let mut node = view()
-                            .mb(px(4.))
+                            .style_with(hide_beside_desc)
                             .child(
                                 text(desc)
-                                    .text_color(theme::secondary_foreground)
+                                    .text_color(desc_color)
                                     .text_size(px(12.)),
                             );
                         if let Some(id) = props.description_id.get() {

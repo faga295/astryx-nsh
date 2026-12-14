@@ -139,6 +139,24 @@ def main() -> int:
             )
             assert abs(ti_info["fontSize"] - 14.0) < 0.3, f"TextInput font-size expected 14px, got {ti_info}"
             assert ti_info["box"] and ti_info["box"]["radius"] == "10px", ti_info
+            # F2 regression: clicking to focus and keeping pointer hovered preserves the 2px inset focus ring.
+            ti_input = page.locator("#stage input").first
+            ti_input.click()
+            ti_input.hover()
+            time.sleep(0.18)
+            ti_shadow = page.evaluate(
+                """() => {
+                  const input = document.querySelector('#stage input');
+                  let cur = input.parentElement;
+                  while (cur && cur.id !== 'stage' && parseFloat(getComputedStyle(cur).borderTopLeftRadius) === 0) {
+                    cur = cur.parentElement;
+                  }
+                  return getComputedStyle(cur).boxShadow;
+                }"""
+            )
+            assert "inset" in ti_shadow and "0px 0px 0px 0px" not in ti_shadow, (
+                f"TextInput focused+hovered lost 2px inset focus ring: {ti_shadow!r}"
+            )
 
             goto_ready(page, base_url, "text-area")
             set_mode(page, "light")
@@ -162,6 +180,24 @@ def main() -> int:
             assert abs(ta_info["fontSize"] - 14.0) < 0.3, f"TextArea font-size expected 14px, got {ta_info}"
             assert ta_info["box"] and ta_info["box"]["radius"] == "10px", ta_info
             assert abs(ta_info["box"]["height"] - 70.0) <= 2.0, f"TextArea box height expected ~70px, got {ta_info}"
+            # F2 regression on TextArea: focused + hovered preserves 2px inset focus ring.
+            ta_el = page.locator("#stage textarea").first
+            ta_el.click()
+            ta_el.hover()
+            time.sleep(0.18)
+            ta_shadow = page.evaluate(
+                """() => {
+                  const ta = document.querySelector('#stage textarea');
+                  let cur = ta.parentElement;
+                  while (cur && cur.id !== 'stage' && parseFloat(getComputedStyle(cur).borderTopLeftRadius) === 0) {
+                    cur = cur.parentElement;
+                  }
+                  return getComputedStyle(cur).boxShadow;
+                }"""
+            )
+            assert "inset" in ta_shadow and "0px 0px 0px 0px" not in ta_shadow, (
+                f"TextArea focused+hovered lost 2px inset focus ring: {ta_shadow!r}"
+            )
 
             # 4. NumberInput: Increment/Decrement steppers, cursor: pointer, interactive stepping, 14px font-size.
             goto_ready(page, base_url, "number-input")
@@ -177,6 +213,26 @@ def main() -> int:
             time.sleep(0.1)
             val_after_inc = page.locator("#stage input").input_value()
             assert val_after_inc in ("1", "1 items"), f"Expected incremented value 1, got {val_after_inc!r}"
+            # F2 + F6 regression on NumberInput: focused+hovered keeps 2px inset ring, and outer box clips overflow.
+            ni_input = page.locator("#stage input").first
+            ni_input.click()
+            ni_input.hover()
+            time.sleep(0.18)
+            ni_box = page.evaluate(
+                """() => {
+                  const input = document.querySelector('#stage input');
+                  let cur = input.parentElement;
+                  while (cur && cur.id !== 'stage' && parseFloat(getComputedStyle(cur).borderTopLeftRadius) === 0) {
+                    cur = cur.parentElement;
+                  }
+                  const cs = getComputedStyle(cur);
+                  return { boxShadow: cs.boxShadow, overflow: cs.overflow };
+                }"""
+            )
+            assert "inset" in ni_box["boxShadow"] and "0px 0px 0px 0px" not in ni_box["boxShadow"], (
+                f"NumberInput focused+hovered lost 2px inset focus ring: {ni_box}"
+            )
+            assert ni_box["overflow"] in ("hidden", "clip"), f"NumberInput row must clip stepper overflow: {ni_box}"
 
             # 5. FileInput: 350x32px compact container, 10px radius, surface bg, cursor: pointer.
             goto_ready(page, base_url, "file-input")

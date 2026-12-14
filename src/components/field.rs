@@ -166,19 +166,51 @@ pub(super) fn announce_busy(busy: impl Fn() -> bool + Copy + 'static) {
     });
 }
 
+pub(super) fn control_surface() -> AdaptiveColor {
+    use super::media_theme::{ResolvedMediaSide, current_media_side};
+    let base = theme::surface();
+    match current_media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
+
+pub(super) fn control_foreground() -> AdaptiveColor {
+    theme::ambient_foreground()
+}
+
 pub(super) fn control_border() -> AdaptiveColor {
-    theme::adaptive("astryx-border-control", AdaptiveColor::rgb(0x848484, 0x777777))
+    use super::media_theme::{ResolvedMediaSide, current_media_side};
+    let base = theme::adaptive("astryx-border-control", AdaptiveColor::rgb(0x848484, 0x777777));
+    match current_media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
 }
 
 pub(super) fn accent_muted() -> AdaptiveColor {
-    theme::adaptive("astryx-accent-muted", AdaptiveColor::rgb(0xd4d4d4, 0x474747))
+    use super::media_theme::{ResolvedMediaSide, current_media_side};
+    let base = theme::adaptive("astryx-accent-muted", AdaptiveColor::rgb(0xd4d4d4, 0x474747));
+    match current_media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
 }
 
 pub(super) fn muted_surface() -> AdaptiveColor {
-    theme::adaptive(
+    use super::media_theme::{ResolvedMediaSide, current_media_side};
+    let base = theme::adaptive(
         "astryx-background-muted",
         AdaptiveColor::rgb(0xf1f1f1, 0x1b1b1b),
-    )
+    );
+    match current_media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
 }
 
 pub(super) fn status_border_color(status: InputStatusType) -> AdaptiveColor {
@@ -403,23 +435,26 @@ impl FieldParts {
         if self.invalid() && self.message().is_empty() {
             parts.push(local("Invalid value", "值无效").into());
         }
-        if self.disabled.get() {
-            parts.extend(disabled_message);
-        } else if readonly {
+        if !self.disabled.get() && readonly {
             parts.push(local("Read only", "只读").into());
         }
         let words = parts
             .into_iter()
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>();
-        (!words.is_empty()).then(|| {
+        let existing = (!words.is_empty()).then(|| {
             words
                 .iter()
                 .map(|s| s.as_ref())
                 .collect::<Vec<&str>>()
                 .join(". ")
                 .into()
-        })
+        });
+        if self.disabled.get() {
+            interaction::disabled_accessibility_description(true, disabled_message, existing)
+        } else {
+            existing
+        }
     }
     pub fn status_color(self) -> AdaptiveColor {
         self.status
@@ -442,8 +477,16 @@ impl FieldParts {
                 if self.placement.get() == FieldStatusPlacement::Tooltip
                     && !self.message().is_empty()
                 {
+                    let status_type = s.r#type;
                     info_button(
-                        move || self.message().to_string(),
+                        move || {
+                            match status_type {
+                                InputStatusType::Error => local("Error details", "错误详情"),
+                                InputStatusType::Warning => local("Warning details", "警告详情"),
+                                InputStatusType::Success => local("Success details", "成功详情"),
+                            }
+                            .to_owned()
+                        },
                         move || self.message(),
                         icon,
                         IconSize::Md,
@@ -499,7 +542,7 @@ impl FieldParts {
         is_group_label: Prop<bool>,
     ) -> impl IntoElement {
         let overlap = computed(move || {
-            control_size.map_or(FieldSize::Md.height().0 * 0.5, |s| s.get().height().0 * 0.5)
+            control_size.map_or(0.0_f32, |s| s.get().height().0 * 0.5)
         });
         provide_context(AttachedStatusOverlap(overlap));
 
@@ -515,7 +558,27 @@ impl FieldParts {
             }
         });
 
-        let beside = move || self.form.is_some_and(|form| form.beside()) && !self.hidden.get();
+        let beside = move || self.form.is_some_and(|form| form.beside());
+        let fg_override = use_context::<theme::ForegroundOverride>().and_then(|ov| ov.0);
+        let desc_color = move || {
+            if let Some(Some(ov)) = fg_override.and_then(|m| m.try_get()) {
+                ov
+            } else {
+                theme::secondary_foreground()
+            }
+        };
+        let hide_beside_desc = move |style: StyleRefinement| {
+            if self.hidden.get() {
+                style
+                    .absolute()
+                    .w(px(1.))
+                    .h(px(1.))
+                    .overflow_hidden()
+                    .opacity(0.)
+            } else {
+                style.mb(px(4.))
+            }
+        };
         let label = field_label()
             .input_id(format!("field-control-{host}"))
             .label(self.label)
@@ -614,10 +677,10 @@ impl FieldParts {
                             return None;
                         }
                         self.description.get().filter(|s| !s.is_empty()).map(|desc| {
-                            let mut node = view().mb(px(4.)).child(
+                            let mut node = view().style_with(hide_beside_desc).child(
                                 text(desc)
                                     .text_size(px(12.))
-                                    .text_color(theme::secondary_foreground),
+                                    .text_color(desc_color),
                             );
                             if let Some(id) = ids.description.and_then(|p| p.get()) {
                                 node = node.native_id(&id);
@@ -786,13 +849,9 @@ pub fn FieldLabel(props: FieldLabelProps, cx: Scope<FieldLabelEvent>) -> impl In
                                 IconSize::Sm,
                                 IconColor::Secondary,
                             );
-                            if props.is_label_hidden.get() {
-                                help.style_with(hide_label).focus_visible(|s| {
-                                    s.relative().w(Length::Auto).h(Length::Auto).opacity(1.)
-                                })
-                            } else {
-                                help
-                            }
+                            help.style_with(hide_label).focus_visible(|s| {
+                                s.relative().w(Length::Auto).h(Length::Auto).opacity(1.)
+                            })
                         },
                     )),
             )
@@ -800,7 +859,13 @@ pub fn FieldLabel(props: FieldLabelProps, cx: Scope<FieldLabelEvent>) -> impl In
                 props.description.get().map(|s| {
                     let mut desc = view()
                         .style_with(hide_label)
-                        .text_color(theme::secondary_foreground)
+                        .text_color(move || {
+                            if let Some(Some(ov)) = fg_override.and_then(|m| m.try_get()) {
+                                ov
+                            } else {
+                                theme::secondary_foreground()
+                            }
+                        })
                         .text_size(px(12.))
                         .child(s.render(host, "description"));
                     if let Some(id) = props.description_id.get() {
