@@ -318,6 +318,14 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
         .min_w(px(0.))
         .overflow_hidden()
         .text_color(theme::foreground)
+        .app_class(move || {
+            let fit_width = props
+                .width
+                .get()
+                .and_then(|s| CodeBlockLength::Css(s).length())
+                .is_none();
+            Some(if fit_width { "w-fit h-fit" } else { "h-fit" }.into())
+        })
         .style_with(move |style| {
             let mut style = style;
             if let Some(length) = props

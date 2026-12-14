@@ -578,3 +578,255 @@ mount(() => View({
 
     Ok(())
 }
+
+#[test]
+fn issue_99_segmented_control_hugs_items_in_default_column_and_row() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import { HStack, SegmentedControl, SegmentedControlItem, VStack } from 'astryx-nsh/native';
+
+mount(() => View({
+  style: { width: 500, padding: 20, gap: 20 },
+  children: [
+    VStack({
+      width: 400,
+      children: [
+        SegmentedControl({
+          testID: 'seg-auto-col',
+          label: 'Mode col',
+          value: 'grid',
+          children: [
+            SegmentedControlItem({ testID: 'seg-col-1', value: 'grid', label: 'Grid' }),
+            SegmentedControlItem({ testID: 'seg-col-2', value: 'list', label: 'List' }),
+          ],
+        }),
+      ],
+    }),
+    HStack({
+      width: 400,
+      height: 100,
+      children: [
+        SegmentedControl({
+          testID: 'seg-auto-row',
+          label: 'Mode row',
+          value: 'grid',
+          children: [
+            SegmentedControlItem({ testID: 'seg-row-1', value: 'grid', label: 'Grid' }),
+            SegmentedControlItem({ testID: 'seg-row-2', value: 'list', label: 'List' }),
+          ],
+        }),
+      ],
+    }),
+  ],
+}));
+"#;
+    let (mut app, _) = start_js(source, 500., 400.)?;
+    app.wait_for("id:seg-row-2")?;
+    app.wait(Duration::from_millis(80))?;
+
+    let seg_col = app.screen().layout("id:seg-auto-col")?.unwrap().bounds;
+    let col_item_1 = app.screen().layout("id:seg-col-1")?.unwrap().bounds;
+    let col_item_2 = app.screen().layout("id:seg-col-2")?.unwrap().bounds;
+    let items_span =
+        (col_item_2.origin.x.0 + col_item_2.size.width.0) - col_item_1.origin.x.0;
+
+    let seg_row = app.screen().layout("id:seg-auto-row")?.unwrap().bounds;
+    let row_item_1 = app.screen().layout("id:seg-row-1")?.unwrap().bounds;
+
+    assert!(
+        seg_col.size.width.0 <= items_span + 8.0
+            && seg_row.size.height.0 <= row_item_1.size.height.0 + 8.0,
+        "SegmentedControl default layout stretched its track: col={seg_col:?} (items_span={items_span}pt), row={seg_row:?} (item_h={}pt)",
+        row_item_1.size.height.0
+    );
+    Ok(())
+}
+
+#[test]
+fn issue_99_code_block_preserves_fit_content_width_and_row_height() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import { CodeBlock, VStack } from 'astryx-nsh/native';
+
+mount(() => View({
+  style: { width: 760, padding: 20, gap: 20 },
+  children: [
+    VStack({
+      width: 700,
+      gap: 12,
+      children: [
+        CodeBlock({ testID: 'cb-default-col', code: 'const x = 1;', language: 'typescript' }),
+        CodeBlock({ testID: 'cb-fit-col', width: 'fit-content', code: 'const x = 1;', language: 'typescript' }),
+        CodeBlock({ testID: 'cb-full-col', width: '100%', code: 'const x = 1;', language: 'typescript' }),
+      ],
+    }),
+    View({
+      style: { flexDirection: 'row', width: 700, height: 220 },
+      children: [
+        CodeBlock({ testID: 'cb-row', code: 'const x = 1;', language: 'typescript' }),
+      ],
+    }),
+    VStack({
+      width: 250,
+      children: [
+        CodeBlock({ testID: 'cb-narrow', code: 'const x = 1;', language: 'typescript' }),
+      ],
+    }),
+  ],
+}));
+"#;
+    let (mut app, _) = start_js(source, 800., 800.)?;
+    app.wait_for("id:cb-narrow")?;
+    app.wait(Duration::from_millis(80))?;
+
+    let cb_default = app.screen().layout("id:cb-default-col")?.unwrap().bounds;
+    let cb_fit = app.screen().layout("id:cb-fit-col")?.unwrap().bounds;
+    let cb_full = app.screen().layout("id:cb-full-col")?.unwrap().bounds;
+    let cb_row = app.screen().layout("id:cb-row")?.unwrap().bounds;
+    let cb_narrow = app.screen().layout("id:cb-narrow")?.unwrap().bounds;
+
+    assert!(
+        cb_default.size.width.0 < 500.0
+            && cb_fit.size.width.0 < 500.0
+            && (cb_full.size.width.0 - 700.0).abs() <= 2.0
+            && cb_row.size.height.0 < 140.0
+            && cb_narrow.size.width.0 <= 252.0,
+        "CodeBlock violated fit-content / narrow / row height: default={cb_default:?}, fit={cb_fit:?}, full={cb_full:?}, row={cb_row:?}, narrow={cb_narrow:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn issue_99_hover_layer_hugs_trigger_without_phantom_hover_or_offset_anchor() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import { Avatar, HoverCard, Icon, IconButton, Text, Timestamp, Tooltip, VStack } from 'astryx-nsh/native';
+
+mount(() => View({
+  style: { width: 800, height: 600, position: 'relative' },
+  children: [
+    View({ testID: 'outside', style: { position: 'absolute', left: 10, top: 10, width: 20, height: 20 } }),
+    View({
+      style: { position: 'absolute', left: 160, top: 40 },
+      children: [
+        VStack({
+          width: 400,
+          gap: 4,
+          children: [
+            Tooltip({
+              content: 'TIP_ICON_BTN',
+              delay: 0,
+              hideDelay: 0,
+              placement: 'below',
+              alignment: 'center',
+              children: IconButton({
+                testID: 'ib',
+                label: 'Info button',
+                icon: Icon({ icon: 'info' }),
+              }),
+            }),
+            Tooltip({
+              content: 'TIP_SHORT_TEXT',
+              delay: 0,
+              hideDelay: 0,
+              placement: 'below',
+              alignment: 'center',
+              children: Text({ testID: 'short-txt', children: 'Short' }),
+            }),
+            HoverCard({
+              content: Text({ children: 'HC_AVATAR' }),
+              delay: 0,
+              hideDelay: 0,
+              placement: 'below',
+              alignment: 'center',
+              children: Avatar({ testID: 'av', name: 'Jane Doe' }),
+            }),
+            Timestamp({
+              value: '2026-01-01T12:00:00Z',
+              format: 'relative',
+              hasTooltip: true,
+            }),
+          ],
+        }),
+      ],
+    }),
+    View({ testID: 'empty-right-of-ib', style: { position: 'absolute', left: 460, top: 50, width: 10, height: 10, pointerEvents: 'none' } }),
+    View({ testID: 'empty-right-of-text', style: { position: 'absolute', left: 460, top: 92, width: 10, height: 10, pointerEvents: 'none' } }),
+    View({ testID: 'empty-right-of-av', style: { position: 'absolute', left: 460, top: 136, width: 10, height: 10, pointerEvents: 'none' } }),
+    View({ testID: 'empty-right-of-ts', style: { position: 'absolute', left: 460, top: 180, width: 10, height: 10, pointerEvents: 'none' } }),
+  ],
+}));
+"#;
+    let (mut app, _) = start_js(source, 800., 600.)?;
+    app.wait_for("id:av")?;
+    app.wait(Duration::from_millis(80))?;
+
+    app.hover("id:empty-right-of-ib")?;
+    app.wait(Duration::from_millis(80))?;
+    assert!(!app.screen().shows("TIP_ICON_BTN"), "phantom hover opened Tooltip on IconButton");
+
+    app.hover("id:empty-right-of-text")?;
+    app.wait(Duration::from_millis(80))?;
+    assert!(!app.screen().shows("TIP_SHORT_TEXT"), "phantom hover opened Tooltip on Text");
+
+    app.hover("id:empty-right-of-av")?;
+    app.wait(Duration::from_millis(80))?;
+    assert!(!app.screen().shows("HC_AVATAR"), "phantom hover opened HoverCard on Avatar");
+
+    app.hover("id:empty-right-of-ts")?;
+    app.wait(Duration::from_millis(400))?;
+    assert!(!app.screen().shows("UTC"), "phantom hover opened Timestamp HoverCard");
+
+    // Hovering the real Text trigger opens Tooltip centered over the text (not shifted across 400pt).
+    let txt = app.screen().layout("id:short-txt")?.unwrap().bounds;
+    let txt_cx = txt.origin.x.0 + txt.size.width.0 / 2.0;
+    app.hover("id:short-txt")?;
+    app.wait(Duration::from_millis(80))?;
+    assert!(app.screen().shows("TIP_SHORT_TEXT"), "hovering real Text trigger must open Tooltip");
+    let tip = app.screen().layout("text:TIP_SHORT_TEXT")?.unwrap().bounds;
+    let tip_cx = tip.origin.x.0 + tip.size.width.0 / 2.0;
+    assert!(
+        (tip_cx - txt_cx).abs() <= 16.0,
+        "Tooltip overlay drifted from Short text trigger: txt={txt:?} (cx={txt_cx}), tip={tip:?} (cx={tip_cx})"
+    );
+    Ok(())
+}
+
+#[test]
+fn issue_99_heading_justify_works_in_start_aligned_container() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import { Heading, VStack } from 'astryx-nsh/native';
+
+mount(() => View({
+  style: { width: 500, padding: 20 },
+  children: [
+    VStack({
+      width: 400,
+      hAlign: 'start',
+      gap: 8,
+      children: [
+        Heading({ testID: 'h-center', level: 2, justify: 'center', children: 'Title' }),
+        Heading({ testID: 'h-end', level: 2, justify: 'end', children: 'Title' }),
+        Heading({ testID: 'h-inline-center', level: 2, display: 'inline', justify: 'center', children: 'Title' }),
+      ],
+    }),
+  ],
+}));
+"#;
+    let (mut app, _) = start_js(source, 500., 400.)?;
+    app.wait_for("id:h-inline-center")?;
+    app.wait(Duration::from_millis(80))?;
+
+    let h_center = app.screen().layout("id:h-center")?.unwrap().bounds;
+    let h_end = app.screen().layout("id:h-end")?.unwrap().bounds;
+    let h_inline = app.screen().layout("id:h-inline-center")?.unwrap().bounds;
+
+    assert!(
+        (h_center.size.width.0 - 400.0).abs() <= 2.0
+            && (h_end.size.width.0 - 400.0).abs() <= 2.0
+            && h_inline.size.width.0 < 120.0,
+        "Heading justify/display mismatch in hAlign='start' VStack: center={h_center:?}, end={h_end:?}, inline={h_inline:?}"
+    );
+    Ok(())
+}

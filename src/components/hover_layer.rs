@@ -221,7 +221,11 @@ fn render_preview(
     } else {
         trigger
     };
-    view().child(trigger).child(when(
+    view()
+        .app_class(Some("w-fit h-fit".into()))
+        .max_w(relative(1.))
+        .child(trigger)
+        .child(when(
         move || shown.get(),
         move || {
             cleanup(move || {

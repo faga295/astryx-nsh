@@ -103,7 +103,8 @@ pub struct HeadingProps {
     pub weight: Prop<Option<TextWeight>>,
     /// Foreground; defaults to primary.
     pub color: Prop<Option<HeadingColor>>,
-    /// Defaults to block. Clamped headings stretch to the available width.
+    /// Respects parent flex alignment by default; set block to stretch across non-stretching columns.
+    /// Clamped and non-start justified headings stretch to the available width.
     pub display: Prop<Option<TextDisplay>>,
     /// Maximum visible lines; zero leaves the paragraph unconstrained.
     #[prop(default)]
@@ -149,7 +150,15 @@ pub fn Heading(props: HeadingProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let text = TextProps {
         children: props.children,
         weight: props.weight,
-        display: Prop::bind(move || props.display.get().unwrap_or(TextDisplay::Inline)),
+        display: Prop::bind(move || {
+            props.display.get().unwrap_or_else(|| {
+                if props.justify.get() == TextJustify::Start {
+                    TextDisplay::Inline
+                } else {
+                    TextDisplay::Block
+                }
+            })
+        }),
         max_lines: props.max_lines,
         text_wrap: props.text_wrap,
         justify: props.justify,
