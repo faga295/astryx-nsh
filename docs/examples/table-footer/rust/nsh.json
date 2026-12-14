@@ -1,0 +1,6 @@
+{
+  "name": "Astryx TableFooter",
+  "id": "dev.astryx.nsh.tablefooter",
+  "rust": "../../settings",
+  "root": "TableFooterExample"
+}

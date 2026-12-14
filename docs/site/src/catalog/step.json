@@ -1,0 +1,28 @@
+{
+  "id": "Step",
+  "slug": "step/",
+  "rustExample": "examples/step/rust/example.rs",
+  "tsxExample": "examples/step/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Individual stage inside a Stepper. Renders a progress segment, status or step indicator, label, optional description, trailing endContent, and body children derived from its zero-based step index.",
+      "keyboard": "When the enclosing Stepper supplies onStepClick, each enabled Step outside compact mode is a focusable button activated with Enter or Space. Steps with isDisabled cannot be activated.",
+      "notes": [
+        "Progress state (completed, active, or not started) is computed automatically by comparing step against Stepper's activeStep.",
+        "indicator accepts auto (default number/ring/check), number, none, or a custom node such as an Icon.",
+        "status supports accent, success, warning, and error; its semantic meaning is included in the step's accessible name.",
+        "Use isOptional to append an Optional cue and density to override the parent Stepper's padding for a single step."
+      ]
+    },
+    "zh": {
+      "description": "Stepper 中的单个阶段条目，根据从零开始的 step 索引呈现进度段、状态或数字指示器、标题、可选描述、尾部 endContent 与步骤正文 children。",
+      "keyboard": "当外层 Stepper 提供 onStepClick 且未进入紧凑折叠模式时，每个未禁用的 Step 都是可聚焦按钮，可按 Enter 或 Space 激活；设置 isDisabled 的步骤不可激活。",
+      "notes": [
+        "已完成、进行中与未开始状态由当前 step 索引与外层 Stepper 的 activeStep 自动对比得出。",
+        "indicator 支持 auto（默认序号/圆环/对勾）、number、none 或自定义节点（如 Icon）。",
+        "status 支持 accent、success、warning 与 error，并在步骤的无障碍名称中播报对应状态。",
+        "使用 isOptional 可在标签旁标注“可选”，使用 density 可单独覆盖该步骤的内边距。"
+      ]
+    }
+  }
+}

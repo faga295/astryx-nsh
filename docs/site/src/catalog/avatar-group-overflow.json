@@ -1,0 +1,26 @@
+{
+  "id": "AvatarGroupOverflow",
+  "slug": "avatar-group-overflow/",
+  "rustExample": "examples/avatar-group-overflow/rust/example.rs",
+  "tsxExample": "examples/avatar-group-overflow/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Display a compact +N overflow indicator at the end of an AvatarGroup, inheriting the group's size, shape, and overlap. Pass children for custom short text or onClick to make it a focusable button.",
+      "keyboard": "When onClick is provided inside an AvatarGroup, the overflow button joins the group's roving Tab stop and moves focus with Left, Right, Home, and End. Without onClick it renders as a non-focusable image.",
+      "notes": [
+        "Set count to the actual number of hidden avatars. When label is omitted, count drives both the default +N text and the localized accessible name (for example, \"3 more\").",
+        "Pass children to override the visible text (such as \"12+\") while keeping count accurate for assistive technology, or supply label for a custom accessible name.",
+        "Outside an AvatarGroup, AvatarGroupOverflow falls back to the md (36 pt) size and circle shape."
+      ]
+    },
+    "zh": {
+      "description": "在 AvatarGroup 末尾显示紧凑的 +N 溢出指示项，自动继承头像组的尺寸、形状与重叠间距。可传入 children 自定义短文本，或传入 onClick 使其成为可聚焦按钮。",
+      "keyboard": "在 AvatarGroup 内传入 onClick 时，溢出按钮会加入组内共享的 Tab 焦点，支持左右方向键、Home 与 End 移动焦点；未传入 onClick 时渲染为不可聚焦的图像角色。",
+      "notes": [
+        "将 count 设为真实隐藏头像数。未指定 label 时，count 同时决定默认的 +N 显示文本与本地化无障碍名称（如“还有 3 位”）。",
+        "可通过 children 覆盖可见文本（如“12+”），同时保持 count 与实际隐藏人数一致；需要自定义读屏名称时传入 label。",
+        "在 AvatarGroup 之外单独使用时，AvatarGroupOverflow 回退为 md（36 点）尺寸与圆形外观。"
+      ]
+    }
+  }
+}

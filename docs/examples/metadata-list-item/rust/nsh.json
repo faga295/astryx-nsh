@@ -1,0 +1,6 @@
+{
+  "name": "Astryx MetadataListItem",
+  "id": "dev.astryx.nsh.metadatalistitem",
+  "rust": "../../settings",
+  "root": "MetadataListItemExample"
+}

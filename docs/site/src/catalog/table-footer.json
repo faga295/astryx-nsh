@@ -1,0 +1,26 @@
+{
+  "id": "TableFooter",
+  "slug": "table-footer/",
+  "rustExample": "examples/table-footer/rust/example.rs",
+  "tsxExample": "examples/table-footer/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Footer row-group section for compositional Table children. Holds summary or total TableRow elements beneath TableBody.",
+      "keyboard": "TableFooter renders as a structural rowgroup and adds no Tab stop. Interactive elements placed inside footer cells remain focusable in Tab order.",
+      "notes": [
+        "TableFooter is used in compositional children mode; data-driven Table (with data and columns) renders only header and body sections.",
+        "Combine TableFooter with TableCell colSpan to align summary labels alongside aggregate values.",
+        "Footer rows and cells automatically inherit density, dividers, and vertical alignment from the enclosing TableContext."
+      ]
+    },
+    "zh": {
+      "description": "组合式 Table 子节点模式下的表尾行组容器，用于在 TableBody 下方放置汇总或合计 TableRow。",
+      "keyboard": "TableFooter 渲染为结构性 rowgroup，不占用 Tab 焦点；放入表尾单元格中的交互控件仍按正常顺序参与 Tab 聚焦。",
+      "notes": [
+        "TableFooter 仅用于组合式 children 模式；数据驱动的 Table（传入 data 与 columns）仅渲染表头与表体。",
+        "可在 TableFooter 中结合 TableCell 的 colSpan 将汇总标签与合计数值对齐。",
+        "表尾中的行与单元格会自动继承外层 TableContext 的密度、分隔线与垂直对齐样式。"
+      ]
+    }
+  }
+}

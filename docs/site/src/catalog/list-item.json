@@ -1,0 +1,28 @@
+{
+  "id": "ListItem",
+  "slug": "list-item/",
+  "rustExample": "examples/list-item/rust/example.rs",
+  "tsxExample": "examples/list-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Individual row inside a List with label, optional description, startContent and endContent slots, vertical alignment, and interactive button or link behavior via onClick and href.",
+      "keyboard": "Tab and Shift+Tab move between enabled interactive rows; Enter and Space activate the focused row. Static rows and rows with isDisabled are skipped.",
+      "notes": [
+        "Plain string labels and descriptions truncate to one line; pass rich nodes to control wrapping or line clamping.",
+        "Use isSelected to highlight the active row and expose current state, and isDisabled to keep an interactive row visible while blocking activation.",
+        "align accepts center (default), start, and first-line to align startContent and endContent with multi-line labels.",
+        "Pass swipe from createSwipe({leading, trailing}) together with itemKey to enable touch swipe actions on non-link, enabled rows."
+      ]
+    },
+    "zh": {
+      "description": "List 中的单行条目，支持主标签、可选描述、startContent 与 endContent 插槽、垂直对齐，以及通过 onClick 和 href 启用的按钮或链接交互。",
+      "keyboard": "使用 Tab 和 Shift+Tab 在启用的交互行之间移动，按 Enter 或 Space 激活当前行。静态行与 isDisabled 行不会进入焦点顺序。",
+      "notes": [
+        "纯字符串 label 和 description 会自动单行截断；传入富节点可自行控制换行与多行截断。",
+        "使用 isSelected 高亮当前项并暴露选中语义，使用 isDisabled 保持行可见但阻止激活。",
+        "align 支持 center（默认）、start 与 first-line，用于控制首尾插槽与多行文本的对齐方式。",
+        "配合 createSwipe({leading, trailing}) 与 itemKey 可在非链接且未禁用的行上启用滑动操作。"
+      ]
+    }
+  }
+}

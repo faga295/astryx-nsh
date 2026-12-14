@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Tab",
+  "id": "dev.astryx.nsh.tab",
+  "rust": "../../settings",
+  "root": "TabExample"
+}

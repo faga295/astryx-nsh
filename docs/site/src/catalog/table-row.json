@@ -1,0 +1,26 @@
+{
+  "id": "TableRow",
+  "slug": "table-row/",
+  "rustExample": "examples/table-row/rust/example.rs",
+  "tsxExample": "examples/table-row/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Horizontal table row for compositional Table sections. Reads TableContext to apply density minimum height, bottom row dividers, and hover highlighting, with isHeaderRow styling for header rows.",
+      "keyboard": "TableRow renders with the row accessibility role and adds no Tab stop of its own. Focusable controls inside its cells remain reachable with Tab.",
+      "notes": [
+        "Place TableRow inside TableHeader, TableBody, or TableFooter.",
+        "Set isHeaderRow on rows inside TableHeader to apply semibold header typography.",
+        "Row height, bottom dividers, and hover fill respond automatically to the enclosing Table's density, dividers, and hasHover props."
+      ]
+    },
+    "zh": {
+      "description": "组合式 Table 分区中的水平行组件，读取 TableContext 自动应用密度最小行高、行底部分隔线与悬停高亮，并支持通过 isHeaderRow 设置表头行字重。",
+      "keyboard": "TableRow 暴露 row 无障碍角色，本身不占用 Tab 焦点；单元格内的可聚焦控件仍可通过 Tab 依次访问。",
+      "notes": [
+        "将 TableRow 放置在 TableHeader、TableBody 或 TableFooter 内。",
+        "在 TableHeader 中的表头行上设置 isHeaderRow，以启用半粗表头字重。",
+        "行高、行底部分隔线与悬停背景会自动跟随外层 Table 的 density、dividers 与 hasHover 属性变化。"
+      ]
+    }
+  }
+}

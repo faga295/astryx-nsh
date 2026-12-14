@@ -1,0 +1,6 @@
+{
+  "name": "Astryx TableRow",
+  "id": "dev.astryx.nsh.tablerow",
+  "rust": "../../settings",
+  "root": "TableRowExample"
+}

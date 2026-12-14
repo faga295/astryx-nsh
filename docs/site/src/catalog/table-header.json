@@ -1,0 +1,26 @@
+{
+  "id": "TableHeader",
+  "slug": "table-header/",
+  "rustExample": "examples/table-header/rust/example.rs",
+  "tsxExample": "examples/table-header/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Header row-group section for compositional Table children. Holds one or more header TableRow elements populated with TableHeaderCell columns.",
+      "keyboard": "TableHeader itself is a structural rowgroup and adds no Tab stop. Interactive controls placed inside its header cells remain reachable with Tab.",
+      "notes": [
+        "Use TableHeader together with TableBody (and optionally TableFooter) when composing a Table with children instead of data and columns.",
+        "Wrap header cells in a TableRow with isHeaderRow so the header row receives semibold typography while inheriting divider and density styling from TableContext.",
+        "Data-driven tables (data + columns) render their own header rowgroup automatically."
+      ]
+    },
+    "zh": {
+      "description": "组合式 Table 子节点模式下的表头行组容器，用于承载包含 TableHeaderCell 的表头 TableRow。",
+      "keyboard": "TableHeader 本身为结构性 rowgroup，不占用 Tab 焦点；放入表头单元格中的交互控件仍可通过 Tab 聚焦。",
+      "notes": [
+        "在不使用 data 与 columns、改用 children 组合构建表格时，将 TableHeader 与 TableBody（以及可选的 TableFooter）配合使用。",
+        "在 TableHeader 内为表头行设置 TableRow 的 isHeaderRow，使其继承 TableContext 的密度与分隔线样式并应用半粗字重。",
+        "数据驱动模式（传入 data 与 columns）会自动生成表头行组，无需手动放置 TableHeader。"
+      ]
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "id": "Tab",
+  "slug": "tab/",
+  "rustExample": "examples/tab/rust/example.rs",
+  "tsxExample": "examples/tab/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Individual destination or panel selector inside a TabList. Supports leading icons, a selectedIcon override, trailing endContent, icon-only mode via isLabelHidden, panelId wiring, and disabled state.",
+      "keyboard": "Tab participates in its parent TabList's roving Tab stop. Move focus with Left, Right, Home, and End (plus Up and Down in navigation mode) and activate with Enter or Space. Disabled tabs are skipped.",
+      "notes": [
+        "Set value to match TabList's controlled value prop; activating an enabled Tab calls TabList's onChange(value) unless a synchronous onClick(event) handler calls event.preventDefault().",
+        "Under role=\"tablist\", pair panelId with a matching native TabPanel id to bind the accessibility controls relation; href navigation is suppressed in tablist mode.",
+        "When isLabelHidden is true, the label text is visually omitted while remaining the tab's accessible name.",
+        "Keep endContent non-interactive (such as a Badge or decorative Icon) because the entire Tab is a single interactive control."
+      ]
+    },
+    "zh": {
+      "description": "TabList 中的单个导航项或面板标签，支持前置图标、选中态 selectedIcon、尾部 endContent、通过 isLabelHidden 启用的纯图标模式、panelId 面板关联以及禁用状态。",
+      "keyboard": "Tab 共享外层 TabList 的单个 Tab 停靠点，使用左右方向键、Home 与 End（导航模式下还支持上下方向键）移动焦点，按 Enter 或 Space 激活；禁用项会被跳过。",
+      "notes": [
+        "value 与外层 TabList 的受控 value 匹配；激活未禁用项时会触发 TabList 的 onChange(value)，除非同步 onClick(event) 中调用了 event.preventDefault()。",
+        "当 TabList 设置 role=\"tablist\" 时，将 panelId 与原生 TabPanel 的 id 设为相同值即可建立控制关联；标签页模式下会忽略 href 导航。",
+        "设置 isLabelHidden 为 true 时隐藏可见文字，同时保留 label 作为无障碍名称。",
+        "由于整个 Tab 是单个交互控件，endContent 中应仅放置 Badge 或装饰性 Icon 等非交互内容。"
+      ]
+    }
+  }
+}

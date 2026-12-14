@@ -1,0 +1,26 @@
+{
+  "id": "TableCell",
+  "slug": "table-cell/",
+  "rustExample": "examples/table-cell/rust/example.rs",
+  "tsxExample": "examples/table-cell/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Data or summary cell inside a compositional TableRow. Reads TableContext for density padding, vertical alignment, and column dividers, and supports horizontal spanning with colSpan.",
+      "keyboard": "TableCell renders with the cell accessibility role and adds no Tab stop. Interactive elements inside its children remain reachable with Tab.",
+      "notes": [
+        "Set colSpan to span a cell proportionally across multiple columns (defaults to 1).",
+        "children accepts plain text or rich components such as Badge, Stack, or Button.",
+        "Vertical alignment (top, middle, bottom) and divider borders are inherited automatically from the enclosing Table."
+      ]
+    },
+    "zh": {
+      "description": "组合式 TableRow 中的数据或汇总单元格，从 TableContext 读取密度内边距、垂直对齐与列分隔线，并支持通过 colSpan 横向跨列。",
+      "keyboard": "TableCell 暴露 cell 无障碍角色，不占用 Tab 焦点；放入 children 的交互控件仍可通过 Tab 聚焦。",
+      "notes": [
+        "设置 colSpan 可让单元格按列比例横向跨越多个列（默认为 1）。",
+        "children 既支持纯文本，也支持 Badge、Stack、Button 等富组件内容。",
+        "垂直对齐（top、middle、bottom）与列分隔线样式会自动继承自外层 Table。"
+      ]
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx AvatarGroupOverflow",
+  "id": "dev.astryx.nsh.avatargroupoverflow",
+  "rust": "../../settings",
+  "root": "AvatarGroupOverflowExample"
+}
