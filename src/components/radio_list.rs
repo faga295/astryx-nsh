@@ -244,7 +244,6 @@ pub fn RadioList(props: RadioListProps, cx: Scope<RadioListEvent>) -> impl IntoE
         .optional_accessibility_description(group_description)
         .accessibility_orientation(move || Some(props.orientation.get()))
         .accessibility_state(move || AccessibilityState {
-            disabled: props.is_disabled.get(),
             invalid: field.invalid(),
             ..AccessibilityState::default()
         })
@@ -323,6 +322,7 @@ pub fn RadioListItem(props: RadioListItemProps, cx: Scope<NoEvent>) -> impl Into
     };
 
     let mark = radio_indicator_interactive(
+        cx.__host(),
         move || {
             if checked.get() {
                 SingleSelectionIndicatorState::Checked
@@ -338,6 +338,7 @@ pub fn RadioListItem(props: RadioListItemProps, cx: Scope<NoEvent>) -> impl Into
         move || hovered.get(),
         move || pressed.get(),
         focused,
+        false,
     );
 
     let label = view()
@@ -367,6 +368,7 @@ pub fn RadioListItem(props: RadioListItemProps, cx: Scope<NoEvent>) -> impl Into
             },
             move || {
                 view()
+                    .accessibility_elements_hidden(true)
                     .text_size(px(12.))
                     .line_height(LineHeight::Points(px(20.)))
                     .text_color(theme::secondary_foreground)

@@ -7,12 +7,15 @@ use crate::{
     ButtonElevation, ButtonSize, FieldSize, NodeContent, SectionEdge, SectionVariant, SpacingStep,
     theme,
 };
-use nsh_core::{element::layout_rtl, geometry::Axis, prelude::*};
+use nsh_core::{
+    element::{OrderWatch, layout_rtl, watch_order},
+    geometry::Axis,
+    prelude::*,
+};
 use std::{cell::RefCell, rc::Rc};
 
 /// Cascaded element size provided by Toolbar and ButtonGroup for descendant controls.
 #[derive(Clone, Copy)]
-#[allow(dead_code)]
 pub(crate) struct ElementSizeContext(pub Memo<FieldSize>);
 
 #[derive(Clone)]
@@ -24,6 +27,7 @@ pub(super) struct ActionGroup {
     keep_disabled_stop: bool,
     members: Rc<RefCell<Vec<ElementRef>>>,
     members_changed: Signal<u64>,
+    order: OrderWatch,
 }
 
 impl ActionGroup {
@@ -31,12 +35,15 @@ impl ActionGroup {
         let node = self.focus.register(computed(|| false), disabled);
         self.members.borrow_mut().push(node);
         self.members_changed.update(|n| *n += 1);
+        self.order.invalidate();
         let members = self.members.clone();
         let members_changed = self.members_changed;
+        let order = self.order.clone();
         cleanup(move || {
             members.borrow_mut().retain(|item| *item != node);
             if let Some(n) = members_changed.try_get() {
                 members_changed.try_set(n + 1);
+                order.invalidate();
             }
         });
         node
@@ -72,14 +79,29 @@ pub(super) fn provide_actions(
         ButtonSize::Md => FieldSize::Md,
         ButtonSize::Lg => FieldSize::Lg,
     })));
+    let members: Rc<RefCell<Vec<ElementRef>>> = Rc::new(RefCell::new(Vec::new()));
+    let members_changed = signal(0_u64);
+    let (read_order, write_order) = (members.clone(), members.clone());
+    let order = watch_order(
+        move || read_order.borrow().clone(),
+        move |indices| {
+            let prev = write_order.borrow().clone();
+            *write_order.borrow_mut() = indices
+                .iter()
+                .filter_map(|&idx| prev.get(idx).copied())
+                .collect();
+            members_changed.update(|n| *n += 1);
+        },
+    );
     let group = ActionGroup {
         size: resolved_size,
         disabled: computed(move || disabled.get() || inactive.is_some_and(|p| p.get())),
         focus: CollectionFocus::new(),
         connected: connected.then_some(axis),
         keep_disabled_stop,
-        members: Rc::new(RefCell::new(Vec::new())),
-        members_changed: signal(0),
+        members,
+        members_changed,
+        order,
     };
     let focus = group.focus.clone();
     effect(move || {

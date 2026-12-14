@@ -110,18 +110,22 @@ pub(super) fn wrap_group_field(
                             .on_press(move || shown.set(!shown.get_untracked()))
                             .tooltip(tooltip)
                             .child(crate::icon("info").size(crate::IconSize::Sm));
-                        if field.hidden.get() {
-                            btn.style_with(hide_label).focus_visible(|s| {
-                                interaction::focus_ring_style(s, FocusRingTone::Accent)
-                                    .relative()
-                                    .w(Length::Auto)
-                                    .h(Length::Auto)
-                                    .opacity(1.)
-                            })
-                        } else {
-                            btn
-                        }
+                        btn.style_with(hide_label).focus_visible(move |s| {
+                            let s = interaction::focus_ring_style(s, FocusRingTone::Accent);
+                            if field.hidden.get() {
+                                s.relative().w(Length::Auto).h(Length::Auto).opacity(1.)
+                            } else {
+                                s
+                            }
+                        })
                     },
+                ))
+                .child(when(
+                    move || {
+                        !field.message().is_empty()
+                            && field.placement.get() == FieldStatusPlacement::Tooltip
+                    },
+                    move || field.indicator(),
                 )),
         )
         .child(when(
@@ -559,7 +563,6 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
 
     let row_hovered = signal(false);
     let row_pressed = signal(false);
-    let desc_ref = element_ref();
     let checkbox_ref = component_ref::<crate::CheckboxInput>();
     let has_description = move || {
         props
@@ -567,11 +570,26 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
             .get()
             .is_some_and(|n| !matches!(n, NodeContent::Empty | NodeContent::Bool(_)))
     };
+    let item_description = computed(move || {
+        props
+            .description
+            .get()
+            .map(|n| n.plain_text())
+            .filter(|s| !s.is_empty())
+            .map(SharedString::from)
+    });
+    let on_press_row: std::rc::Rc<dyn Fn(PressEvent)> =
+        std::rc::Rc::new(move |press: PressEvent| {
+            dispatch_click(press);
+            handle_toggle();
+        });
 
     provide_context(CheckboxRowInteraction {
         hovered: row_hovered,
         pressed: row_pressed,
-        described_by: Some(desc_ref),
+        item_description,
+        on_press: Some(on_press_row.clone()),
+        suppress_disabled_opacity: true,
     });
 
     let checkbox = crate::checkbox_input(checkbox_label)
@@ -641,8 +659,7 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
             if let Some(api) = checkbox_ref.api::<crate::CheckboxInputApi>() {
                 api.focus();
             }
-            dispatch_click(*press);
-            handle_toggle();
+            on_press_row(*press);
         },
     );
     let forwarded_label = NodeContent::forward(props.label, host);
@@ -694,7 +711,7 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
                 )
                 .child(when(has_description, move || {
                     view()
-                        .element_ref(&desc_ref)
+                        .accessibility_elements_hidden(true)
                         .text_size(px(12.))
                         .line_height(LineHeight::Points(px(20.)))
                         .text_color(theme::secondary_foreground)

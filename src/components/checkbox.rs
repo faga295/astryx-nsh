@@ -14,13 +14,16 @@ use crate::theme;
 use change::ChangeLifecycle;
 use nsh_core::prelude::*;
 
-/// Optional hover/press bridge provided by `CheckboxListItem` so row pointer feedback
-/// propagates onto the nested `CheckboxInput` indicator.
-#[derive(Clone, Copy)]
+/// Optional hover/press/description bridge provided by `CheckboxListItem` so row pointer
+/// feedback, single-path click activation, accessibility description, and disabled opacity
+/// stay unified with the nested `CheckboxInput`.
+#[derive(Clone)]
 pub(super) struct CheckboxRowInteraction {
     pub hovered: Signal<bool>,
     pub pressed: Signal<bool>,
-    pub described_by: Option<ElementRef>,
+    pub item_description: Memo<Option<SharedString>>,
+    pub on_press: Option<std::rc::Rc<dyn Fn(PressEvent)>>,
+    pub suppress_disabled_opacity: bool,
 }
 
 /// Compatibility name for the upstream checkbox size.
@@ -191,10 +194,17 @@ pub(super) fn render_binary_input(
     let hovered = signal(false);
     let pressed = signal(false);
     let row_bridge = use_context::<CheckboxRowInteraction>();
+    let row_hovered = row_bridge.as_ref().map(|b| b.hovered);
+    let row_pressed = row_bridge.as_ref().map(|b| b.pressed);
+    let row_item_description = row_bridge.as_ref().map(|b| b.item_description);
+    let suppress_disabled_opacity = row_bridge
+        .as_ref()
+        .is_some_and(|b| b.suppress_disabled_opacity);
+    let row_on_press = row_bridge.and_then(|b| b.on_press);
     let effective_hovered =
-        move || hovered.get() || row_bridge.is_some_and(|b| b.hovered.get());
+        move || hovered.get() || row_hovered.is_some_and(|h| h.get());
     let effective_pressed =
-        move || pressed.get() || row_bridge.is_some_and(|b| b.pressed.get());
+        move || pressed.get() || row_pressed.is_some_and(|p| p.get());
     let armed = signal(false);
     let row_height = signal(px(24.));
     let handle = element_ref();
@@ -212,6 +222,12 @@ pub(super) fn render_binary_input(
     let description = move || {
         let mut parts = Vec::new();
         if let Some(s) = props.description.get().filter(|s| !s.is_empty()) {
+            parts.push(s.to_string());
+        }
+        if let Some(s) = row_item_description
+            .and_then(|d| d.get())
+            .filter(|s| !s.is_empty())
+        {
             parts.push(s.to_string());
         }
         if let Some(status) = props.status.get() {
@@ -277,8 +293,10 @@ pub(super) fn render_binary_input(
                 activate();
             },
         )
+        .into_element()
     } else {
         checkbox_indicator_interactive(
+            cx.__host(),
             move || match value() {
                 CheckboxValue::Unchecked => MultiSelectionIndicatorState::Unchecked,
                 CheckboxValue::Checked => MultiSelectionIndicatorState::Checked,
@@ -293,6 +311,7 @@ pub(super) fn render_binary_input(
             effective_hovered,
             effective_pressed,
             focused,
+            !suppress_disabled_opacity,
         )
     };
     let disabled_tooltip = move || {
@@ -331,9 +350,6 @@ pub(super) fn render_binary_input(
             }
         })
         .optional_accessibility_description(description)
-        .when_some(row_bridge.and_then(|b| b.described_by), |v, target| {
-            v.accessibility_described_by(Some(target))
-        })
         .accessibility_state(move || AccessibilityState {
             checked: Some(match value() {
                 CheckboxValue::Checked => Checked::True,
@@ -364,9 +380,13 @@ pub(super) fn render_binary_input(
             armed.set(true);
         }
     });
-    let row = interaction::guarded_press(row, is_disabled, move |_| {
+    let row = interaction::guarded_press(row, is_disabled, move |press| {
         handle.focus();
-        activate();
+        if let Some(ref on_row_press) = row_on_press {
+            on_row_press(*press);
+        } else {
+            activate();
+        }
     });
     let has_description = move || props.description.get().is_some_and(|s| !s.is_empty());
     let row = row
@@ -551,46 +571,7 @@ pub(super) fn render_binary_input(
                                                 )
                                         },
                                     )),
-                            )
-                            .child(when(
-                                move || switch_label_tooltip().is_some(),
-                                move || {
-                                    let shown = signal(false);
-                                    let message =
-                                        move || switch_label_tooltip().unwrap_or_default();
-                                    let tip = super::field::tip(message)
-                                        .open(move || Some(shown.get()))
-                                        .on_open_change(move |event: &nsh_base::TooltipEvent| {
-                                            if let nsh_base::TooltipEvent::OpenChange(open, _) =
-                                                event
-                                            {
-                                                shown.set(*open);
-                                            }
-                                        });
-                                    view()
-                                        .role(AccessibilityRole::Button)
-                                        .focusable(true)
-                                        .cursor_pointer()
-                                        .rounded(theme::radius_inner)
-                                        .flex_shrink_0()
-                                        .items_center()
-                                        .justify_center()
-                                        .focus_visible(|s| {
-                                            interaction::focus_ring_style(s, FocusRingTone::Accent)
-                                        })
-                                        .label(move || {
-                                            format!(
-                                                "{} {}",
-                                                local("About", "关于"),
-                                                props.label.get()
-                                            )
-                                        })
-                                        .accessibility_description(message)
-                                        .on_press(move || shown.set(!shown.get_untracked()))
-                                        .tooltip(tip)
-                                        .child(crate::icon("info").size(crate::IconSize::Sm))
-                                },
-                            )),
+                            ),
                     )
                     .child(when(
                         move || props.description.get().is_some_and(|s| !s.is_empty()),
@@ -604,6 +585,86 @@ pub(super) fn render_binary_input(
                     ))
             },
         ));
+    let switch_info_btn = when(
+        move || switch_label_tooltip().is_some() && !props.is_label_hidden.get(),
+        move || {
+            let shown = signal(false);
+            let message = move || switch_label_tooltip().unwrap_or_default();
+            let tip = super::field::tip(message)
+                .open(move || Some(shown.get()))
+                .on_open_change(move |event: &nsh_base::TooltipEvent| {
+                    if let nsh_base::TooltipEvent::OpenChange(open, _) = event {
+                        shown.set(*open);
+                    }
+                });
+            view()
+                .h(indicator_size)
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .child(
+                    view()
+                        .role(AccessibilityRole::Button)
+                        .focusable(true)
+                        .cursor_pointer()
+                        .rounded(theme::radius_inner)
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .focus_visible(|s| {
+                            interaction::focus_ring_style(s, FocusRingTone::Accent)
+                        })
+                        .label(move || {
+                            format!("{} {}", local("About", "关于"), props.label.get())
+                        })
+                        .accessibility_description(message)
+                        .on_press(move || shown.set(!shown.get_untracked()))
+                        .tooltip(tip)
+                        .child(crate::icon("info").size(crate::IconSize::Sm)),
+                )
+        },
+    );
+    let control_row = if switch.is_some() {
+        view()
+            .flex_row()
+            .min_w(px(0.))
+            .style_with(move |mut s| {
+                s = if has_description() {
+                    s.items_start()
+                } else {
+                    s.items_center()
+                };
+                if let Some(layout) = switch
+                    && layout.spacing.get() == super::switch::SwitchLabelSpacing::Spread
+                {
+                    s = s.w_full();
+                }
+                s
+            })
+            .gap(move || {
+                px(
+                    if switch_label_tooltip().is_some() && !props.is_label_hidden.get() {
+                        4.
+                    } else {
+                        0.
+                    },
+                )
+            })
+            .child(
+                row.style_when(
+                    move || {
+                        switch.is_some_and(|layout| {
+                            layout.spacing.get() == super::switch::SwitchLabelSpacing::Spread
+                        })
+                    },
+                    |s| s.flex_1(),
+                ),
+            )
+            .child(switch_info_btn)
+            .into_element()
+    } else {
+        row.into_element()
+    };
     view()
         .w(move || props.width.get().map_or(Length::Auto, Length::from))
         .min_w(px(0.))
@@ -626,7 +687,7 @@ pub(super) fn render_binary_input(
                 })
                 .child(text(status_announcement).text_color(AdaptiveColor::TRANSPARENT)),
         )
-        .child(row)
+        .child(control_row)
         .child(when(
             move || {
                 props

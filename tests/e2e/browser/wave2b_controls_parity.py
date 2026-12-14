@@ -44,6 +44,26 @@ with sync_playwright() as pw:
     val_75 = float(slider_thumb.get_attribute("aria-valuenow") or "0")
     assert 65 <= val_75 <= 85, f"75% track click should land near 75, got {val_75}"
 
+    # Dragging the thumb directly must move from its current value (not teleport to 0),
+    # and keep keyboard focus so ArrowRight increments by 1.
+    thumb_box = slider_thumb.bounding_box()
+    assert thumb_box is not None
+    start_x = thumb_box["x"] + thumb_box["width"] / 2
+    start_y = thumb_box["y"] + thumb_box["height"] / 2
+    page.mouse.move(start_x, start_y)
+    page.mouse.down()
+    page.mouse.move(start_x + track_box["width"] * 0.1, start_y, steps=5)
+    page.mouse.up()
+    val_after_drag = float(slider_thumb.get_attribute("aria-valuenow") or "0")
+    assert val_after_drag > val_75, (
+        f"Dragging thumb right from {val_75} should increase value, got {val_after_drag}"
+    )
+    page.keyboard.press("ArrowRight")
+    val_after_arrow = float(slider_thumb.get_attribute("aria-valuenow") or "0")
+    assert val_after_arrow == min(100.0, val_after_drag + 1.0), (
+        f"Expected ArrowRight after thumb drag to step from {val_after_drag}, got {val_after_arrow}"
+    )
+
     # 2) #128 & #158: CheckboxList square selection fill, single tab stop per item, no group label role=button.
     page.goto(urljoin(site, "en/checkbox-list/"))
     wait_ready(page)

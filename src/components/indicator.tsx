@@ -2,6 +2,7 @@ import { context, type JSX } from "nsh";
 import {
   CheckIndicator,
   CheckboxIndicator,
+  NativeIndicatorProvider,
   RadioIndicator,
   type IndicatorSize,
 } from "astryx-nsh/native";
@@ -70,7 +71,7 @@ export type IndicatorRegistrySource =
   | null
   | undefined;
 
-const indicatorContext = context<IndicatorRegistry | null>(null);
+const indicatorContext = context<(() => IndicatorRegistry | null) | null>(null);
 
 export interface IndicatorProviderProps {
   /** Custom indicator overrides merged onto the default indicator registry for this subtree. */
@@ -78,15 +79,44 @@ export interface IndicatorProviderProps {
   children?: JSX.Element;
 }
 
-/** Provide custom indicator overrides consumed by `useIndicator` within this subtree. */
+/** Provide custom indicator overrides consumed by `useIndicator` and native host controls. */
 export function IndicatorProvider(props: IndicatorProviderProps): JSX.Element {
   const parent = indicatorContext();
-  const resolved = resolveRegistry(props.indicators);
-  const merged =
-    parent || resolved ? { ...(parent ?? {}), ...(resolved ?? {}) } : null;
+  const getMerged = (): IndicatorRegistry | null => {
+    const p = parent ? parent() : null;
+    const r = resolveRegistry(props.indicators);
+    return p || r ? { ...(p ?? {}), ...(r ?? {}) } : null;
+  };
   return (
-    <indicatorContext.Provider value={merged}>
-      {props.children}
+    <indicatorContext.Provider value={getMerged}>
+      {() => (
+        <NativeIndicatorProvider
+          hasCheckbox={Boolean(resolveRegistry(props.indicators)?.checkbox)}
+          renderCheckbox={(req) => () => {
+            const Comp = resolveRegistry(props.indicators)?.checkbox;
+            return Comp
+              ? Comp({
+                  state: req.state,
+                  size: req.size,
+                  isDisabled: req.isDisabled,
+                })
+              : null;
+          }}
+          hasRadio={Boolean(resolveRegistry(props.indicators)?.radio)}
+          renderRadio={(req) => () => {
+            const Comp = resolveRegistry(props.indicators)?.radio;
+            return Comp
+              ? Comp({
+                  state: req.state,
+                  size: req.size,
+                  isDisabled: req.isDisabled,
+                })
+              : null;
+          }}
+        >
+          {props.children}
+        </NativeIndicatorProvider>
+      )}
     </indicatorContext.Provider>
   );
 }
@@ -129,5 +159,17 @@ export function useIndicator<N extends IndicatorName>(
 export function useIndicator(
   name: IndicatorName,
 ): IndicatorComponent | undefined {
-  return getIndicator(name, indicatorContext());
+  const getRegistry = indicatorContext();
+  if (!getRegistry) {
+    return getIndicator(name);
+  }
+  const initial = getIndicator(name, getRegistry());
+  if (!initial) {
+    return undefined;
+  }
+  return ((indicatorProps: IndicatorProps<any>) =>
+    (() => {
+      const Comp = getIndicator(name, getRegistry());
+      return Comp ? Comp(indicatorProps) : null;
+    }) as unknown as JSX.Element) as IndicatorComponent;
 }

@@ -2,23 +2,28 @@
 //! Behavioral regression tests for Wave 2-B (#105, #128 CheckboxList, #157, #158, #159).
 
 use astryx_nsh::{
-    ButtonElevation, CheckboxChangeHandler, CheckboxInputSize, CheckboxListChangeHandler,
-    InputStatus, InputStatusType, MultiSelectionIndicatorState, NodeContent, SliderMark,
-    SliderOrientation, SliderValue, SliderValueDisplay, button, button_group, checkbox_indicator,
-    checkbox_list, checkbox_list_item, radio_list, radio_list_item, segmented_control,
-    segmented_control_item, slider, switch, toggle_button, toggle_button_group, toolbar,
+    ButtonClickHandler, ButtonElevation, ButtonSize, CheckboxChangeHandler, CheckboxInputSize,
+    CheckboxListChangeHandler, FieldStatusPlacement, InputStatus, InputStatusType,
+    MultiSelectionIndicatorState, NodeContent, SliderMark, SliderOrientation, SliderValue,
+    SliderValueDisplay, button, button_group, checkbox_indicator, checkbox_list,
+    checkbox_list_item, internationalization_provider, radio_list, radio_list_item,
+    segmented_control, segmented_control_item, slider, switch, toggle_button,
+    toggle_button_group, toolbar,
 };
 use nsh_core::{
-    Checked, MountItem, NodeId, ViewStyle,
-    geometry::Axis,
+    AccessibilityValue, Checked, MountItem, NodeId, ViewStyle,
+    geometry::{Axis, Point},
     platform::{Idiom, Os},
     prelude::*,
 };
 use nsh_engine::EngineConfig;
-use nsh_testing::{Headless, windowed_root};
+use nsh_testing::{DragOptions, Headless, windowed_root};
 use std::{
     collections::HashMap,
+    path::Path,
+    process::Command,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 fn desktop_config<C: Component<Props = (), Event = NoEvent>>() -> EngineConfig {
@@ -541,5 +546,601 @@ fn radio_list_slider_and_segmented_control_issues_105_159() -> Result<(), String
         dis_seg_desc.contains("Disabled") && dis_seg_desc.contains("Read-only view"),
         "Disabled SegmentedControlItem should carry Disabled + disabledMessage: {dis_seg_desc}"
     );
+    Ok(())
+}
+
+#[test]
+fn slider_thumb_drag_coincident_range_aria_bounds_and_pointer_focus() -> Result<(), String> {
+    #[component]
+    fn Scene() -> impl IntoElement {
+        let h_val = signal(SliderValue::Single(50.0));
+        let v_val = signal(SliderValue::Single(20.0));
+        let range = signal(SliderValue::Range([20.0, 80.0]));
+        let coin = signal(SliderValue::Range([50.0, 50.0]));
+        let band = signal(SliderValue::Range([30.0, 70.0]));
+        view()
+            .w(px(360.))
+            .gap(px(12.))
+            .child(
+                slider()
+                    .label("Horiz")
+                    .value(h_val)
+                    .width(Some(px(300.).into()))
+                    .on_change(move |v: &SliderValue| h_val.set(*v)),
+            )
+            .child(
+                slider()
+                    .label("Vert")
+                    .orientation(SliderOrientation::Vertical)
+                    .value(v_val)
+                    .on_change(move |v: &SliderValue| v_val.set(*v)),
+            )
+            .child(
+                slider()
+                    .label("Window")
+                    .value(range)
+                    .width(Some(px(300.).into()))
+                    .on_change(move |v: &SliderValue| range.set(*v)),
+            )
+            .child(
+                slider()
+                    .label("Price")
+                    .value(coin)
+                    .width(Some(px(300.).into()))
+                    .marks(vec![
+                        SliderMark {
+                            value: 0.0,
+                            label: Some("Zero".into()),
+                        },
+                        SliderMark {
+                            value: 50.0,
+                            label: None,
+                        },
+                        SliderMark {
+                            value: 80.0,
+                            label: Some("Eighty".into()),
+                        },
+                    ])
+                    .on_change(move |v: &SliderValue| coin.set(*v)),
+            )
+            .child(
+                slider()
+                    .label("Band")
+                    .value(band)
+                    .min_steps_between_thumbs(5)
+                    .step(1.0)
+                    .width(Some(px(300.).into()))
+                    .on_change(move |v: &SliderValue| band.set(*v)),
+            )
+            .child(text(move || {
+                let h = match h_val.get() {
+                    SliderValue::Single(v) => v.round() as i64,
+                    _ => -1,
+                };
+                let v = match v_val.get() {
+                    SliderValue::Single(v) => v.round() as i64,
+                    _ => -1,
+                };
+                let (lo, hi) = match range.get() {
+                    SliderValue::Range([a, b]) => (a.round() as i64, b.round() as i64),
+                    _ => (-1, -1),
+                };
+                let (c0, c1) = match coin.get() {
+                    SliderValue::Range([a, b]) => (a.round() as i64, b.round() as i64),
+                    _ => (-1, -1),
+                };
+                format!("h={h} v={v} win={lo},{hi} coin={c0},{c1}")
+            }))
+    }
+    let mut app = Headless::start(desktop_config::<Scene>()).map_err(|e| e.to_string())?;
+    let a11y_values = Arc::new(Mutex::new(HashMap::<NodeId, AccessibilityValue>::new()));
+    let val_sink = a11y_values.clone();
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::ViewProps { id, props } = item
+                && let Some(val) = props.accessibility.value.clone()
+            {
+                val_sink.lock().unwrap().insert(*id, val);
+            }
+        }
+    });
+    app.wait_for("h=50 v=20 win=20,80 coin=50,50")?;
+
+    // Unlabeled tick-only mark (50.0, label: None) must not fabricate visible "50" text.
+    assert!(
+        !app.screen().shows("50"),
+        "Unlabeled SliderMark must not fabricate numeric text: {:?}",
+        app.screen().texts()
+    );
+
+    // Direct thumb drag on horizontal single, press on vertical single, drag on upper range thumb.
+    app.drag(
+        "role:adjustable[Horiz]",
+        Point::new(px(28.), px(0.)),
+        DragOptions::default(),
+    )?;
+    app.press("role:adjustable[Vert]")?;
+    app.drag(
+        "role:adjustable[Window, maximum]",
+        Point::new(px(28.), px(0.)),
+        DragOptions::default(),
+    )?;
+    app.wait_for("h=60 v=20 win=20,90 coin=50,50")?;
+
+    // Coincident range [50, 50] clicking mark 80 moves upper thumb (not locked on lower thumb),
+    // and focuses the moved thumb so ArrowRight increments to 81.
+    app.press("text:Eighty")?;
+    app.wait_for("h=60 v=20 win=20,90 coin=50,80")?;
+    app.press_key("right")?;
+    app.wait_for("h=60 v=20 win=20,90 coin=50,81")?;
+
+    // Range ARIA min/max bounds clamped to sibling thumb +/- min_steps_between_thumbs.
+    let lo_id = app.screen().id("role:adjustable[Band, minimum]")?;
+    let hi_id = app.screen().id("role:adjustable[Band, maximum]")?;
+    let vals = a11y_values.lock().unwrap();
+    let lo_val = vals.get(&lo_id).expect("min thumb accessibility value");
+    let hi_val = vals.get(&hi_id).expect("max thumb accessibility value");
+    assert_eq!(lo_val.min, Some(0.0));
+    assert_eq!(lo_val.max, Some(65.0));
+    assert_eq!(hi_val.min, Some(35.0));
+    assert_eq!(hi_val.max, Some(100.0));
+    Ok(())
+}
+
+#[test]
+fn slider_fractional_step_text_display_width_and_rtl_marks_alignment() -> Result<(), String> {
+    #[component]
+    fn FractionalScene() -> impl IntoElement {
+        let val = signal(SliderValue::Single(1.0));
+        view()
+            .w(px(300.))
+            .child(
+                slider()
+                    .label("Opacity")
+                    .min(0.0)
+                    .max(1.0)
+                    .step(0.05)
+                    .value(val)
+                    .width(Some(px(300.).into()))
+                    .value_display(SliderValueDisplay::Text)
+                    .on_change(move |v: &SliderValue| val.set(*v)),
+            )
+            .child(button("To 0.95").on_click(move || val.set(SliderValue::Single(0.95))))
+    }
+    let mut app = Headless::start(desktop_config::<FractionalScene>()).map_err(|e| e.to_string())?;
+    app.wait_for("role:adjustable[Opacity]")?;
+    let x_at_1 = app
+        .screen()
+        .layout("role:adjustable[Opacity]")?
+        .unwrap()
+        .bounds
+        .origin
+        .x
+        .0;
+    app.press("role:button[To 0.95]")?;
+    app.wait_for("0.95")?;
+    let x_at_95 = app
+        .screen()
+        .layout("role:adjustable[Opacity]")?
+        .unwrap()
+        .bounds
+        .origin
+        .x
+        .0;
+    let expected = 0.95 * x_at_1;
+    assert!(
+        (x_at_95 - expected).abs() <= 1.0,
+        "Fractional step valueDisplay=text shifted track width: x_at_1={x_at_1}, x_at_95={x_at_95}, expected={expected}"
+    );
+
+    #[component]
+    fn RtlMarksScene() -> impl IntoElement {
+        internationalization_provider().locale("ar-SA").child(
+            view().w(px(300.)).child(
+                slider()
+                    .label("Volume")
+                    .min(0.0)
+                    .max(100.0)
+                    .value(SliderValue::Single(100.0))
+                    .width(Some(px(300.).into()))
+                    .value_display(SliderValueDisplay::Text)
+                    .marks(vec![
+                        SliderMark {
+                            value: 0.0,
+                            label: Some("Low".into()),
+                        },
+                        SliderMark {
+                            value: 100.0,
+                            label: Some("Max".into()),
+                        },
+                    ]),
+            ),
+        )
+    }
+    let mut cfg = desktop_config::<RtlMarksScene>();
+    cfg.environment.rtl = true;
+    let mut rtl_app = Headless::start(cfg).map_err(|e| e.to_string())?;
+    rtl_app.wait_for("text:Max")?;
+    let thumb = rtl_app
+        .screen()
+        .layout("role:adjustable[Volume]")?
+        .unwrap()
+        .bounds;
+    let label = rtl_app.screen().layout("text:Max")?.unwrap().bounds;
+    let tc = thumb.origin.x.0 + thumb.size.width.0 / 2.0;
+    // Mark labels use `left(THUMB_SIZE / 2 + pos)` + `translate_x(relative(-0.5))`, so
+    // `label.origin.x` is the visual center anchor before the CSS transform.
+    assert!(
+        (label.origin.x.0 - tc).abs() <= 2.0,
+        "RTL Max mark misaligned with thumb: label_origin_x={}, thumb_center={tc}",
+        label.origin.x.0
+    );
+    Ok(())
+}
+
+#[test]
+fn switch_tooltip_sibling_checkbox_list_description_onclick_and_group_field_tooltip()
+-> Result<(), String> {
+    #[component]
+    fn Scene() -> impl IntoElement {
+        let sw = signal(false);
+        let hidden = signal(false);
+        let vals = signal(vec![SharedString::from("email")]);
+        let clicks = signal(0_i32);
+        view()
+            .w(px(420.))
+            .gap(px(12.))
+            .child(
+                switch()
+                    .label("Auto-save")
+                    .value(sw)
+                    .label_tooltip(Some("Saves drafts every 30 seconds".into()))
+                    .on_change(Some(CheckboxChangeHandler::new(move |next, _| sw.set(next)))),
+            )
+            .child(
+                checkbox_list()
+                    .label("Alerts")
+                    .is_label_hidden(hidden)
+                    .label_tooltip(Some("Controls notifications".into()))
+                    .value(Some(Vec::new()))
+                    .status(Some(InputStatus {
+                        r#type: InputStatusType::Error,
+                        message: Some("Pick at least one".into()),
+                    }))
+                    .status_variant(FieldStatusPlacement::Tooltip)
+                    .child(
+                        checkbox_list_item()
+                            .label(NodeContent::from("SMS"))
+                            .value(Some("sms".into())),
+                    ),
+            )
+            .child(
+                checkbox_list()
+                    .label("Locked prefs")
+                    .is_disabled(true)
+                    .disabled_message(Some("Admin permission required".into()))
+                    .value(move || Some(vals.get()))
+                    .child(
+                        checkbox_list_item()
+                            .label(NodeContent::from("Digest"))
+                            .value(Some("digest".into()))
+                            .description(Some(NodeContent::from("Sent every Friday"))),
+                    ),
+            )
+            .child(
+                checkbox_list()
+                    .label("Active prefs")
+                    .value(move || Some(vals.get()))
+                    .on_change(Some(CheckboxListChangeHandler::new(move |next| {
+                        vals.set(next)
+                    })))
+                    .child(
+                        checkbox_list_item()
+                            .label(NodeContent::from("Email"))
+                            .value(Some("email".into()))
+                            .description(Some(NodeContent::from("Daily updates")))
+                            .click_handler(Some(ButtonClickHandler::new(move |_| {
+                                clicks.update(|n| *n += 1);
+                            }))),
+                    ),
+            )
+            .child(button("Hide Label").on_click(move || hidden.set(true)))
+            .child(text(move || {
+                format!(
+                    "sw={} vals={} clicks={}",
+                    sw.get(),
+                    vals.get().join(","),
+                    clicks.get()
+                )
+            }))
+    }
+    let mut app = Headless::start(desktop_config::<Scene>()).map_err(|e| e.to_string())?;
+    app.wait_for("sw=false vals=email clicks=0")?;
+
+    // Space on Switch's sibling "About Auto-save" info button must NOT toggle the Switch.
+    app.press_key("tab")?; // Auto-save switch
+    app.press_key("tab")?; // About Auto-save button
+    app.press_key("space")?;
+    assert!(
+        app.screen().shows("sw=false vals=email clicks=0"),
+        "Space on Switch info button toggled Switch: {:?}",
+        app.screen().texts()
+    );
+
+    // wrap_group_field renders FieldStatusPlacement::Tooltip indicator and reactively hides info button.
+    let has_status_tip = app
+        .screen()
+        .accessibility(Some("role:button[Pick at least one]"))?
+        .is_some();
+    assert!(has_status_tip, "Tooltip status indicator missing in wrap_group_field");
+    app.press("role:button[Hide Label]")?;
+    let info_after = app
+        .screen()
+        .layout("role:button[About Alerts]")?
+        .unwrap()
+        .bounds;
+    assert!(
+        info_after.size.width.0 <= 2.0,
+        "wrap_group_field info button did not reactively hide: {info_after:?}"
+    );
+
+    // Disabled CheckboxListItem with description preserves item description, Disabled, AND disabledMessage.
+    let digest_desc = app
+        .screen()
+        .accessibility(Some("role:checkbox[Digest]"))?
+        .unwrap()
+        .description
+        .unwrap_or_default();
+    assert!(
+        digest_desc.contains("Sent every Friday")
+            && digest_desc.contains("Disabled")
+            && digest_desc.contains("Admin permission required"),
+        "CheckboxListItem description clobbered disabled state: {digest_desc:?}"
+    );
+
+    // Direct click on the CheckboxListItem's checkbox box fires onClick AND toggles value once.
+    app.press("role:checkbox[Email]")?;
+    app.wait_for("sw=false vals= clicks=1")?;
+    Ok(())
+}
+
+#[test]
+fn segmented_control_unmount_lens_toolbar_size_and_disabled_single_opacity() -> Result<(), String> {
+    #[component]
+    fn Scene() -> impl IntoElement {
+        let show_b = signal(true);
+        let val = signal(SharedString::from("b"));
+        view()
+            .w(px(400.))
+            .gap(px(12.))
+            .child(
+                segmented_control()
+                    .test_id("seg")
+                    .label("View")
+                    .value(val)
+                    .child(segmented_control_item().value("a").label("Alpha"))
+                    .child(when(
+                        move || show_b.get(),
+                        || segmented_control_item().value("b").label("Beta"),
+                    )),
+            )
+            .child(
+                toolbar()
+                    .label("Compact")
+                    .size(ButtonSize::Sm)
+                    .start_content(Some(NodeContent::new(|| {
+                        segmented_control()
+                            .label("Sub")
+                            .value("one")
+                            .child(segmented_control_item().value("one").label("One"))
+                            .child(segmented_control_item().value("two").label("Two"))
+                    }))),
+            )
+            .child(
+                radio_list()
+                    .label("Locked radios")
+                    .value("r1")
+                    .is_disabled(true)
+                    .child(
+                        radio_list_item()
+                            .test_id("dis-radio-item")
+                            .label(NodeContent::from("R1"))
+                            .value("r1"),
+                    ),
+            )
+            .child(
+                checkbox_list()
+                    .label("Locked checks")
+                    .value(Some(vec!["c1".into()]))
+                    .is_disabled(true)
+                    .child(
+                        checkbox_list_item()
+                            .test_id("dis-cb-item")
+                            .label(NodeContent::from("C1"))
+                            .value(Some("c1".into())),
+                    ),
+            )
+            .child(button("Remove Beta").on_click(move || show_b.set(false)))
+    }
+    let mut app = Headless::start(desktop_config::<Scene>()).map_err(|e| e.to_string())?;
+    let styles = Arc::new(Mutex::new(HashMap::<NodeId, ViewStyle>::new()));
+    let children_map = Arc::new(Mutex::new(HashMap::<NodeId, Vec<NodeId>>::new()));
+    let (s_sink, c_sink) = (styles.clone(), children_map.clone());
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            match item {
+                MountItem::ViewStyle { id, style } => {
+                    s_sink.lock().unwrap().insert(*id, (**style).clone());
+                }
+                MountItem::Insert { parent, child, .. } => {
+                    c_sink.lock().unwrap().entry(*parent).or_default().push(*child);
+                }
+                MountItem::Remove { id } | MountItem::Delete { id } => {
+                    for v in c_sink.lock().unwrap().values_mut() {
+                        v.retain(|c| c != id);
+                    }
+                    s_sink.lock().unwrap().remove(id);
+                }
+                _ => {}
+            }
+        }
+    });
+    app.wait_for("role:radio[Beta]")?;
+
+    // Toolbar(size=Sm) cascades 24px height to descendant SegmentedControl.
+    let one_h = app
+        .screen()
+        .layout("role:radio[One]")?
+        .unwrap()
+        .bounds
+        .size
+        .height
+        .0;
+    assert!(
+        (one_h - 24.0).abs() <= 1.0,
+        "SegmentedControl inside Toolbar(size=Sm) should be 24px tall, got {one_h}"
+    );
+
+    // Disabled RadioListItem does not compound opacity (row 0.5 * indicator 1.0 == 0.5).
+    let radio_row_id = app.screen().id("id:dis-radio-item")?;
+    let row_op = styles.lock().unwrap().get(&radio_row_id).unwrap().opacity;
+    let circle_id = children_map.lock().unwrap().get(&radio_row_id).unwrap()[0];
+    let circle_op = styles.lock().unwrap().get(&circle_id).unwrap().opacity;
+    assert!(
+        (row_op * circle_op - 0.5).abs() <= 0.05,
+        "Disabled RadioListItem compounded opacity: row={row_op}, circle={circle_op}"
+    );
+
+    // Unmounting the selected SegmentedControlItem removes the sliding surface lens cleanly.
+    let seg_id = app.screen().id("id:seg")?;
+    app.press("role:button[Remove Beta]")?;
+    app.wait_for_gone("role:radio[Beta]", Duration::from_secs(1))?;
+    let stale_lens: Vec<_> = children_map
+        .lock()
+        .unwrap()
+        .get(&seg_id)
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|cid| {
+            let st = styles.lock().unwrap().get(&cid).cloned()?;
+            (st.background_color.0 == 0xffffffff
+                && st
+                    .effects
+                    .as_ref()
+                    .is_some_and(|e| !e.box_shadows.is_empty()))
+            .then_some((cid, st.transform))
+        })
+        .collect();
+    assert!(
+        stale_lens.is_empty(),
+        "Ghost lens remained mounted after selected segment unmounted: {stale_lens:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn indicator_provider_bridges_custom_indicators_to_host_controls_and_reacts() -> Result<(), String> {
+    let tsx_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/components/indicator.tsx");
+    let script = format!(
+        "const src = await Bun.file({:?}).text(); \
+         const t = new Bun.Transpiler({{ loader: 'tsx', tsconfig: {{ compilerOptions: {{ jsx: 'react', jsxFactory: '__jsx', jsxFragmentFactory: '__frag' }} }} }}); \
+         process.stdout.write(t.transformSync(src));",
+        tsx_path.to_string_lossy()
+    );
+    let output = Command::new("bun")
+        .arg("-e")
+        .arg(&script)
+        .output()
+        .map_err(|e| format!("failed to invoke bun: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "bun transpile failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    let transpiled = String::from_utf8(output.stdout).map_err(|e| e.to_string())?;
+    let body_start = transpiled
+        .find("export const defaultIndicators")
+        .ok_or_else(|| format!("unexpected indicator.tsx output:\n{transpiled}"))?;
+    let inlined = transpiled[body_start..]
+        .replace("export const ", "const ")
+        .replace("export function ", "function ");
+
+    let js_source = format!(
+        r#"
+import {{ context, mount, signal, Text, View }} from 'nsh';
+import {{
+  Button,
+  CheckIndicator,
+  CheckboxIndicator,
+  CheckboxInput,
+  NativeIndicatorProvider,
+  RadioIndicator,
+  RadioList,
+  RadioListItem,
+}} from 'astryx-nsh/native';
+
+function __jsx(type, props, ...children) {{
+  const next = Object.assign({{}}, props || {{}});
+  if (children.length === 1) next.children = children[0];
+  else if (children.length > 1) next.children = children;
+  return type(next);
+}}
+
+{inlined}
+
+function ProbeUseIndicator() {{
+  const Check = useIndicator('check');
+  return Check({{ state: 'checked' }});
+}}
+
+mount(() => {{
+  const ver = signal('v1');
+  return View({{
+    style: {{ width: 420, gap: 8 }},
+    children: [
+      Button({{ label: 'SwapRegistry', onClick: () => ver.set('v2') }}),
+      IndicatorProvider({{
+        get indicators() {{
+          const tag = ver();
+          return {{
+            check: () => Text({{ children: `CUSTOM_CHECK_${{tag}}` }}),
+            checkbox: (p) => Text({{ children: `CUSTOM_CB_${{tag}}_${{p.state}}` }}),
+            radio: (p) => Text({{ children: `CUSTOM_RAD_${{tag}}_${{p.state}}` }}),
+          }};
+        }},
+        children: () => View({{
+          children: [
+            () => ProbeUseIndicator(),
+            CheckboxInput({{ label: 'Terms', value: true }}),
+            RadioList({{
+              label: 'Tier',
+              value: 'pro',
+              children: [RadioListItem({{ value: 'pro', label: 'Pro' }})],
+            }}),
+          ],
+        }}),
+      }}),
+    ],
+  }});
+}});
+"#
+    );
+
+    let mut cfg = EngineConfig::new(nsh_engine::Bundle::source(js_source));
+    cfg.ui_sets = astryx_nsh::package_ui_sets();
+    cfg.environment.os = Os::Linux;
+    cfg.environment.idiom = Idiom::Desktop;
+    let mut app = Headless::start(cfg).map_err(|e| e.to_string())?;
+    app.wait_for("CUSTOM_CHECK_v1")?;
+    app.wait_for("CUSTOM_CB_v1_checked")?;
+    app.wait_for("CUSTOM_RAD_v1_checked")?;
+
+    // Reactive registry update propagates to useIndicator AND native CheckboxInput / RadioList.
+    app.press("role:button[SwapRegistry]")?;
+    app.wait_for("CUSTOM_CHECK_v2")?;
+    app.wait_for("CUSTOM_CB_v2_checked")?;
+    app.wait_for("CUSTOM_RAD_v2_checked")?;
     Ok(())
 }

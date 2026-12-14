@@ -23,8 +23,7 @@ pub struct SegmentedControlProps {
     pub value: Prop<SharedString>,
     /// Accessible name of the group.
     pub label: Prop<SharedString>,
-    #[prop(default)]
-    pub size: Prop<ButtonSize>,
+    pub size: Prop<Option<ButtonSize>>,
     #[prop(default)]
     pub layout: Prop<TabListLayout>,
     #[prop(default)]
@@ -52,6 +51,7 @@ struct SegmentEntry {
 #[derive(Clone)]
 struct Segments {
     props: SegmentedControlProps,
+    size: Memo<ButtonSize>,
     cx: Scope<SegmentedControlEvent>,
     items: Rc<RefCell<Vec<SegmentEntry>>>,
     next_key: Rc<Cell<u64>>,
@@ -59,7 +59,7 @@ struct Segments {
     focused: Signal<Option<u64>>,
     tab_stop: Memo<Option<u64>>,
     order: OrderWatch,
-    rects: Signal<HashMap<String, Bounds<Points>>>,
+    rects: Signal<HashMap<u64, Bounds<Points>>>,
 }
 
 impl Segments {
@@ -87,8 +87,14 @@ impl Segments {
         let focused = self.focused;
         let changed = self.changed;
         let order = self.order.clone();
+        let rects = self.rects;
         cleanup(move || {
             items.borrow_mut().retain(|i| i.key != key);
+            if let Some(mut map) = rects.try_get() {
+                if map.remove(&key).is_some() {
+                    rects.try_set(map);
+                }
+            }
             if focused.try_get() == Some(Some(key)) {
                 focused.try_set(None);
             }
@@ -100,23 +106,29 @@ impl Segments {
         key
     }
 
-    fn record_bounds(&self, value: &str, bounds: Bounds<Points>) {
+    fn record_bounds(&self, key: u64, bounds: Bounds<Points>) {
         if bounds.size.width.0 <= 0.0 || bounds.size.height.0 <= 0.0 {
             return;
         }
         let changed = self
             .rects
-            .with_untracked(|map| map.get(value).copied() != Some(bounds));
+            .with_untracked(|map| map.get(&key).copied() != Some(bounds));
         if changed {
             self.rects.update(|map| {
-                map.insert(value.to_owned(), bounds);
+                map.insert(key, bounds);
             });
         }
     }
 
     fn selected_bounds(&self) -> Option<Bounds<Points>> {
-        let val = self.props.value.get();
-        self.rects.with(|map| map.get(val.as_ref()).copied())
+        self.changed.get();
+        let selected_key = self
+            .items
+            .borrow()
+            .iter()
+            .find(|item| item.selected.try_get().unwrap_or(false))
+            .map(|item| item.key)?;
+        self.rects.with(|map| map.get(&selected_key).copied())
     }
 
     fn step(&self, dir: &str) {
@@ -165,7 +177,21 @@ pub fn SegmentedControl(
     let items: Rc<RefCell<Vec<SegmentEntry>>> = Rc::new(RefCell::new(Vec::new()));
     let changed = signal(0_u64);
     let focused = signal(None::<u64>);
-    let rects: Signal<HashMap<String, Bounds<Points>>> = signal(HashMap::new());
+    let rects: Signal<HashMap<u64, Bounds<Points>>> = signal(HashMap::new());
+    let inherited_size = use_context::<super::action_group::ElementSizeContext>();
+    let resolved_size = computed(move || {
+        props
+            .size
+            .get()
+            .or_else(|| {
+                inherited_size.map(|ctx| match ctx.0.get() {
+                    crate::FieldSize::Sm => ButtonSize::Sm,
+                    crate::FieldSize::Md => ButtonSize::Md,
+                    crate::FieldSize::Lg => ButtonSize::Lg,
+                })
+            })
+            .unwrap_or_default()
+    });
     let (read_order, write_order) = (items.clone(), items.clone());
     let order = watch_order(
         move || read_order.borrow().iter().map(|i| i.node).collect(),
@@ -204,6 +230,7 @@ pub fn SegmentedControl(
 
     let segments = Segments {
         props,
+        size: resolved_size,
         cx,
         items,
         next_key: Rc::new(Cell::new(1)),
@@ -256,10 +283,6 @@ pub fn SegmentedControl(
         .role(AccessibilityRole::Radiogroup)
         .label(props.label)
         .optional_accessibility_description(group_description)
-        .accessibility_state(move || AccessibilityState {
-            disabled: props.is_disabled.get(),
-            ..AccessibilityState::default()
-        })
         .relative()
         .flex_row()
         .items_stretch()
@@ -359,8 +382,9 @@ pub fn SegmentedControlItem(
     let key = segments.register(node, props.value, selected, own_disabled, disabled);
     let is_stop = move || segments.tab_stop.get() == Some(key);
 
+    let group_size = segments.size;
     provide_context(super::icon::IconSlotSize(computed(
-        move || match group.size.get() {
+        move || match group_size.get() {
             ButtonSize::Sm | ButtonSize::Md => crate::IconSize::Sm,
             ButtonSize::Lg => crate::IconSize::Md,
         },
@@ -368,7 +392,7 @@ pub fn SegmentedControlItem(
     theme::bind_surface_foreground_boundary(move || !selected.get());
 
     let icon_points = move || {
-        px(match group.size.get() {
+        px(match group_size.get() {
             ButtonSize::Sm => 14.,
             ButtonSize::Md => 16.,
             ButtonSize::Lg => 18.,
@@ -468,8 +492,7 @@ pub fn SegmentedControlItem(
 
     item.relative()
         .on_layout(move |bounds: &Bounds<Points>| {
-            let val = props.value.get_untracked();
-            bounds_segments.record_bounds(val.as_ref(), *bounds);
+            bounds_segments.record_bounds(key, *bounds);
         })
         .style_with(move |s| {
             let s = theme::transition_colors(s, theme::MotionSpec::FAST);
@@ -499,7 +522,7 @@ pub fn SegmentedControlItem(
                 };
                 s.font_weight(FontWeight::MEDIUM).bg(bg)
             };
-            match group.size.get() {
+            match group_size.get() {
                 ButtonSize::Sm => s
                     .h(px(24.))
                     .px(px(8.))
