@@ -12,6 +12,7 @@ function App() {
         <ToggleButton
           label="Favorite"
           icon={<Icon icon="star" />}
+          pressedIcon={<Icon icon="star" color="accent" />}
           isPressed={isFavorited()}
           onPressedChange={(next) => isFavorited.set(next)}
           isIconOnly
@@ -19,6 +20,7 @@ function App() {
         <ToggleButton
           label="Bookmark"
           icon={<Icon icon="bookmark" />}
+          pressedIcon={<Icon icon="bookmarkFilled" />}
           isPressed={isBookmarked()}
           onPressedChange={(next) => isBookmarked.set(next)}
           isIconOnly
@@ -26,6 +28,7 @@ function App() {
         <ToggleButton
           label="Notifications"
           icon={<Icon icon="notification" />}
+          pressedIcon={<Icon icon="eyeSlash" />}
           isPressed={isMuted()}
           onPressedChange={(next) => isMuted.set(next)}
         >

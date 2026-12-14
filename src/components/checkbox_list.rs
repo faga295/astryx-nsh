@@ -3,14 +3,264 @@
 use super::{
     button::{ButtonClickEvent, ButtonClickHandler},
     callback::{CallbackProp, SyncCallbackProp},
-    field::{FieldLabelIds, field_props},
+    checkbox::{CheckboxRowInteraction, render_row_checkbox},
+    field::{FieldParts, field_props, local, marker, tip},
+    interaction::{self, FocusRingTone},
 };
 use crate::{
-    CheckboxChangeHandler, CheckboxInputSize, CheckboxValue, FieldStatusPlacement, InputStatus,
-    InputStatusType, ListDensity, ListItemAlign, NodeContent, theme,
+    CheckboxChangeHandler, CheckboxInputProps, CheckboxInputSize, CheckboxValue,
+    FieldStatusPlacement, InputStatus, InputStatusType, ListDensity, ListItemAlign, NodeContent,
+    theme,
 };
-use nsh_core::{WebElement, element::Settles, prelude::*};
+use nsh_core::{
+    LineHeight, NodeId, WebElement,
+    element::{Settles, StyleRefinement},
+    prelude::*,
+};
 use std::collections::BTreeSet;
+
+fn group_tip_button(
+    label: impl Fn() -> SharedString + Copy + 'static,
+    message: impl Fn() -> SharedString + Copy + 'static,
+    icon_name: impl Fn() -> &'static str + Copy + 'static,
+    hidden: Prop<bool>,
+) -> impl IntoElement {
+    let shown = signal(false);
+    let tooltip = tip(message)
+        .open(move || Some(shown.get()))
+        .on_open_change(move |event: &nsh_base::TooltipEvent| {
+            if let nsh_base::TooltipEvent::OpenChange(open, _) = event {
+                shown.set(*open);
+            }
+        });
+    view()
+        .role(AccessibilityRole::Button)
+        .focusable(true)
+        .cursor_pointer()
+        .rounded(theme::radius_inner)
+        .items_center()
+        .justify_center()
+        .label(label)
+        .accessibility_description(message)
+        .on_press(move || shown.set(!shown.get_untracked()))
+        .tooltip(tooltip)
+        .style_with(move |style: StyleRefinement| {
+            if hidden.get() {
+                style
+                    .absolute()
+                    .w(px(1.))
+                    .h(px(1.))
+                    .overflow_hidden()
+                    .opacity(0.)
+            } else {
+                style
+            }
+        })
+        .focus_visible(move |s| {
+            let s = interaction::focus_ring_style(s, FocusRingTone::Accent);
+            if hidden.get() {
+                s.relative().w(Length::Auto).h(Length::Auto).opacity(1.)
+            } else {
+                s
+            }
+        })
+        .child(dynamic(move || {
+            crate::icon(icon_name()).size(crate::IconSize::Sm)
+        }))
+}
+
+/// Non-interactive group field wrapper shared by `CheckboxList`, `RadioList`, and `Slider`.
+///
+/// Renders group label and description as plain text (never `role="button"`), pairs any
+/// `labelTooltip` with a focusable `cursor: pointer` info button, formats optional/required
+/// suffixes with U+2219 in 12px regular secondary color, and preserves `FormLayout` beside
+/// layout and detached/tooltip validation feedback without modifying `field.rs`.
+pub(super) fn wrap_group_field(
+    field: FieldParts,
+    control: impl IntoElement,
+    host: NodeId,
+) -> impl IntoElement {
+    let hide_label = move |style: StyleRefinement| {
+        if field.hidden.get() {
+            style
+                .absolute()
+                .w(px(1.))
+                .h(px(1.))
+                .overflow_hidden()
+                .opacity(0.)
+        } else {
+            style
+        }
+    };
+    let suffix = move || marker(field.optional.get(), field.required.get(), field.form);
+    let label_color = move || {
+        if field.disabled.get() {
+            theme::text_disabled()
+        } else {
+            theme::foreground()
+        }
+    };
+    let label_block = view()
+        .gap(move || px(if field.hidden.get() { 0. } else { 2. }))
+        .mb(move || px(if field.hidden.get() { 0. } else { 4. }))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(4.))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(4.))
+                        .style_with(hide_label)
+                        .child(
+                            text(field.label)
+                                .text_color(label_color)
+                                .text_size(px(14.))
+                                .line_height(LineHeight::Points(px(20.)))
+                                .font_weight(FontWeight::MEDIUM),
+                        )
+                        .child(when(
+                            move || !suffix().is_empty(),
+                            move || {
+                                text(move || format!("∙ {}", suffix()))
+                                    .text_color(theme::secondary_foreground)
+                                    .text_size(px(12.))
+                                    .line_height(LineHeight::Points(px(20.)))
+                                    .font_weight(FontWeight::NORMAL)
+                            },
+                        )),
+                )
+                .child(when(
+                    move || field.help.get().is_some_and(|s| !s.is_empty()),
+                    move || {
+                        group_tip_button(
+                            move || {
+                                format!("{} {}", local("About", "关于"), field.label.get()).into()
+                            },
+                            move || field.help.get().unwrap_or_default(),
+                            || "info",
+                            field.hidden,
+                        )
+                    },
+                ))
+                .child(when(
+                    move || {
+                        !field.message().is_empty()
+                            && field.placement.get() == FieldStatusPlacement::Tooltip
+                    },
+                    move || {
+                        group_tip_button(
+                            move || field.message(),
+                            move || field.message(),
+                            move || {
+                                field.status.get().map_or("info", |s| match s.r#type {
+                                    InputStatusType::Error => "error",
+                                    InputStatusType::Success => "success",
+                                    InputStatusType::Warning => "warning",
+                                })
+                            },
+                            field.hidden,
+                        )
+                    },
+                )),
+        )
+        .child(when(
+            move || field.description.get().is_some_and(|s| !s.is_empty()),
+            move || {
+                text(move || field.description.get().unwrap_or_default())
+                    .style_with(hide_label)
+                    .text_color(theme::secondary_foreground)
+                    .text_size(px(12.))
+                    .line_height(LineHeight::Points(px(20.)))
+            },
+        ));
+
+    let beside = move || field.form.is_some_and(|form| form.beside()) && !field.hidden.get();
+    let label_slot = if let Some(form) = field.form {
+        view()
+            .style_when(beside, |s| s.min_w(move || form.label_width()).pt(px(5.)))
+            .child(
+                view()
+                    .self_start()
+                    .on_layout(form.observe_label(host))
+                    .child(label_block),
+            )
+            .into_element()
+    } else {
+        label_block.into_element()
+    };
+
+    let message = move || field.message();
+    let in_group = use_context::<super::input_group::InputGroupState>().is_some();
+    view()
+        .app_class(move || {
+            let extra =
+                in_group.then_some("first:rounded-s-lg last:rounded-e-lg -ms-[1px] first:ms-0");
+            match (field.container_class.get(), extra) {
+                (Some(c), Some(e)) => Some(format!("{c} {e}").into()),
+                (Some(c), None) => Some(c),
+                (None, Some(e)) => Some(e.into()),
+                (None, None) => None,
+            }
+        })
+        .inline_style(field.container_style)
+        .min_w(px(0.))
+        .style_when(
+            move || in_group && field.width.get().is_none(),
+            |s| s.flex_1().overflow_hidden(),
+        )
+        .style_when(
+            move || in_group && field.width.get().is_some(),
+            |s| s.flex_shrink(1.0_f32).overflow_hidden(),
+        )
+        .w(move || field.width.get().map_or(Length::Auto, Length::from))
+        .style_when(beside, |s| s.flex_row().gap(px(16.)))
+        .child(label_slot)
+        .child(
+            view()
+                .min_w(px(0.))
+                .style_when(beside, |s| s.flex_1())
+                .child(control)
+                .child(when(
+                    move || {
+                        !message().is_empty()
+                            && field.placement.get() != FieldStatusPlacement::Tooltip
+                    },
+                    move || {
+                        view()
+                            .mt(move || {
+                                px(if field.placement.get() == FieldStatusPlacement::Detached {
+                                    4.
+                                } else {
+                                    0.
+                                })
+                            })
+                            .rounded(theme::radius_inner)
+                            .p(px(6.))
+                            .bg(move || {
+                                field.status.get().map_or_else(theme::surface, |s| {
+                                    theme::input_status_colors(s.r#type).0
+                                })
+                            })
+                            .accessibility_live_region(move || {
+                                if field.invalid() {
+                                    nsh_core::LiveRegion::Assertive
+                                } else {
+                                    nsh_core::LiveRegion::Polite
+                                }
+                            })
+                            .child(
+                                text(message)
+                                    .text_size(px(12.))
+                                    .line_height(LineHeight::Points(px(20.)))
+                                    .text_color(move || field.status_color()),
+                            )
+                    },
+                )),
+        )
+}
 
 /// Synchronous callback invoked with the next selected values in collection mode.
 pub type CheckboxListChangeHandler = SyncCallbackProp<Vec<SharedString>>;
@@ -163,20 +413,22 @@ pub fn CheckboxList(props: CheckboxListProps, cx: Scope<NoEvent>) -> impl IntoEl
     provide_context(state);
     super::list::provide_list_spacing(props.density);
 
-    let root = element_ref();
     let group = view()
-        .element_ref(&root)
         .role(AccessibilityRole::Group)
         .label(move || field.name())
         .optional_accessibility_description(move || {
-            field.description(props.disabled_message.get(), props.is_read_only.get())
+            let base = field.description(None, props.is_read_only.get());
+            interaction::disabled_accessibility_description(
+                props.is_disabled.get(),
+                props.disabled_message.get(),
+                base,
+            )
         })
         .accessibility_state(move || AccessibilityState {
             invalid: is_invalid.get(),
             ..AccessibilityState::default()
         })
-        .disabled(props.is_disabled)
-        .tooltip(super::field::tip(move || {
+        .tooltip(tip(move || {
             props
                 .disabled_message
                 .get()
@@ -202,13 +454,7 @@ pub fn CheckboxList(props: CheckboxListProps, cx: Scope<NoEvent>) -> impl IntoEl
                 }),
         );
 
-    field.wrap(
-        group,
-        move || root.focus(),
-        None,
-        FieldLabelIds::default(),
-        cx.__host(),
-    )
+    wrap_group_field(field, group, cx.__host())
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -241,9 +487,15 @@ pub struct CheckboxListItemProps {
     pub click_handler: Prop<Option<ButtonClickHandler>>,
 }
 
+/// Neutral accent-muted fill for selected rows (`rgb(212,212,212)` light / `rgb(71,71,71)` dark).
+fn selected_row_fill() -> AdaptiveColor {
+    theme::adaptive("astryx-accent-muted", AdaptiveColor::rgb(0xd4d4d4, 0x474747))
+}
+
 /// A checkbox row for CheckboxList (collection or standalone) or List.
 #[component]
 pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    theme::enable_icon_foreground_inheritance();
     let list_ctx = use_context::<CheckboxListState>();
     let list_density = move || {
         list_ctx
@@ -295,17 +547,8 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
         if !plain.is_empty() {
             plain.into()
         } else {
-            super::field::local("Checkbox", "复选框").into()
+            local("Checkbox", "复选框").into()
         }
-    };
-
-    let item_description_text = move || {
-        props
-            .description
-            .get()
-            .map(|n| n.plain_text())
-            .filter(|s| !s.is_empty())
-            .map(SharedString::from)
     };
 
     let handle_toggle = move || {
@@ -356,74 +599,189 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
                 || props.click_handler.get().is_some())
     };
 
-    let checkbox = NodeContent::new(move || {
-        crate::checkbox_input(checkbox_label)
-            .is_label_hidden(true)
-            .value(resolved_checked)
-            .size(checkbox_size)
-            .is_disabled(effective_disabled)
-            .is_read_only(effective_read_only)
-            .is_loading(is_busy)
-            .description(item_description_text)
-            .disabled_message(move || {
-                list_ctx.and_then(|ctx| {
-                    if ctx.is_disabled.get() {
-                        ctx.disabled_message.get()
-                    } else {
-                        None
-                    }
+    let row_hovered = signal(false);
+    let row_pressed = signal(false);
+    let checkbox_handle = stored(None::<ElementRef>);
+    let has_description = move || {
+        props
+            .description
+            .get()
+            .is_some_and(|n| !matches!(n, NodeContent::Empty | NodeContent::Bool(_)))
+    };
+    let item_description = computed(move || {
+        props
+            .description
+            .get()
+            .map(|n| n.plain_text())
+            .filter(|s| !s.is_empty())
+            .map(SharedString::from)
+    });
+    let on_activate_row: std::rc::Rc<dyn Fn(PressEvent)> =
+        std::rc::Rc::new(move |press: PressEvent| {
+            dispatch_click(press);
+            handle_toggle();
+        });
+
+    let row_binding = CheckboxRowInteraction {
+        hovered: row_hovered,
+        pressed: row_pressed,
+        item_description,
+        on_activate: Some(on_activate_row.clone()),
+        suppress_disabled_opacity: true,
+    };
+
+    let checkbox_props = CheckboxInputProps {
+        label: Prop::bind(checkbox_label),
+        value: Prop::bind(resolved_checked),
+        is_label_hidden: Prop::from(true),
+        description: Prop::default(),
+        on_change: Prop::from(Some(CheckboxChangeHandler::new(move |_, _| {
+            handle_toggle();
+        }))),
+        change_action: Prop::default(),
+        is_loading: Prop::bind(is_busy),
+        is_disabled: Prop::bind(effective_disabled),
+        html_name: Prop::default(),
+        disabled_message: Prop::bind(move || {
+            list_ctx.and_then(|ctx| {
+                if ctx.is_disabled.get() {
+                    ctx.disabled_message.get()
+                } else {
+                    None
+                }
+            })
+        }),
+        is_read_only: Prop::bind(effective_read_only),
+        is_optional: Prop::default(),
+        is_required: Prop::default(),
+        width: Prop::default(),
+        size: Prop::bind(checkbox_size),
+        on_focus: Prop::default(),
+        on_blur: Prop::default(),
+        label_icon: Prop::default(),
+        status: Prop::bind(move || {
+            list_ctx
+                .filter(|ctx| ctx.is_invalid.get())
+                .map(|_| InputStatus {
+                    r#type: InputStatusType::Error,
+                    message: None,
                 })
-            })
-            .status(move || {
-                list_ctx
-                    .filter(|ctx| ctx.is_invalid.get())
-                    .map(|_| InputStatus {
-                        r#type: InputStatusType::Error,
-                        message: None,
-                    })
-            })
-            .on_change(Some(CheckboxChangeHandler::new(move |_, _| {
-                handle_toggle();
-            })))
-            .into_element()
+        }),
+    };
+    let checkbox = render_row_checkbox(checkbox_props, cx, row_binding, |el| {
+        checkbox_handle.replace(Some(el));
     });
 
     let host = cx.__host();
-    view()
-        .rounded(px(6.))
-        .bg(move || {
-            if is_checked_row() {
-                theme::adaptive("astryx-accent-muted", theme::neutral())
-            } else {
-                AdaptiveColor::TRANSPARENT
-            }
+    let row_bg = move || {
+        let base = if is_checked_row() {
+            selected_row_fill()
+        } else {
+            AdaptiveColor::TRANSPARENT
+        };
+        if !interactive_row() {
+            base
+        } else if row_pressed.get() {
+            theme::button_pressed(base)
+        } else if row_hovered.get() {
+            theme::button_hover(base)
+        } else {
+            base
+        }
+    };
+    let row_block_padding = move || {
+        px(match list_density() {
+            ListDensity::Compact => 4.0,
+            ListDensity::Balanced => 8.0,
+            ListDensity::Spacious => 12.0,
         })
-        .style_when(interactive_row, |s| s.cursor_pointer())
+    };
+    let row_inline_padding = move || {
+        px(match list_density() {
+            ListDensity::Spacious => 12.0,
+            ListDensity::Compact | ListDensity::Balanced => 8.0,
+        })
+    };
+
+    let row = interaction::non_button_pointer_activate(
+        view(),
+        effective_disabled,
+        move |press: &PressEvent| {
+            if let Some(el) = checkbox_handle.get() {
+                el.focus();
+            }
+            on_activate_row(*press);
+        },
+    );
+    let forwarded_label = NodeContent::forward(props.label, host);
+    interaction::interactive_cursor(row, interactive_row)
+        .flex_row()
+        .items_center()
+        .style_when(
+            move || props.align.get() == ListItemAlign::Start,
+            |s| s.items_start(),
+        )
+        .style_when(
+            move || props.align.get() == ListItemAlign::FirstLine,
+            |s| s.items_baseline(),
+        )
+        .gap(px(8.))
+        .px(row_inline_padding)
+        .py(row_block_padding)
+        .rounded(theme::radius_none)
+        .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
+        .bg(row_bg)
+        .text_color(theme::foreground)
+        .style_when(effective_disabled, |s| s.opacity(0.5))
         .accessibility_state(move || AccessibilityState {
             busy: is_busy(),
             ..AccessibilityState::default()
         })
-        .on_press(move |press: &PressEvent| {
-            if effective_disabled() {
-                return;
-            }
-            dispatch_click(*press);
-            handle_toggle();
+        .on_mouse_enter(move |_: &nsh_core::MouseEvent| row_hovered.set(true))
+        .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
+            row_hovered.set(false);
+            row_pressed.set(false);
         })
+        .on_press_down(move || {
+            if interactive_row() {
+                row_pressed.set(true);
+            }
+        })
+        .on_press_up(move || row_pressed.set(false))
+        .child(view().flex_shrink_0().child(checkbox))
         .child(
-            crate::list_item(NodeContent::forward(props.label, host))
-                .description(move || {
-                    props
-                        .description
-                        .get()
-                        .map(|content| content.with_host(host))
-                        .unwrap_or_default()
-                })
-                .start_content(Some(checkbox))
-                .end_content(NodeContent::forward_opt(props.end_content, host))
-                .align(props.align)
-                .is_disabled(effective_disabled),
+            view()
+                .flex_1()
+                .min_w(px(0.))
+                .child(
+                    view()
+                        .text_size(px(14.))
+                        .line_height(LineHeight::Points(px(20.)))
+                        .text_color(theme::foreground)
+                        .child(dynamic(move || forwarded_label().render(host, "label"))),
+                )
+                .child(when(has_description, move || {
+                    view()
+                        .accessibility_elements_hidden(true)
+                        .text_size(px(12.))
+                        .line_height(LineHeight::Points(px(20.)))
+                        .text_color(theme::secondary_foreground)
+                        .child(dynamic(move || {
+                            props
+                                .description
+                                .get()
+                                .map(|content| content.render(host, "description"))
+                        }))
+                })),
         )
+        .child(when(
+            move || props.end_content.get().is_some(),
+            move || {
+                NodeContent::place(props.end_content, host, "endContent", |slot| {
+                    slot.flex_shrink_0().items_center().justify_center()
+                })
+            },
+        ))
 }
 
 impl CheckboxListItemElement {

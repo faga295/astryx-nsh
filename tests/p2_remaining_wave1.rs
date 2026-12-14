@@ -477,7 +477,17 @@ mount(() => {
     app.press("role:checkbox[Locked Option]")?;
     let _ = app.press("role:checkbox[Unavailable Option]");
     assert!(app.screen().shows("Selected=sms,push Actions=3 Standalone=false RO=a Dis=x"));
-    assert!(app.screen().accessibility_state("role:checkbox[Unavailable Option]")?.disabled);
+    let unavailable_desc = app
+        .screen()
+        .accessibility(Some("role:checkbox[Unavailable Option]"))?
+        .unwrap()
+        .description
+        .unwrap_or_default();
+    assert!(
+        unavailable_desc.contains("Disabled")
+            && unavailable_desc.contains("Admin permission required"),
+        "expected focusable-disabled description with disabledMessage, got: {unavailable_desc}"
+    );
     Ok(())
 }
 
