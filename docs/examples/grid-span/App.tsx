@@ -5,7 +5,7 @@ mount(() => (
   <View class="p-6">
     <Grid columns={3} gap={2} width={440} maxWidth="100%">
       <GridSpan columns="full">
-        <Card variant="muted">
+        <Card variant="gray">
           <VStack gap={1}>
             <Heading level={4}>Full-width banner</Heading>
             <Text type="supporting" color="secondary">

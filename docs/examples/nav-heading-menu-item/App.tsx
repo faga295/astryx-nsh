@@ -46,7 +46,7 @@ function App() {
             />
           </NavHeadingMenu>
         </Stack>
-        <Text type="supporting">Selected: {selected()}</Text>
+        <Text type="supporting">{`Selected: ${selected()}`}</Text>
       </VStack>
     </View>
   );

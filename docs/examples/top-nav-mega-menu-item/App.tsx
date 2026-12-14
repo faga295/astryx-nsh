@@ -56,7 +56,7 @@ function App() {
             }
           />
         </Stack>
-        <Text type="supporting">Last activated item: {selected()}</Text>
+        <Text type="supporting">{`Last activated item: ${selected()}`}</Text>
       </VStack>
     </View>
   );

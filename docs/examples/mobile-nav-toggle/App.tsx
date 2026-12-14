@@ -64,7 +64,7 @@ function App() {
         <VStack gap={2}>
           <Heading level={3}>{selected()}</Heading>
           <Text type="supporting">
-            Activate the menu button to open the navigation drawer (toggled {toggleCount()}).
+            {`Activate the menu button to open the navigation drawer (toggled ${toggleCount()}).`}
           </Text>
         </VStack>
       </AppShell>

@@ -16,7 +16,7 @@ pub fn scene() -> impl IntoElement {
                     .columns(Some(GridSpanColumns::Full))
                     .children(Some(NodeContent::new(|| {
                         card()
-                            .variant(CardVariant::Muted)
+                            .variant(CardVariant::Gray)
                             .children(Some(NodeContent::new(|| {
                                 v_stack().gap(1.0).child(heading(4, "Full-width banner")).child(
                                     astryx_text("columns=\"full\"")

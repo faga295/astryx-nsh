@@ -50,7 +50,7 @@ function App() {
             }
           />
         </Stack>
-        <Text type="supporting">Active item: {selected()}</Text>
+        <Text type="supporting">{`Active item: ${selected()}`}</Text>
       </VStack>
     </View>
   );

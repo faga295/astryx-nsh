@@ -6,11 +6,11 @@ use nsh_core::prelude::*;
 pub fn scene() -> impl IntoElement {
     view().p(px(24.0)).child(
         v_stack()
-            .gap(6.0)
+            .gap(4.0)
             .child(
                 section()
                     .variant(SectionVariant::Section)
-                    .padding(5.)
+                    .padding(4.)
                     .children(Some(NodeContent::element(
                         v_stack()
                             .gap(1.)
@@ -28,27 +28,32 @@ pub fn scene() -> impl IntoElement {
             )
             .child(
                 section()
-                    .variant(SectionVariant::Muted)
-                    .padding(5.)
+                    .variant(SectionVariant::Section)
+                    .padding(3.)
                     .children(Some(NodeContent::element(
-                        v_stack()
-                            .gap(1.)
-                            .child(
-                                text("Wash")
-                                    .text_type(TextType::Body)
-                                    .weight(TextWeight::Bold),
-                            )
-                            .child(
-                                text("Gray background.")
-                                    .text_type(TextType::Supporting)
-                                    .color(TextColor::Secondary),
-                            ),
+                        section()
+                            .variant(SectionVariant::Muted)
+                            .padding(4.)
+                            .children(Some(NodeContent::element(
+                                v_stack()
+                                    .gap(1.)
+                                    .child(
+                                        text("Wash")
+                                            .text_type(TextType::Body)
+                                            .weight(TextWeight::Bold),
+                                    )
+                                    .child(
+                                        text("Gray background.")
+                                            .text_type(TextType::Supporting)
+                                            .color(TextColor::Secondary),
+                                    ),
+                            ))),
                     ))),
             )
             .child(
                 section()
                     .variant(SectionVariant::Transparent)
-                    .padding(5.)
+                    .padding(4.)
                     .children(Some(NodeContent::element(
                         v_stack()
                             .gap(1.)

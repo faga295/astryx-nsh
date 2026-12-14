@@ -34,7 +34,7 @@ function App() {
           </BreadcrumbItem>
           <BreadcrumbItem isCurrent>Settings</BreadcrumbItem>
         </Breadcrumbs>
-        <Text type="supporting">Location: {location()}</Text>
+        <Text type="supporting">{`Location: ${location()}`}</Text>
       </VStack>
     </View>
   );
