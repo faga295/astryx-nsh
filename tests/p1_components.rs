@@ -537,7 +537,7 @@ mount(()=>{
     app.type_text(input, "999")?;
     app.press_key("return")?;
     app.wait_for("committed 12")?;
-    app.press("role:button[Decrease Copies]")?;
+    app.press("role:button[Decrement Copies]")?;
     app.wait_for("committed 11")?;
     app.press("role:button[Clear Copies]")?;
     app.wait_for("committed null")?;

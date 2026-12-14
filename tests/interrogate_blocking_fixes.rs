@@ -615,23 +615,37 @@ mount(() => {
 #[test]
 fn f12_number_input_inside_disabled_input_group_a11y_disabled_false() -> Result<(), String> {
     let source = r#"
-import {mount, View} from 'nsh';
+import {mount, View, Text, signal} from 'nsh';
 import {InputGroup, NumberInput} from 'astryx-nsh/native';
-mount(() => View({style: {padding: 20}, children: [
-  InputGroup({
-    label: 'Limits',
-    isDisabled: true,
-    children: [NumberInput({label: 'Retries', value: 5})]
-  })
-]}));
+mount(() => {
+  const val = signal(5);
+  return View({style: {padding: 20}, children: [
+    InputGroup({
+      label: 'Limits',
+      isDisabled: true,
+      children: [NumberInput({label: 'Retries', get value() { return val(); }, onChange: n => val.set(n)})]
+    }),
+    Text({get children() { return `Val=${val()}`; }}),
+  ]});
+});
 "#;
     let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (600., 400.), false)?;
     app.wait_for("Retries")?;
-    let a11y = app.screen().accessibility_state("role:spinbutton")?;
-    println!("NumberInput inside disabled InputGroup: accessibility_state={a11y:?}");
+    // Per docs/architecture-invariants.md §5 (spec:AST-085 / DisabledTabStop::Focusable),
+    // disabled form inputs remain keyboard-focusable (tab-reachable) while announcing
+    // disabled state via accessibility_description and rejecting edits via readonly+guards.
+    let a11y = app.screen().accessibility(Some("role:spinbutton"))?.unwrap();
     assert!(
-        a11y.disabled,
-        "NumberInput inside disabled InputGroup reports accessibility_state.disabled=false!"
+        a11y.description.as_deref().unwrap_or_default().contains("Disabled"),
+        "NumberInput inside disabled InputGroup must announce Disabled in accessibility description, got: {a11y:?}"
+    );
+    assert!(
+        app.type_text("role:spinbutton", "99").is_err(),
+        "NumberInput inside disabled InputGroup must reject typed edits as non-editable"
+    );
+    assert!(
+        app.screen().shows("Val=5"),
+        "NumberInput inside disabled InputGroup must reject typed edits"
     );
     Ok(())
 }

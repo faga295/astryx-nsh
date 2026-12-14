@@ -345,7 +345,16 @@ mount(() => {
     app.wait_for("Clicks=1 Blocked=0 Amount=42")?;
 
     assert!(app.screen().accessibility_state("role:button[Blocked action]")?.disabled);
-    assert!(app.screen().accessibility_state("role:textbox[Domain]")?.disabled);
+    let domain_a11y = app.screen().accessibility(Some("role:textbox[Domain]"))?.unwrap();
+    assert!(
+        domain_a11y
+            .description
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Disabled"),
+        "disabled InputGroup TextInput must announce Disabled in description: {domain_a11y:?}"
+    );
+    let _ = app.type_text("role:textbox[Domain]", "mutated");
     let _ = app.press("role:button[Blocked action]");
     assert!(app.screen().shows("Clicks=1 Blocked=0 Amount=42"));
     Ok(())
@@ -468,7 +477,17 @@ mount(() => {
     app.press("role:checkbox[Locked Option]")?;
     let _ = app.press("role:checkbox[Unavailable Option]");
     assert!(app.screen().shows("Selected=sms,push Actions=3 Standalone=false RO=a Dis=x"));
-    assert!(app.screen().accessibility_state("role:checkbox[Unavailable Option]")?.disabled);
+    let unavailable_desc = app
+        .screen()
+        .accessibility(Some("role:checkbox[Unavailable Option]"))?
+        .unwrap()
+        .description
+        .unwrap_or_default();
+    assert!(
+        unavailable_desc.contains("Disabled")
+            && unavailable_desc.contains("Admin permission required"),
+        "expected focusable-disabled description with disabledMessage, got: {unavailable_desc}"
+    );
     Ok(())
 }
 

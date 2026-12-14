@@ -1,16 +1,24 @@
 mod parse;
-use super::field::{FieldLabelIds, field_props, local};
+use super::{
+    field::{
+        FieldLabelIds, accent_muted, body_input_font_size, control_foreground, control_surface,
+        effective_rtl, field_props, hover_inset_ring_color, inline_row, input_clear_button,
+        input_group_item_class, local, secondary_icon_slot, tip,
+    },
+    interaction::{self, InteractiveChromeOptions},
+};
 use crate::{
-    EntryErrorBehavior, FieldSize, InputStatus, InputStatusType, NodeContent, SyncCallbackProp,
-    TextEntryEvent, TextEntryHandler, theme,
+    EntryErrorBehavior, FieldSize, IconColor, InputStatus, InputStatusType, NodeContent,
+    SyncCallbackProp, TextEntryEvent, TextEntryHandler, theme,
 };
 use nsh_core::{
     AccessibilityState, AccessibilityValue, AutoFill, KeyboardType, SubmitBehavior,
-    element::{KeyOptions, idiom, input, locale, on_key_with},
+    element::{KeyOptions, idiom, input, locale, on_key_with, timer},
     keymap::When,
     platform::Idiom,
     prelude::*,
 };
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, PropEnum)]
 pub enum NumberErrorKind {
@@ -31,8 +39,7 @@ field_props!(NumberInputProps {
     pub min: Prop<Option<f64>>,
     pub max: Prop<Option<f64>>,
     pub step: Prop<Option<f64>>,
-    #[prop(default)]
-    pub size: Prop<FieldSize>,
+    pub size: Prop<Option<FieldSize>>,
     #[prop(default)]
     pub is_read_only: Prop<bool>,
     #[prop(default)]
@@ -60,6 +67,11 @@ field_props!(NumberInputProps {
     pub on_focus: Prop<Option<TextEntryHandler>>,
     pub on_blur: Prop<Option<TextEntryHandler>>,
     pub on_key_down: Prop<Option<TextEntryHandler>>,
+    /// NSH utility classes applied to the control surface.
+    pub control_class_name: Prop<Option<SharedString>>,
+    /// Native style applied to the control surface.
+    #[prop(default)]
+    pub control_style: Prop<nsh_core::element::Style>,
 });
 #[derive(Clone, Debug, PartialEq, Event)]
 pub enum NumberInputEvent {
@@ -164,9 +176,11 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
         field.disabled = Prop::bind(move || own_disabled.get() || group.disabled.get());
     }
     let effective_size = computed(move || {
-        input_group
-            .map(|g| g.size.get())
-            .unwrap_or_else(|| props.size.get())
+        props
+            .size
+            .get()
+            .or_else(|| input_group.map(|g| g.size.get()))
+            .unwrap_or_default()
     });
     let limits = {
         let props = props.clone();
@@ -174,6 +188,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
     };
     let control = element_ref();
     let draft = signal(None::<SharedString>);
+    let hold_draft = signal(None::<f64>);
     let error = signal(None::<NumberInputEntryError>);
     let focused = signal(false);
     let edit_start = signal(None);
@@ -218,7 +233,10 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
             report(None);
         }
     });
-    let display = move || {
+    let display = move || -> SharedString {
+        if let Some(held) = hold_draft.get() {
+            return held.to_string().into();
+        }
         draft.get().unwrap_or_else(|| {
             if focused.get() {
                 props
@@ -261,11 +279,17 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
     };
     let stepped = move |up| {
         let limits = limits.get();
-        let current = draft
+        let current = hold_draft
             .get()
-            .and_then(|s| parse::parse(&s, locale()))
-            .filter(|n| {
-                *n >= limits.min && *n <= limits.max && (!limits.integers || n.fract() == 0.)
+            .or_else(|| {
+                draft
+                    .get()
+                    .and_then(|s| parse::parse(&s, locale()))
+                    .filter(|n| {
+                        *n >= limits.min
+                            && *n <= limits.max
+                            && (!limits.integers || n.fract() == 0.)
+                    })
             })
             .or_else(|| props.value.get());
         limits.stepped(current, up)
@@ -328,12 +352,21 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
         }
     });
     field.status = Prop::bind(move || {
-        props.status.get().or_else(|| {
-            error.get().map(|e| InputStatus {
+        let caller = props.status.get();
+        let caller_error_with_message = caller.as_ref().is_some_and(|s| {
+            s.r#type == InputStatusType::Error
+                && s.message.as_ref().is_some_and(|m| !m.is_empty())
+        });
+        if caller_error_with_message {
+            caller
+        } else if let Some(entry_err) = error.get() {
+            Some(InputStatus {
                 r#type: InputStatusType::Error,
-                message: Some(error_message(e.kind).into()),
+                message: Some(error_message(entry_err.kind).into()),
             })
-        })
+        } else {
+            caller
+        }
     });
     let notify = move |handler: Option<TextEntryHandler>, event| {
         if let Some(handler) = handler {
@@ -349,7 +382,6 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
         .label(move || field.name())
         .accessibility_state(move || AccessibilityState {
             invalid: field.invalid(),
-            disabled: field.disabled.get(),
             ..Default::default()
         })
         .optional_accessibility_description(move || {
@@ -366,8 +398,12 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
                     .map(|unit| format!("{} {unit}", formatted.get()).into()),
             })
         })
+        // Disabled and read-only spinbuttons stay in Tab order (spec:AST-085 / architecture-invariants §5):
+        // explicit `.focusable(true)` keeps `readonly(true)` spinbuttons reachable by Tab on desktop/headless.
+        .focusable(true)
+        .project_data("disabled", field.disabled)
+        .style_when(move || field.disabled.get(), |s| s.cursor(Cursor::Default))
         .readonly(frozen)
-        .disabled(field.disabled)
         .auto_focus(props.has_auto_focus)
         .select_text_on_focus(true)
         .auto_fill(move || {
@@ -388,14 +424,16 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
         .submit_behavior(SubmitBehavior::Submit)
         .min_w(px(0.))
         .flex_1()
+        .text_size(body_input_font_size)
+        .style_with(|s| s.placeholder_color(theme::secondary_foreground))
         .text_color(move || {
             if error.get().is_some() {
                 theme::secondary_foreground()
             } else {
-                theme::foreground()
+                control_foreground()
             }
         })
-        .h(move || effective_size.get().height())
+        .h(move || px((effective_size.get().height().0 - 2.0).max(16.0)))
         .value(move || display().to_string())
         .placeholder(move || props.placeholder.get().unwrap_or_default().to_string())
         .on_composition_change(move |e: &nsh_core::element::Composition| composing.set(e.composing))
@@ -462,49 +500,227 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
                 step_or_end_draft(dy < 0., true);
             }
         });
-    let stepper = move |up| {
-        view()
-            .items_center()
-            .justify_center()
-            .text_color(theme::foreground)
-            .role(AccessibilityRole::Button)
-            .label(move || {
-                format!(
-                    "{} {}",
-                    if up {
-                        local("Increase", "增加")
-                    } else {
-                        local("Decrease", "减少")
-                    },
-                    props.label.get()
-                )
-            })
-            .disabled(move || frozen() || stepped(up).is_none())
-            .on_press(move || step(up))
-            .child(
-                crate::icon(if up {
-                    "numberInput:stepperUp"
-                } else {
-                    "numberInput:stepperDown"
-                })
-                .size(crate::IconSize::Xsm),
-            )
+    const HOLD_DELAY_MS: u64 = 500;
+    const HOLD_FIRST_INTERVAL_MS: f64 = 250.0;
+    const HOLD_MIN_INTERVAL_MS: f64 = 50.0;
+    const HOLD_ACCELERATION: f64 = 0.9;
+
+    let hold_gen = stored(0_u64);
+    let did_hold_step = stored(false);
+    let pending_hold_commit = stored(None::<f64>);
+    cleanup(move || {
+        hold_gen.replace(hold_gen.get().wrapping_add(1));
+        hold_draft.set(None);
+        pending_hold_commit.replace(None);
+    });
+    effect(move || {
+        if frozen() {
+            hold_gen.replace(hold_gen.get().wrapping_add(1));
+            hold_draft.set(None);
+            pending_hold_commit.replace(None);
+        }
+    });
+
+    let show_steppers = move || {
+        props.has_number_steppers.get()
+            && !props.is_read_only.get()
+            && !matches!(idiom(), Idiom::Phone | Idiom::Pad)
     };
-    let row = view()
-        .flex_row()
+    let is_rtl = effective_rtl;
+    let in_group = input_group.is_some();
+
+    let stepper = move |up| {
+        // Keep the stepper button enabled while an active press-and-hold is in progress so
+        // reaching min/max mid-hold still fires `on_press` on release to commit the draft once.
+        let enabled = move || !frozen() && (hold_draft.get().is_some() || stepped(up).is_some());
+        let mut btn = interaction::interactive_chrome(
+            view()
+                .flex_1()
+                .min_h(px(0.))
+                .items_center()
+                .justify_center()
+                .bg(control_surface)
+                .role(AccessibilityRole::Button)
+                .focusable(false)
+                .label(move || {
+                    format!(
+                        "{} {}",
+                        if up {
+                            local("Increment", "增加")
+                        } else {
+                            local("Decrement", "减少")
+                        },
+                        props.label.get()
+                    )
+                })
+                .disabled(move || !enabled())
+                .on_press_down(move |_: &PressEvent| {
+                    if frozen() || stepped(up).is_none() {
+                        return;
+                    }
+                    control.focus();
+                    hold_draft.set(None);
+                    pending_hold_commit.replace(None);
+                    did_hold_step.replace(false);
+                    let token = hold_gen.get().wrapping_add(1);
+                    hold_gen.replace(token);
+                    spawn(async move {
+                        timer(Duration::from_millis(HOLD_DELAY_MS)).await;
+                        let mut interval = HOLD_FIRST_INTERVAL_MS;
+                        loop {
+                            if hold_gen.get() != token || frozen() {
+                                break;
+                            }
+                            if let Some(next) = stepped(up) {
+                                did_hold_step.replace(true);
+                                hold_draft.set(Some(next));
+                            } else {
+                                break;
+                            }
+                            timer(Duration::from_millis(interval.round() as u64)).await;
+                            interval = (interval * HOLD_ACCELERATION).max(HOLD_MIN_INTERVAL_MS);
+                        }
+                    });
+                })
+                .on_press_up(move |_: &PressEvent| {
+                    hold_gen.replace(hold_gen.get().wrapping_add(1));
+                    pending_hold_commit.replace(hold_draft.get_untracked());
+                    hold_draft.set(None);
+                })
+                .on_press(move || {
+                    hold_gen.replace(hold_gen.get().wrapping_add(1));
+                    let held = pending_hold_commit.replace(None);
+                    hold_draft.set(None);
+                    if did_hold_step.replace(false) {
+                        control.focus();
+                        if !frozen()
+                            && let Some(next) = held
+                        {
+                            write(Some(next));
+                        }
+                        return;
+                    }
+                    if frozen() || stepped(up).is_none() {
+                        return;
+                    }
+                    control.focus();
+                    step(up);
+                })
+                .child(
+                    crate::icon(if up {
+                        "numberInput:stepperUp"
+                    } else {
+                        "numberInput:stepperDown"
+                    })
+                    .size(crate::IconSize::Xsm)
+                    .color(move || {
+                        if !frozen() && stepped(up).is_some() {
+                            IconColor::Secondary
+                        } else {
+                            IconColor::Disabled
+                        }
+                    }),
+                ),
+            enabled,
+            control_surface,
+            InteractiveChromeOptions::default(),
+        );
+        if !up {
+            btn = btn.border_t(px(1.)).border_color(theme::border);
+        }
+        btn
+    };
+    let mut row = view()
+        .app_class(move || {
+            let extra = in_group.then(input_group_item_class);
+            match (props.control_class_name.get(), extra) {
+                (Some(c), Some(e)) => Some(format!("{c} {e}").into()),
+                (Some(c), None) => Some(c),
+                (None, Some(e)) => Some(e),
+                (None, None) => None,
+            }
+        })
+        .inline_style(props.control_style)
+        .z_index(1)
+        .overflow_hidden()
         .gap(px(4.))
         .items_center()
-        .px(px(8.))
-        .rounded(if input_group.is_some() {
-            px(0.)
-        } else {
-            px(8.)
+        .style_with(move |s| {
+            let rtl = is_rtl();
+            let s = inline_row(s, rtl);
+            let end_pad = if show_steppers() { px(0.) } else { px(8.) };
+            if rtl {
+                s.pr(px(8.)).pl(end_pad)
+            } else {
+                s.pl(px(8.)).pr(end_pad)
+            }
         })
+        .h(move || effective_size.get().height())
         .border_1()
         .border_color(move || field.status_color())
-        .bg(theme::surface)
-        .text_color(theme::foreground)
-        .child(super::chat::slot(props.start_icon, host, "startIcon"))
+        .bg(control_surface)
+        .text_color(control_foreground)
+        .project_data("disabled", field.disabled)
+        .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
+        .hover(move |s| {
+            s.inset_ring(move || {
+                if focused.get() || !field.disabled.get() {
+                    px(2.)
+                } else {
+                    px(0.)
+                }
+            })
+            .inset_ring_color(move || {
+                if focused.get() {
+                    accent_muted()
+                } else {
+                    hover_inset_ring_color(field.status.get())
+                }
+            })
+        })
+        .focus_within(move |s| {
+            s.z_index(2)
+                .border_color(move || {
+                    if field.status.get().is_some() {
+                        field.status_color()
+                    } else {
+                        theme::accent()
+                    }
+                })
+                .inset_ring(px(2.))
+                .inset_ring_color(accent_muted)
+        })
+        .opacity(move || if field.disabled.get() { 0.5_f32 } else { 1. })
+        .style_when(move || field.disabled.get(), |s| s.cursor(Cursor::Default))
+        .tooltip(tip(move || {
+            if field.disabled.get() {
+                props.disabled_message.get().unwrap_or_default()
+            } else {
+                SharedString::default()
+            }
+        }));
+    if in_group {
+        row = row
+            .min_w(px(0.))
+            .w(move || field.width.get().map_or(Length::Auto, Length::from))
+            .style_when(move || field.width.get().is_none(), |s| s.flex_1())
+            .style_when(
+                move || field.width.get().is_some(),
+                |s| s.flex_shrink(1.0_f32),
+            );
+    } else {
+        row = row.rounded(theme::radius_element);
+    }
+    let row = row
+        .child(when(
+            move || props.start_icon.get().is_some(),
+            move || {
+                secondary_icon_slot()
+                    .content(props.start_icon)
+                    .host(host)
+                    .key_name("startIcon")
+            },
+        ))
         .child(editor)
         .child(when(
             move || props.units.get().is_some(),
@@ -516,31 +732,55 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
         .child(when(
             move || props.has_clear.get() && !frozen() && !display().is_empty(),
             move || {
-                view()
-                    .role(AccessibilityRole::Button)
-                    .focusable(true)
-                    .label(move || format!("{} {}", local("Clear", "清除"), props.label.get()))
-                    .on_press(move || {
+                input_clear_button(
+                    move || format!("{} {}", local("Clear", "清除"), props.label.get()),
+                    move || {
                         write(None);
                         control.focus();
-                    })
-                    .child(crate::icon("close").size(crate::IconSize::Sm))
+                    },
+                )
             },
         ))
         .child(field.indicator())
-        .child(when(
-            move || {
-                props.has_number_steppers.get()
-                    && !props.is_read_only.get()
-                    && !matches!(idiom(), Idiom::Phone | Idiom::Pad)
-            },
-            move || view().child(stepper(true)).child(stepper(false)),
-        ));
-    field.wrap(
-        row,
-        move || control.focus(),
-        Some(props.label_icon),
-        FieldLabelIds::default(),
-        host,
-    )
+        .child(when(show_steppers, move || {
+            view()
+                .self_stretch()
+                .flex_col()
+                .flex_shrink_0()
+                .w(px(16.))
+                .style_with(move |s| {
+                    let s = if is_rtl() {
+                        s.border_r(px(1.))
+                    } else {
+                        s.border_l(px(1.))
+                    };
+                    if !in_group {
+                        if is_rtl() {
+                            s.rounded_l(theme::radius_element())
+                        } else {
+                            s.rounded_r(theme::radius_element())
+                        }
+                    } else {
+                        s
+                    }
+                })
+                .border_color(theme::border)
+                .overflow_hidden()
+                .child(stepper(true))
+                .child(stepper(false))
+        }));
+    if in_group {
+        row.into_element()
+    } else {
+        field
+            .wrap_sized(
+                row,
+                move || control.focus(),
+                Some(props.label_icon),
+                FieldLabelIds::default(),
+                host,
+                effective_size,
+            )
+            .into_element()
+    }
 }

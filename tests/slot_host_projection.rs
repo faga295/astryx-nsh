@@ -528,7 +528,7 @@ mount(() => {
     app.wait_for("Recent")?;
     app.wait_for("All documents")?;
     app.wait_for("GROUPED_ROW_1")?;
-    assert_eq!(app.screen().count("role:group")?, 2);
+    assert_eq!(app.screen().count("role:listbox >> role:group")?, 2);
     assert_eq!(app.screen().count("role:option")?, 2);
     app.wait_for_within("GROUPED_ROW_2", Duration::from_secs(1))?;
     app.wait_for_within("GroupedRowMounts:2", Duration::from_secs(1))?;
