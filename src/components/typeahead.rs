@@ -1,15 +1,18 @@
 use super::{
-    chat::slot,
-    field::{FieldLabelIds, field_props, local},
+    field::{
+        FieldLabelIds, accent_muted, body_input_font_size, control_foreground, control_surface,
+        field_props, hover_inset_ring_color, input_clear_button, local, secondary_icon_slot, tip,
+    },
+    interaction,
     search_groups::GroupOrder,
     search_source::{QueryEntries, QueryEntrySource, SearchConsumer, SearchPhase, Suggestions},
 };
 use crate::{
-    ContentRenderer, FieldSize, NodeContent, SearchSource, SearchableItem, TextEntryEvent,
-    TextEntryHandler, theme,
+    ButtonClickHandler, ButtonSize, ContentRenderer, FieldSize, NodeContent, SearchSource,
+    SearchableItem, TextEntryEvent, TextEntryHandler, theme,
 };
 use nsh_core::{
-    AccessibilityState, AutoFill, ReturnKeyType, SubmitBehavior,
+    AccessibilityState, AutoFill, LineHeight, ReturnKeyType, SubmitBehavior,
     element::{NodeRef, input},
     keymap::When,
     prelude::*,
@@ -267,6 +270,7 @@ impl ResultList {
         self,
         label: Prop<SharedString>,
         selected: Prop<Option<SearchableItem>>,
+        size: Prop<FieldSize>,
         renderer: Prop<Option<ContentRenderer<SearchableItem>>>,
         empty: Prop<Option<NodeContent>>,
         host: nsh_core::NodeId,
@@ -280,20 +284,24 @@ impl ResultList {
             .max_h(px(300.))
             .p(px(4.))
             .bg(theme::surface)
-            .text_color(theme::ambient_foreground)
-            .rounded(px(8.))
+            .text_color(theme::portal_foreground)
+            .rounded(theme::radius_container)
             .border_1()
-            .border_color(theme::border)
-            .child(when(
-                move || self.state.loading() && self.state.rows.with(Vec::is_empty),
-                move || text(move || local("Loading", "加载中")),
-            ))
+            .border_color(theme::portal_border)
+            .shadow_lg()
             .child(when(
                 move || self.state.is_empty_search(),
                 move || {
                     view()
                         .role(AccessibilityRole::Option)
+                        .focusable(false)
                         .disabled(true)
+                        .p(px(12.))
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(12.))
+                        .line_height(LineHeight::Points(px(16.)))
+                        .text_color(theme::secondary_foreground)
                         .child(dynamic(move || {
                             empty
                                 .get()
@@ -325,29 +333,46 @@ impl ResultList {
                     let is_selected = computed(move || {
                         selected.with(|v| v.as_ref().is_some_and(|selected| selected.id == id))
                     });
-                    view()
-                        .element_ref(&node)
-                        .role(AccessibilityRole::Option)
-                        .label(item.label.clone())
-                        .accessibility_state(move || AccessibilityState {
-                            selected: is_selected.get(),
-                            ..Default::default()
-                        })
-                        .style_when(
-                            move || self.state.active.get() == index,
-                            |s| s.bg(theme::neutral),
-                        )
-                        .p(px(6.))
-                        .rounded(px(4.))
-                        .on_mouse_move(move |_: &nsh_core::MouseEvent| self.state.active.set(index))
-                        .on_press(move || select(value.clone()))
-                        .flex_row()
-                        .items_center()
-                        .child(view().flex_1().min_w(px(0.)).child(body))
-                        .child(when(
-                            move || is_selected.get(),
-                            || crate::icon("check").size(crate::IconSize::Sm),
-                        ))
+                    interaction::non_focusable_option_press(
+                        view()
+                            .element_ref(&node)
+                            .role(AccessibilityRole::Option)
+                            .label(item.label.clone())
+                            .accessibility_state(move || AccessibilityState {
+                                selected: is_selected.get(),
+                                ..Default::default()
+                            })
+                            .style_when(
+                                move || self.state.active.get() == index,
+                                |s| s.bg(theme::neutral),
+                            )
+                            .style_when(
+                                move || is_selected.get(),
+                                |s| s.font_weight(FontWeight::MEDIUM),
+                            )
+                            .px(px(8.))
+                            .py(move || {
+                                px(match size.get() {
+                                    FieldSize::Sm => 4.,
+                                    FieldSize::Md => 6.,
+                                    FieldSize::Lg => 8.,
+                                })
+                            })
+                            .rounded(theme::radius_element)
+                            .on_mouse_move(move |_: &nsh_core::MouseEvent| {
+                                self.state.active.set(index)
+                            })
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(view().flex_1().min_w(px(0.)).child(body))
+                            .child(when(
+                                move || is_selected.get(),
+                                || crate::icon("check").size(crate::IconSize::Sm),
+                            )),
+                        || false,
+                        move |_| select(value.clone()),
+                    )
                 };
                 super::search_groups::grouped_options(
                     &rows,
@@ -681,32 +706,16 @@ fn render_field(
         }
     };
     let input_or_token = move || {
-        if token() {
-            return view()
-                .element_ref(&selected_ref)
-                .flex_1()
-                .role(AccessibilityRole::Button)
-                .focusable(true)
-                .disabled(props.is_disabled)
-                .label(move || props.value.get().map(|i| i.label).unwrap_or_default())
-                .on_press(edit)
-                .on_key_down(move |key: &KeyEvent| {
-                    if matches!(key.key.as_ref(), "Backspace" | "Delete") {
-                        if props.has_clear.get() {
-                            clear()
-                        } else {
-                            edit()
-                        }
-                    }
-                })
-                .child(text(move || {
-                    props.value.get().map(|i| i.label).unwrap_or_default()
-                }))
-                .into_element();
-        }
-        let input = input();
-        let input = if bare { input } else { input.flex_1() };
-        input
+        let is_focusable_disabled = move || {
+            if bare {
+                focusable_disabled.is_some_and(|p| p.get())
+            } else {
+                props.is_disabled.get()
+            }
+        };
+        let input_el = input();
+        let input_el = if bare { input_el } else { input_el.flex_1() };
+        let input_el = input_el
             .element_ref(&search.input)
             .on_layout(move |bounds: &nsh_core::geometry::Bounds<Points>| {
                 if bare {
@@ -715,10 +724,15 @@ fn render_field(
             })
             .role(AccessibilityRole::Combobox)
             .label(move || field.name())
-            .disabled(move || {
-                props.is_disabled.get() && !focusable_disabled.is_some_and(|p| p.get())
-            })
-            .readonly(move || focusable_disabled.is_some_and(|p| p.get()))
+            .focusable(move || !token())
+            .disabled(move || props.is_disabled.get() && !is_focusable_disabled())
+            .readonly(is_focusable_disabled)
+            .project_data("disabled", props.is_disabled)
+            .style_when(props.is_disabled, |s| s.cursor(Cursor::Default))
+            .style_when(token, |s| s.opacity(0.))
+            .text_color(control_foreground)
+            .style_with(|s| s.placeholder_color(theme::secondary_foreground))
+            .text_size(body_input_font_size)
             .inline_style(move || input_style.get().0)
             .optional_accessibility_description(move || {
                 field.description(props.disabled_message.get(), false)
@@ -747,9 +761,18 @@ fn render_field(
                 }
             })
             .min_w(px(if bare { 60. } else { 0. }))
-            .h(move || props.size.get().height())
+            .h(move || {
+                if bare {
+                    props.size.get().height()
+                } else {
+                    px((props.size.get().height().0 - 2.0).max(16.0))
+                }
+            })
             .auto_focus(props.has_auto_focus)
             .placeholder(move || {
+                if token() {
+                    return String::new();
+                }
                 props
                     .placeholder
                     .get()
@@ -774,11 +797,13 @@ fn render_field(
             })
             .on_mouse_up(move |event: &nsh_core::MouseEvent| {
                 if event.button == Some(nsh_core::MouseButton::Left)
-                    && search.focused.get_untracked()
-                    && !open.get_untracked()
                     && !props.is_disabled.get_untracked()
                 {
-                    search.request_on_focus(is_dialog, list.state);
+                    if token() {
+                        edit();
+                    } else if search.focused.get_untracked() && !open.get_untracked() {
+                        search.request_on_focus(is_dialog, list.state);
+                    }
                 }
             })
             .on_focus(move || {
@@ -823,7 +848,57 @@ fn render_field(
                 change_query(v.to_owned().into());
                 search.request_list(is_dialog);
             })
-            .on_key_down(move |key: &KeyEvent| handle_key(key, false))
+            .on_key_down(move |key: &KeyEvent| handle_key(key, false));
+        if bare {
+            return view()
+                .flex_row()
+                .items_center()
+                .gap(px(4.))
+                .child(input_el)
+                .child(when(
+                    move || list.state.loading(),
+                    || super::button::spinner_sized(px(14.), theme::secondary_foreground),
+                ))
+                .into_element();
+        }
+        view()
+            .relative()
+            .flex_1()
+            .min_w(px(0.))
+            .flex_row()
+            .items_center()
+            .child(input_el)
+            .child(when(token, move || {
+                view()
+                    .element_ref(&selected_ref)
+                    .absolute()
+                    .top(px(0.))
+                    .bottom(px(0.))
+                    .left(px(0.))
+                    .max_w(relative(1.))
+                    .flex_row()
+                    .items_center()
+                    .on_key_down(move |key: &KeyEvent| {
+                        if matches!(key.key.as_ref(), "Backspace" | "Delete") {
+                            if props.has_clear.get() {
+                                clear()
+                            } else {
+                                edit()
+                            }
+                        }
+                    })
+                    .child(
+                        crate::token()
+                            .label(move || props.value.get().map(|i| i.label).unwrap_or_default())
+                            .size(move || match props.size.get() {
+                                FieldSize::Sm => ButtonSize::Sm,
+                                FieldSize::Md => ButtonSize::Md,
+                                FieldSize::Lg => ButtonSize::Lg,
+                            })
+                            .is_disabled(props.is_disabled)
+                            .click_handler(Some(ButtonClickHandler::new(move |_| edit()))),
+                    )
+            }))
             .into_element()
     };
     let popup = move || {
@@ -852,6 +927,7 @@ fn render_field(
                         list.content(
                             props.label,
                             props.value,
+                            props.size,
                             props.render_item,
                             props.empty_search_text,
                             cx.__host(),
@@ -875,10 +951,11 @@ fn render_field(
                 }
             })
             .disabled(move || focusable_disabled.is_some_and(|p| p.get()))
-            .child(dynamic(input_or_token))
+            .child(input_or_token())
             .child(popup())
             .into_element();
     }
+    let effective_size = computed(move || props.size.get());
     let control = view()
         .element_ref(&anchor)
         .on_layout(move |bounds: &nsh_core::geometry::Bounds<Points>| {
@@ -887,29 +964,83 @@ fn render_field(
         .flex_row()
         .items_center()
         .min_w(px(0.))
+        .min_h(move || props.size.get().height())
         .gap(px(6.))
         .px(px(8.))
+        .z_index(1)
         .border_1()
-        .rounded(px(6.))
+        .rounded(theme::radius_element)
         .border_color(move || field.status_color())
-        .child(slot(props.start_icon, cx.__host(), "startIcon"))
-        .child(dynamic(input_or_token))
+        .bg(control_surface)
+        .text_color(control_foreground)
+        .project_data("disabled", props.is_disabled)
+        .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
+        .hover(move |s| {
+            s.inset_ring(move || {
+                if search.focused.get() || !props.is_disabled.get() {
+                    px(2.)
+                } else {
+                    px(0.)
+                }
+            })
+            .inset_ring_color(move || {
+                if search.focused.get() {
+                    accent_muted()
+                } else {
+                    hover_inset_ring_color(field.status.get())
+                }
+            })
+        })
+        .focus_within(move |s| {
+            s.z_index(2)
+                .border_color(move || {
+                    if field.status.get().is_some() {
+                        field.status_color()
+                    } else {
+                        theme::accent()
+                    }
+                })
+                .inset_ring(px(2.))
+                .inset_ring_color(accent_muted)
+        })
+        .opacity(move || if props.is_disabled.get() { 0.5_f32 } else { 1. })
+        .style_when(props.is_disabled, |s| s.cursor(Cursor::Default))
+        .tooltip(tip(move || {
+            if props.is_disabled.get() {
+                props.disabled_message.get().unwrap_or_default()
+            } else {
+                SharedString::default()
+            }
+        }))
+        .child(when(
+            move || props.start_icon.get().is_some(),
+            move || {
+                secondary_icon_slot()
+                    .content(props.start_icon)
+                    .host(cx.__host())
+                    .key_name("startIcon")
+            },
+        ))
+        .child(input_or_token())
+        .child(when(
+            move || list.state.loading(),
+            || super::button::spinner_sized(px(14.), theme::secondary_foreground),
+        ))
         .child(when(
             move || {
                 props.has_clear.get() && props.value.get().is_some() && !props.is_disabled.get()
             },
             move || {
-                view()
-                    .role(AccessibilityRole::Button)
-                    .focusable(true)
-                    .label(move || format!("{} {}", local("Clear", "清除"), field.label.get()))
-                    .on_press(clear)
-                    .child(crate::icon("close").size(crate::IconSize::Sm))
+                input_clear_button(
+                    move || format!("{} {}", local("Clear", "清除"), field.label.get()),
+                    clear,
+                )
             },
         ))
+        .child(field.indicator())
         .child(popup());
     field
-        .wrap(
+        .wrap_sized(
             control,
             move || {
                 if token() {
@@ -921,6 +1052,7 @@ fn render_field(
             None,
             FieldLabelIds::default(),
             cx.__host(),
+            effective_size,
         )
         .into_element()
 }

@@ -35,25 +35,18 @@ fn count_text(count: usize, filters: bool) -> String {
     format!("{count} {noun}")
 }
 
-pub(super) fn token(
-    index: usize,
+pub(super) fn parts(
     f: &PowerSearchFilter,
     config: &PowerSearchConfig,
     timezone: Option<&str>,
     max_length: u32,
     custom: Option<SharedString>,
-) -> SearchableItem {
-    let field = config.fields.iter().find(|n| n.key == f.field);
-    let item = |label: String| SearchableItem {
-        id: index.to_string().into(),
-        label: label.into(),
-        ..Default::default()
-    };
-    let Some(field) = field else {
-        return item(f.field.to_string());
+) -> (SharedString, Option<SharedString>) {
+    let Some(field) = config.fields.iter().find(|n| n.key == f.field) else {
+        return (f.field.clone(), None);
     };
     let Some(op) = field.operator(Some(&f.operator)) else {
-        return item(field.label.to_string());
+        return (field.label.clone(), None);
     };
     let operator_label = op.title();
     let label = if operator_label.is_empty() {
@@ -64,11 +57,28 @@ pub(super) fn token(
     let limit = (max_length as usize)
         .saturating_sub(field.label.encode_utf16().count() + operator_label.encode_utf16().count())
         .max(10);
-    let value = value_text(f, &op.value, timezone, limit, custom);
-    item(match value {
+    let value = value_text(f, &op.value, timezone, limit, custom).map(SharedString::from);
+    (label.into(), value)
+}
+
+pub(super) fn token(
+    index: usize,
+    f: &PowerSearchFilter,
+    config: &PowerSearchConfig,
+    timezone: Option<&str>,
+    max_length: u32,
+    custom: Option<SharedString>,
+) -> SearchableItem {
+    let (label, value) = parts(f, config, timezone, max_length, custom);
+    let full = match value {
         Some(value) => format!("{label} {value}"),
-        None => label,
-    })
+        None => label.to_string(),
+    };
+    SearchableItem {
+        id: index.to_string().into(),
+        label: full.into(),
+        ..Default::default()
+    }
 }
 
 pub(super) fn value_text(

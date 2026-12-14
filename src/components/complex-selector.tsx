@@ -26,8 +26,11 @@ export interface ComplexSelectorRenderTriggerProps {
   "aria-expanded": boolean;
   "aria-controls": string;
   "aria-label": string;
+  "aria-busy"?: boolean;
+  "aria-required"?: "true";
   "aria-disabled"?: "true";
   onClick: () => void;
+  onKeyDown: (event: { key?: string; defaultPrevented?: boolean; preventDefault?: () => void }) => void;
 }
 
 let nextComplexSelectorId = 0;
@@ -48,26 +51,9 @@ export type ComplexSelectorProps<Value> = Omit<
   renderTrigger?: (props: ComplexSelectorRenderTriggerProps) => JSX.Element;
 };
 
-const WRAPPER_ONLY_KEYS = new Set([
-  "value",
-  "onChange",
-  "changeAction",
-  "children",
-  "renderTrigger",
-]);
-
-function forwardNativeProps<Value>(
-  props: ComplexSelectorProps<Value>,
-): NativeComplexSelectorProps {
-  const out: Record<string, unknown> = {};
-  const descriptors = Object.getOwnPropertyDescriptors(props);
-  for (const key of Object.keys(descriptors)) {
-    if (!WRAPPER_ONLY_KEYS.has(key)) {
-      Object.defineProperty(out, key, descriptors[key]);
-    }
-  }
-  return out as unknown as NativeComplexSelectorProps;
-}
+const TypedNativeComplexSelector = NativeComplexSelector as unknown as (
+  props: NativeComplexSelectorProps & Record<string, unknown>,
+) => JSX.Element;
 
 export function ComplexSelector<Value>(props: ComplexSelectorProps<Value>): JSX.Element {
   const instanceId = ++nextComplexSelectorId;
@@ -106,11 +92,26 @@ export function ComplexSelector<Value>(props: ComplexSelectorProps<Value>): JSX.
   };
 
   const close = () => setOpen(false);
-  const nativeProps = forwardNativeProps(props);
+  const handleTriggerKeyDown = (event: {
+    key?: string;
+    defaultPrevented?: boolean;
+    preventDefault?: () => void;
+  }) => {
+    if (props.isDisabled || event.defaultPrevented) return;
+    if (event.key === "ArrowDown" && !open()) {
+      event.preventDefault?.();
+      setOpen(true);
+    }
+  };
 
   return (
-    <NativeComplexSelector
-      {...nativeProps}
+    <TypedNativeComplexSelector
+      {...props}
+      value={undefined}
+      onChange={undefined}
+      changeAction={undefined}
+      children={undefined}
+      renderTrigger={undefined}
       isLoading={isBusy()}
       isOpenControlled={open()}
       onOpenChange={(next) => setOpen(next)}
@@ -123,8 +124,11 @@ export function ComplexSelector<Value>(props: ComplexSelectorProps<Value>): JSX.
               "aria-expanded": open(),
               "aria-controls": contentId,
               "aria-label": props.label,
+              "aria-busy": isBusy() || undefined,
+              "aria-required": props.isRequired && !props.isOptional ? "true" : undefined,
               "aria-disabled": props.isDisabled ? "true" : undefined,
               onClick: () => setOpen(!open()),
+              onKeyDown: handleTriggerKeyDown,
             })
           : undefined
       }

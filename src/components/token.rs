@@ -1,6 +1,41 @@
-use super::{chat::slot, interactive_card::activate, theme_variant::theme_variant};
+use super::{
+    chat::slot,
+    field::effective_rtl,
+    interaction::{self, DisabledTabStop, FocusRingTone, InteractiveChromeOptions},
+    interactive_card::activate,
+    theme_variant::theme_variant,
+};
 use crate::{BadgeVariant, ButtonClickHandler, ButtonSize, NodeContent, theme};
-use nsh_core::prelude::*;
+use nsh_core::{LineHeight, prelude::*};
+
+/// Internal context letting `PowerSearch` supply full accessible names when
+/// `label` and `end_content` split a filter chip into prefix + bold value.
+#[derive(Clone, Debug)]
+pub(super) struct TokenNamingContext {
+    pub action_name: SharedString,
+    pub remove_name: SharedString,
+}
+
+#[derive(Clone, Debug, PartialEq, Props)]
+pub(super) struct NamedTokenScopeProps {
+    pub action_name: Prop<SharedString>,
+    pub remove_name: Prop<SharedString>,
+    pub content: Prop<Option<NodeContent>>,
+}
+
+/// Evaluates a single `Token` inside its own `Owner` carrying `TokenNamingContext`,
+/// preventing sibling tokens in a list from overwriting each other's context.
+#[component]
+pub(super) fn NamedTokenScope(props: NamedTokenScopeProps) -> impl IntoElement {
+    provide_context(TokenNamingContext {
+        action_name: props.action_name.get_untracked(),
+        remove_name: props.remove_name.get_untracked(),
+    });
+    match props.content.get_untracked() {
+        Some(NodeContent::Native(render)) => render(),
+        _ => view().into_element(),
+    }
+}
 
 theme_variant!(
     TokenColor,
@@ -71,9 +106,13 @@ pub struct TokenProps {
 #[component]
 pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
     theme::enable_icon_foreground_inheritance();
+    let naming = use_context::<TokenNamingContext>();
     let href = computed(move || props.href.get().filter(|v| super::valid_destination(v)));
     let interactive = move || href.get().is_some() || props.click_handler.get().is_some();
     let colors = computed(move || props.color.get().colors());
+    let bg_color = move || colors.get().0;
+    let disabled_fn = move || props.is_disabled.get();
+    let enabled_fn = move || !props.is_disabled.get();
     let label = move || {
         view()
             .flex_row()
@@ -94,11 +133,28 @@ pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
             ))
             .child(slot(props.end_content, cx.__host(), "endContent"))
     };
+    let action_name = {
+        let naming = naming.clone();
+        move || {
+            naming
+                .as_ref()
+                .map(|n| n.action_name.clone())
+                .unwrap_or_else(|| props.label.get())
+        }
+    };
+    let remove_name = {
+        let naming = naming.clone();
+        move || {
+            naming
+                .as_ref()
+                .map(|n| n.remove_name.clone())
+                .unwrap_or_else(|| props.label.get())
+        }
+    };
     view()
         .flex_row()
-        .self_start()
         .items_center()
-        .rounded_full()
+        .rounded(theme::radius_inner)
         .min_w(px(0.))
         .max_w(relative(1.))
         .overflow_hidden()
@@ -111,71 +167,122 @@ pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 ButtonSize::Lg => 28.,
             })
         })
-        .text_size(move || {
-            px(if props.size.get() == ButtonSize::Sm {
-                12.
-            } else {
-                14.
+        .text_size(px(12.))
+        .line_height(LineHeight::Points(px(20.)))
+        .font_weight(FontWeight::MEDIUM)
+        .bg(bg_color)
+        .text_color(move || colors.get().1)
+        .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
+        .hover(move |s| {
+            s.bg(move || {
+                if interactive() && enabled_fn() {
+                    theme::button_hover(bg_color())
+                } else {
+                    bg_color()
+                }
             })
         })
-        .bg(move || colors.get().0)
-        .text_color(move || colors.get().1)
-        .style_when(props.is_disabled, |s| s.opacity(0.5))
+        .active(move |s| {
+            s.bg(move || {
+                if interactive() && enabled_fn() {
+                    theme::button_pressed(bg_color())
+                } else {
+                    bg_color()
+                }
+            })
+        })
+        .style_when(props.is_disabled, |s| {
+            s.opacity(0.5).cursor(Cursor::Default)
+        })
         .child(dynamic(move || {
-            let label = label().label(props.label).optional_hint(props.description);
+            let action_name = action_name.clone();
+            let base = label()
+                .label(action_name)
+                .optional_hint(props.description);
             if !interactive() {
-                return label;
+                return base;
             }
-            label
-                .focusable(true)
-                .disabled(props.is_disabled)
-                .role(move || {
-                    if href.get().is_some() {
-                        AccessibilityRole::Link
-                    } else {
-                        AccessibilityRole::Button
-                    }
-                })
-                .__link_href(move || {
-                    if props.is_disabled.get() {
-                        None
-                    } else {
-                        href.get()
-                    }
-                })
-                .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
-                .on_press(move |p: &PressEvent| {
-                    if !props.is_disabled.get_untracked() {
-                        activate(
-                            *p,
-                            props.click_handler.get_untracked(),
-                            href.get_untracked(),
-                        );
-                    }
-                })
+            interaction::guarded_press(
+                interaction::apply_disabled_contract(
+                    base.role(move || {
+                        if href.get().is_some() {
+                            AccessibilityRole::Link
+                        } else {
+                            AccessibilityRole::Button
+                        }
+                    })
+                    .__link_href(move || {
+                        if props.is_disabled.get() {
+                            None
+                        } else {
+                            href.get()
+                        }
+                    })
+                    .optional_accessibility_description(move || {
+                        interaction::disabled_accessibility_description(
+                            props.is_disabled.get(),
+                            None,
+                            props.description.get(),
+                        )
+                    })
+                    .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent)),
+                    disabled_fn,
+                    DisabledTabStop::Focusable,
+                ),
+                disabled_fn,
+                move |p| {
+                    activate(
+                        *p,
+                        props.click_handler.get_untracked(),
+                        href.get_untracked(),
+                    );
+                },
+            )
         }))
         .child(when(
             move || props.remove_handler.get().is_some(),
             move || {
-                view()
-                    .flex_shrink_0()
-                    .focusable(true)
-                    .disabled(props.is_disabled)
-                    .role(AccessibilityRole::Button)
-                    .label(move || {
-                        format!(
-                            "{} {}",
-                            super::field::local("Remove", "移除"),
-                            props.label.get()
-                        )
-                    })
-                    .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
-                    .on_press(move |p: &PressEvent| {
-                        if !props.is_disabled.get_untracked() {
-                            activate(*p, props.remove_handler.get_untracked(), None);
-                        }
-                    })
-                    .child(crate::icon("close").size(crate::IconSize::Xsm))
+                let remove_name = remove_name.clone();
+                let btn = interaction::apply_disabled_contract(
+                    view()
+                        .flex_shrink_0()
+                        .w(px(16.))
+                        .h(px(16.))
+                        .items_center()
+                        .justify_center()
+                        .rounded(theme::radius_full)
+                        .style_with(|s| {
+                            let s = theme::transition_colors(s, theme::MotionSpec::FAST);
+                            if effective_rtl() {
+                                s.ml(px(-4.))
+                            } else {
+                                s.mr(px(-4.))
+                            }
+                        })
+                        .role(AccessibilityRole::Button)
+                        .label(move || {
+                            format!("{} {}", super::field::local("Remove", "移除"), remove_name())
+                        })
+                        .optional_accessibility_description(move || {
+                            interaction::disabled_accessibility_description(
+                                props.is_disabled.get(),
+                                None,
+                                None,
+                            )
+                        })
+                        .child(crate::icon("close").size(crate::IconSize::Xsm)),
+                    disabled_fn,
+                    DisabledTabStop::Focusable,
+                );
+                let btn = interaction::interactive_chrome(
+                    btn,
+                    enabled_fn,
+                    interaction::transparent_fill,
+                    InteractiveChromeOptions::default(),
+                );
+                interaction::guarded_press(btn, disabled_fn, move |p| {
+                    activate(*p, props.remove_handler.get_untracked(), None);
+                })
             },
         ))
 }
