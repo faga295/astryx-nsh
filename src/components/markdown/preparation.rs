@@ -1,7 +1,7 @@
 use super::fade::FadeCursor;
 use super::{
-    HEADING_NODE, LINK_NODE, MarkdownAutolink, MarkdownComponents, MarkdownDisplay, MarkdownProps,
-    MarkdownSources, TABLE_NODE, destination,
+    HEADING_NODE, LINK_NODE, LIST_NODE, MarkdownAutolink, MarkdownComponents, MarkdownDisplay,
+    MarkdownProps, MarkdownSources, TABLE_NODE, destination,
 };
 use crate::components::callback::CallFrame;
 use crate::components::markdown_plugins::{
@@ -143,14 +143,19 @@ pub(super) fn finish_document(
         next_key: 0,
     };
     state.blocks(&mut document.blocks);
-    prepare_blocks(&mut document.blocks, heading_offset, fade);
+    prepare_blocks(&mut document.blocks, heading_offset, fade, 0);
     for footnote in &mut document.footnotes {
         state.blocks(&mut footnote.children);
-        prepare_blocks(&mut footnote.children, heading_offset, fade);
+        prepare_blocks(&mut footnote.children, heading_offset, fade, 0);
     }
 }
 
-fn prepare_blocks(blocks: &mut [Block], heading_offset: u8, fade: &mut FadeCursor<'_>) {
+fn prepare_blocks(
+    blocks: &mut [Block],
+    heading_offset: u8,
+    fade: &mut FadeCursor<'_>,
+    list_depth: usize,
+) {
     for block in blocks {
         match block {
             Block::Paragraph { content, .. } => prepare_inlines(content, fade, false),
@@ -171,11 +176,28 @@ fn prepare_blocks(blocks: &mut [Block], heading_offset: u8, fade: &mut FadeCurso
                 heading.content = std::mem::take(content);
                 *block = Block::Custom(heading);
             }
-            Block::Blockquote { children, .. } => prepare_blocks(children, heading_offset, fade),
-            Block::List { items, .. } => {
-                for item in items {
-                    prepare_blocks(&mut item.children, heading_offset, fade);
+            Block::Blockquote { children, .. } => {
+                prepare_blocks(children, heading_offset, fade, list_depth)
+            }
+            Block::List {
+                ordered,
+                start,
+                loose,
+                items,
+            } => {
+                for item in items.iter_mut() {
+                    prepare_blocks(&mut item.children, heading_offset, fade, list_depth + 1);
                 }
+                let list_block = Block::List {
+                    ordered: *ordered,
+                    start: *start,
+                    loose: *loose,
+                    items: std::mem::take(items),
+                };
+                let mut node = CustomNode::new(LIST_NODE)
+                    .with_attribute("depth", list_depth.to_string());
+                node.children.push(list_block);
+                *block = Block::Custom(node);
             }
             Block::Table(table) => {
                 for cell in table.head.iter_mut().chain(table.rows.iter_mut().flatten()) {
@@ -185,6 +207,30 @@ fn prepare_blocks(blocks: &mut [Block], heading_offset: u8, fade: &mut FadeCurso
                 node.children.push(Block::Table(std::mem::take(table)));
                 *block = Block::Custom(node);
             }
+            Block::Custom(node) => match node.name.as_str() {
+                "astryx-custom-heading" => {
+                    prepare_inlines(&mut node.content, fade, false);
+                    let raw_level = node
+                        .attributes
+                        .get("level")
+                        .and_then(|s| s.parse::<u8>().ok())
+                        .unwrap_or(1);
+                    node.attributes.insert(
+                        "level".into(),
+                        (raw_level + heading_offset).min(6).to_string(),
+                    );
+                    node.text = node.content.iter().map(Inline::plain_text).collect();
+                }
+                "astryx-paragraph" => {
+                    prepare_inlines(&mut node.content, fade, false);
+                    node.text = node.content.iter().map(Inline::plain_text).collect();
+                }
+                "astryx-blockquote" => {
+                    prepare_blocks(&mut node.children, heading_offset, fade, list_depth);
+                    node.text = Document::new(node.children.clone()).plain_text();
+                }
+                _ => {}
+            },
             Block::CodeBlock(code) => code.wrap = true,
             _ => {}
         }
@@ -386,10 +432,43 @@ impl Extensions<'_> {
                 None
             };
             match block {
-                Block::Paragraph { content, .. } | Block::Heading { content, .. } => {
-                    self.inlines(content)
+                Block::Paragraph { content, .. } => {
+                    self.inlines(content);
+                    if self.components.paragraph.is_some() {
+                        let plain: String = content.iter().map(Inline::plain_text).collect();
+                        let mut node = self.node("astryx-paragraph", plain);
+                        node.content = std::mem::take(content);
+                        *block = Block::Custom(node);
+                    }
                 }
-                Block::Blockquote { children, .. } => self.blocks(children),
+                Block::Heading {
+                    level,
+                    content,
+                    anchor,
+                    ..
+                } => {
+                    self.inlines(content);
+                    if self.components.heading.is_some() {
+                        let plain: String = content.iter().map(Inline::plain_text).collect();
+                        let mut node = self
+                            .node("astryx-custom-heading", plain)
+                            .with_attribute("level", level.to_string());
+                        if let Some(id) = anchor {
+                            node.attributes.insert("id".into(), id.clone());
+                        }
+                        node.content = std::mem::take(content);
+                        *block = Block::Custom(node);
+                    }
+                }
+                Block::Blockquote { children, .. } => {
+                    self.blocks(children);
+                    if self.components.blockquote.is_some() {
+                        let plain = Document::new(children.clone()).plain_text();
+                        let mut node = self.node("astryx-blockquote", plain);
+                        node.children = std::mem::take(children);
+                        *block = Block::Custom(node);
+                    }
+                }
                 Block::List { items, .. } => {
                     for item in items {
                         self.blocks(&mut item.children)
