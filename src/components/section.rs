@@ -2,7 +2,7 @@ use super::{
     card::container_size,
     chat::slot,
     list::{ListContainerPadding, provide_list_padding},
-    scrollable_area::ContainerPadding,
+    scrollable_area::{BleedHost, ContainerPadding, block_bleed_class},
     theme_variant::theme_variant,
 };
 use crate::{CodeBlockLength, NodeContent, SpacingStep, theme};
@@ -65,6 +65,10 @@ pub fn Section(props: SectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
     theme::bind_surface_foreground_boundary(move || props.variant.get() == SectionVariant::Transparent);
     let outer_inline = use_context::<ListContainerPadding>();
     let outer = use_context::<ContainerPadding>();
+    let bleed_host = use_context::<Option<BleedHost>>()
+        .flatten()
+        .map_or(cx.__host(), |h| h.0);
+    provide_context(None::<BleedHost>);
     let edge = move |side: Prop<Option<SpacingStep>>, axis: Prop<Option<SpacingStep>>| {
         computed(move || {
             side.get()
@@ -85,6 +89,7 @@ pub fn Section(props: SectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
         inline_end: edge(props.padding_inline_end, props.padding_inline),
         block_start: edge(props.padding_block_start, props.padding_block),
         block_end: edge(props.padding_block_end, props.padding_block),
+        children: Some(props.children),
     };
     provide_context(p);
     provide_list_padding(move || p.inline_start.get(), move || p.inline_end.get());
@@ -95,16 +100,7 @@ pub fn Section(props: SectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .pb(move || p.block_end.get())
         .ms(move || outer_inline.map_or(px(0.), |p| -p.inline(true)))
         .me(move || outer_inline.map_or(px(0.), |p| -p.inline(false)))
-        .app_class(move || {
-            outer.map(|p| {
-                format!(
-                    "first:-mt-[{}px] last:-mb-[{}px]",
-                    p.block_start.get().0,
-                    p.block_end.get().0
-                )
-                .into()
-            })
-        })
+        .app_class(move || block_bleed_class(outer, bleed_host))
         .bg(move || props.variant.get().fill())
         .style_with(move |s| {
             let s = if props.variant.get() != SectionVariant::Transparent

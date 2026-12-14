@@ -1,6 +1,6 @@
-use super::node_content::NodeContent;
+use super::{chat::visible, node_content::NodeContent};
 use crate::{SpacingStep, theme};
-use nsh_core::{element::PropEnum, prelude::*};
+use nsh_core::{NodeId, element::PropEnum, prelude::*};
 
 /// The direction of the native scroll viewport.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PropEnum)]
@@ -28,6 +28,48 @@ pub(super) struct ContainerPadding {
     pub(super) inline_end: Memo<Points>,
     pub(super) block_start: Memo<Points>,
     pub(super) block_end: Memo<Points>,
+    pub(super) children: Option<Prop<Option<NodeContent>>>,
+}
+
+/// Outer component host forwarded to a root `Section` (such as `Toolbar`)
+/// so multi-child bleed checks match the sibling `NodeId` stored in the parent's `NodeContent`.
+#[derive(Clone, Copy)]
+pub(super) struct BleedHost(pub(super) NodeId);
+
+fn collect_visible_node_ids(content: &NodeContent, out: &mut Vec<Option<NodeId>>) {
+    match content {
+        NodeContent::List(items) => {
+            for item in items {
+                collect_visible_node_ids(item, out);
+            }
+        }
+        other if visible(other) => out.push(other.node_id()),
+        _ => {}
+    }
+}
+
+pub(super) fn block_bleed_class(
+    outer: Option<ContainerPadding>,
+    host: NodeId,
+) -> Option<SharedString> {
+    let p = outer?;
+    let top = p.block_start.get().0;
+    let bottom = p.block_end.get().0;
+    if let Some(content) = p.children.and_then(|children| children.get()) {
+        let mut items = Vec::new();
+        collect_visible_node_ids(&content, &mut items);
+        if items.len() > 1 && items.iter().any(|id| *id == Some(host)) {
+            let start = items.first().copied().flatten() == Some(host);
+            let end = items.last().copied().flatten() == Some(host);
+            return match (start, end) {
+                (true, true) => Some(format!("-mt-[{top}px] -mb-[{bottom}px]").into()),
+                (true, false) => Some(format!("-mt-[{top}px]").into()),
+                (false, true) => Some(format!("-mb-[{bottom}px]").into()),
+                (false, false) => None,
+            };
+        }
+    }
+    Some(format!("first:-mt-[{top}px] last:-mb-[{bottom}px]").into())
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -108,6 +150,7 @@ pub fn ScrollableArea(props: ScrollableAreaProps, cx: Scope<NoEvent>) -> impl In
                 .unwrap_or_else(|| props.padding.get())
                 .points()
         }),
+        children: Some(props.children),
     };
     provide_context(padding);
     super::list::provide_list_padding(
@@ -203,16 +246,7 @@ fn viewport(
             .filter(|_| is_full_bleed.get())
             .map_or(px(0.), |padding| -padding.inline_end.get())
     })
-    .app_class(move || {
-        inherited.filter(|_| is_full_bleed.get()).map(|padding| {
-            format!(
-                "first:-mt-[{}px] last:-mb-[{}px]",
-                padding.block_start.get().0,
-                padding.block_end.get().0
-            )
-            .into()
-        })
-    })
+    .app_class(move || block_bleed_class(inherited.filter(|_| is_full_bleed.get()), host))
     .style_with(move |mut style| {
         if let Some(width) = width.get() {
             style = style.w(width);

@@ -292,31 +292,34 @@ fn StackProjection(projection: StackProjectionProps) -> impl IntoElement {
         )
     });
     let (registry, children) = movable_children(projection.children);
-    view().child(registry).child(dynamic(move || {
-        let Some((tag, scroll_direction)) = mode.get() else {
-            return view()
-                .style_with(move |style| stack_size(style, &props))
-                .into_element();
-        };
-        let Some(direction) = scroll_direction else {
-            return stack_tag(stack_content(props, true, children), tag)
-                .optional_label(props.accessibility_label)
-                .into_element();
-        };
-
-        let axis = match direction {
-            StackDirection::Horizontal => ScrollableAreaAxis::Inline,
-            StackDirection::Vertical => ScrollableAreaAxis::Block,
-        };
-        stack_tag(
-            overflow_viewport(axis, stack_content(props, false, children)),
-            tag,
-        )
+    view()
         .style_with(move |style| stack_size(style, &props))
-        .role(AccessibilityRole::Group)
-        .label(move || scroll_label(props.accessibility_label))
-        .into_element()
-    }))
+        .child(registry)
+        .child(dynamic(move || {
+            let Some((tag, scroll_direction)) = mode.get() else {
+                return view().into_element();
+            };
+            let Some(direction) = scroll_direction else {
+                return stack_tag(stack_content(props, true, children), tag)
+                    .optional_label(props.accessibility_label)
+                    .into_element();
+            };
+
+            let axis = match direction {
+                StackDirection::Horizontal => ScrollableAreaAxis::Inline,
+                StackDirection::Vertical => ScrollableAreaAxis::Block,
+            };
+            stack_tag(
+                overflow_viewport(axis, stack_content(props, false, children)),
+                tag,
+            )
+            .min_w(px(0.))
+            .min_h(px(0.))
+            .style_with(move |style| stack_fill(style, &props))
+            .role(AccessibilityRole::Group)
+            .label(move || scroll_label(props.accessibility_label))
+            .into_element()
+        }))
 }
 
 // Keep the component's one Children placement stable while the viewport
@@ -379,15 +382,15 @@ fn changing_layout<T: Copy + PartialEq + 'static>(
 
 fn stack_content(
     props: StackProps,
-    apply_size: bool,
+    fill_outer: bool,
     children: Signal<Vec<(usize, Child)>>,
 ) -> View {
     let StackProps { wrap, .. } = props;
     view()
         .style_with(move |style| {
             let style = layout(style, &props);
-            if apply_size {
-                stack_size(style, &props)
+            if fill_outer {
+                stack_fill(style, &props)
             } else {
                 style
             }
@@ -478,6 +481,16 @@ fn stack_size(mut style: StyleRefinement, props: &StackProps) -> StyleRefinement
         style = style.min_h(min_height);
     }
     style
+}
+
+fn stack_fill(style: StyleRefinement, props: &StackProps) -> StyleRefinement {
+    if props.height.get().is_some() {
+        style.flex_1().min_h(px(0.))
+    } else if props.min_height.get().is_some() {
+        style.flex_grow(1.)
+    } else {
+        style
+    }
 }
 
 fn spacing(step: SpacingStep) -> Points {

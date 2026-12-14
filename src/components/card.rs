@@ -126,7 +126,7 @@ pub(super) fn container_size(
 #[component]
 pub fn Card(props: CardProps, cx: Scope<NoEvent>) -> impl IntoElement {
     super::app_shell::reset_app_shell_top_nav_slot();
-    let (root, pad) = card_surface(props.padding, props.variant, props.elevation);
+    let (root, pad) = card_surface(props.padding, props.variant, props.elevation, props.children);
     let fixed = computed(move || props.height.get().and_then(|v| v.length()).is_some());
     let content = move || {
         view()
@@ -144,11 +144,15 @@ pub fn Card(props: CardProps, cx: Scope<NoEvent>) -> impl IntoElement {
     })
     .child(dynamic(move || {
         if fixed.get() {
-            overflow_viewport(ScrollableAreaAxis::Block, content())
-                .flex_1()
-                .into_element()
+            overflow_viewport(
+                ScrollableAreaAxis::Block,
+                content().flex_grow(1.).min_h(relative(1.)),
+            )
+            .min_h(px(0.))
+            .flex_1()
+            .into_element()
         } else {
-            content().into_element()
+            content().flex_grow(1.).into_element()
         }
     }))
 }
@@ -157,6 +161,7 @@ pub(super) fn card_surface(
     padding: Prop<Option<SpacingStep>>,
     variant: Prop<CardVariant>,
     elevation: Prop<ButtonElevation>,
+    children: Prop<Option<NodeContent>>,
 ) -> (View, Memo<Points>) {
     theme::bind_surface_foreground_boundary(move || variant.get() == CardVariant::Transparent);
     let pad = computed(move || {
@@ -164,7 +169,7 @@ pub(super) fn card_surface(
             || {
                 nsh_core::element::tokens()
                     .number("astryx-card-padding")
-                    .unwrap_or(16.)
+                    .unwrap_or(12.)
             },
             |p| p.points().0,
         );
@@ -179,6 +184,7 @@ pub(super) fn card_surface(
         inline_end: pad,
         block_start: pad,
         block_end: pad,
+        children: Some(children),
     });
     provide_list_padding(move || pad.get(), move || pad.get());
     let root = view()
