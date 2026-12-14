@@ -11,7 +11,7 @@
   --docs-bg-muted: #f4f4f4;
   --docs-code-bg: #f7f7f7;
   --docs-code-header: #efefef;
-  --docs-stage-bg: #ffffff;
+  --docs-stage-bg: #f1f1f1;
   --docs-text: #000000;
   --docs-text-secondary: #474747;
   --docs-text-disabled: #919191;
@@ -80,7 +80,7 @@
   --docs-bg-muted: #222222;
   --docs-code-bg: #151515;
   --docs-code-header: #1f1f1f;
-  --docs-stage-bg: #1b1b1b;
+  --docs-stage-bg: #111111;
   --docs-text: #ffffff;
   --docs-text-secondary: #9e9e9e;
   --docs-text-disabled: #525252;

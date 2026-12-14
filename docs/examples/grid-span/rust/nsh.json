@@ -1,0 +1,6 @@
+{
+  "name": "Astryx GridSpan",
+  "id": "dev.astryx.nsh.grid-span",
+  "rust": "../../settings",
+  "root": "GridSpanExample"
+}

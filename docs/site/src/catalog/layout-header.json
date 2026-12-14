@@ -1,0 +1,16 @@
+{
+  "id": "LayoutHeader",
+  "slug": "layout-header/",
+  "rustExample": "examples/layout-header/rust/example.rs",
+  "tsxExample": "examples/layout-header/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Render a non-shrinking header band at the top of a Layout with optional bottom divider, custom padding, block-end padding override, and explicit height.",
+      "keyboard": "LayoutHeader appears first in the Layout Tab order and preserves the focus order of its controls."
+    },
+    "zh": {
+      "description": "在 Layout 顶部呈现不收缩的页头区域，支持底部分隔线、自定义内边距、底部内边距覆盖及固定高度。",
+      "keyboard": "LayoutHeader 位于 Layout 的首个 Tab 区域，并保持其内部控件的焦点顺序。"
+    }
+  }
+}

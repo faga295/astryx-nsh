@@ -1,0 +1,16 @@
+{
+  "id": "CommandPaletteItem",
+  "slug": "command-palette-item/",
+  "rustExample": "examples/command-palette-item/rust/example.rs",
+  "tsxExample": "examples/command-palette-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Selectable option row inside a command palette list. Supports independent highlight, selection, disabled states, rich content, and cancellable click handling.",
+      "keyboard": "Inside a CommandPalette, Arrow Up/Down moves highlight across enabled options and Enter invokes selection. Disabled items cannot be activated."
+    },
+    "zh": {
+      "description": "命令面板列表中的可选条目，支持独立控制高亮、选中、禁用状态、富文本内容及可取消的点击回调。",
+      "keyboard": "在 CommandPalette 中，上下方向键可在可用选项间移动高亮，按回车触发选择；禁用项无法激活。"
+    }
+  }
+}

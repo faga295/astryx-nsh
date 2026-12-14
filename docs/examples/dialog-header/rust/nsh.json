@@ -1,0 +1,6 @@
+{
+  "name": "Astryx DialogHeader",
+  "id": "dev.astryx.nsh.dialog-header",
+  "rust": "../../settings",
+  "root": "DialogHeaderExample"
+}

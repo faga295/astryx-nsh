@@ -1,0 +1,16 @@
+{
+  "id": "TopNavMegaMenuItem",
+  "slug": "top-nav-mega-menu-item/",
+  "rustExample": "examples/top-nav-mega-menu-item/rust/example.rs",
+  "tsxExample": "examples/top-nav-mega-menu-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Structured navigation link or action row rendered inside a TopNavMegaMenu items slot. Supports title, description, leading icon, href links, onClick actions, and configurable close-on-select behavior.",
+      "keyboard": "Open the parent TopNavMegaMenu trigger, Tab through TopNavMegaMenuItem rows, press Enter or Space to activate, and press Escape to close the popover."
+    },
+    "zh": {
+      "description": "用于 TopNavMegaMenu 的结构化导航链接或操作项。支持标题、描述、前置图标、链接跳转、点击回调以及可选的选中后自动关闭行为。",
+      "keyboard": "激活父级 TopNavMegaMenu 触发器展开弹层，用 Tab 遍历各 TopNavMegaMenuItem，按回车或空格激活，按 Escape 关闭。"
+    }
+  }
+}

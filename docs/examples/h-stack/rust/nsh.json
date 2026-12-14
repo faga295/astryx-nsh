@@ -1,0 +1,6 @@
+{
+  "name": "Astryx HStack",
+  "id": "dev.astryx.nsh.h-stack",
+  "rust": "../../settings",
+  "root": "HStackExample"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "LayoutPanel",
+  "slug": "layout-panel/",
+  "rustExample": "examples/layout-panel/rust/example.rs",
+  "tsxExample": "examples/layout-panel/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Render a logical start or end side panel inside a Layout with configurable width, edge divider, padding, scrolling, and optional ResizeHandle integration.",
+      "keyboard": "Tab follows the Layout slot order through start panels, content, and end panels. Scrollable panels become focusable when content overflows."
+    },
+    "zh": {
+      "description": "在 Layout 的起始侧或末尾侧渲染逻辑侧边面板，支持自定义宽度、边分隔线、内边距、滚动以及与 ResizeHandle 联动。",
+      "keyboard": "Tab 按 Layout 槽位顺序依次经过起始面板、正文和末尾面板；开启滚动且内容溢出时面板可获得焦点。"
+    }
+  }
+}

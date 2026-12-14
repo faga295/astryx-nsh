@@ -1,0 +1,16 @@
+{
+  "id": "CommandPaletteFooter",
+  "slug": "command-palette-footer/",
+  "rustExample": "examples/command-palette-footer/rust/example.rs",
+  "tsxExample": "examples/command-palette-footer/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Footer bar for a command palette. Renders default keyboard navigation hints when empty, or custom status and action controls passed as children.",
+      "keyboard": "Default hints are non-interactive. Any buttons or links placed inside custom children receive focus in normal Tab order."
+    },
+    "zh": {
+      "description": "命令面板底部栏。不传子节点时展示默认的键盘导航提示，传入子节点时可自定义状态文案与快捷操作按钮。",
+      "keyboard": "默认提示不参与焦点导航；自定义子节点中的按钮或链接按常规 Tab 顺序获得焦点。"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx LayoutHeader",
+  "id": "dev.astryx.nsh.layout-header",
+  "rust": "../../settings",
+  "root": "LayoutHeaderExample"
+}

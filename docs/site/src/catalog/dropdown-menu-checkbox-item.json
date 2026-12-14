@@ -1,0 +1,16 @@
+{
+  "id": "DropdownMenuCheckboxItem",
+  "slug": "dropdown-menu-checkbox-item/",
+  "rustExample": "examples/dropdown-menu-checkbox-item/rust/example.rs",
+  "tsxExample": "examples/dropdown-menu-checkbox-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Controlled checkable menu row inside a DropdownMenu. Uses value and onChange, and keeps the menu open by default so multiple options can be toggled in one visit.",
+      "keyboard": "Navigate to the row with Arrow Up/Down and press Enter or Space to toggle its checked state. Set hasCloseOnSelect to close the menu after toggling."
+    },
+    "zh": {
+      "description": "DropdownMenu 中的受控复选菜单项，通过 value 和 onChange 绑定状态，默认勾选后不关闭菜单以便连续切换多项设置。",
+      "keyboard": "使用上下方向键移动至该条目后，按回车或空格切换勾选状态；设置 hasCloseOnSelect 可在切换后自动关闭菜单。"
+    }
+  }
+}

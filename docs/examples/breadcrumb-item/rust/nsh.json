@@ -1,0 +1,6 @@
+{
+  "name": "Astryx BreadcrumbItem",
+  "id": "dev.astryx.nsh.breadcrumb-item",
+  "rust": "../../settings",
+  "root": "BreadcrumbItemExample"
+}

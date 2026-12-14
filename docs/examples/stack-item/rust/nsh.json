@@ -1,0 +1,6 @@
+{
+  "name": "Astryx StackItem",
+  "id": "dev.astryx.nsh.stack-item",
+  "rust": "../../settings",
+  "root": "StackItemExample"
+}

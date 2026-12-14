@@ -1,0 +1,16 @@
+{
+  "id": "DropdownMenuSubMenu",
+  "slug": "dropdown-menu-sub-menu/",
+  "rustExample": "examples/dropdown-menu-sub-menu/rust/example.rs",
+  "tsxExample": "examples/dropdown-menu-sub-menu/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Nested submenu row inside a DropdownMenu. Supports flyout, drill-in, and adaptive presentation, hover open/hide delays, and arbitrary nesting depth.",
+      "keyboard": "Press Arrow Right, Enter, or Space on a focused submenu row to open and focus its first item. Press Arrow Left or Escape to close the submenu and return focus to its parent row."
+    },
+    "zh": {
+      "description": "DropdownMenu 中的嵌套子菜单项，支持飞出（flyout）、下钻（drill-in）与自适应模式、悬停开关延时以及多层嵌套。",
+      "keyboard": "聚焦子菜单项后按右方向键、回车或空格打开并聚焦首项；按左方向键或 Escape 关闭当前子菜单并将焦点归还父项。"
+    }
+  }
+}

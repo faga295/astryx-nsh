@@ -1,0 +1,6 @@
+{
+  "name": "Astryx DrawerHeader",
+  "id": "dev.astryx.nsh.drawer-header",
+  "rust": "../../settings",
+  "root": "DrawerHeaderExample"
+}

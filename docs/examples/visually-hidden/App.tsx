@@ -26,7 +26,7 @@ function VisuallyHiddenDemo() {
     <View class="p-6">
       <VStack gap={5} hAlign="center">
         <HStack gap={6} vAlign="stretch" wrap="wrap" hAlign="center">
-          <Card variant="muted">
+          <Card>
             <VStack gap={4} hAlign="center">
               <Text type="supporting" color="secondary">
                 What you see
@@ -60,7 +60,7 @@ function VisuallyHiddenDemo() {
             </VStack>
           </Card>
 
-          <Card variant="muted">
+          <Card>
             <VStack gap={4} hAlign="start">
               <HStack gap={2} vAlign="center">
                 <Icon icon="microphone" size="sm" />

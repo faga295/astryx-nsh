@@ -1,0 +1,16 @@
+{
+  "id": "NavHeadingMenuItem",
+  "slug": "nav-heading-menu-item/",
+  "rustExample": "examples/nav-heading-menu-item/rust/example.rs",
+  "tsxExample": "examples/nav-heading-menu-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Individual action or link item inside a NavHeadingMenu. Supports leading icons, secondary descriptions, navigation destinations, click handlers, and a disabled state.",
+      "keyboard": "ArrowUp and ArrowDown move roving focus across enabled items, Home and End jump to the ends, typing filters by label prefix, and Enter or Space activates the focused item."
+    },
+    "zh": {
+      "description": "NavHeadingMenu 中的单个操作或链接菜单项。支持前置图标、辅助描述、导航链接、点击回调及禁用状态。",
+      "keyboard": "使用上下方向键在可用菜单项间移动漫游焦点，Home 和 End 跳至首尾，键入字符按标签前缀过滤，按回车或空格激活当前项。"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx DropdownMenuRadioGroup",
+  "id": "dev.astryx.nsh.dropdown-menu-radio-group",
+  "rust": "../../settings",
+  "root": "DropdownMenuRadioGroupExample"
+}

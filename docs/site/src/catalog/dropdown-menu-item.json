@@ -1,0 +1,16 @@
+{
+  "id": "DropdownMenuItem",
+  "slug": "dropdown-menu-item/",
+  "rustExample": "examples/dropdown-menu-item/rust/example.rs",
+  "tsxExample": "examples/dropdown-menu-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Action row inside a DropdownMenu. Supports rich label, description, leading icon, trailing endContent, disabled state, destructive variant, and cancellable onClick handling.",
+      "keyboard": "Move between enabled rows with Arrow Up/Down, Home, End, or typeahead. Press Enter or Space to trigger onClick; disabled rows are skipped."
+    },
+    "zh": {
+      "description": "DropdownMenu 中的操作菜单项，支持标题、副标题说明、图标、尾部内容、禁用态、危险样式以及可取消的 onClick 回调。",
+      "keyboard": "使用上下方向键、Home、End 或首字输入在可用条目间移动，按回车或空格触发 onClick；禁用项会被跳过。"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "DropdownMenuDivider",
+  "slug": "dropdown-menu-divider/",
+  "rustExample": "examples/dropdown-menu-divider/rust/example.rs",
+  "tsxExample": "examples/dropdown-menu-divider/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Horizontal visual separator between adjacent groups of actions inside a DropdownMenu.",
+      "keyboard": "Purely decorative and hidden from assistive technology; arrow keys move directly across dividers to the next enabled item."
+    },
+    "zh": {
+      "description": "用于在 DropdownMenu 中分隔不同功能组操作项的水平分隔线。",
+      "keyboard": "仅作视觉分隔且对辅助技术隐藏，方向键导航会直接跳过分隔线并聚焦下一个可用项。"
+    }
+  }
+}

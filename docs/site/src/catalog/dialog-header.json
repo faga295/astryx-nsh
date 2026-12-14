@@ -1,0 +1,16 @@
+{
+  "id": "DialogHeader",
+  "slug": "dialog-header/",
+  "rustExample": "examples/dialog-header/rust/example.rs",
+  "tsxExample": "examples/dialog-header/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Structured heading bar for a Dialog with title, subtitle, leading/trailing content slots, an optional bottom divider, and an automatic close button when onOpenChange is provided.",
+      "keyboard": "The title supplies the parent Dialog's accessible name and receives initial accessibility focus in modal dialogs. The optional close button is reachable via Tab and activated with Enter or Space."
+    },
+    "zh": {
+      "description": "Dialog 的结构化头部栏，支持标题、副标题、前后扩展插槽与可选底部分隔线；传入 onOpenChange 时会自动渲染关闭按钮。",
+      "keyboard": "标题会作为父级 Dialog 的无障碍名称，并在模态弹窗打开时接收初始无障碍焦点；可选关闭按钮可通过 Tab 聚焦并用回车或空格触发。"
+    }
+  }
+}

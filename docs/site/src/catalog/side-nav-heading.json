@@ -1,0 +1,16 @@
+{
+  "id": "SideNavHeading",
+  "slug": "side-nav-heading/",
+  "rustExample": "examples/side-nav-heading/rust/example.rs",
+  "tsxExample": "examples/side-nav-heading/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Header region for SideNav displaying a workspace title, optional superheading, subheading, leading icon, and an interactive NavHeadingMenu switcher.",
+      "keyboard": "When a menu is attached, Tab focuses the heading button, Enter or Space opens the switcher popover, Arrow keys move through menu items, and Escape closes it."
+    },
+    "zh": {
+      "description": "SideNav 顶部标题区域，支持工作区主标题、可选眉题与副标题、前置图标以及可交互的 NavHeadingMenu 切换弹层。",
+      "keyboard": "配置 menu 后，用 Tab 聚焦标题按钮，按回车或空格打开切换弹层，用方向键浏览菜单项，按 Escape 关闭。"
+    }
+  }
+}

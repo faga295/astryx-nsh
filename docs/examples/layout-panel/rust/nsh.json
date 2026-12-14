@@ -1,0 +1,6 @@
+{
+  "name": "Astryx LayoutPanel",
+  "id": "dev.astryx.nsh.layout-panel",
+  "rust": "../../settings",
+  "root": "LayoutPanelExample"
+}

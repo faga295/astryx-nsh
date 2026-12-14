@@ -80,6 +80,8 @@ const indexSource = ts.createSourceFile(
 
 const nativeValueExports = new Set();
 const nativeTypeExports = new Set();
+const nativeValueAliases = [];
+const nativeTypeAliases = [];
 for (const stmt of indexSource.statements) {
   if (
     ts.isExportDeclaration(stmt) &&
@@ -91,8 +93,14 @@ for (const stmt of indexSource.statements) {
   ) {
     for (const el of stmt.exportClause.elements) {
       const exported = (el.propertyName ?? el.name).text;
-      if (stmt.isTypeOnly || el.isTypeOnly) nativeTypeExports.add(exported);
-      else nativeValueExports.add(exported);
+      const alias = el.propertyName ? el.name.text : null;
+      if (stmt.isTypeOnly || el.isTypeOnly) {
+        nativeTypeExports.add(exported);
+        if (alias && alias !== exported) nativeTypeAliases.push({ alias, orig: exported });
+      } else {
+        nativeValueExports.add(exported);
+        if (alias && alias !== exported) nativeValueAliases.push({ alias, orig: exported });
+      }
     }
   }
 }
@@ -967,6 +975,18 @@ for (const [name, block] of tsxDeclarations) {
   if (forbiddenInternal.has(name) || emittedNames.has(name)) continue;
   outputBlocks.push(block);
   emittedNames.add(name);
+}
+
+for (const { alias, orig } of nativeTypeAliases) {
+  if (forbiddenInternal.has(alias) || emittedNames.has(alias) || !emittedNames.has(orig)) continue;
+  outputBlocks.push(`export type ${alias} = ${orig};`);
+  emittedNames.add(alias);
+}
+
+for (const { alias, orig } of nativeValueAliases) {
+  if (forbiddenInternal.has(alias) || emittedNames.has(alias) || !emittedNames.has(orig)) continue;
+  outputBlocks.push(`export declare const ${alias}: typeof ${orig};`);
+  emittedNames.add(alias);
 }
 
 // Fixed-point pass: emit any referenced local helper type (e.g. AlertDialogOptions,

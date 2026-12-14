@@ -1,0 +1,16 @@
+{
+  "id": "DropdownMenuGroup",
+  "slug": "dropdown-menu-group/",
+  "rustExample": "examples/dropdown-menu-group/rust/example.rs",
+  "tsxExample": "examples/dropdown-menu-group/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Titled section grouping related rows inside a DropdownMenu. Exposes an accessible group role named by its title.",
+      "keyboard": "Group titles are non-focusable headings; arrow keys move continuously across items in separate groups."
+    },
+    "zh": {
+      "description": "在 DropdownMenu 中将相关菜单项归类展示的带标题分组容器，并将标题作为无障碍分组名称。",
+      "keyboard": "分组标题不可聚焦，方向键可在不同分组的可用菜单项之间连续移动。"
+    }
+  }
+}

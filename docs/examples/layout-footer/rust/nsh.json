@@ -1,0 +1,6 @@
+{
+  "name": "Astryx LayoutFooter",
+  "id": "dev.astryx.nsh.layout-footer",
+  "rust": "../../settings",
+  "root": "LayoutFooterExample"
+}

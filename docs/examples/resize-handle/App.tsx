@@ -17,7 +17,6 @@ function App() {
   return (
     <View class="p-6">
       <Card
-        variant="muted"
         height={280}
         width={600}
         maxWidth="100%"

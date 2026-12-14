@@ -1,0 +1,16 @@
+{
+  "id": "CommandPaletteGroup",
+  "slug": "command-palette-group/",
+  "rustExample": "examples/command-palette-group/rust/example.rs",
+  "tsxExample": "examples/command-palette-group/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Named section inside a command palette list. The heading provides both the visible group label and the accessible group name.",
+      "keyboard": "Group headings are skipped during option navigation so arrow keys move continuously across items in adjacent groups."
+    },
+    "zh": {
+      "description": "命令面板列表中的具名分组。heading 同时作为可见分组标题和无障碍分组名称。",
+      "keyboard": "分组标题在键盘选项导航时会被跳过，方向键可在相邻分组的命令项之间连续移动。"
+    }
+  }
+}

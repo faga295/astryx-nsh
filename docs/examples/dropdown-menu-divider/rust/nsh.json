@@ -1,0 +1,6 @@
+{
+  "name": "Astryx DropdownMenuDivider",
+  "id": "dev.astryx.nsh.dropdown-menu-divider",
+  "rust": "../../settings",
+  "root": "DropdownMenuDividerExample"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "HStack",
+  "slug": "h-stack/",
+  "rustExample": "examples/h-stack/rust/example.rs",
+  "tsxExample": "examples/h-stack/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Arrange children in a horizontal row with spacing steps, horizontal and vertical alignment, and optional line wrapping.",
+      "keyboard": "HStack preserves the reading and Tab order of its children. When isScrollable is enabled and content overflows, the viewport becomes focusable."
+    },
+    "zh": {
+      "description": "按水平方向排列子项，支持间距步进、水平与垂直对齐以及自动换行。",
+      "keyboard": "HStack 保留子元素的朗读和 Tab 焦点顺序。启用 isScrollable 且内容溢出时，滚动区域可获得键盘焦点。"
+    }
+  }
+}

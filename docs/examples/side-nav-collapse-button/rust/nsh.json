@@ -1,0 +1,6 @@
+{
+  "name": "Astryx SideNavCollapseButton",
+  "id": "dev.astryx.nsh.side-nav-collapse-button",
+  "rust": "../../settings",
+  "root": "SideNavCollapseButtonExample"
+}

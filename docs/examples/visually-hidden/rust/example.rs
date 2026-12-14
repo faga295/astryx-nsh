@@ -1,7 +1,7 @@
 use astryx_nsh::{
-    ButtonVariant, CardVariant, IconSize, NodeContent, StackCrossAlignment, StackMainAlignment,
-    StackWrap, TextColor, TextType, ToastOptions, VisuallyHiddenTag, alert_dialog, card, h_stack,
-    icon, icon_button, text, toast_viewport, use_toast, v_stack, visually_hidden,
+    ButtonVariant, IconSize, NodeContent, StackCrossAlignment, StackMainAlignment, StackWrap,
+    TextColor, TextType, ToastOptions, VisuallyHiddenTag, alert_dialog, card, h_stack, icon,
+    icon_button, text, toast_viewport, use_toast, v_stack, visually_hidden,
 };
 use nsh_core::{LiveRegion, prelude::*};
 
@@ -21,7 +21,7 @@ fn VisuallyHiddenDemo() -> impl IntoElement {
                     .wrap(StackWrap::Wrap)
                     .h_align(Some(StackMainAlignment::Center))
                     .child(
-                        card().variant(CardVariant::Muted).child(
+                        card().child(
                             v_stack()
                                 .gap(4.0)
                                 .h_align(Some(StackCrossAlignment::Center))
@@ -60,7 +60,7 @@ fn VisuallyHiddenDemo() -> impl IntoElement {
                         ),
                     )
                     .child(
-                        card().variant(CardVariant::Muted).child(
+                        card().child(
                             v_stack()
                                 .gap(4.0)
                                 .h_align(Some(StackCrossAlignment::Start))

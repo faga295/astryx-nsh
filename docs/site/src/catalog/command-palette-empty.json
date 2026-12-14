@@ -1,0 +1,16 @@
+{
+  "id": "CommandPaletteEmpty",
+  "slug": "command-palette-empty/",
+  "rustExample": "examples/command-palette-empty/rust/example.rs",
+  "tsxExample": "examples/command-palette-empty/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Centered empty-state container for a command palette when a search returns no matching commands. Accepts messages and recovery actions.",
+      "keyboard": "Contains no tab stop by itself. Any interactive controls placed inside, such as a reset button, participate in normal Tab focus order."
+    },
+    "zh": {
+      "description": "命令面板无匹配结果时的居中空状态容器，可放置提示文案与重置或重试操作。",
+      "keyboard": "组件本身不增加焦点停靠点；放置在其中的按钮等交互控件遵循常规 Tab 焦点顺序。"
+    }
+  }
+}

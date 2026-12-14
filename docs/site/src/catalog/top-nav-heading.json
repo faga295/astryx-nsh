@@ -1,0 +1,16 @@
+{
+  "id": "TopNavHeading",
+  "slug": "top-nav-heading/",
+  "rustExample": "examples/top-nav-heading/rust/example.rs",
+  "tsxExample": "examples/top-nav-heading/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Brand and workspace header for TopNav supporting a logo, superheading, heading, subheading, trailing headerEndContent, and an optional NavHeadingMenu switcher popover.",
+      "keyboard": "When a menu is attached, Tab focuses the heading trigger, Enter or Space opens the popover, Arrow keys navigate menu items, and Escape closes it."
+    },
+    "zh": {
+      "description": "用于 TopNav 的品牌与工作区标题区，支持标志、眉题、主标题、副标题、尾部扩展内容及可选的 NavHeadingMenu 切换弹层。",
+      "keyboard": "配置 menu 后，用 Tab 聚焦标题触发按钮，按回车或空格展开弹层，用方向键浏览菜单项，按 Escape 关闭。"
+    }
+  }
+}

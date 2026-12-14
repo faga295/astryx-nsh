@@ -1,0 +1,16 @@
+{
+  "id": "DropdownMenuRadioItem",
+  "slug": "dropdown-menu-radio-item/",
+  "rustExample": "examples/dropdown-menu-radio-item/rust/example.rs",
+  "tsxExample": "examples/dropdown-menu-radio-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Single mutually exclusive option inside a DropdownMenuRadioGroup. Displays a selection indicator and supports description, icon, endContent, and disabled state.",
+      "keyboard": "Focus with Arrow Up/Down and press Enter or Space to select. Disabled radio items are skipped during keyboard traversal."
+    },
+    "zh": {
+      "description": "DropdownMenuRadioGroup 中的单个互斥选项，带选中指示点，支持说明文案、图标、尾部内容与禁用状态。",
+      "keyboard": "使用上下方向键聚焦后按回车或空格选中；禁用项在键盘遍历时会被跳过。"
+    }
+  }
+}

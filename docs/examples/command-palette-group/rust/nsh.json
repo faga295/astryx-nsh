@@ -1,0 +1,6 @@
+{
+  "name": "Astryx CommandPaletteGroup",
+  "id": "dev.astryx.nsh.command-palette-group",
+  "rust": "../../settings",
+  "root": "CommandPaletteGroupExample"
+}
