@@ -105,7 +105,7 @@ pub fn Switch(props: SwitchProps, cx: Scope<NoEvent>) -> impl IntoElement {
         label_icon: props.label_icon,
         status: props.status,
     };
-    render_binary_input(field, cx, Some(layout), move |input, checked| {
+    render_binary_input(field, cx, Some(layout), None, move |input, checked| {
         cx.methods(SwitchApi { input, checked })
     })
 }

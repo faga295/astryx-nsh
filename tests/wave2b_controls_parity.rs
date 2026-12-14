@@ -5,19 +5,19 @@ use astryx_nsh::{
     ButtonClickHandler, ButtonElevation, ButtonSize, CheckboxChangeHandler, CheckboxInputSize,
     CheckboxListChangeHandler, FieldStatusPlacement, InputStatus, InputStatusType,
     MultiSelectionIndicatorState, NodeContent, SliderMark, SliderOrientation, SliderValue,
-    SliderValueDisplay, button, button_group, checkbox_indicator, checkbox_list,
-    checkbox_list_item, internationalization_provider, radio_list, radio_list_item,
-    segmented_control, segmented_control_item, slider, switch, toggle_button,
-    toggle_button_group, toolbar,
+    SliderValueDisplay, SwitchLabelPosition, SwitchLabelSpacing, button, button_group,
+    checkbox_indicator, checkbox_list, checkbox_list_item, internationalization_provider,
+    radio_list, radio_list_item, segmented_control, segmented_control_item, slider, switch,
+    toggle_button, toggle_button_group, toolbar,
 };
 use nsh_core::{
-    AccessibilityValue, Checked, MountItem, NodeId, ViewStyle,
+    AccessibilityValue, Checked, Cursor, MountItem, NodeId, ViewStyle,
     geometry::{Axis, Point},
     platform::{Idiom, Os},
     prelude::*,
 };
 use nsh_engine::EngineConfig;
-use nsh_testing::{DragOptions, Headless, windowed_root};
+use nsh_testing::{DragOptions, Headless, TouchAction, TouchPointer, windowed_root};
 use std::{
     collections::HashMap,
     path::Path,
@@ -1142,5 +1142,319 @@ mount(() => {{
     app.wait_for("CUSTOM_CHECK_v2")?;
     app.wait_for("CUSTOM_CB_v2_checked")?;
     app.wait_for("CUSTOM_RAD_v2_checked")?;
+    Ok(())
+}
+
+#[test]
+fn slider_nan_bounds_spurious_change_end_wobble_and_format_value_no_flash() -> Result<(), String> {
+    #[component]
+    fn RustSliderEdgeScene() -> impl IntoElement {
+        let nan_range = signal(SliderValue::Range([20.0, 80.0]));
+        let stepped = signal(SliderValue::Single(100.0));
+        let changes = signal(0_i32);
+        let ends = signal(0_i32);
+        let band = signal(SliderValue::Range([50.0, 50.0]));
+        view()
+            .w(px(340.))
+            .gap(px(12.))
+            .child(
+                slider()
+                    .label("Sanitized range")
+                    .min(f64::NAN)
+                    .max(100.0)
+                    .value(nan_range)
+                    .on_change(move |v: &SliderValue| nan_range.set(*v)),
+            )
+            .child(
+                slider()
+                    .label("Stepped")
+                    .min(0.0)
+                    .max(100.0)
+                    .step(25.0)
+                    .value(stepped)
+                    .width(Some(px(300.).into()))
+                    .on_change(move |v: &SliderValue| {
+                        changes.update(|n| *n += 1);
+                        stepped.set(*v);
+                    })
+                    .on_change_end(move |_: &SliderValue| ends.update(|n| *n += 1)),
+            )
+            .child(
+                slider()
+                    .label("Band")
+                    .min(0.0)
+                    .max(100.0)
+                    .step(10.0)
+                    .value(band)
+                    .width(Some(px(300.).into()))
+                    .on_change(move |v: &SliderValue| band.set(*v)),
+            )
+            .child(text(move || {
+                let (a, b) = match band.get() {
+                    SliderValue::Range([lo, hi]) => (lo.round() as i64, hi.round() as i64),
+                    _ => (-1, -1),
+                };
+                format!("changes={} ends={} band={a},{b}", changes.get(), ends.get())
+            }))
+    }
+    let mut app =
+        Headless::start(desktop_config::<RustSliderEdgeScene>()).map_err(|e| e.to_string())?;
+    app.wait_for("changes=0 ends=0 band=50,50")?;
+
+    // Non-finite min(NaN) mounts without panicking in f64::clamp.
+    assert!(
+        app.screen()
+            .accessibility(Some("role:adjustable[Sanitized range, minimum]"))?
+            .is_some(),
+        "Slider with NaN min must sanitize bounds instead of panicking"
+    );
+
+    // Sub-step drag & ArrowRight at max must NOT emit spurious ChangeEnd.
+    app.drag(
+        "role:adjustable[Stepped]",
+        Point::new(px(-1.0), px(0.0)),
+        DragOptions::default(),
+    )?;
+    app.press_key("right")?;
+    assert!(
+        app.screen().shows("changes=0 ends=0 band=50,50"),
+        "Spurious ChangeEnd emitted when value did not change: {:?}",
+        app.screen().texts()
+    );
+
+    // Coincident Range([50, 50]) with -1px sub-step wobble then +84px drag resolves to 50,80.
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: "role:adjustable[Band, maximum]".into(),
+                position: Some(Point::new(px(10.0), px(10.0))),
+            },
+            TouchAction::Move {
+                position: Point::new(px(9.0), px(10.0)),
+            },
+            TouchAction::Move {
+                position: Point::new(px(94.0), px(10.0)),
+            },
+            TouchAction::Up,
+        ],
+    )])?;
+    app.wait_for("changes=0 ends=0 band=50,80")?;
+
+    // JS formatValue resolves synchronously without flashing raw unformatted numbers.
+    let js_source = r#"
+import { mount, signal, View } from 'nsh';
+import { Button, Slider } from 'astryx-nsh/native';
+mount(() => {
+  const val = signal(1.0);
+  return View({
+    style: { width: 320, gap: 8 },
+    children: [
+      Slider({
+        label: 'Opacity',
+        min: 0,
+        max: 1,
+        step: 0.05,
+        width: 300,
+        valueDisplay: 'text',
+        get value() { return val(); },
+        formatValue: (v) => `Opacity: ${Math.round(v * 100)}%`,
+        onChange: (next) => val.set(next),
+      }),
+      Button({ label: 'Step095', onClick: () => val.set(0.95) }),
+    ],
+  });
+});
+"#;
+    let mut cfg = EngineConfig::new(nsh_engine::Bundle::source(js_source.to_owned()));
+    cfg.ui_sets = astryx_nsh::package_ui_sets();
+    cfg.environment.os = Os::Linux;
+    cfg.environment.idiom = Idiom::Desktop;
+    let mut js_app = Headless::start(cfg).map_err(|e| e.to_string())?;
+    let observed_texts: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = observed_texts.clone();
+    js_app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Text { text, .. } = item {
+                sink.lock().unwrap().push(text.text.to_string());
+            }
+        }
+    });
+    js_app.wait_for("Opacity: 100%")?;
+    observed_texts.lock().unwrap().clear();
+    js_app.press("role:button[Step095]")?;
+    js_app.wait_for("Opacity: 95%")?;
+    let intermediates = observed_texts.lock().unwrap().clone();
+    assert!(
+        !intermediates.iter().any(|t| t == "0.95"),
+        "Slider flashed raw unformatted '0.95': {intermediates:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn switch_start_tooltip_alignment_checkbox_list_space_onclick_end_content_isolation_and_tip_chrome()
+-> Result<(), String> {
+    #[component]
+    fn Scene() -> impl IntoElement {
+        let sw = signal(false);
+        let vals = signal(vec![SharedString::from("email")]);
+        let clicks = signal(0_i32);
+        let ro_clicks = signal(0_i32);
+        let sub_sw = signal(false);
+        view()
+            .w(px(400.))
+            .gap(px(12.))
+            .child(
+                switch()
+                    .label("Auto-save")
+                    .value(sw)
+                    .width(Some(px(320.).into()))
+                    .label_position(SwitchLabelPosition::Start)
+                    .label_spacing(SwitchLabelSpacing::Spread)
+                    .label_tooltip(Some("Saves drafts every 30 seconds".into()))
+                    .on_change(Some(CheckboxChangeHandler::new(move |next, _| sw.set(next)))),
+            )
+            .child(
+                checkbox_list()
+                    .label("Active")
+                    .value(move || Some(vals.get()))
+                    .on_change(Some(CheckboxListChangeHandler::new(move |next| {
+                        vals.set(next)
+                    })))
+                    .child(
+                        checkbox_list_item()
+                            .label(NodeContent::from("Email"))
+                            .value(Some("email".into()))
+                            .click_handler(Some(ButtonClickHandler::new(move |_| {
+                                clicks.update(|n| *n += 1);
+                            }))),
+                    )
+                    .child(
+                        checkbox_list_item()
+                            .label(NodeContent::from("Notifications"))
+                            .value(Some("notif".into()))
+                            .description(Some(NodeContent::from("Outer row description")))
+                            .end_content(Some(NodeContent::new(move || {
+                                switch()
+                                    .label("Urgent only")
+                                    .is_label_hidden(true)
+                                    .value(sub_sw)
+                                    .on_change(Some(CheckboxChangeHandler::new(move |next, _| {
+                                        sub_sw.set(next)
+                                    })))
+                            }))),
+                    ),
+            )
+            .child(
+                checkbox_list()
+                    .label("ReadOnly")
+                    .is_read_only(true)
+                    .value(Some(vec!["audit".into()]))
+                    .child(
+                        checkbox_list_item()
+                            .label(NodeContent::from("Audit"))
+                            .value(Some("audit".into()))
+                            .click_handler(Some(ButtonClickHandler::new(move |_| {
+                                ro_clicks.update(|n| *n += 1);
+                            }))),
+                    ),
+            )
+            .child(
+                checkbox_list()
+                    .label("Alerts")
+                    .is_label_hidden(true)
+                    .value(Some(Vec::new()))
+                    .status(Some(InputStatus {
+                        r#type: InputStatusType::Error,
+                        message: Some("Pick at least one".into()),
+                    }))
+                    .status_variant(FieldStatusPlacement::Tooltip)
+                    .child(
+                        checkbox_list_item()
+                            .label(NodeContent::from("SMS"))
+                            .value(Some("sms".into())),
+                    ),
+            )
+            .child(text(move || {
+                format!(
+                    "sw={} vals=[{}] clicks={} ro_clicks={} sub_sw={}",
+                    sw.get(),
+                    vals.get().join(","),
+                    clicks.get(),
+                    ro_clicks.get(),
+                    sub_sw.get()
+                )
+            }))
+    }
+
+    let mut app = Headless::start(desktop_config::<Scene>()).map_err(|e| e.to_string())?;
+    let styles = capture_styles(&mut app);
+    app.wait_for("sw=false vals=[email] clicks=0 ro_clicks=0 sub_sw=false")?;
+
+    // Switch label_position="start" + label_spacing="spread" places info button right next to label
+    // and to the left of the switch track (never detached after the track).
+    let label_bounds = app.screen().layout("text:Auto-save")?.unwrap().bounds;
+    let info_bounds = app
+        .screen()
+        .layout("role:button[About Auto-save]")?
+        .unwrap()
+        .bounds;
+    let sw_row_id = app.screen().id("role:switch[Auto-save]")?;
+    let track_bounds = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|n| n.parent == sw_row_id && n.bounds.size.width == px(40.))
+        .expect("40px switch track")
+        .bounds;
+    let label_right = label_bounds.origin.x.0 + label_bounds.size.width.0;
+    assert!(
+        info_bounds.origin.x.0 < track_bounds.origin.x.0
+            && (info_bounds.origin.x.0 - label_right).abs() <= 16.0,
+        "Switch labelTooltip button detached from label: label_right={label_right}, track_x={}, info_x={}",
+        track_bounds.origin.x.0,
+        info_bounds.origin.x.0
+    );
+
+    // Clicking Switch label toggles Switch; pressing Space on sibling info button does NOT toggle Switch.
+    app.press("text:Auto-save")?;
+    app.wait_for("sw=true vals=[email] clicks=0 ro_clicks=0 sub_sw=false")?;
+    app.press_key("tab")?; // About Auto-save
+    app.press_key("space")?;
+    assert!(app
+        .screen()
+        .shows("sw=true vals=[email] clicks=0 ro_clicks=0 sub_sw=false"));
+
+    // CheckboxListItem endContent Switch is isolated from parent CheckboxRowInteraction.
+    app.press("role:switch[Urgent only]")?;
+    app.wait_for("sw=true vals=[email] clicks=0 ro_clicks=0 sub_sw=true")?;
+
+    // Keyboard Space on CheckboxListItem fires onClick in both normal and read-only lists.
+    app.press_key("tab")?; // Audit (after Urgent only) -> focus Email explicitly first
+    app.press("role:checkbox[Email]")?;
+    app.wait_for("sw=true vals=[] clicks=1 ro_clicks=0 sub_sw=true")?;
+    app.press_key("space")?;
+    app.wait_for("sw=true vals=[email] clicks=2 ro_clicks=0 sub_sw=true")?;
+    // Move to ReadOnly Audit via Tab (Email -> Notifications -> Urgent only -> Audit).
+    app.press_key("tab")?;
+    app.press_key("tab")?;
+    app.press_key("tab")?;
+    app.press_key("space")?;
+    app.wait_for("sw=true vals=[email] clicks=2 ro_clicks=1 sub_sw=true")?;
+
+    // wrap_group_field Tooltip status button has Cursor::Pointer and hides when is_label_hidden=true.
+    let tip_btn_id = app.screen().id("role:button[Pick at least one]")?;
+    let tip_style = styles.lock().unwrap().get(&tip_btn_id).cloned().unwrap_or_default();
+    let tip_bounds = app
+        .screen()
+        .layout("role:button[Pick at least one]")?
+        .unwrap()
+        .bounds;
+    assert_eq!(tip_style.cursor, Cursor::Pointer);
+    assert!(
+        tip_bounds.size.width.0 <= 2.0,
+        "Tooltip status button leaked visible bounds when is_label_hidden=true: {tip_bounds:?}"
+    );
     Ok(())
 }

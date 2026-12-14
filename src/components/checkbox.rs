@@ -14,15 +14,15 @@ use crate::theme;
 use change::ChangeLifecycle;
 use nsh_core::prelude::*;
 
-/// Optional hover/press/description bridge provided by `CheckboxListItem` so row pointer
-/// feedback, single-path click activation, accessibility description, and disabled opacity
-/// stay unified with the nested `CheckboxInput`.
+/// Explicit hover/press/description binding passed directly from `CheckboxListItem` to its
+/// leading `CheckboxInput` so row pointer feedback, unified pointer+keyboard activation,
+/// accessibility description, and disabled opacity stay single-owner with zero context leakage.
 #[derive(Clone)]
 pub(super) struct CheckboxRowInteraction {
     pub hovered: Signal<bool>,
     pub pressed: Signal<bool>,
     pub item_description: Memo<Option<SharedString>>,
-    pub on_press: Option<std::rc::Rc<dyn Fn(PressEvent)>>,
+    pub on_activate: Option<std::rc::Rc<dyn Fn(PressEvent)>>,
     pub suppress_disabled_opacity: bool,
 }
 
@@ -149,8 +149,19 @@ impl CheckboxInputApi {
 #[component(methods = CheckboxInputApi)]
 pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<NoEvent>) -> impl IntoElement {
     super::typeahead_menu::warn_if_outside_custom_listbox();
-    render_binary_input(props, cx, None, move |input, value| {
+    render_binary_input(props, cx, None, None, move |input, value| {
         cx.methods(CheckboxInputApi { input, value })
+    })
+}
+
+pub(super) fn render_row_checkbox(
+    props: CheckboxInputProps,
+    cx: Scope<NoEvent>,
+    row_binding: CheckboxRowInteraction,
+    on_handle: impl FnOnce(ElementRef),
+) -> impl IntoElement {
+    render_binary_input(props, cx, None, Some(row_binding), move |input, _| {
+        on_handle(input);
     })
 }
 
@@ -164,6 +175,7 @@ pub(super) fn render_binary_input(
     props: CheckboxInputProps,
     cx: Scope<NoEvent>,
     switch: Option<super::switch::SwitchLayout>,
+    row_bridge: Option<CheckboxRowInteraction>,
     register: impl FnOnce(ElementRef, Memo<CheckboxValue>),
 ) -> impl IntoElement {
     use nsh_core::{
@@ -193,14 +205,13 @@ pub(super) fn render_binary_input(
     });
     let hovered = signal(false);
     let pressed = signal(false);
-    let row_bridge = use_context::<CheckboxRowInteraction>();
     let row_hovered = row_bridge.as_ref().map(|b| b.hovered);
     let row_pressed = row_bridge.as_ref().map(|b| b.pressed);
     let row_item_description = row_bridge.as_ref().map(|b| b.item_description);
     let suppress_disabled_opacity = row_bridge
         .as_ref()
         .is_some_and(|b| b.suppress_disabled_opacity);
-    let row_on_press = row_bridge.and_then(|b| b.on_press);
+    let row_on_activate = row_bridge.and_then(|b| b.on_activate);
     let effective_hovered =
         move || hovered.get() || row_hovered.is_some_and(|h| h.get());
     let effective_pressed =
@@ -380,60 +391,32 @@ pub(super) fn render_binary_input(
             armed.set(true);
         }
     });
+    let press_activate = row_on_activate.clone();
     let row = interaction::guarded_press(row, is_disabled, move |press| {
         handle.focus();
-        if let Some(ref on_row_press) = row_on_press {
-            on_row_press(*press);
+        if let Some(ref on_row_activate) = press_activate {
+            on_row_activate(*press);
         } else {
             activate();
         }
     });
     let has_description = move || props.description.get().is_some_and(|s| !s.is_empty());
-    let row = row
-        .max_w(relative(1.))
-        .flex_row()
-        .style_with(move |mut s| {
-            s = if has_description() {
-                s.items_start()
-            } else {
-                s.items_center()
-            };
-            if let Some(layout) = switch {
-                if layout.position.get() == super::switch::SwitchLabelPosition::Start {
-                    s = s.flex_row_reverse();
-                }
-                if layout.spacing.get() == super::switch::SwitchLabelSpacing::Spread {
-                    s = s.w_full().justify_between();
-                }
-            }
-            s
-        })
-        .gap(move || px(if props.is_label_hidden.get() { 0. } else { 8. }))
-        .min_w(px(0.))
-        .on_layout(move |bounds: &Bounds<Points>| row_height.set(bounds.size.height))
-        .hit_slop(move || {
-            use nsh_core::{EdgeInsets, element::idiom, platform::Idiom};
-            if props.is_disabled.get()
-                || props.is_read_only.get()
-                || !matches!(idiom(), Idiom::Phone | Idiom::Pad)
-            {
-                EdgeInsets::all(px(0.))
-            } else if props.is_label_hidden.get() {
-                EdgeInsets::all(px(((24. - indicator_size().0) / 2.).max(0.)))
-            } else {
-                EdgeInsets {
-                    top: px(((44. - row_height.get().0) / 2.).max(0.)),
-                    bottom: px(((44. - row_height.get().0) / 2.).max(0.)),
-                    left: px(0.),
-                    right: px(0.),
-                }
-            }
-        })
+    let key_activate = row_on_activate;
+    let base_control = row
         .on_key_up(move |event: &KeyEvent| {
             if event.key == " " && armed.get_untracked() {
                 armed.set(false);
                 if !props.is_disabled.get_untracked() {
-                    activate();
+                    if let Some(ref on_row_activate) = key_activate {
+                        on_row_activate(PressEvent {
+                            position: nsh_core::geometry::Point::default(),
+                            page_position: nsh_core::geometry::Point::default(),
+                            modifiers: event.modifiers,
+                            clicks: 0,
+                        });
+                    } else {
+                        activate();
+                    }
                 }
             }
         })
@@ -443,11 +426,6 @@ pub(super) fn render_binary_input(
             }
         })
         .on_press_up(move || pressed.set(false))
-        .on_mouse_enter(move |_: &nsh_core::MouseEvent| hovered.set(true))
-        .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
-            hovered.set(false);
-            pressed.set(false);
-        })
         .on_focus(move || {
             focused.set(true);
             if let Some(callback) = props.on_focus.get_untracked() {
@@ -496,11 +474,149 @@ pub(super) fn render_binary_input(
                 .px(px(8.))
                 .py(px(4.))
                 .child(text(disabled_tooltip)),
-        )
-        .child(indicator)
-        .child(when(
+        );
+
+    let make_label_text_group = move || {
+        view()
+            .flex_row()
+            .items_center()
+            .min_w(px(0.))
+            .flex_shrink(1_f32)
+            .gap(px(4.))
+            .accessibility_elements_hidden(true)
+            .child(when(
+                move || props.label_icon.get().is_some(),
+                move || {
+                    view()
+                        .h(indicator_size)
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .child(dynamic(move || {
+                            props.label_icon.get().map(|icon| {
+                                render_icon(&icon, cx.__host(), "labelIcon", px(16.))
+                            })
+                        }))
+                },
+            ))
+            .child(
+                text(props.label)
+                    .min_w(px(0.))
+                    .flex_shrink(1_f32)
+                    .py(move || px((indicator_size().0 - 20.) / 2.))
+                    .text_size(px(14.))
+                    .line_height(LineHeight::Points(px(20.)))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(move || {
+                        if props.is_disabled.get() {
+                            theme::text_disabled()
+                        } else {
+                            theme::secondary_foreground()
+                        }
+                    }),
+            )
+            .child(when(
+                move || !optionality().is_empty(),
+                move || {
+                    view()
+                        .h(indicator_size)
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .child(
+                            text(move || format!("∙ {}", optionality()))
+                                .text_size(px(12.))
+                                .line_height(LineHeight::Points(px(20.)))
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(theme::secondary_foreground),
+                        )
+                },
+            ))
+    };
+
+    let make_description_text = move || {
+        text(move || props.description.get().unwrap_or_default())
+            .accessibility_elements_hidden(true)
+            .text_size(px(12.))
+            .line_height(LineHeight::Points(px(20.)))
+            .text_color(theme::secondary_foreground)
+    };
+
+    let control_row = if let Some(layout) = switch {
+        let switch_control = base_control
+            .flex_shrink_0()
+            .hit_slop(move || {
+                use nsh_core::{EdgeInsets, element::idiom, platform::Idiom};
+                if props.is_disabled.get()
+                    || props.is_read_only.get()
+                    || !matches!(idiom(), Idiom::Phone | Idiom::Pad)
+                {
+                    EdgeInsets::all(px(0.))
+                } else {
+                    EdgeInsets::all(px(((44. - indicator_size().0) / 2.).max(0.)))
+                }
+            })
+            .child(indicator);
+
+        let switch_label_column = when(
             move || !props.is_label_hidden.get(),
             move || {
+                let switch_info_btn = when(
+                    move || switch_label_tooltip().is_some(),
+                    move || {
+                        let shown = signal(false);
+                        let message = move || switch_label_tooltip().unwrap_or_default();
+                        let tip = super::field::tip(message)
+                            .open(move || Some(shown.get()))
+                            .on_open_change(move |event: &nsh_base::TooltipEvent| {
+                                if let nsh_base::TooltipEvent::OpenChange(open, _) = event {
+                                    shown.set(*open);
+                                }
+                            });
+                        view()
+                            .h(indicator_size)
+                            .items_center()
+                            .justify_center()
+                            .flex_shrink_0()
+                            .child(
+                                view()
+                                    .role(AccessibilityRole::Button)
+                                    .focusable(true)
+                                    .cursor_pointer()
+                                    .rounded(theme::radius_inner)
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .justify_center()
+                                    .focus_visible(|s| {
+                                        interaction::focus_ring_style(s, FocusRingTone::Accent)
+                                    })
+                                    .label(move || {
+                                        format!("{} {}", local("About", "关于"), props.label.get())
+                                    })
+                                    .accessibility_description(message)
+                                    .on_press(move || shown.set(!shown.get_untracked()))
+                                    .tooltip(tip)
+                                    .child(crate::icon("info").size(crate::IconSize::Sm)),
+                            )
+                    },
+                );
+                let clickable_label = interaction::interactive_cursor(
+                    interaction::non_button_pointer_activate(view(), is_disabled, move |_| {
+                        handle.focus();
+                        activate();
+                    }),
+                    pointer_enabled,
+                )
+                .min_w(px(0.))
+                .flex_shrink(1_f32)
+                .on_press_down(move || {
+                    if !props.is_disabled.get_untracked() {
+                        pressed.set(true);
+                    }
+                })
+                .on_press_up(move || pressed.set(false))
+                .child(make_label_text_group());
+
                 view()
                     .min_w(px(0.))
                     .flex_shrink(1_f32)
@@ -510,160 +626,115 @@ pub(super) fn render_binary_input(
                             .items_center()
                             .min_h(indicator_size)
                             .gap(px(4.))
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .min_w(px(0.))
-                                    .flex_shrink(1_f32)
-                                    .gap(px(4.))
-                                    .accessibility_elements_hidden(true)
-                                    .child(when(
-                                        move || props.label_icon.get().is_some(),
-                                        move || {
-                                            view()
-                                                .h(indicator_size)
-                                                .items_center()
-                                                .justify_center()
-                                                .flex_shrink_0()
-                                                .child(dynamic(move || {
-                                                    props.label_icon.get().map(|icon| {
-                                                        render_icon(
-                                                            &icon,
-                                                            cx.__host(),
-                                                            "labelIcon",
-                                                            px(16.),
-                                                        )
-                                                    })
-                                                }))
-                                        },
-                                    ))
-                                    .child(
-                                        text(props.label)
-                                            .min_w(px(0.))
-                                            .flex_shrink(1_f32)
-                                            .py(move || px((indicator_size().0 - 20.) / 2.))
-                                            .text_size(px(14.))
-                                            .line_height(LineHeight::Points(px(20.)))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(move || {
-                                                if props.is_disabled.get() {
-                                                    theme::text_disabled()
-                                                } else {
-                                                    theme::secondary_foreground()
-                                                }
-                                            }),
-                                    )
-                                    .child(when(
-                                        move || !optionality().is_empty(),
-                                        move || {
-                                            view()
-                                                .h(indicator_size)
-                                                .items_center()
-                                                .justify_center()
-                                                .flex_shrink_0()
-                                                .child(
-                                                    text(move || format!("∙ {}", optionality()))
-                                                        .text_size(px(12.))
-                                                        .line_height(LineHeight::Points(px(20.)))
-                                                        .font_weight(FontWeight::NORMAL)
-                                                        .text_color(theme::secondary_foreground),
-                                                )
-                                        },
-                                    )),
-                            ),
+                            .child(clickable_label)
+                            .child(switch_info_btn),
                     )
-                    .child(when(
-                        move || props.description.get().is_some_and(|s| !s.is_empty()),
-                        move || {
-                            text(move || props.description.get().unwrap_or_default())
-                                .accessibility_elements_hidden(true)
-                                .text_size(px(12.))
-                                .line_height(LineHeight::Points(px(20.)))
-                                .text_color(theme::secondary_foreground)
-                        },
-                    ))
+                    .child(when(has_description, move || {
+                        interaction::interactive_cursor(
+                            interaction::non_button_pointer_activate(
+                                view(),
+                                is_disabled,
+                                move |_| {
+                                    handle.focus();
+                                    activate();
+                                },
+                            ),
+                            pointer_enabled,
+                        )
+                        .on_press_down(move || {
+                            if !props.is_disabled.get_untracked() {
+                                pressed.set(true);
+                            }
+                        })
+                        .on_press_up(move || pressed.set(false))
+                        .child(make_description_text())
+                    }))
             },
-        ));
-    let switch_info_btn = when(
-        move || switch_label_tooltip().is_some() && !props.is_label_hidden.get(),
-        move || {
-            let shown = signal(false);
-            let message = move || switch_label_tooltip().unwrap_or_default();
-            let tip = super::field::tip(message)
-                .open(move || Some(shown.get()))
-                .on_open_change(move |event: &nsh_base::TooltipEvent| {
-                    if let nsh_base::TooltipEvent::OpenChange(open, _) = event {
-                        shown.set(*open);
-                    }
-                });
-            view()
-                .h(indicator_size)
-                .items_center()
-                .justify_center()
-                .flex_shrink_0()
-                .child(
-                    view()
-                        .role(AccessibilityRole::Button)
-                        .focusable(true)
-                        .cursor_pointer()
-                        .rounded(theme::radius_inner)
-                        .flex_shrink_0()
-                        .items_center()
-                        .justify_center()
-                        .focus_visible(|s| {
-                            interaction::focus_ring_style(s, FocusRingTone::Accent)
-                        })
-                        .label(move || {
-                            format!("{} {}", local("About", "关于"), props.label.get())
-                        })
-                        .accessibility_description(message)
-                        .on_press(move || shown.set(!shown.get_untracked()))
-                        .tooltip(tip)
-                        .child(crate::icon("info").size(crate::IconSize::Sm)),
-                )
-        },
-    );
-    let control_row = if switch.is_some() {
+        );
+
         view()
-            .flex_row()
+            .max_w(relative(1.))
             .min_w(px(0.))
+            .flex_row()
             .style_with(move |mut s| {
                 s = if has_description() {
                     s.items_start()
                 } else {
                     s.items_center()
                 };
-                if let Some(layout) = switch
-                    && layout.spacing.get() == super::switch::SwitchLabelSpacing::Spread
-                {
-                    s = s.w_full();
+                if layout.position.get() == super::switch::SwitchLabelPosition::Start {
+                    s = s.flex_row_reverse();
+                }
+                if layout.spacing.get() == super::switch::SwitchLabelSpacing::Spread {
+                    s = s.w_full().justify_between();
                 }
                 s
             })
-            .gap(move || {
-                px(
-                    if switch_label_tooltip().is_some() && !props.is_label_hidden.get() {
-                        4.
-                    } else {
-                        0.
-                    },
-                )
+            .gap(move || px(if props.is_label_hidden.get() { 0. } else { 8. }))
+            .on_mouse_enter(move |_: &nsh_core::MouseEvent| hovered.set(true))
+            .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
+                hovered.set(false);
+                pressed.set(false);
             })
-            .child(
-                row.style_when(
-                    move || {
-                        switch.is_some_and(|layout| {
-                            layout.spacing.get() == super::switch::SwitchLabelSpacing::Spread
-                        })
-                    },
-                    |s| s.flex_1(),
-                ),
-            )
-            .child(switch_info_btn)
+            .child(switch_control)
+            .child(switch_label_column)
             .into_element()
     } else {
-        row.into_element()
+        base_control
+            .max_w(relative(1.))
+            .flex_row()
+            .style_with(move |s| {
+                if has_description() {
+                    s.items_start()
+                } else {
+                    s.items_center()
+                }
+            })
+            .gap(move || px(if props.is_label_hidden.get() { 0. } else { 8. }))
+            .min_w(px(0.))
+            .on_layout(move |bounds: &Bounds<Points>| row_height.set(bounds.size.height))
+            .hit_slop(move || {
+                use nsh_core::{EdgeInsets, element::idiom, platform::Idiom};
+                if props.is_disabled.get()
+                    || props.is_read_only.get()
+                    || !matches!(idiom(), Idiom::Phone | Idiom::Pad)
+                {
+                    EdgeInsets::all(px(0.))
+                } else if props.is_label_hidden.get() {
+                    EdgeInsets::all(px(((24. - indicator_size().0) / 2.).max(0.)))
+                } else {
+                    EdgeInsets {
+                        top: px(((44. - row_height.get().0) / 2.).max(0.)),
+                        bottom: px(((44. - row_height.get().0) / 2.).max(0.)),
+                        left: px(0.),
+                        right: px(0.),
+                    }
+                }
+            })
+            .on_mouse_enter(move |_: &nsh_core::MouseEvent| hovered.set(true))
+            .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
+                hovered.set(false);
+                pressed.set(false);
+            })
+            .child(indicator)
+            .child(when(
+                move || !props.is_label_hidden.get(),
+                move || {
+                    view()
+                        .min_w(px(0.))
+                        .flex_shrink(1_f32)
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .min_h(indicator_size)
+                                .gap(px(4.))
+                                .child(make_label_text_group()),
+                        )
+                        .child(when(has_description, make_description_text))
+                },
+            ))
+            .into_element()
     };
     view()
         .w(move || props.width.get().map_or(Length::Auto, Length::from))

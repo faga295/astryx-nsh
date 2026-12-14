@@ -3,13 +3,14 @@
 use super::{
     button::{ButtonClickEvent, ButtonClickHandler},
     callback::{CallbackProp, SyncCallbackProp},
-    checkbox::CheckboxRowInteraction,
+    checkbox::{CheckboxRowInteraction, render_row_checkbox},
     field::{FieldParts, field_props, local, marker, tip},
     interaction::{self, FocusRingTone},
 };
 use crate::{
-    CheckboxChangeHandler, CheckboxInputSize, CheckboxValue, FieldStatusPlacement, InputStatus,
-    InputStatusType, ListDensity, ListItemAlign, NodeContent, theme,
+    CheckboxChangeHandler, CheckboxInputProps, CheckboxInputSize, CheckboxValue,
+    FieldStatusPlacement, InputStatus, InputStatusType, ListDensity, ListItemAlign, NodeContent,
+    theme,
 };
 use nsh_core::{
     LineHeight, NodeId, WebElement,
@@ -17,6 +18,56 @@ use nsh_core::{
     prelude::*,
 };
 use std::collections::BTreeSet;
+
+fn group_tip_button(
+    label: impl Fn() -> SharedString + Copy + 'static,
+    message: impl Fn() -> SharedString + Copy + 'static,
+    icon_name: impl Fn() -> &'static str + Copy + 'static,
+    hidden: Prop<bool>,
+) -> impl IntoElement {
+    let shown = signal(false);
+    let tooltip = tip(message)
+        .open(move || Some(shown.get()))
+        .on_open_change(move |event: &nsh_base::TooltipEvent| {
+            if let nsh_base::TooltipEvent::OpenChange(open, _) = event {
+                shown.set(*open);
+            }
+        });
+    view()
+        .role(AccessibilityRole::Button)
+        .focusable(true)
+        .cursor_pointer()
+        .rounded(theme::radius_inner)
+        .items_center()
+        .justify_center()
+        .label(label)
+        .accessibility_description(message)
+        .on_press(move || shown.set(!shown.get_untracked()))
+        .tooltip(tooltip)
+        .style_with(move |style: StyleRefinement| {
+            if hidden.get() {
+                style
+                    .absolute()
+                    .w(px(1.))
+                    .h(px(1.))
+                    .overflow_hidden()
+                    .opacity(0.)
+            } else {
+                style
+            }
+        })
+        .focus_visible(move |s| {
+            let s = interaction::focus_ring_style(s, FocusRingTone::Accent);
+            if hidden.get() {
+                s.relative().w(Length::Auto).h(Length::Auto).opacity(1.)
+            } else {
+                s
+            }
+        })
+        .child(dynamic(move || {
+            crate::icon(icon_name()).size(crate::IconSize::Sm)
+        }))
+}
 
 /// Non-interactive group field wrapper shared by `CheckboxList`, `RadioList`, and `Slider`.
 ///
@@ -84,40 +135,14 @@ pub(super) fn wrap_group_field(
                 .child(when(
                     move || field.help.get().is_some_and(|s| !s.is_empty()),
                     move || {
-                        let shown = signal(false);
-                        let message = move || field.help.get().unwrap_or_default();
-                        let tooltip = tip(message)
-                            .open(move || Some(shown.get()))
-                            .on_open_change(move |event: &nsh_base::TooltipEvent| {
-                                if let nsh_base::TooltipEvent::OpenChange(open, _) = event {
-                                    shown.set(*open);
-                                }
-                            });
-                        let btn = view()
-                            .role(AccessibilityRole::Button)
-                            .focusable(true)
-                            .cursor_pointer()
-                            .rounded(theme::radius_inner)
-                            .items_center()
-                            .justify_center()
-                            .focus_visible(|s| {
-                                interaction::focus_ring_style(s, FocusRingTone::Accent)
-                            })
-                            .label(move || {
-                                format!("{} {}", local("About", "关于"), field.label.get())
-                            })
-                            .accessibility_description(message)
-                            .on_press(move || shown.set(!shown.get_untracked()))
-                            .tooltip(tooltip)
-                            .child(crate::icon("info").size(crate::IconSize::Sm));
-                        btn.style_with(hide_label).focus_visible(move |s| {
-                            let s = interaction::focus_ring_style(s, FocusRingTone::Accent);
-                            if field.hidden.get() {
-                                s.relative().w(Length::Auto).h(Length::Auto).opacity(1.)
-                            } else {
-                                s
-                            }
-                        })
+                        group_tip_button(
+                            move || {
+                                format!("{} {}", local("About", "关于"), field.label.get()).into()
+                            },
+                            move || field.help.get().unwrap_or_default(),
+                            || "info",
+                            field.hidden,
+                        )
                     },
                 ))
                 .child(when(
@@ -125,7 +150,20 @@ pub(super) fn wrap_group_field(
                         !field.message().is_empty()
                             && field.placement.get() == FieldStatusPlacement::Tooltip
                     },
-                    move || field.indicator(),
+                    move || {
+                        group_tip_button(
+                            move || field.message(),
+                            move || field.message(),
+                            move || {
+                                field.status.get().map_or("info", |s| match s.r#type {
+                                    InputStatusType::Error => "error",
+                                    InputStatusType::Success => "success",
+                                    InputStatusType::Warning => "warning",
+                                })
+                            },
+                            field.hidden,
+                        )
+                    },
                 )),
         )
         .child(when(
@@ -563,7 +601,7 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
 
     let row_hovered = signal(false);
     let row_pressed = signal(false);
-    let checkbox_ref = component_ref::<crate::CheckboxInput>();
+    let checkbox_handle = stored(None::<ElementRef>);
     let has_description = move || {
         props
             .description
@@ -578,29 +616,33 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
             .filter(|s| !s.is_empty())
             .map(SharedString::from)
     });
-    let on_press_row: std::rc::Rc<dyn Fn(PressEvent)> =
+    let on_activate_row: std::rc::Rc<dyn Fn(PressEvent)> =
         std::rc::Rc::new(move |press: PressEvent| {
             dispatch_click(press);
             handle_toggle();
         });
 
-    provide_context(CheckboxRowInteraction {
+    let row_binding = CheckboxRowInteraction {
         hovered: row_hovered,
         pressed: row_pressed,
         item_description,
-        on_press: Some(on_press_row.clone()),
+        on_activate: Some(on_activate_row.clone()),
         suppress_disabled_opacity: true,
-    });
+    };
 
-    let checkbox = crate::checkbox_input(checkbox_label)
-        .component_ref(&checkbox_ref)
-        .is_label_hidden(true)
-        .value(resolved_checked)
-        .size(checkbox_size)
-        .is_disabled(effective_disabled)
-        .is_read_only(effective_read_only)
-        .is_loading(is_busy)
-        .disabled_message(move || {
+    let checkbox_props = CheckboxInputProps {
+        label: Prop::bind(checkbox_label),
+        value: Prop::bind(resolved_checked),
+        is_label_hidden: Prop::from(true),
+        description: Prop::default(),
+        on_change: Prop::from(Some(CheckboxChangeHandler::new(move |_, _| {
+            handle_toggle();
+        }))),
+        change_action: Prop::default(),
+        is_loading: Prop::bind(is_busy),
+        is_disabled: Prop::bind(effective_disabled),
+        html_name: Prop::default(),
+        disabled_message: Prop::bind(move || {
             list_ctx.and_then(|ctx| {
                 if ctx.is_disabled.get() {
                     ctx.disabled_message.get()
@@ -608,18 +650,27 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
                     None
                 }
             })
-        })
-        .status(move || {
+        }),
+        is_read_only: Prop::bind(effective_read_only),
+        is_optional: Prop::default(),
+        is_required: Prop::default(),
+        width: Prop::default(),
+        size: Prop::bind(checkbox_size),
+        on_focus: Prop::default(),
+        on_blur: Prop::default(),
+        label_icon: Prop::default(),
+        status: Prop::bind(move || {
             list_ctx
                 .filter(|ctx| ctx.is_invalid.get())
                 .map(|_| InputStatus {
                     r#type: InputStatusType::Error,
                     message: None,
                 })
-        })
-        .on_change(Some(CheckboxChangeHandler::new(move |_, _| {
-            handle_toggle();
-        })));
+        }),
+    };
+    let checkbox = render_row_checkbox(checkbox_props, cx, row_binding, |el| {
+        checkbox_handle.replace(Some(el));
+    });
 
     let host = cx.__host();
     let row_bg = move || {
@@ -656,10 +707,10 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
         view(),
         effective_disabled,
         move |press: &PressEvent| {
-            if let Some(api) = checkbox_ref.api::<crate::CheckboxInputApi>() {
-                api.focus();
+            if let Some(el) = checkbox_handle.get() {
+                el.focus();
             }
-            on_press_row(*press);
+            on_activate_row(*press);
         },
     );
     let forwarded_label = NodeContent::forward(props.label, host);

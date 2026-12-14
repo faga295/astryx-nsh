@@ -125,8 +125,40 @@ fn decimal_precision(num: f64) -> usize {
     s.split('.').nth(1).map_or(0, str::len).min(12)
 }
 
+fn sanitize_bounds(raw_min: f64, raw_max: f64, raw_step: f64) -> (f64, f64, f64) {
+    let min = if raw_min.is_finite() { raw_min } else { 0.0 };
+    let max = if raw_max.is_finite() {
+        raw_max.max(min)
+    } else {
+        (min + 100.0).max(min)
+    };
+    let step = if raw_step.is_finite() && raw_step > 0.0 {
+        raw_step
+    } else {
+        1.0
+    };
+    (min, max, step)
+}
+
+fn sanitize_value(val: SliderValue, min: f64, max: f64) -> SliderValue {
+    let clean = |v: f64| if v.is_finite() { v.clamp(min, max) } else { min };
+    match val {
+        SliderValue::Single(v) => SliderValue::Single(clean(v)),
+        SliderValue::Range([a, b]) => {
+            let a = clean(a);
+            let b = clean(b);
+            SliderValue::Range([a.min(b), a.max(b)])
+        }
+    }
+}
+
 pub(crate) fn snap_to_step(val: f64, min: f64, max: f64, step: f64) -> f64 {
-    let clamped = val.clamp(min, max);
+    let (min, max, _) = sanitize_bounds(min, max, 1.0);
+    let clamped = if val.is_finite() {
+        val.clamp(min, max)
+    } else {
+        min
+    };
     if !step.is_finite() || step <= 0. {
         return clamped;
     }
@@ -138,7 +170,8 @@ pub(crate) fn snap_to_step(val: f64, min: f64, max: f64, step: f64) -> f64 {
 }
 
 fn progress_of(val: f64, min: f64, max: f64) -> f32 {
-    if !max.is_finite() || !min.is_finite() || (max - min).abs() < f64::EPSILON {
+    if !val.is_finite() || !max.is_finite() || !min.is_finite() || (max - min).abs() < f64::EPSILON
+    {
         return 0.;
     }
     ((val - min) / (max - min)).clamp(0., 1.) as f32
@@ -180,8 +213,10 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
     let thumb_refs = [element_ref(), element_ref()];
     let drag_start_local = stored(Point::<Points>::default());
     let drag_undecided = stored(false);
-    let drag_moved = stored(false);
+    let drag_changed = stored(false);
     let last_drag_value = stored(None::<SliderValue>);
+    let bounds_seq = stored(0_u64);
+    let value_seq = stored(0_u64);
     let formatted_a = signal(SharedString::default());
     let formatted_b = signal(SharedString::default());
     let formatted_min = signal(SharedString::default());
@@ -205,51 +240,36 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
     };
 
     let bounds = move || {
-        let min = props.min.get_untracked();
-        let max = props.max.get_untracked();
-        let step = props.step.get_untracked();
-        let step = if step.is_finite() && step > 0. {
-            step
-        } else {
-            1.
-        };
-        (min, max.max(min), step)
+        sanitize_bounds(
+            props.min.get_untracked(),
+            props.max.get_untracked(),
+            props.step.get_untracked(),
+        )
     };
 
+    let tracked_bounds = move || {
+        sanitize_bounds(props.min.get(), props.max.get(), props.step.get())
+    };
+
+    // Bounds & widest-label sampling effect: only runs when min/max/step/format_value change,
+    // never on every value step, with generation guard against stale async replies.
     effect(move || {
-        let min = props.min.get();
-        let max = props.max.get().max(min);
-        let step = props.step.get();
-        let step = if step.is_finite() && step > 0. {
-            step
-        } else {
-            1.
-        };
-        let val = props.value.get();
+        let (min, max, step) = tracked_bounds();
         let fmt = props.format_value.get();
-        formatted_min.set(default_format(min));
-        formatted_max.set(default_format(max));
-        let samples = sample_widest_values(min, max, step);
-        let mut widest = default_format(max);
-        let mut widest_px = measure_text("400 14px system-ui", &widest).0;
-        for sample_val in &samples {
-            let s = default_format(*sample_val);
-            let w = measure_text("400 14px system-ui", &s).0;
-            if w > widest_px {
-                widest_px = w;
-                widest = s;
-            }
-        }
-        formatted_widest.set(widest);
+        let my_seq = bounds_seq.get().wrapping_add(1);
+        bounds_seq.replace(my_seq);
+
         if let Some(ref f) = fmt {
-            let fmin = f.call(min);
-            let fmax = f.call(max);
             let edge_samples = [
+                min,
+                max,
                 snap_to_step((min + step).min(max), min, max, step),
                 snap_to_step((max - step).max(min), min, max, step),
             ];
-            let f_lo = f.call(edge_samples[0]);
-            let f_hi = f.call(edge_samples[1]);
+            let fmin = f.call(edge_samples[0]);
+            let fmax = f.call(edge_samples[1]);
+            let f_lo = f.call(edge_samples[2]);
+            let f_hi = f.call(edge_samples[3]);
             spawn(async move {
                 let mut best = SharedString::default();
                 let mut best_w = 0.0_f32;
@@ -260,51 +280,92 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                         best = s;
                     }
                 };
-                if let Ok(s) = fmin.await {
+                let r_min = fmin.await.ok();
+                let r_max = fmax.await.ok();
+                let r_lo = f_lo.await.ok();
+                let r_hi = f_hi.await.ok();
+                if bounds_seq.get() != my_seq {
+                    return;
+                }
+                if let Some(s) = r_min {
                     formatted_min.set(s.clone());
                     consider(s);
                 }
-                if let Ok(s) = fmax.await {
+                if let Some(s) = r_max {
                     formatted_max.set(s.clone());
                     consider(s);
                 }
-                if let Ok(s) = f_lo.await {
+                if let Some(s) = r_lo {
                     consider(s);
                 }
-                if let Ok(s) = f_hi.await {
+                if let Some(s) = r_hi {
                     consider(s);
                 }
                 if !best.is_empty() {
                     formatted_widest.set(best);
                 }
             });
+        } else {
+            formatted_min.set(default_format(min));
+            formatted_max.set(default_format(max));
+            let samples = sample_widest_values(min, max, step);
+            let mut widest = default_format(max);
+            let mut widest_px = measure_text("400 14px system-ui", &widest).0;
+            for sample_val in &samples {
+                let s = default_format(*sample_val);
+                let w = measure_text("400 14px system-ui", &s).0;
+                if w > widest_px {
+                    widest_px = w;
+                    widest = s;
+                }
+            }
+            formatted_widest.set(widest);
         }
+    });
+
+    // Active value formatting effect: keeps prior formatted text while async formatter runs
+    // (never flashing raw unformatted numbers) and checks generation guard before writing.
+    effect(move || {
+        let (min, max, _) = tracked_bounds();
+        let val = sanitize_value(props.value.get(), min, max);
+        let fmt = props.format_value.get();
+        let my_seq = value_seq.get().wrapping_add(1);
+        value_seq.replace(my_seq);
+
         match val {
             SliderValue::Single(v) => {
-                formatted_a.set(default_format(v));
                 if let Some(f) = fmt {
                     let fut = f.call(v);
                     spawn(async move {
-                        if let Ok(s) = fut.await {
+                        if let Ok(s) = fut.await
+                            && value_seq.get() == my_seq
+                        {
                             formatted_a.set(s);
                         }
                     });
+                } else {
+                    formatted_a.set(default_format(v));
                 }
             }
             SliderValue::Range([a, b]) => {
-                formatted_a.set(default_format(a));
-                formatted_b.set(default_format(b));
                 if let Some(f) = fmt {
                     let fa = f.call(a);
                     let fb = f.call(b);
                     spawn(async move {
-                        if let Ok(sa) = fa.await {
+                        let (ra, rb) = (fa.await.ok(), fb.await.ok());
+                        if value_seq.get() != my_seq {
+                            return;
+                        }
+                        if let Some(sa) = ra {
                             formatted_a.set(sa);
                         }
-                        if let Ok(sb) = fb.await {
+                        if let Some(sb) = rb {
                             formatted_b.set(sb);
                         }
                     });
+                } else {
+                    formatted_a.set(default_format(a));
+                    formatted_b.set(default_format(b));
                 }
             }
         }
@@ -314,7 +375,7 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
         let (min, max, step) = bounds();
         let gap = (props.min_steps_between_thumbs.get_untracked() as f64) * step;
         let snapped = snap_to_step(raw_target, min, max, step);
-        match props.value.get_untracked() {
+        match sanitize_value(props.value.get_untracked(), min, max) {
             SliderValue::Single(_) => SliderValue::Single(snapped),
             SliderValue::Range([low, high]) => {
                 if thumb_index == 0 {
@@ -335,9 +396,9 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
         let next = compute_updated(thumb_index, raw_target);
         if next != props.value.get_untracked() {
             cx.emit(SliderEvent::Change(next));
-        }
-        if commit {
-            cx.emit(SliderEvent::ChangeEnd(next));
+            if commit {
+                cx.emit(SliderEvent::ChangeEnd(next));
+            }
         }
     };
 
@@ -417,18 +478,28 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
             px(start.y.0 + e.gesture.delta.y.0),
         );
         let raw = value_from_local(current_local);
+        let (min, max, _) = bounds();
+        let prev = last_drag_value
+            .get()
+            .unwrap_or_else(|| sanitize_value(props.value.get_untracked(), min, max));
         if drag_undecided.get()
-            && let SliderValue::Range([a, _]) = props.value.get_untracked()
-            && (raw - a).abs() > f64::EPSILON
+            && let SliderValue::Range([a, b]) = prev
+            && (a - b).abs() < f64::EPSILON
         {
-            thumb = if raw < a { 0 } else { 1 };
-            drag_undecided.replace(false);
-            active_thumb.set(Some(thumb));
-            thumb_refs[thumb].focus();
+            let candidate = if raw < a { 0 } else { 1 };
+            let trial = compute_updated(candidate, raw);
+            if trial != prev {
+                thumb = candidate;
+                drag_undecided.replace(false);
+                active_thumb.set(Some(thumb));
+                thumb_refs[thumb].focus();
+            } else {
+                return;
+            }
         }
-        drag_moved.replace(true);
         let next = compute_updated(thumb, raw);
-        if last_drag_value.get() != Some(next) {
+        if prev != next {
+            drag_changed.replace(true);
             last_drag_value.replace(Some(next));
             cx.emit(SliderEvent::Change(next));
         }
@@ -437,9 +508,9 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
     let end_drag = move |commit: bool| {
         active_thumb.set(None);
         drag_undecided.replace(false);
-        let moved = drag_moved.replace(false);
+        let changed = drag_changed.replace(false);
         let final_val = last_drag_value.replace(None);
-        if commit && moved {
+        if commit && changed {
             if let Some(val) = final_val {
                 cx.emit(SliderEvent::ChangeEnd(val));
             }
@@ -601,12 +672,13 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                 if props.is_disabled.get_untracked() {
                     return;
                 }
-                let now = props.value.get_untracked();
+                let (min, max, _) = bounds();
+                let now = sanitize_value(props.value.get_untracked(), min, max);
                 let undecided =
                     matches!(now, SliderValue::Range([a, b]) if (a - b).abs() < f64::EPSILON);
                 drag_start_local.replace(thumb_local_pos(index));
                 drag_undecided.replace(undecided);
-                drag_moved.replace(false);
+                drag_changed.replace(false);
                 active_thumb.set(Some(index));
                 last_drag_value.replace(Some(now));
                 thumb_refs[index].focus();
@@ -615,8 +687,7 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
             .on_responder_release(move |_: &ResponderEvent| end_drag(true))
             .on_responder_terminate(move |_: &ResponderEvent| end_drag(false))
             .style_with(move |s| {
-                let min = props.min.get();
-                let max = props.max.get().max(min);
+                let (min, max, _) = tracked_bounds();
                 let p = progress_of(current_val(), min, max);
                 let b = track_bounds.get();
                 let horizontal = props.orientation.get() == SliderOrientation::Horizontal;
@@ -667,29 +738,23 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                 })
             })
             .accessibility_value(move || {
-                let min = props.min.get();
-                let max = props.max.get().max(min);
-                let step = props.step.get();
-                let step = if step.is_finite() && step > 0. {
-                    step
-                } else {
-                    1.
-                };
+                let (min, max, step) = tracked_bounds();
                 let gap = (props.min_steps_between_thumbs.get() as f64) * step;
-                let (aria_min, aria_max) = match props.value.get() {
-                    SliderValue::Single(_) => (min, max),
+                let clean = sanitize_value(props.value.get(), min, max);
+                let (aria_min, aria_max, now) = match clean {
+                    SliderValue::Single(v) => (min, max, v),
                     SliderValue::Range([low, high]) => {
                         if index == 0 {
-                            (min, (high - gap).clamp(min, max))
+                            (min, (high - gap).clamp(min, max), low)
                         } else {
-                            ((low + gap).clamp(min, max), max)
+                            ((low + gap).clamp(min, max), max, high)
                         }
                     }
                 };
                 Some(AccessibilityValue {
                     min: Some(aria_min as f32),
                     max: Some(aria_max as f32),
-                    now: Some(current_val() as f32),
+                    now: Some(now as f32),
                     text: Some(Arc::from(thumb_text().as_str())),
                 })
             })
@@ -749,8 +814,7 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
             move || {
                 dynamic(move || {
                     let marks = props.marks.get();
-                    let min = props.min.get();
-                    let max = props.max.get().max(min);
+                    let (min, max, _) = tracked_bounds();
                     let horizontal = props.orientation.get() == SliderOrientation::Horizontal;
                     let b = track_bounds.get();
                     let mut layer = view()
@@ -811,8 +875,7 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
             move || {
                 dynamic(move || {
                     let marks = props.marks.get();
-                    let min = props.min.get();
-                    let max = props.max.get().max(min);
+                    let (min, max, _) = tracked_bounds();
                     let b = track_bounds.get();
                     let mut container = if horizontal_mode {
                         view().relative().w_full().h(px(20.)).mt(px(4.))
@@ -934,14 +997,16 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                 }
                 drag_start_local.replace(e.location);
                 drag_undecided.replace(false);
-                drag_moved.replace(true);
                 let raw = value_from_local(e.location);
                 let thumb = pick_thumb(raw);
                 active_thumb.set(Some(thumb));
                 thumb_refs[thumb].focus();
+                let prev = props.value.get_untracked();
                 let next = compute_updated(thumb, raw);
+                let changed = next != prev;
+                drag_changed.replace(changed);
                 last_drag_value.replace(Some(next));
-                if next != props.value.get_untracked() {
+                if changed {
                     cx.emit(SliderEvent::Change(next));
                 }
             })
@@ -975,9 +1040,8 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                     .pointer_events(PointerEvents::None)
                     .bg(theme::accent)
                     .style_with(move |s| {
-                        let min = props.min.get();
-                        let max = props.max.get().max(min);
-                        let (p_start, p_end) = match props.value.get() {
+                        let (min, max, _) = tracked_bounds();
+                        let (p_start, p_end) = match sanitize_value(props.value.get(), min, max) {
                             SliderValue::Single(v) => (0., progress_of(v, min, max)),
                             SliderValue::Range([a, b]) => {
                                 (progress_of(a, min, max), progress_of(b, min, max))
