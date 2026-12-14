@@ -48,7 +48,6 @@ export {
   CodeBlock,
   Collapsible,
   CollapsibleGroup,
-  ContextMenu,
   DropdownMenuCheckboxItem as ContextMenuCheckboxItem,
   DropdownMenuDivider as ContextMenuDivider,
   DropdownMenuGroup as ContextMenuGroup,
@@ -81,7 +80,6 @@ export {
   GridSpan,
   HStack,
   Heading,
-  HoverCard,
   Icon,
   IconButton,
   InfoTip,
@@ -108,9 +106,7 @@ export {
   Outline,
   OutlineTarget,
   OverflowList,
-  Overlay,
   Pagination,
-  Popover,
   ProgressBar,
   RadioList,
   RadioListItem,
@@ -316,8 +312,6 @@ export type {
   CollapsibleProps,
   CommandPaletteInputPopup,
   CommandPaletteSnapshot,
-  ContextMenuProps,
-  ContextMenuTriggerAs,
   DropdownMenuCheckboxItemProps as ContextMenuCheckboxItemProps,
   DropdownMenuDividerData as ContextMenuDividerData,
   DropdownMenuDividerProps as ContextMenuDividerProps,
@@ -398,7 +392,6 @@ export type {
   HeadingType,
   HeadingTypeMap,
   HighlightMode,
-  HoverCardProps,
   IconButtonProps,
   IconColor,
   IconProps,
@@ -484,9 +477,6 @@ export type {
   OverflowCollapseFrom,
   OverflowItem,
   OverflowListProps,
-  OverlayPosition,
-  OverlayProps,
-  OverlayShowOn,
   PageRangeItem,
   PaginationProps,
   PaginationSize,
@@ -494,10 +484,6 @@ export type {
   PaginationVariantMap,
   ParseOutlineFromMarkdownOptions,
   PillPlacement,
-  PopoverPresentation,
-  PopoverProps,
-  PopoverRole,
-  PopoverTriggerRenderProps,
   ProgressBarMark,
   ProgressBarProps,
   ProgressBarVariant,
@@ -1032,6 +1018,29 @@ export {
   type MediaThemeMode,
   type MediaThemeProps,
 } from "astryx-nsh/Theme";
+
+export {
+  Overlay,
+  type OverlayPosition,
+  type OverlayProps,
+  type OverlayShowOn,
+} from "./components/overlay";
+
+export {
+  Popover,
+  type PopoverPresentation,
+  type PopoverProps,
+  type PopoverRole,
+  type PopoverTriggerRenderProps,
+} from "./components/popover";
+
+export { HoverCard, type HoverCardProps } from "./components/hover-card";
+
+export {
+  ContextMenu,
+  type ContextMenuProps,
+  type ContextMenuTriggerAs,
+} from "./components/context-menu";
 
 export {
   SyntaxTheme,

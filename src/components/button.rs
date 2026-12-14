@@ -374,7 +374,13 @@ pub(super) fn render_button_with_toggle(
         !disabled.get()
             && ((!loading.get() && !lifecycle.is_active()) || props.is_interruptible.get())
     };
-    let fill = move || props.variant.get().fill();
+    let fill = move || {
+        if toggle.is_some_and(|state| state.is_pressed()) {
+            theme::toggle_pressed()
+        } else {
+            props.variant.get().fill()
+        }
+    };
     let destination = computed(move || {
         props
             .href
@@ -692,9 +698,9 @@ pub(super) fn render_button_with_toggle(
         .app_class(move || {
             if let Some(axis) = connected {
                 Some(if axis.get() == nsh_core::geometry::Axis::Horizontal {
-                    "rounded-none first:rounded-s-lg last:rounded-e-lg".into()
+                    "rounded-none first:rounded-s-[10px] last:rounded-e-[10px] border-s first:border-s-0".into()
                 } else {
-                    "rounded-none first:rounded-t-lg last:rounded-b-lg".into()
+                    "rounded-none first:rounded-t-[10px] last:rounded-b-[10px] border-t first:border-t-0".into()
                 })
             } else if input_group.is_some() {
                 Some("rounded-none first:rounded-s-lg last:rounded-e-lg -ms-[1px] first:ms-0".into())
@@ -702,6 +708,10 @@ pub(super) fn render_button_with_toggle(
                 None
             }
         })
+        .style_when(
+            move || connected.is_some(),
+            |s| s.border_color(move || props.variant.get().divider_color()),
+        )
         .bg(fill)
         .style_with(move |s| {
             let s = if let Some(bc) = breadcrumb {
@@ -1074,6 +1084,15 @@ impl ButtonVariant {
             Self::Custom(name) => nsh_core::element::tokens()
                 .color(&format!("astryx-button-{name}-background"))
                 .unwrap_or(AdaptiveColor::TRANSPARENT),
+        }
+    }
+
+    fn divider_color(self) -> AdaptiveColor {
+        match self {
+            Self::Primary => theme::on_accent(),
+            Self::Secondary | Self::Ghost | Self::Destructive | Self::Custom(_) => {
+                theme::button_group_secondary_divider()
+            }
         }
     }
 

@@ -271,9 +271,9 @@ fn render_preview(
                         .optional_label(name)
                         .p(px(12.))
                         .bg(theme::surface)
-                        .text_color(theme::ambient_foreground)
+                        .text_color(theme::portal_foreground)
                         .border_1()
-                        .border_color(theme::border)
+                        .border_color(theme::portal_border)
                 })
             } else {
                 super::table::layer_content(move || {

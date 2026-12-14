@@ -1,6 +1,9 @@
 use super::callback::CallbackProp;
 use crate::{NodeContent, SpacingStep, theme};
-use nsh_core::{element::layout_rtl, prelude::*};
+use nsh_core::{
+    element::{layout_rtl, watch_scroll},
+    prelude::*,
+};
 
 // At the ends of an HTML dialog, native Tab traversal may enter the browser chrome.
 pub(crate) fn focus_guard(redirect: impl Fn() + 'static) -> View {
@@ -103,32 +106,82 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
     });
     super::table::reset_table_context();
     super::app_shell::reset_app_shell_top_nav_slot();
-    super::scrollable_area::reset_container_padding();
     provide_context(None::<super::form_layout::FormDefaults>);
     let header_name = signal(None::<SharedString>);
     provide_context(DialogContext {
         is_inline: props.is_inline,
         name: header_name,
     });
+    let safe_insets = move || {
+        if props.variant.get() == DialogVariant::Fullscreen && props.padding.get().is_none() {
+            cx.insets()
+        } else {
+            Edges::default()
+        }
+    };
     let inline_padding = move |start: bool| {
         let padding = props
             .padding
             .get()
             .unwrap_or(SpacingStep::from(4.))
             .points();
-        if props.variant.get() == DialogVariant::Fullscreen && props.padding.get().is_none() {
-            let insets = cx.insets();
-            let inset = if start != layout_rtl() {
-                insets.left
-            } else {
-                insets.right
-            };
-            px(padding.0.max(inset.0))
+        let insets = safe_insets();
+        let inset = if start != layout_rtl() {
+            insets.left
         } else {
-            padding
-        }
+            insets.right
+        };
+        px((padding.0 - inset.0).max(0.))
     };
-    super::list::provide_list_padding(move || inline_padding(true), move || inline_padding(false));
+    let block_padding = move |top: bool| {
+        let padding = props
+            .padding
+            .get()
+            .unwrap_or(SpacingStep::from(4.))
+            .points();
+        let insets = safe_insets();
+        let inset = if top { insets.top } else { insets.bottom };
+        px((padding.0 - inset.0).max(0.))
+    };
+    let content_ref = element_ref();
+    let scroll_ref = element_ref();
+    let layout_tick = signal(0_u64);
+    let scroll_content_height = signal(0_f32);
+    let inline_start = computed(move || inline_padding(true));
+    let inline_end = computed(move || inline_padding(false));
+    let block_start = computed(move || {
+        if !props.title.get().is_empty() {
+            px(0.)
+        } else {
+            block_padding(true)
+        }
+    });
+    let block_end = computed(move || block_padding(false));
+    let zero_border = computed(|| px(0.));
+    let container_padding = super::scrollable_area::ContainerPadding::new(
+        inline_start,
+        inline_end,
+        block_start,
+        block_end,
+        zero_border,
+        zero_border,
+        Prop::bind(move || Some(props.children.get())),
+        content_ref,
+        layout_tick,
+        scroll_content_height,
+    );
+    super::scrollable_area::provide_container_padding(container_padding);
+    super::list::provide_list_padding(move || inline_start.get(), move || inline_end.get());
+    watch_scroll(
+        move || scroll_ref.node(),
+        move |event: &nsh_core::element::ScrollEvent| {
+            let next = event.content_size.height.0;
+            if (scroll_content_height.get_untracked() - next).abs() > 0.5 {
+                scroll_content_height.set(next);
+                layout_tick.update(|n| *n += 1);
+            }
+        },
+    );
     let dismiss = move || {
         cx.emit(DialogEvent::OpenChange(false));
         cx.emit(DialogEvent::Dismiss);
@@ -160,7 +213,15 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                     .style_with(move |style| {
                         let fullscreen = props.variant.get() == DialogVariant::Fullscreen;
                         let mut style = if fullscreen {
-                            style.w_full().h_full().rounded(px(0.))
+                            let insets = safe_insets();
+                            style
+                                .w_full()
+                                .h_full()
+                                .rounded(px(0.))
+                                .pt(insets.top)
+                                .pb(insets.bottom)
+                                .pl(insets.left)
+                                .pr(insets.right)
                         } else {
                             style
                                 .w(props.width.get().unwrap_or(px(400.).into()))
@@ -194,22 +255,9 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                                 };
                             }
                         }
-                        let padding = props
-                            .padding
-                            .get()
-                            .unwrap_or(SpacingStep::from(4.))
-                            .points();
-                        style = style.p(padding);
-                        if fullscreen && props.padding.get().is_none() {
-                            let insets = cx.insets();
-                            style = style
-                                .pt(px(padding.0.max(insets.top.0)))
-                                .pb(px(padding.0.max(insets.bottom.0)))
-                                .pl(px(padding.0.max(insets.left.0)))
-                                .pr(px(padding.0.max(insets.right.0)));
-                        }
                         style
                     })
+                    .overflow_hidden()
                     .min_h(px(0.))
                     .gap(px(16.))
                     .bg(theme::surface)
@@ -221,15 +269,34 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                                 .role(AccessibilityRole::Header)
                                 .accessibility_level(2)
                                 .flex_shrink_0()
+                                .pt(move || block_padding(true))
+                                .ps(move || inline_start.get())
+                                .pe(move || inline_end.get())
                                 .text_size(px(20.))
                                 .font_weight(FontWeight::SEMIBOLD)
                         },
                     ))
-                    .child(scroll().min_h(px(0.)).flex_shrink(1.0_f32).child(
-                        view().gap(px(16.)).child(dynamic(move || {
-                            props.children.get().render(cx.__host(), "dialog:children")
-                        })),
-                    ))
+                    .child(
+                        scroll()
+                            .element_ref(&scroll_ref)
+                            .min_h(px(0.))
+                            .flex_shrink(1.0_f32)
+                            .child(
+                                view()
+                                    .element_ref(&content_ref)
+                                    .on_layout(move |_: &Bounds<Points>| {
+                                        layout_tick.update(|n| *n += 1);
+                                    })
+                                    .ps(move || container_padding.inline_start.get())
+                                    .pe(move || container_padding.inline_end.get())
+                                    .pt(move || container_padding.effective_block_start.get())
+                                    .pb(move || container_padding.effective_block_end.get())
+                                    .gap(px(16.))
+                                    .child(dynamic(move || {
+                                        props.children.get().render(cx.__host(), "dialog:children")
+                                    })),
+                            ),
+                    )
             };
             dynamic(move || {
                 if props.is_inline.get() {
@@ -331,6 +398,7 @@ pub struct DialogHeaderProps {
 #[component]
 pub fn DialogHeader(props: DialogHeaderProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let context = use_context::<DialogContext>();
+    let layout_pad = super::layout::direct_layout_padding();
     let heading = element_ref();
     let sync_name = move || {
         if let Some(context) = context {
@@ -350,7 +418,11 @@ pub fn DialogHeader(props: DialogHeaderProps, cx: Scope<NoEvent>) -> impl IntoEl
         .items_start()
         .gap(px(12.))
         .flex_shrink_0()
-        .style_with(move |style| {
+        .style_with(move |mut style| {
+            if let Some(pad) = layout_pad {
+                let inset = pad.get();
+                style = style.px(inset).pt(inset);
+            }
             if props.has_divider.get() {
                 style
                     .pb(px(16.))

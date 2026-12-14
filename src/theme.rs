@@ -143,6 +143,18 @@ pub(crate) fn ambient_foreground() -> AdaptiveColor {
     }
 }
 
+/// Page-ambient foreground color on a floating portal `surface()`, ignoring both
+/// ancestor `ForegroundOverride` and `MediaThemeScope`.
+pub(crate) fn portal_foreground() -> AdaptiveColor {
+    named("astryx-text", 0x000000, 0xffffff)
+}
+
+/// Page-ambient border color on a floating portal `surface()`, ignoring any
+/// ancestor `MediaThemeScope`.
+pub(crate) fn portal_border() -> AdaptiveColor {
+    named("astryx-border", 0xd4d4d4, 0x525252)
+}
+
 pub fn foreground() -> AdaptiveColor {
     if let Some(ForegroundOverride(Some(override_color))) = use_context::<ForegroundOverride>()
         && let Some(Some(color)) = override_color.try_get()
@@ -154,6 +166,37 @@ pub fn foreground() -> AdaptiveColor {
 pub(crate) fn secondary_foreground() -> AdaptiveColor {
     use crate::components::media_theme::ResolvedMediaSide;
     let base = named("astryx-text-secondary", 0x474747, 0x9e9e9e);
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
+pub(crate) fn icon_secondary() -> AdaptiveColor {
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = named("astryx-icon-secondary", 0x6a6a6a, 0x9e9e9e);
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
+pub(crate) fn toggle_pressed() -> AdaptiveColor {
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = nsh_core::element::tokens()
+        .color("astryx-overlay-pressed")
+        .unwrap_or_else(|| {
+            AdaptiveColor::new(rgb(0).opacity(0.1), rgb(0xffffff).opacity(26. / 255.))
+        });
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
+pub(crate) fn button_group_secondary_divider() -> AdaptiveColor {
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = AdaptiveColor::new(rgb(0).opacity(0.08), rgb(0xffffff).opacity(26. / 255.));
     match media_side() {
         Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
         Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
@@ -304,9 +347,42 @@ pub(crate) fn button_overlay(fill: AdaptiveColor, key: &str, opacity: f32) -> Ad
         }
     }
 
-    let overlay = nsh_core::element::tokens()
+    fn is_light_foreground(color: Rgba) -> bool {
+        0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b > 0.5
+    }
+
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base_overlay = nsh_core::element::tokens()
         .color(key)
         .unwrap_or_else(|| AdaptiveColor::rgb(0, 0xffffff).opacity(opacity));
+    let overlay = if let Some(fg) = use_context::<ForegroundOverride>()
+        .and_then(|ov| ov.0)
+        .and_then(|ov| ov.try_get())
+        .flatten()
+    {
+        AdaptiveColor::new(
+            if is_light_foreground(fg.light.into()) {
+                base_overlay.dark
+            } else {
+                base_overlay.light
+            },
+            if is_light_foreground(fg.dark.into()) {
+                base_overlay.dark
+            } else {
+                base_overlay.light
+            },
+        )
+    } else {
+        match media_side() {
+            Some(ResolvedMediaSide::Dark) => {
+                AdaptiveColor::new(base_overlay.dark, base_overlay.dark)
+            }
+            Some(ResolvedMediaSide::Light) => {
+                AdaptiveColor::new(base_overlay.light, base_overlay.light)
+            }
+            None => base_overlay,
+        }
+    };
     AdaptiveColor::new(
         over(fill.light.into(), overlay.light.into()),
         over(fill.dark.into(), overlay.dark.into()),

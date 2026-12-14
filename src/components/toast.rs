@@ -372,13 +372,13 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
     let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
     let root = view().element_ref(&anchor);
     let root = root
-        .min_w(px(240.))
-        .max_w(move || px((window().width.0 - 32.).clamp(200., 360.)))
+        .w(px(400.))
+        .max_w(relative(1.))
         .flex_row()
         .items_center()
-        .gap(px(10.))
-        .p(px(12.))
-        .rounded(px(10.))
+        .gap(px(12.))
+        .p(px(16.))
+        .rounded(px(12.))
         .shadow_lg()
         .bg(bg_color)
         .text_color(move || {
@@ -446,22 +446,39 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         view()
             .flex_row()
             .items_center()
-            .gap(px(8.))
+            .gap(px(12.))
             .flex_1()
+            .min_w(px(0.))
             .on_layout(move |_: &Bounds<Points>| {
                 if mounted.get_untracked() != current {
                     mounted.set(current);
                 }
             })
-            .child(view().flex_1().child(body.render(render_host, "body")))
-            .child(end.map(|node| node.render(render_host, "endContent")))
             .child(
                 view()
-                    .role(AccessibilityRole::Button)
-                    .focusable(true)
-                    .label(move || local("Dismiss", "关闭"))
-                    .on_press(move || dismiss(ToastDismissReason::Manual))
-                    .child(crate::icon("close").size(crate::IconSize::Sm)),
+                    .flex_1()
+                    .min_w(px(0.))
+                    .text_size(px(14.))
+                    .line_height(nsh_core::LineHeight::Points(px(20.)))
+                    .child(body.render(render_host, "body")),
+            )
+            .child(end.map(|node| {
+                view()
+                    .my(px(-4.))
+                    .flex_shrink_0()
+                    .child(node.render(render_host, "endContent"))
+            }))
+            .child(
+                view().my(px(-4.)).flex_shrink_0().child(
+                    crate::button(move || local("Dismiss notification", "关闭通知"))
+                        .variant(crate::ButtonVariant::Ghost)
+                        .size(crate::ButtonSize::Sm)
+                        .is_icon_only(true)
+                        .icon(NodeContent::new(|| {
+                            crate::icon("close").size(crate::IconSize::Sm)
+                        }))
+                        .on_click(move || dismiss(ToastDismissReason::Manual)),
+                ),
             )
             .into_element()
     }))
@@ -648,6 +665,7 @@ pub fn ToastViewport(props: ToastViewportProps, cx: Scope<ToastViewportEvent>) -
                 render_host: viewport_host,
             });
             let stack = view()
+                .max_w(move || px((window().width.0 - 32.).max(200.)))
                 .gap(px(8.))
                 .style_when(move || is_top.get(), |s| s.flex_col_reverse())
                 .style_when(move || !is_top.get(), |s| s.flex_col())

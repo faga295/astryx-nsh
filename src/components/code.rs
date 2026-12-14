@@ -72,10 +72,16 @@ pub fn Code(props: CodeProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 )
             })
             .bg(|| {
-                theme::adaptive(
+                use super::media_theme::{ResolvedMediaSide, current_media_side};
+                let base = theme::adaptive(
                     "astryx-background-muted",
                     AdaptiveColor::rgb(0xf1f1f1, 0x1b1b1b),
-                )
+                );
+                match current_media_side() {
+                    Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+                    Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+                    None => base,
+                }
             })
             .px(px(4.))
             .rounded(px(4.))

@@ -74,6 +74,7 @@ pub fn ButtonGroup(props: ButtonGroupProps) -> impl IntoElement {
         .role(AccessibilityRole::Group)
         .label(props.label)
         .self_start()
+        .rounded(px(10.))
         .accessibility_orientation(move || Some(props.orientation.get()))
         .style_with(move |s| {
             let s = props.elevation.get().style(s);
@@ -131,7 +132,8 @@ pub fn Toolbar(props: ToolbarProps, cx: Scope<NoEvent>) -> impl IntoElement {
     crate::section()
         .variant(props.variant)
         .dividers(props.dividers)
-        .padding(2.)
+        .padding_block(2.)
+        .padding_inline(6.)
         .children(Some(NodeContent::new(move || {
             view()
                 .role(AccessibilityRole::Toolbar)

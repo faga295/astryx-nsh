@@ -69,6 +69,7 @@ pub fn ToggleButtonGroup(
         .role(AccessibilityRole::Group)
         .label(props.label)
         .accessibility_orientation(move || Some(props.orientation.get()))
+        .gap(px(4.))
         .style_with(move |s| {
             if props.orientation.get() == Axis::Horizontal {
                 s.flex_row()
@@ -113,6 +114,9 @@ pub(super) struct ToggleState {
     pressed: Memo<bool>,
 }
 impl ToggleState {
+    pub fn is_pressed(self) -> bool {
+        self.pressed.get()
+    }
     pub fn checked(self) -> Checked {
         if self.pressed.get() {
             Checked::True

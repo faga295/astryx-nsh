@@ -17,13 +17,14 @@ Source: `src/components/node_content.rs`
 - Projected script slots render through `ScriptSlot` (`lay_out_through`), allowing parent flex, scroll, and `AspectRatio` height constraints to reach the projected child directly.
 - Fix height collapse or sizing mismatches at the slot wrapper or container constraint primitive (`flex_auto()`, `min_h(px(0.))`, `lay_out_through`) rather than adding child-type heuristics in outer containers.
 
-## 3. Icon Foreground Inheritance vs. Surface Foreground
+## 3. Icon Foreground Inheritance, Surface Foreground, and Portal Media Reset
 
-Sources: `src/theme.rs`, `src/components/icon.rs`, `src/components/theme.tsx`, `src/components/layer.rs`, `src/components/table/context.rs`
+Sources: `src/theme.rs`, `src/components/icon.rs`, `src/components/theme.tsx`, `src/components/layer.rs`, `src/components/media_theme.rs`, `src/components/media-scope.tsx`, `src/components/table/context.rs`
 
 - `InheritSurfaceForeground` is exclusively for surfaces that override primary surface text color (`<Code>`, `<Text>`, `<Button>`, `<MediaTheme>`, `<Card>`, `<Section>` read it).
 - Containers that set DOM `.text_color(...)` for descendant `<Icon />` elements provide the dedicated `IconForegroundInherited` context (`enable_icon_foreground_inheritance` / `provide_icon_foreground_inheritance` / `restore_icon_foreground_inheritance`).
-- Portal and overlay roots reset `IconForegroundInherited` and establish `theme::ambient_foreground()` so ancestor surface colors never leak into overlays.
+- Portal and overlay roots reset `IconForegroundInherited` and `MediaThemeScope`, and style floating `theme::surface()` containers with `theme::portal_foreground()` and `theme::portal_border()` so ancestor surface or scrim themes never leak into overlays.
+- Because `nsh-core 0.9.0` resolves `NodeContent::Script` render holders to their outer component's `Owner` (`render_holder_owner`), Rust-trigger + portal controls (`DropdownMenu`, `Selector`) reset `MediaThemeScope` at component root and re-apply the captured scope to the trigger via `restore_media_theme_scope`; mixed JS-slot trigger + portal controls (`Overlay`, `Popover`, `HoverCard`, `ContextMenu`) isolate their portal slot in TSX via `src/components/media-scope.tsx` without remounting on reactive mode changes.
 - Every built-in SVG icon added to Rust `IconName` (`src/components/icon.rs`) must also be registered in `iconNames` in `src/components/theme.tsx`.
 
 ## 4. TSX / Rust Single Ownership and Web Proxy Forwarding

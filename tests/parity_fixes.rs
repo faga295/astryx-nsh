@@ -128,8 +128,8 @@ mount(() => View({style: {width: 900, padding: 20}, children: [
         .layout("id:toast-card")?
         .expect("Toast card layout");
     assert!(
-        (220.0..=380.0).contains(&toast.bounds.size.width.0),
-        "Toast should render as a compact 240-360pt card, got {}pt",
+        (toast.bounds.size.width.0 - 400.0).abs() <= 1.0,
+        "Toast should render as a 400pt card on desktop, got {}pt",
         toast.bounds.size.width.0
     );
     Ok(())

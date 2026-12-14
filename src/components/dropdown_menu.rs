@@ -164,6 +164,8 @@ fn render_dropdown_menu(
 ) -> impl IntoElement {
     let outer_surface = theme::inherits_surface_foreground();
     let outer_icon = theme::icon_foreground_inheritance();
+    let outer_media = super::media_theme::current_media_scope();
+    super::media_theme::reset_media_theme_scope();
     theme::enable_icon_foreground_inheritance();
     let own_open = signal(props.default_open.get_untracked());
     let controlled = move || props.is_menu_open.get().or_else(|| props.open.get());
@@ -439,12 +441,16 @@ fn render_dropdown_menu(
             });
         trigger_btn.into_element()
     });
+    let trigger_host = super::media_theme::restore_media_theme_scope(outer_media, move || {
+        view()
+            .style_when(
+                move || !outer_surface && !outer_icon.is_some_and(|flag| flag.get()),
+                |s| s.text_color(theme::foreground()),
+            )
+            .child(menu_trigger_accessibility().is_open(open).children(trigger))
+    });
     view()
-        .style_when(
-            move || !outer_surface && !outer_icon.is_some_and(|flag| flag.get()),
-            |s| s.text_color(theme::foreground()),
-        )
-        .child(menu_trigger_accessibility().is_open(open).children(trigger))
+        .child(trigger_host)
         .child(when(
             move || open.get(),
             move || {
@@ -556,9 +562,9 @@ pub(crate) fn menu_surface_style() -> Style {
             .p(px(4.))
             .rounded(px(12.))
             .border(px(1.))
-            .border_color(theme::border())
+            .border_color(theme::portal_border())
             .bg(theme::surface())
-            .text_color(theme::ambient_foreground())
+            .text_color(theme::portal_foreground())
             .shadow_lg(),
     )
 }
