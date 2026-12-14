@@ -33,6 +33,14 @@ pub(crate) fn current_media_side() -> Option<ResolvedMediaSide> {
     use_context::<MediaThemeScope>().and_then(|scope| scope.0.get())
 }
 
+pub(crate) fn has_media_theme_scope() -> bool {
+    use_context::<MediaThemeScope>().is_some()
+}
+
+pub(crate) fn reset_media_theme_scope() {
+    provide_context(MediaThemeScope(computed(|| None)));
+}
+
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct MediaThemeProps {
     /// Surface luminance context: `"dark"`, `"light"`, `"auto"`, or `"off"`.

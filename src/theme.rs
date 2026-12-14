@@ -335,16 +335,41 @@ pub(crate) fn button_overlay(fill: AdaptiveColor, key: &str, opacity: f32) -> Ad
         }
     }
 
+    fn is_light_foreground(color: Rgba) -> bool {
+        0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b > 0.5
+    }
+
     use crate::components::media_theme::ResolvedMediaSide;
     let base_overlay = nsh_core::element::tokens()
         .color(key)
         .unwrap_or_else(|| AdaptiveColor::rgb(0, 0xffffff).opacity(opacity));
-    let overlay = match media_side() {
-        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base_overlay.dark, base_overlay.dark),
-        Some(ResolvedMediaSide::Light) => {
-            AdaptiveColor::new(base_overlay.light, base_overlay.light)
+    let overlay = if let Some(fg) = use_context::<ForegroundOverride>()
+        .and_then(|ov| ov.0)
+        .and_then(|ov| ov.try_get())
+        .flatten()
+    {
+        AdaptiveColor::new(
+            if is_light_foreground(fg.light.into()) {
+                base_overlay.dark
+            } else {
+                base_overlay.light
+            },
+            if is_light_foreground(fg.dark.into()) {
+                base_overlay.dark
+            } else {
+                base_overlay.light
+            },
+        )
+    } else {
+        match media_side() {
+            Some(ResolvedMediaSide::Dark) => {
+                AdaptiveColor::new(base_overlay.dark, base_overlay.dark)
+            }
+            Some(ResolvedMediaSide::Light) => {
+                AdaptiveColor::new(base_overlay.light, base_overlay.light)
+            }
+            None => base_overlay,
         }
-        None => base_overlay,
     };
     AdaptiveColor::new(
         over(fill.light.into(), overlay.light.into()),

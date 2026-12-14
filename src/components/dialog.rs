@@ -112,23 +112,26 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
         is_inline: props.is_inline,
         name: header_name,
     });
+    let safe_insets = move || {
+        if props.variant.get() == DialogVariant::Fullscreen && props.padding.get().is_none() {
+            cx.insets()
+        } else {
+            Edges::default()
+        }
+    };
     let inline_padding = move |start: bool| {
         let padding = props
             .padding
             .get()
             .unwrap_or(SpacingStep::from(4.))
             .points();
-        if props.variant.get() == DialogVariant::Fullscreen && props.padding.get().is_none() {
-            let insets = cx.insets();
-            let inset = if start != layout_rtl() {
-                insets.left
-            } else {
-                insets.right
-            };
-            px(padding.0.max(inset.0))
+        let insets = safe_insets();
+        let inset = if start != layout_rtl() {
+            insets.left
         } else {
-            padding
-        }
+            insets.right
+        };
+        px((padding.0 - inset.0).max(0.))
     };
     let block_padding = move |top: bool| {
         let padding = props
@@ -136,13 +139,9 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
             .get()
             .unwrap_or(SpacingStep::from(4.))
             .points();
-        if props.variant.get() == DialogVariant::Fullscreen && props.padding.get().is_none() {
-            let insets = cx.insets();
-            let inset = if top { insets.top } else { insets.bottom };
-            px(padding.0.max(inset.0))
-        } else {
-            padding
-        }
+        let insets = safe_insets();
+        let inset = if top { insets.top } else { insets.bottom };
+        px((padding.0 - inset.0).max(0.))
     };
     let content_ref = element_ref();
     let scroll_ref = element_ref();
@@ -214,7 +213,15 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                     .style_with(move |style| {
                         let fullscreen = props.variant.get() == DialogVariant::Fullscreen;
                         let mut style = if fullscreen {
-                            style.w_full().h_full().rounded(px(0.))
+                            let insets = safe_insets();
+                            style
+                                .w_full()
+                                .h_full()
+                                .rounded(px(0.))
+                                .pt(insets.top)
+                                .pb(insets.bottom)
+                                .pl(insets.left)
+                                .pr(insets.right)
                         } else {
                             style
                                 .w(props.width.get().unwrap_or(px(400.).into()))

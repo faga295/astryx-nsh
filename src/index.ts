@@ -109,7 +109,6 @@ export {
   OutlineTarget,
   OverflowList,
   Pagination,
-  Popover,
   ProgressBar,
   RadioList,
   RadioListItem,
@@ -490,10 +489,6 @@ export type {
   PaginationVariantMap,
   ParseOutlineFromMarkdownOptions,
   PillPlacement,
-  PopoverPresentation,
-  PopoverProps,
-  PopoverRole,
-  PopoverTriggerRenderProps,
   ProgressBarMark,
   ProgressBarProps,
   ProgressBarVariant,
@@ -1035,6 +1030,14 @@ export {
   type OverlayProps,
   type OverlayShowOn,
 } from "./components/overlay";
+
+export {
+  Popover,
+  type PopoverPresentation,
+  type PopoverProps,
+  type PopoverRole,
+  type PopoverTriggerRenderProps,
+} from "./components/popover";
 
 export {
   SyntaxTheme,

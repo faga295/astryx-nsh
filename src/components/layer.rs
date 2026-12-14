@@ -143,7 +143,7 @@ pub fn NativeLayerSurface(
     cx: Scope<NativeLayerSurfaceEvent>,
 ) -> impl IntoElement {
     crate::theme::restore_icon_foreground_inheritance(None);
-    provide_context(super::media_theme::MediaThemeScope(computed(|| None)));
+    super::media_theme::reset_media_theme_scope();
     when(
         move || props.is_open.get(),
         move || {

@@ -4,7 +4,7 @@ use astryx_nsh::{ButtonSize, ButtonVariant, NodeContent, button, card, overlay, 
 use nsh_core::{
     Color, MountItem, NodeId, ViewKind, ViewStyle,
     canvas::{CanvasOp, Paint},
-    geometry::{Size, px},
+    geometry::{Edges, Points, Size, px},
     platform::{ColorScheme, Idiom, Os},
     prelude::*,
 };
@@ -42,6 +42,16 @@ fn start_observed(
     width: f32,
     height: f32,
 ) -> Result<(Headless, StyleMap, PaintMap), String> {
+    start_observed_with_insets(source, dark, width, height, Edges::default())
+}
+
+fn start_observed_with_insets(
+    source: &str,
+    dark: bool,
+    width: f32,
+    height: f32,
+    insets: Edges<Points>,
+) -> Result<(Headless, StyleMap, PaintMap), String> {
     let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
     config.environment.os = Os::MacOs;
     config.environment.idiom = Idiom::Desktop;
@@ -50,6 +60,7 @@ fn start_observed(
     } else {
         ColorScheme::Light
     };
+    config.environment.safe_area = insets;
     config.environment.window = Size {
         width: px(width),
         height: px(height),
@@ -150,13 +161,17 @@ fn descendant_canvas_colors(
     Ok(colors)
 }
 
-fn transpile_overlay_tsx() -> Result<String, String> {
-    let overlay_tsx = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/components/overlay.tsx");
+fn transpile_component_tsx(
+    relative_path: &str,
+    body_marker: &str,
+    export_decl: &str,
+) -> Result<String, String> {
+    let tsx_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(relative_path);
     let script = format!(
         "const src = await Bun.file({:?}).text(); \
          const t = new Bun.Transpiler({{ loader: 'tsx', tsconfig: {{ compilerOptions: {{ jsx: 'react', jsxFactory: '__jsx', jsxFragmentFactory: '__frag' }} }} }}); \
          process.stdout.write(t.transformSync(src));",
-        overlay_tsx.to_string_lossy()
+        tsx_path.to_string_lossy()
     );
     let output = Command::new("bun")
         .arg("-e")
@@ -171,10 +186,29 @@ fn transpile_overlay_tsx() -> Result<String, String> {
     }
     let transpiled = String::from_utf8(output.stdout).map_err(|e| e.to_string())?;
     let body = transpiled
-        .find("function wrapOverlayContent")
+        .find(body_marker)
         .map(|idx| &transpiled[idx..])
-        .ok_or_else(|| format!("unexpected overlay.tsx transpiled output:\n{transpiled}"))?;
-    Ok(body.replace("export function Overlay", "function Overlay"))
+        .ok_or_else(|| format!("unexpected {relative_path} transpiled output:\n{transpiled}"))?;
+    Ok(body.replace(
+        &format!("export {export_decl}"),
+        export_decl,
+    ))
+}
+
+fn transpile_overlay_tsx() -> Result<String, String> {
+    transpile_component_tsx(
+        "src/components/overlay.tsx",
+        "function wrapOverlayContent",
+        "function Overlay",
+    )
+}
+
+fn transpile_popover_tsx() -> Result<String, String> {
+    transpile_component_tsx(
+        "src/components/popover.tsx",
+        "function resetMediaScope",
+        "function Popover",
+    )
 }
 
 #[component]
@@ -207,7 +241,7 @@ fn issue_109_overlay_scrim_applies_media_theme_to_nested_buttons_and_isolates_ch
     let overlay_js = transpile_overlay_tsx()?;
     let source = format!(
         r#"
-import {{ mount, signal, View, Text as NshText }} from 'nsh';
+import {{ computed, mount, signal, untracked, View, Text as NshText }} from 'nsh';
 import {{
   Button, Card, MediaTheme, Overlay as NativeOverlay, Text, VStack
 }} from 'astryx-nsh/native';
@@ -853,5 +887,398 @@ mount(() => {
         );
     }
 
+    Ok(())
+}
+
+#[test]
+fn stage1_b1_overlay_dark_scrim_resets_media_theme_in_nested_portals() -> Result<(), String> {
+    let overlay_js = transpile_overlay_tsx()?;
+    let popover_js = transpile_popover_tsx()?;
+    let source = format!(
+        r#"
+import {{ computed, mount, untracked, View }} from 'nsh';
+import {{
+  BottomSheet, Button, Dialog, Drawer, MediaTheme,
+  Overlay as NativeOverlay, Popover as NativePopover, Text
+}} from 'astryx-nsh/native';
+function __jsx(type, props, ...children) {{
+  const next = Object.assign({{}}, props || {{}});
+  if (children.length === 1) next.children = children[0];
+  else if (children.length > 1) next.children = children;
+  return type(next);
+}}
+{overlay_js}
+{popover_js}
+
+mount(() => View({{
+  style: {{ width: 640, padding: 16, gap: 16 }},
+  children: [
+    Overlay({{
+      scrim: 'dark',
+      isOpen: true,
+      content: View({{
+        children: [
+          Dialog({{
+            isOpen: true,
+            label: 'DlgInOv',
+            onOpenChange: () => {{}},
+            children: [
+              Text({{ children: 'DlgText' }}),
+              Button({{ label: 'DlgBtn', variant: 'secondary', size: 'sm' }}),
+            ],
+          }}),
+          Popover({{
+            isOpen: true,
+            label: 'PopInOv',
+            trigger: Button({{ label: 'PopTrig', variant: 'secondary', size: 'sm' }}),
+            children: [
+              Text({{ children: 'PopText' }}),
+              Button({{ label: 'PopBtn', variant: 'secondary', size: 'sm' }}),
+            ],
+          }}),
+          Popover({{
+            isOpen: true,
+            label: 'CanonPopInOv',
+            content: View({{
+              children: [
+                Text({{ children: 'CanonText' }}),
+                Button({{ label: 'CanonBtn', variant: 'secondary', size: 'sm' }}),
+              ],
+            }}),
+            children: Button({{ label: 'CanonTrig', variant: 'secondary', size: 'sm' }}),
+          }}),
+          Drawer({{
+            isOpen: true,
+            label: 'DrwInOv',
+            onOpenChange: () => {{}},
+            children: [
+              Text({{ children: 'DrwText' }}),
+              Button({{ label: 'DrwBtn', variant: 'secondary', size: 'sm' }}),
+            ],
+          }}),
+          BottomSheet({{
+            isOpen: true,
+            label: 'SheetInOv',
+            onOpenChange: () => {{}},
+            children: [
+              Text({{ children: 'SheetText' }}),
+              Button({{ label: 'SheetBtn', variant: 'secondary', size: 'sm' }}),
+            ],
+          }}),
+        ],
+      }}),
+      children: View({{ style: {{ width: 440, height: 180 }} }}),
+    }}),
+  ],
+}}));
+"#
+    );
+
+    let (mut app, styles, _) = start_observed(&source, false, 640., 600.)?;
+    app.wait_for("SheetText")?;
+    app.wait(Duration::from_millis(60))?;
+
+    for (name, txt, btn) in [
+        ("Dialog", "text:DlgText", "role:button[DlgBtn]"),
+        ("Popover (legacy)", "text:PopText", "role:button[PopBtn]"),
+        (
+            "Popover (canonical)",
+            "text:CanonText",
+            "role:button[CanonBtn]",
+        ),
+        ("Drawer", "text:DrwText", "role:button[DrwBtn]"),
+        ("BottomSheet", "text:SheetText", "role:button[SheetBtn]"),
+    ] {
+        let tfg = app.screen().span_style(txt)?.color.0;
+        let btn_bg = view_style_for(&app, &styles, btn)?.background_color.0;
+        assert_eq!(
+            tfg, 0x000000ff,
+            "{name} inside dark Overlay must reset MediaThemeScope for text, got #{tfg:08x}"
+        );
+        assert_eq!(
+            btn_bg, 0x0000000f,
+            "{name} inside dark Overlay must reset MediaThemeScope for secondary Button, got #{btn_bg:08x}"
+        );
+    }
+
+    // Popover triggers sit directly on the dark Overlay scrim and must preserve dark MediaThemeScope.
+    for (name, trig_btn, trig_txt) in [
+        ("Legacy Popover trigger", "role:button[PopTrig]", "text:PopTrig"),
+        (
+            "Canonical Popover trigger",
+            "role:button[CanonTrig]",
+            "text:CanonTrig",
+        ),
+    ] {
+        let trig_bg = view_style_for(&app, &styles, trig_btn)?.background_color.0;
+        let trig_fg = app.screen().span_style(trig_txt)?.color.0;
+        assert_eq!(
+            trig_bg, 0xffffff1a,
+            "{name} on dark Overlay scrim must preserve dark secondary bg, got #{trig_bg:08x}"
+        );
+        assert_eq!(
+            trig_fg, 0xffffffff,
+            "{name} on dark Overlay scrim must preserve white text, got #{trig_fg:08x}"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn stage1_b2_fullscreen_dialog_with_layout_preserves_safe_area_insets() -> Result<(), String> {
+    let source = r#"
+import { mount } from 'nsh';
+import { Dialog, DialogHeader, Layout, LayoutContent, LayoutFooter, Text } from 'astryx-nsh/native';
+
+mount(() => Dialog({
+  isOpen: true,
+  variant: 'fullscreen',
+  label: 'FS Dialog',
+  onOpenChange: () => {},
+  children: Layout({
+    header: DialogHeader({ title: 'Safe Title', onOpenChange: () => {} }),
+    content: LayoutContent({
+      children: Text({ children: 'Safe Body' }),
+    }),
+    footer: LayoutFooter({
+      children: Text({ children: 'Safe Footer' }),
+    }),
+  }),
+}));
+"#;
+
+    let insets = Edges {
+        top: px(59.),
+        bottom: px(34.),
+        left: px(20.),
+        right: px(20.),
+    };
+    let (mut app, _, _) = start_observed_with_insets(source, false, 390., 844., insets)?;
+    app.wait_for("Safe Footer")?;
+    app.wait(Duration::from_millis(80))?;
+
+    let title = app.screen().layout("text:Safe Title")?.unwrap().bounds;
+    let footer = app.screen().layout("text:Safe Footer")?.unwrap().bounds;
+    assert!(
+        title.origin.y.0 >= 59.0 && title.origin.x.0 >= 20.0,
+        "Fullscreen Dialog + Layout must preserve top/left safe-area insets (59, 20), got {title:?}"
+    );
+    assert!(
+        footer.origin.y.0 + footer.size.height.0 <= 844.0 - 34.0 + 1.0,
+        "Fullscreen Dialog + Layout must preserve bottom safe-area inset (34), got {footer:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn stage1_b3_toast_dismiss_hover_contrasts_on_inverted_surface() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import { Toast } from 'astryx-nsh/native';
+
+mount(() => View({
+  style: { width: 500, padding: 16, gap: 12 },
+  children: [
+    Toast({
+      testID: 'toast-info',
+      type: 'info',
+      body: 'Document saved',
+      isAutoHide: false,
+      autoHideDuration: 5000,
+      isExiting: false,
+      onDismiss: () => {},
+    }),
+  ],
+}));
+"#;
+
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let (mut app, styles, _) = start_observed(source, dark, 520., 200.)?;
+        app.wait_for("Document saved")?;
+        app.wait(Duration::from_millis(60))?;
+
+        let toast_bg = view_style_for(&app, &styles, "id:toast-info")?
+            .background_color
+            .0;
+        let dismiss_sel = "id:toast-info >> role:button[Dismiss notification]";
+        app.hover(dismiss_sel)?;
+        app.wait(Duration::from_millis(40))?;
+        let hover_bg = view_style_for(&app, &styles, dismiss_sel)?
+            .background_color
+            .0;
+        assert_ne!(
+            hover_bg >> 8,
+            toast_bg >> 8,
+            "[{mode}] Toast Ghost dismiss hover #{hover_bg:08x} must contrast with Toast bg #{toast_bg:08x}"
+        );
+        assert!(
+            (hover_bg & 0xff) > 0,
+            "[{mode}] Toast Ghost dismiss hover must have non-zero alpha, got #{hover_bg:08x}"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn stage1_b4_overlay_tsx_wraps_function_content_and_preserves_state_on_scrim_switch()
+-> Result<(), String> {
+    // Part A: Exact nsh-bundler getter lowering of src/components/overlay.tsx preserves Banner state
+    // when scrim switches dark -> light and reactively updates MediaThemeScope in place.
+    let reactive_source = r#"
+import { computed, mount, signal, untracked, View, Text as NshText } from 'nsh';
+import { Banner, Button, MediaTheme, Overlay as NativeOverlay } from 'astryx-nsh/native';
+
+function wrapOverlayContent(value, mode) {
+  if (value == null) return value;
+  if (typeof value === "function") {
+    const renderFn = value;
+    return () => {
+      const rendered = renderFn();
+      return untracked(() => wrapOverlayContent(rendered, mode));
+    };
+  }
+  if (typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((item) => wrapOverlayContent(item, mode));
+  return MediaTheme({ get mode() { return mode(); }, children: value });
+}
+function Overlay(props) {
+  const hasScrim = computed(() => (props.scrim ?? "dark") !== false);
+  const mediaMode = () => (props.scrim === "light" ? "light" : "dark");
+  const content = computed(() => {
+    const value = props.content;
+    if (!hasScrim()) return value;
+    return untracked(() => wrapOverlayContent(value, mediaMode));
+  });
+  const merged = {};
+  for (const k of Object.keys(props)) {
+    Object.defineProperty(merged, k, Object.getOwnPropertyDescriptor(props, k));
+  }
+  Object.defineProperty(merged, "content", { enumerable: true, get: () => content() });
+  return NativeOverlay(merged);
+}
+
+mount(() => {
+  const scrim = signal('dark');
+  return View({
+    style: { width: 520, padding: 16, gap: 12 },
+    children: [
+      Button({ label: 'SwitchScrim', onClick: () => scrim.set(scrim() === 'dark' ? 'light' : 'dark') }),
+      Overlay({
+        get scrim() { return scrim(); },
+        isOpen: true,
+        get content() {
+          return View({
+            gap: 8,
+            children: [
+              Banner({
+                status: 'info',
+                title: 'Note',
+                expandLabel: 'ExpandNote',
+                children: 'ExpandedSecretBody',
+              }),
+              Button({ label: 'ReactiveBtn', variant: 'secondary', size: 'sm' }),
+            ],
+          });
+        },
+        children: View({ style: { width: 360, height: 180 } }),
+      }),
+      NshText({ get children() { return `Scrim:${scrim()}`; } }),
+    ],
+  });
+});
+"#;
+
+    let (mut app, styles, _) = start_observed(reactive_source, false, 560., 500.)?;
+    app.wait_for("Scrim:dark")?;
+    app.wait(Duration::from_millis(60))?;
+
+    let before_bg = view_style_for(&app, &styles, "role:button[ReactiveBtn]")?
+        .background_color
+        .0;
+    assert_eq!(
+        before_bg, 0xffffff1a,
+        "Before scrim switch, secondary Button must use dark scrim bg, got #{before_bg:08x}"
+    );
+
+    app.press("role:button[ExpandNote]")?;
+    app.wait_for("ExpandedSecretBody")?;
+    app.press("role:button[SwitchScrim]")?;
+    app.wait_for("Scrim:light")?;
+    app.wait(Duration::from_millis(60))?;
+
+    assert!(
+        app.screen().shows("ExpandedSecretBody"),
+        "Switching Overlay scrim dark -> light must NOT remount content or lose Banner expanded state"
+    );
+    let after_bg = view_style_for(&app, &styles, "role:button[ReactiveBtn]")?
+        .background_color
+        .0;
+    assert_eq!(
+        after_bg, 0x0000000f,
+        "After scrim switch to light, secondary Button must reactively update to light bg, got #{after_bg:08x}"
+    );
+
+    // Part B: Direct transpilation of src/components/overlay.tsx wraps function-valued content
+    // and preserves signal tracking inside the render function.
+    let overlay_js = transpile_overlay_tsx()?;
+    let fn_source = format!(
+        r#"
+import {{ computed, mount, signal, untracked, View }} from 'nsh';
+import {{ Button, MediaTheme, Overlay as NativeOverlay }} from 'astryx-nsh/native';
+function __jsx(type, props, ...children) {{
+  const next = Object.assign({{}}, props || {{}});
+  if (children.length === 1) next.children = children[0];
+  else if (children.length > 1) next.children = children;
+  return type(next);
+}}
+{overlay_js}
+
+mount(() => {{
+  const alt = signal(false);
+  return View({{
+    style: {{ width: 400, padding: 16, gap: 8 }},
+    children: [
+      Button({{ label: 'FlipFn', onClick: () => alt.set(true) }}),
+      Overlay({{
+        scrim: 'dark',
+        isOpen: true,
+        content: () => Button({{ label: alt() ? 'FnOverlayAlt' : 'FnOverlayBtn', variant: 'secondary', size: 'sm' }}),
+        children: View({{ style: {{ width: 300, height: 80 }} }}),
+      }}),
+    ],
+  }});
+}});
+"#
+    );
+    let (mut fn_app, fn_styles, _) = start_observed(&fn_source, false, 440., 240.)?;
+    fn_app.wait_for("FnOverlayBtn")?;
+    fn_app.wait(Duration::from_millis(60))?;
+
+    let fn_bg = view_style_for(&fn_app, &fn_styles, "role:button[FnOverlayBtn]")?
+        .background_color
+        .0;
+    let fn_fg = fn_app.screen().span_style("text:FnOverlayBtn")?.color.0;
+    assert_eq!(
+        fn_bg, 0xffffff1a,
+        "Function-valued Overlay.content must get dark scrim secondary bg, got #{fn_bg:08x}"
+    );
+    assert_eq!(
+        fn_fg, 0xffffffff,
+        "Function-valued Overlay.content must get dark scrim white text, got #{fn_fg:08x}"
+    );
+
+    fn_app.press("role:button[FlipFn]")?;
+    fn_app.wait_for("FnOverlayAlt")?;
+    fn_app.wait(Duration::from_millis(60))?;
+    let alt_bg = view_style_for(&fn_app, &fn_styles, "role:button[FnOverlayAlt]")?
+        .background_color
+        .0;
+    assert_eq!(
+        alt_bg, 0xffffff1a,
+        "Reactive update inside function-valued Overlay.content must keep dark scrim bg, got #{alt_bg:08x}"
+    );
     Ok(())
 }
