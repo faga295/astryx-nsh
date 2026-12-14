@@ -227,9 +227,11 @@ pub fn CommandPaletteInput(
                         .to_string()
                 })
                 .auto_focus(move || {
-                    props.has_auto_focus.get()
-                        && palette.is_none_or(|p| !p.inline.get())
-                        && inline_dialog.is_none_or(|inline| !inline.get())
+                    let is_inline = palette
+                        .map(|p| p.inline.get())
+                        .or_else(|| inline_dialog.map(|inline| inline.get()))
+                        .unwrap_or(false);
+                    props.has_auto_focus.get() && !is_inline
                 })
                 .auto_correct(false)
                 .return_key_type(nsh_core::ReturnKeyType::Search)

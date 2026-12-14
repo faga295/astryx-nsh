@@ -1,9 +1,10 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use astryx_nsh::{
-    AvatarSize, ButtonClickHandler, ChatDensity, ChevronPosition, CollapsibleGroupType,
-    ContentRenderer, LinkComponentType, LinkRenderProps, NodeContent, avatar, avatar_group,
-    avatar_group_overflow, button, collapsible, collapsible_group, theme,
+    AvatarSize, ButtonClickHandler, CallbackProp, ChatDensity, ChevronPosition,
+    CollapsibleGroupType, ContentRenderer, LinkComponentType, LinkRenderProps, NodeContent,
+    SearchSource, SearchableItem, avatar, avatar_group, avatar_group_overflow, button, collapsible,
+    collapsible_group, command_palette, command_palette_input, dialog, theme,
 };
 use nsh_core::{
     Cursor, MountItem, NodeId, ResizeMode, ViewStyle,
@@ -979,5 +980,406 @@ mount(() => {
             <= mp_card.origin.y.0 + mp_card.size.height.0 + 1.0,
         "modal maxHeight='30%' footer overflowed card: footer={mp_footer:?} card={mp_card:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn avatar_js_custom_link_children_only_preserves_full_hit_box_and_clicks() -> Result<(), String> {
+    let mut app = js_app(
+        r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Avatar, AvatarLinkContent, NativeRouterLink} from 'astryx-nsh/native';
+mount(() => {
+  const calls = signal(0);
+  const clickedView = signal('none');
+  const clickedNative = signal('none');
+  const ViewRouterLink = (p) => {
+    calls.update(n => n + 1);
+    return View({
+      testID: 'alice-link',
+      role: 'link',
+      accessibilityLabel: p.label || 'Custom',
+      focusable: true,
+      onPress: (e) => {
+        if (p.onClick) p.onClick(e);
+        clickedView.set(String(p.href));
+      },
+      children: p.children,
+    });
+  };
+  const NativeAnchorRouterLink = (p) => {
+    calls.update(n => n + 1);
+    return NativeRouterLink({
+      ...p,
+      as: 'a',
+      onClick: (e) => {
+        if (p.onClick) p.onClick(e);
+        clickedNative.set(String(p.href));
+      },
+    });
+  };
+  return View({
+    testID: 'stage',
+    style: {width: 300, height: 200, alignItems: 'flex-start', gap: 10},
+    children: [
+      Avatar({
+        name: 'Alice ViewLink',
+        href: '/users/alice',
+        size: 'md',
+        as: ViewRouterLink,
+        __linkContent: AvatarLinkContent({}),
+      }),
+      Avatar({
+        name: 'Bob NativeLink',
+        href: '/users/bob',
+        size: 'md',
+        as: NativeAnchorRouterLink,
+        __linkContent: AvatarLinkContent({}),
+      }),
+      Text({get children() { return 'Calls=' + calls() + ' View=' + clickedView() + ' Native=' + clickedNative(); }}),
+    ],
+  });
+});
+"#,
+    )?;
+
+    app.wait_for("Calls=2 View=none Native=none")?;
+    app.wait(Duration::from_millis(50))?;
+
+    let alice_bounds = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|n| n.test_id.as_deref() == Some("alice-link"))
+        .map(|n| n.bounds);
+    assert!(
+        alice_bounds.is_some_and(|b| b.size.width.0 >= 35.0 && b.size.height.0 >= 35.0),
+        "ViewRouterLink collapsed: alice_bounds={alice_bounds:?}"
+    );
+    app.press("role:link[Alice ViewLink]")?;
+    app.press("role:link[Bob NativeLink]")?;
+    app.wait_for("Calls=2 View=/users/alice Native=/users/bob")?;
+    Ok(())
+}
+
+#[test]
+fn avatar_js_custom_link_tracks_status_dot_and_reactive_prop_updates() -> Result<(), String> {
+    let mut app = js_app(
+        r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Avatar, AvatarLinkContent, AvatarStatusDot, Button} from 'astryx-nsh/native';
+mount(() => {
+  const user = signal('alice');
+  const statusLabel = signal('Online');
+  const CustomLink = (p) => View({
+    role: 'link',
+    accessibilityLabel: p.label,
+    focusable: true,
+    children: [Text({children: 'DEST=' + p.href + '|LABEL=' + p.label}), p.children],
+  });
+  return View({
+    style: {width: 360, alignItems: 'flex-start'},
+    children: [
+      Avatar({
+        get name() { return user() === 'alice' ? 'Alice' : 'Bob'; },
+        get href() { return '/users/' + user(); },
+        as: CustomLink,
+        __linkContent: AvatarLinkContent({}),
+        status: AvatarStatusDot({
+          variant: 'success',
+          get label() { return statusLabel(); },
+        }),
+      }),
+      Button({label: 'Switch user', onClick: () => user.set('bob')}),
+      Button({label: 'Switch status', onClick: () => statusLabel.set('Busy')}),
+    ],
+  });
+});
+"#,
+    )?;
+
+    app.wait_for("role:link[Alice, Online]")?;
+    app.wait_for("DEST=/users/alice|LABEL=Alice, Online")?;
+
+    app.press("role:button[Switch user]")?;
+    app.press("role:button[Switch status]")?;
+    app.wait_for("role:link[Bob, Busy]")?;
+    app.wait_for("DEST=/users/bob|LABEL=Bob, Busy")?;
+    Ok(())
+}
+
+#[test]
+fn avatar_group_custom_links_preserve_single_tab_stop_shift_tab_and_non_focusable_guard()
+-> Result<(), String> {
+    // 1. JS <LinkProvider> + <AvatarGroup> exposes a single Tab stop in forward traversal.
+    let mut js = js_app(
+        r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Avatar, AvatarGroup, Button, LinkProvider} from 'astryx-nsh/native';
+mount(() => {
+  const log = signal('none');
+  const calls = signal(0);
+  const RouterLink = (p) => {
+    calls.update(n => n + 1);
+    const dest = String(p.href);
+    return View({
+      role: 'link',
+      accessibilityLabel: p.label,
+      focusable: true,
+      style: {width: 36, height: 36},
+      onPress: () => log.set('link:' + dest),
+      children: p.children,
+    });
+  };
+  return View({
+    style: {width: 360, alignItems: 'flex-start'},
+    children: [
+      Button({label: 'Before', onClick: () => log.set('before')}),
+      LinkProvider({
+        component: RouterLink,
+        children: [
+          AvatarGroup({
+            label: 'Team',
+            children: [
+              Avatar({name: 'Alice', href: '/alice'}),
+              Avatar({name: 'Bob', href: '/bob'}),
+              Avatar({name: 'Carol', href: '/carol'}),
+            ],
+          }),
+        ],
+      }),
+      Button({label: 'After', onClick: () => log.set('after')}),
+      Text({get children() { return 'Calls=' + calls() + ' Log=' + log(); }}),
+    ],
+  });
+});
+"#,
+    )?;
+
+    js.wait_for("Calls=3 Log=none")?;
+    js.press_key("tab")?;
+    js.press_key("return")?;
+    js.wait_for("Calls=3 Log=before")?;
+
+    js.press_key("tab")?;
+    js.press_key("return")?;
+    js.wait_for("Calls=3 Log=link:/alice")?;
+
+    js.press_key("tab")?;
+    js.press_key("return")?;
+    js.wait_for("Calls=3 Log=after")?;
+
+    // 2. Rust mixed group: Shift+Tab from active stop Bob exits directly to Before.
+    #[component]
+    fn MixedGroupScene() -> impl IntoElement {
+        let log = signal(SharedString::new_static("none"));
+        let custom_link = LinkComponentType::Custom(ContentRenderer::new(
+            move |p: &LinkRenderProps| {
+                let label = p.label.clone();
+                view()
+                    .role(AccessibilityRole::Link)
+                    .optional_label(move || label.clone())
+                    .focusable(true)
+                    .on_press(move || log.set("alice".into()))
+                    .child(p.children.render(nsh_core::NodeId::default(), "custom"))
+            },
+        ));
+        view()
+            .w(px(360.))
+            .items_start()
+            .child(button("Before").on_click(move || log.set("before".into())))
+            .child(
+                avatar_group()
+                    .size(AvatarSize::Md)
+                    .label("Mixed group")
+                    .child(
+                        avatar()
+                            .name("Alice Custom")
+                            .href("/users/alice")
+                            .link_as(Some(custom_link)),
+                    )
+                    .child(avatar().name("Bob Button").click_handler(Some(
+                        ButtonClickHandler::new(move |_| log.set("bob".into())),
+                    ))),
+            )
+            .child(button("After").on_click(move || log.set("after".into())))
+            .child(text(move || format!("Log={}", log.get())))
+    }
+
+    let mut config = EngineConfig::new(windowed_root::<MixedGroupScene>());
+    config.environment.os = Os::Linux;
+    config.environment.idiom = Idiom::Desktop;
+    let mut rust_app = Headless::start(config).map_err(|e| e.to_string())?;
+
+    rust_app.wait_for("Log=none")?;
+    rust_app.press_key("tab")?;
+    rust_app.press_key("return")?;
+    rust_app.wait_for("Log=before")?;
+    rust_app.press_key("tab")?;
+    rust_app.press_key("return")?;
+    rust_app.wait_for("Log=alice")?;
+    rust_app.press_key("right")?;
+    rust_app.press_key("return")?;
+    rust_app.wait_for("Log=bob")?;
+    rust_app.press_key("tab")?;
+    rust_app.press_key("return")?;
+    rust_app.wait_for("Log=after")?;
+    rust_app.press_key("shift+tab")?;
+    rust_app.press_key("shift+tab")?;
+    rust_app.press_key("return")?;
+    rust_app.wait_for("Log=before")?;
+
+    // 3. Non-focusable custom link inside AvatarGroup never skips the group to After.
+    #[component]
+    fn NonFocusableCustomLinkScene() -> impl IntoElement {
+        let log = signal(SharedString::new_static("none"));
+        let custom_link = LinkComponentType::Custom(ContentRenderer::new(
+            move |p: &LinkRenderProps| {
+                let label = p.label.clone();
+                view()
+                    .role(AccessibilityRole::Link)
+                    .optional_label(move || label.clone())
+                    .focusable(false)
+                    .on_press(move || log.set("alice".into()))
+                    .child(p.children.render(nsh_core::NodeId::default(), "custom"))
+            },
+        ));
+        view()
+            .w(px(360.))
+            .items_start()
+            .child(button("Before").on_click(move || log.set("before".into())))
+            .child(
+                avatar_group()
+                    .size(AvatarSize::Md)
+                    .child(
+                        avatar()
+                            .name("Alice NonFocus")
+                            .href("/users/alice")
+                            .link_as(Some(custom_link)),
+                    )
+                    .child(avatar().name("Bob Button").click_handler(Some(
+                        ButtonClickHandler::new(move |_| log.set("bob".into())),
+                    ))),
+            )
+            .child(button("After").on_click(move || log.set("after".into())))
+            .child(text(move || format!("Log={}", log.get())))
+    }
+
+    let mut nf_cfg = EngineConfig::new(windowed_root::<NonFocusableCustomLinkScene>());
+    nf_cfg.environment.os = Os::Linux;
+    nf_cfg.environment.idiom = Idiom::Desktop;
+    let mut nf_app = Headless::start(nf_cfg).map_err(|e| e.to_string())?;
+    nf_app.wait_for("Log=none")?;
+    nf_app.press_key("tab")?;
+    nf_app.press_key("return")?;
+    nf_app.wait_for("Log=before")?;
+    nf_app.press_key("tab")?;
+    nf_app.press_key("return")?;
+    assert!(
+        !nf_app.screen().shows("Log=after"),
+        "non-focusable custom link skipped AvatarGroup to After: {:?}",
+        nf_app.screen().texts()
+    );
+    nf_app.press_key("right")?;
+    nf_app.press_key("return")?;
+    nf_app.wait_for("Log=bob")?;
+    Ok(())
+}
+
+#[test]
+fn command_palette_isolates_container_padding_and_nested_inline_dialog_context()
+-> Result<(), String> {
+    // Part A: Modal CommandPalette inside a padded Card isolates ContainerPadding & ListContainerPadding.
+    let mut app = js_app(
+        r#"
+import {mount, View, Text} from 'nsh';
+import {Card, CommandPalette, Divider} from 'astryx-nsh/native';
+mount(() => {
+  const items = [{id: 'a', label: 'Alpha'}];
+  const source = { bootstrap: () => items, search: () => items };
+  return View({
+    style: {width: 390, height: 600},
+    children: [
+      Card({
+        padding: 8,
+        children: CommandPalette({
+          isOpen: true,
+          isInline: false,
+          label: 'Palette In Padded Card',
+          onOpenChange: () => {},
+          searchSource: source,
+          footer: View({
+            testID: 'bleed-wrap',
+            children: [
+              Divider({isFullBleed: true}),
+              Text({children: 'FOOTER_READY'}),
+            ],
+          }),
+        }),
+      }),
+    ],
+  });
+});
+"#,
+    )?;
+    app.wait_for("FOOTER_READY")?;
+    let bleed_wrap = app
+        .screen()
+        .layout("id:bleed-wrap")?
+        .ok_or("missing bleed-wrap")?
+        .bounds;
+    let overflowing_divider = app.screen().layout_nodes().into_iter().find(|n| {
+        (n.bounds.origin.y.0 - bleed_wrap.origin.y.0).abs() < 2.0
+            && n.bounds.size.width.0 > bleed_wrap.size.width.0 + 2.0
+    });
+    assert!(
+        overflowing_divider.is_none(),
+        "Divider overflowed CommandPalette modal card: {overflowing_divider:?} vs {bleed_wrap:?}"
+    );
+
+    // Part B: Modal CommandPalette inside an inline Dialog still auto-focuses CommandPaletteInput.
+    #[component]
+    fn RustInlineDialogHostScene() -> impl IntoElement {
+        let log = signal(SharedString::new_static("none"));
+        let items = vec![SearchableItem {
+            id: "alpha".into(),
+            label: "Alpha Command".into(),
+            ..Default::default()
+        }];
+        let items_b = items.clone();
+        let source = SearchSource {
+            bootstrap: CallbackProp::sync(move |()| items.clone()),
+            search: CallbackProp::sync(move |_| items_b.clone()),
+            cancel: None,
+        };
+        view().w(px(390.)).h(px(600.)).child(
+            dialog("Inline host dialog")
+                .is_open(Some(true))
+                .is_inline(true)
+                .children(NodeContent::new(move || {
+                    let source = source.clone();
+                    command_palette()
+                        .is_open(true)
+                        .is_inline(false)
+                        .search_source(source)
+                        .input(NodeContent::new(move || {
+                            command_palette_input().start_content(NodeContent::new(move || {
+                                button("Scope").on_click(move || log.set("scope-button".into()))
+                            }))
+                        }))
+                        .on_value_change(move |v: &SharedString| log.set(v.clone()))
+                }))
+                .child(text(move || format!("Action={}", log.get()))),
+        )
+    }
+
+    let mut config = EngineConfig::new(windowed_root::<RustInlineDialogHostScene>());
+    config.environment.os = Os::Linux;
+    config.environment.idiom = Idiom::Desktop;
+    let mut rust_app = Headless::start(config).map_err(|e| e.to_string())?;
+    rust_app.wait_for("role:option[Alpha Command]")?;
+    rust_app.press_key("down")?;
+    rust_app.press_key("return")?;
+    rust_app.wait_for("Action=alpha")?;
     Ok(())
 }

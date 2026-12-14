@@ -8,11 +8,12 @@ use crate::{
     NodeContent, theme,
 };
 use nsh_core::{
-    ResizeMode,
+    LineHeight, ResizeMode,
     element::{ImageSrc, JsHost, JsIn, JsOwned, KeyOptions, PropError, TsTypes, open_url},
     open_url::check_url,
     prelude::*,
 };
+use std::{cell::Cell, rc::Rc};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Offset ratio `(1 - 1/sqrt(2)) / 2` placing a status dot center on the 45° circle edge.
@@ -146,6 +147,28 @@ pub struct AvatarProps {
     pub rel: Prop<Option<SharedString>>,
     #[prop(rename = "onClick")]
     pub click_handler: Prop<Option<ButtonClickHandler>>,
+    /// Internal projection node supplied by `src/components/avatar.tsx` so JS custom
+    /// link components wrap the Avatar's visual frame directly as `props.children`.
+    #[doc(hidden)]
+    #[prop(rename = "__linkContent")]
+    pub link_content: Prop<Option<NodeContent>>,
+}
+
+#[derive(Clone)]
+struct AvatarLinkPicture(Rc<dyn Fn() -> AnyElement>);
+
+#[derive(Clone, Debug, PartialEq, Props)]
+pub(crate) struct AvatarLinkContentProps {}
+
+/// Internal projection of an Avatar's visual frame into custom JS link components.
+#[component]
+#[doc(hidden)]
+pub(crate) fn AvatarLinkContent(
+    _props: AvatarLinkContentProps,
+    _cx: Scope<NoEvent>,
+) -> impl IntoElement {
+    let picture = use_context::<AvatarLinkPicture>();
+    dynamic(move || picture.as_ref().map(|p| (p.0)()))
 }
 
 fn initials(name: &str) -> String {
@@ -160,8 +183,36 @@ fn initials(name: &str) -> String {
     };
     format!("{}{}", first, words.last().unwrap_or("")).to_uppercase()
 }
-#[derive(Clone, Copy)]
-struct AvatarStatus(Signal<Option<SharedString>>);
+#[derive(Clone)]
+struct AvatarStatus {
+    label: Signal<Option<SharedString>>,
+    owner: Rc<Cell<u64>>,
+    next_owner: Rc<Cell<u64>>,
+}
+
+impl AvatarStatus {
+    fn new() -> Self {
+        Self {
+            label: signal(None::<SharedString>),
+            owner: Rc::new(Cell::new(0)),
+            next_owner: Rc::new(Cell::new(0)),
+        }
+    }
+
+    fn claim(&self) -> u64 {
+        let id = self.next_owner.get().wrapping_add(1).max(1);
+        self.next_owner.set(id);
+        self.owner.set(id);
+        id
+    }
+
+    fn release(&self, id: u64) {
+        if self.owner.get() == id {
+            self.owner.set(0);
+            self.label.try_set(None);
+        }
+    }
+}
 
 /// Reactive numeric avatar size (in points) consumed by descendant [`AvatarStatusDot`]s.
 #[derive(Clone, Copy)]
@@ -245,15 +296,16 @@ fn is_renderable_content(content: &NodeContent) -> bool {
 #[component]
 pub fn Avatar(props: AvatarProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let named = move || props.name.get().filter(|s| !s.trim().is_empty());
-    let status = signal(None::<SharedString>);
-    provide_context(AvatarStatus(status));
+    let status = AvatarStatus::new();
+    let status_label_sig = status.label;
+    provide_context(status);
     let name = move || {
         let base = props
             .alt
             .get()
             .filter(|s| !s.trim().is_empty())
             .or_else(named);
-        let status_label = status.get().filter(|s| !s.trim().is_empty());
+        let status_label = status_label_sig.get().filter(|s| !s.trim().is_empty());
         match (base, status_label) {
             (Some(a), Some(b)) => Some(format!("{a}, {b}").into()),
             (a, b) => a.or(b),
@@ -389,6 +441,7 @@ pub fn Avatar(props: AvatarProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 },
             ))
     };
+    provide_context(AvatarLinkPicture(Rc::new(move || picture().into_element())));
     let selected = computed(|| false);
     let valid_href = move || props.href.get().filter(|s| super::valid_destination(s));
     let interactive_disabled =
@@ -403,70 +456,90 @@ pub fn Avatar(props: AvatarProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 crate::use_link_component(props.link_as.get())
             {
                 let is_script = matches!(renderer, ContentRenderer::Script(_));
-                let target = props.target.get();
-                let rel = super::link::anchor_rel(target.as_deref(), props.rel.get());
                 let render_host = if cx.__host() != 0 {
                     cx.__host()
                 } else {
                     use_context::<super::link::LinkRenderHost>().map_or(cx.__host(), |h| h.0)
                 };
-                let rendered = renderer.render(
-                    render_host,
-                    "avatarLink".into(),
-                    super::link::LinkRenderProps {
-                        to: Some(LinkDestination::Path(href.clone())),
-                        href: Some(LinkDestination::Path(href)),
-                        target,
-                        rel,
-                        label: name(),
-                        children: if is_script {
-                            NodeContent::Empty
-                        } else {
-                            NodeContent::new(picture)
-                        },
-                        download: None,
-                        referrer_policy: None,
-                        on_click: props.click_handler.get().map(super::link::LinkClick::Caller),
-                        is_loading: false,
-                        is_disabled: false,
-                        is_external_link: false,
-                        new_tab_label: None,
-                        has_underline: false,
-                        is_standalone: false,
-                        tooltip: tip(),
-                        text_type: crate::LinkTextType::default(),
-                        display: crate::TextDisplay::Inline,
-                        max_lines: 0,
-                        color: None,
-                        size: None,
-                        weight: None,
-                    },
-                );
+                let build_link = move |renderer: ContentRenderer<super::link::LinkRenderProps>,
+                                       children: NodeContent| {
+                    let href = href.clone();
+                    dynamic(move || {
+                        let target = props.target.get();
+                        let rel = super::link::anchor_rel(target.as_deref(), props.rel.get());
+                        renderer.render_snapshot(
+                            render_host,
+                            "avatarLink".into(),
+                            super::link::LinkRenderProps {
+                                to: Some(LinkDestination::Path(href.clone())),
+                                href: Some(LinkDestination::Path(href.clone())),
+                                target,
+                                rel,
+                                label: name(),
+                                children: children.clone(),
+                                download: None,
+                                referrer_policy: None,
+                                on_click: props
+                                    .click_handler
+                                    .get()
+                                    .map(super::link::LinkClick::Caller),
+                                is_loading: false,
+                                is_disabled: false,
+                                is_external_link: false,
+                                new_tab_label: None,
+                                has_underline: false,
+                                is_standalone: false,
+                                tooltip: tip(),
+                                text_type: crate::LinkTextType::default(),
+                                display: crate::TextDisplay::Inline,
+                                max_lines: 0,
+                                color: None,
+                                size: None,
+                                weight: None,
+                            },
+                        )
+                    })
+                };
+                // When `src/components/avatar.tsx` supplies `__linkContent` (`<AvatarLinkContent />`),
+                // pass that real JS projection element directly as `LinkRenderProps.children` so
+                // custom JS router links (`View({ children: p.children })`, `NativeRouterLink`)
+                // wrap the Avatar's exact visual box as single owner without overlay duplication.
+                // Raw `astryx-nsh/native` callers without `__linkContent` fall back to layering the
+                // link over `picture()` with a non-breaking space placeholder.
                 let custom_content = if is_script {
-                    view()
-                        .relative()
-                        .size(move || px(outer_size()))
-                        .flex_shrink_0()
-                        .child(picture())
-                        .child(view().absolute().inset(px(0.)).child(rendered))
-                        .into_element()
+                    if let Some(projected) = props.link_content.get_untracked() {
+                        build_link(renderer, projected).into_element()
+                    } else {
+                        view()
+                            .relative()
+                            .size(move || px(outer_size()))
+                            .flex_shrink_0()
+                            .child(picture())
+                            .child(
+                                view()
+                                    .absolute()
+                                    .inset(px(0.))
+                                    .line_height(move || LineHeight::Points(px(outer_size())))
+                                    .child(build_link(
+                                        renderer,
+                                        NodeContent::Text("\u{a0}".into()),
+                                    )),
+                            )
+                            .into_element()
+                    }
                 } else {
-                    rendered
+                    build_link(renderer, NodeContent::new(picture)).into_element()
                 };
                 return if let (Some(g), Some(node)) = (&group_for_render, focus_node) {
-                    let focus_inside = signal(false);
                     let delegating = signal(false);
                     let no_inner_focus = signal(false);
                     let g_in = g.clone();
                     node.on_focus_in(move || {
-                        focus_inside.set(true);
-                        delegating.set(false);
                         g_in.focus.take(node);
                         g_in.focus.focused.set(Some(node));
                     });
                     let g_out = g.clone();
                     node.on_focus_out(move || {
-                        focus_inside.set(false);
                         if delegating.get_untracked() {
                             delegating.set(false);
                             no_inner_focus.set(true);
@@ -482,16 +555,20 @@ pub fn Avatar(props: AvatarProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     view()
                         .element_ref(&node)
                         .ms(move || px(-group_overlap()))
-                        .focusable(move || {
-                            (!focus_inside.get() || no_inner_focus.get())
-                                && g_stop.focus.tab_stop().get() == Some(node)
-                        })
+                        .focusable(move || g_stop.focus.tab_stop().get() == Some(node))
                         .on_focus(move || {
                             g_focus.focus.take(node);
                             g_focus.focus.focused.set(Some(node));
                             if !no_inner_focus.get_untracked() {
                                 delegating.set(true);
                                 node.focus_past(None, true);
+                            }
+                        })
+                        .on_blur(move || {
+                            if delegating.get_untracked() {
+                                after_answer(move || {
+                                    delegating.try_set(false);
+                                });
                             }
                         })
                         .child(custom_content)
@@ -629,10 +706,15 @@ pub fn AvatarStatusDot(props: AvatarStatusDotProps, cx: Scope<NoEvent>) -> impl 
     let host = cx.__host();
     theme::enable_icon_foreground_inheritance();
     let label = move || props.label.get().filter(|s| !s.trim().is_empty());
-    if let Some(AvatarStatus(status)) = use_context() {
-        effect(move || status.set(label()));
+    if let Some(status) = use_context::<AvatarStatus>() {
+        let owner_id = status.claim();
+        let status_label = status.label;
+        effect(move || status_label.set(label()));
         cleanup(move || {
-            status.try_set(None);
+            let status = status.clone();
+            nsh_core::element::after_render(move || {
+                status.release(owner_id);
+            });
         });
     }
     let avatar_size_ctx = use_context::<AvatarSizeCtx>();

@@ -5,7 +5,7 @@ use super::{
     interaction::{self, FocusRingTone},
 };
 use crate::{AvatarShape, AvatarSize, ButtonClickHandler, NodeContent, theme};
-use nsh_core::prelude::*;
+use nsh_core::{element::KeyOptions, keymap::When, prelude::*};
 
 const OVERLAP_RATIO: f32 = 0.25;
 const OVERFLOW_FONT_RATIO: f32 = 0.35;
@@ -42,6 +42,7 @@ pub fn AvatarGroup(props: AvatarGroupProps) -> impl IntoElement {
     };
     provide_context(ctx);
     let root = element_ref();
+    let items_wrap = element_ref();
     let hint_ref = element_ref();
     let nav = focus.clone();
     effect(move || {
@@ -57,6 +58,22 @@ pub fn AvatarGroup(props: AvatarGroupProps) -> impl IntoElement {
         bind_dir("right", if rtl { "previous" } else { "next" });
         bind_dir("home", "home");
         bind_dir("end", "end");
+        // Keep AvatarGroup a single composite Tab stop in both directions even when
+        // custom LinkComponentType children hardcode `focusable: true`.
+        let bind_exit = |key: &'static str, forward: bool| {
+            on_key_with(
+                key,
+                KeyOptions {
+                    when: When::NotEditing,
+                    repeat: false,
+                    for_focus: true,
+                    ..Default::default()
+                },
+                move |_| root.focus_past(Some(items_wrap), forward),
+            );
+        };
+        bind_exit("tab", true);
+        bind_exit("shift+tab", false);
     });
 
     view()
@@ -74,7 +91,13 @@ pub fn AvatarGroup(props: AvatarGroupProps) -> impl IntoElement {
                 .unwrap_or_else(|| local("Avatars", "头像组").into())
         })
         .accessibility_described_by(move || has_interactive.get().is_some().then_some(hint_ref))
-        .child(props.children)
+        .child(
+            view()
+                .element_ref(&items_wrap)
+                .flex_row()
+                .items_center()
+                .child(props.children),
+        )
         .child(when(
             move || has_interactive.get().is_some(),
             move || {

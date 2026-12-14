@@ -240,6 +240,8 @@ pub fn CommandPalette(
     super::table::reset_table_context();
     super::app_shell::reset_app_shell_top_nav_slot();
     provide_context(None::<super::form_layout::FormDefaults>);
+    super::scrollable_area::reset_container_padding();
+    super::list::provide_list_padding(|| px(0.), || px(0.));
     let card = move || {
         view()
             .on_press(|| {})

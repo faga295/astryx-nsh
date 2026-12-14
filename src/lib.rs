@@ -423,6 +423,7 @@ fn native(registry: &mut Registry) {
         .register::<FileInput>()
         .register::<Citation>()
         .register::<Avatar>()
+        .register::<components::avatar::AvatarLinkContent>()
         .register::<AvatarStatusDot>()
         .register::<AvatarGroup>()
         .register::<AvatarGroupOverflow>()
