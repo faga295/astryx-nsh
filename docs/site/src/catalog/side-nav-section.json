@@ -1,0 +1,16 @@
+{
+  "id": "SideNavSection",
+  "slug": "side-nav-section/",
+  "rustExample": "examples/side-nav-section/rust/example.rs",
+  "tsxExample": "examples/side-nav-section/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Named navigation group inside SideNav or MobileNav. Displays a section title, optional subtitle, and trailing endContent, or keeps the group label accessible-only with isHeaderHidden.",
+      "keyboard": "SideNavSection exposes an accessible group container; Tab moves directly through its child SideNavItem links and buttons."
+    },
+    "zh": {
+      "description": "用于 SideNav 或 MobileNav 的命名导航分组。可显示分组标题、可选副标题及尾部内容，或通过 isHeaderHidden 仅保留无障碍分组名称。",
+      "keyboard": "SideNavSection 提供无障碍分组容器；使用 Tab 直接在其内部的 SideNavItem 链接与按钮间移动。"
+    }
+  }
+}

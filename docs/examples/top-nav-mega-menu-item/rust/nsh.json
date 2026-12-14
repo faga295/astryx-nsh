@@ -1,0 +1,6 @@
+{
+  "name": "Astryx TopNavMegaMenuItem",
+  "id": "dev.astryx.nsh.top-nav-mega-menu-item",
+  "rust": "../../settings",
+  "root": "TopNavMegaMenuItemExample"
+}

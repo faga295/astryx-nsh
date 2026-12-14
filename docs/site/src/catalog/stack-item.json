@@ -1,0 +1,16 @@
+{
+  "id": "StackItem",
+  "slug": "stack-item/",
+  "rustExample": "examples/stack-item/rust/example.rs",
+  "tsxExample": "examples/stack-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Control an individual child inside a Stack, HStack, or VStack with static or fill sizing, cross-axis self-alignment, and optional vertical scrolling.",
+      "keyboard": "StackItem adds no tab stop unless isScrollable is enabled and its content overflows."
+    },
+    "zh": {
+      "description": "在 Stack、HStack 或 VStack 内单独控制子项的 static/fill 尺寸策略、交叉轴自对齐及纵向滚动。",
+      "keyboard": "StackItem 默认不新增 Tab 焦点；启用 isScrollable 且内容溢出时，滚动视口可获得焦点。"
+    }
+  }
+}

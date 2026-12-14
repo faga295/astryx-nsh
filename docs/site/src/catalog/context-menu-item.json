@@ -1,0 +1,16 @@
+{
+  "id": "ContextMenuItem",
+  "slug": "context-menu-item/",
+  "rustExample": "examples/context-menu-item/rust/example.rs",
+  "tsxExample": "examples/context-menu-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Action row for a compound ContextMenu passed via menuContent. Supports label, description, icon, endContent, disabled state, and destructive styling.",
+      "keyboard": "Once the context menu is open, use Arrow Up/Down, Home, End, or typeahead to focus enabled rows, Enter or Space to activate, and Escape to close. Disabled items are skipped."
+    },
+    "zh": {
+      "description": "用于复合式 ContextMenu（通过 menuContent 传入）的操作条目，支持主标题、说明文案、图标、尾部内容、禁用态与危险样式。",
+      "keyboard": "上下文菜单打开后，可用上下方向键、Home、End 或首字输入在可用条目间移动焦点，回车或空格触发，Escape 关闭；禁用条目会被跳过。"
+    }
+  }
+}

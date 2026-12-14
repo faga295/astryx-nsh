@@ -205,6 +205,12 @@ const subpathOverrides: Record<string, string> = {
   AlertDialog: "astryx-nsh/AlertDialog",
   ChatDictationButton: "astryx-nsh/ChatDictation",
   CommandPalette: "astryx-nsh/CommandPalette",
+  CommandPaletteEmpty: "astryx-nsh/CommandPalette",
+  CommandPaletteFooter: "astryx-nsh/CommandPalette",
+  CommandPaletteGroup: "astryx-nsh/CommandPalette",
+  CommandPaletteInput: "astryx-nsh/CommandPalette",
+  CommandPaletteItem: "astryx-nsh/CommandPalette",
+  CommandPaletteList: "astryx-nsh/CommandPalette",
   ComplexSelector: "astryx-nsh/ComplexSelector",
   DateRangeInput: "astryx-nsh/DateRangeInput",
   Indicator: "astryx-nsh/Indicator",
@@ -214,6 +220,7 @@ const subpathOverrides: Record<string, string> = {
   Lightbox: "astryx-nsh/Lightbox",
   Link: "astryx-nsh/Link",
   NavHeadingMenu: "astryx-nsh/NavMenu",
+  NavHeadingMenuItem: "astryx-nsh/NavMenu",
   PowerSearch: "astryx-nsh/PowerSearch",
   SyntaxTheme: "astryx-nsh/SyntaxTheme",
   Table: "astryx-nsh/Table",
@@ -586,6 +593,20 @@ function parseTypeAliasInterfaceDoc(
   stmt: ts.TypeAliasDeclaration,
   index: ParsedApiIndex,
 ): ApiInterfaceDoc | null {
+  if (ts.isTypeReferenceNode(stmt.type) && ts.isIdentifier(stmt.type.typeName)) {
+    const targetName = stmt.type.typeName.text;
+    const targetIface = index.interfacesByName.get(targetName);
+    if (targetIface) {
+      const targetDoc = parseInterfaceDoc(targetIface, index);
+      const description = extractLeadingJsDoc(index.source, stmt) || targetDoc.description;
+      return {
+        name: stmt.name.text,
+        description,
+        extendsText: targetName,
+        props: targetDoc.props,
+      };
+    }
+  }
   const members: ts.TypeElement[] = [];
   collectTypeAliasMembers(stmt.type, members);
   const props = parseMemberList(members, index);

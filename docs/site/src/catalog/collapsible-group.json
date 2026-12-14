@@ -1,0 +1,16 @@
+{
+  "id": "CollapsibleGroup",
+  "slug": "collapsible-group/",
+  "rustExample": "examples/collapsible-group/rust/example.rs",
+  "tsxExample": "examples/collapsible-group/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Coordinate multiple Collapsible items by value in single or multiple selection mode, with shared dividers, density, and chevron placement.",
+      "keyboard": "Tab moves between item triggers; Space or Return expands or collapses the focused item according to the group's mode."
+    },
+    "zh": {
+      "description": "按 value 协调多个 Collapsible 项的单开或多开模式，并统一配置分隔线、间距密度与箭头位置。",
+      "keyboard": "使用 Tab 在各折叠项触发器间移动，按空格或回车按分组模式展开或收起当前项。"
+    }
+  }
+}

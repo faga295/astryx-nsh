@@ -1,0 +1,6 @@
+{
+  "name": "Astryx CommandPaletteInput",
+  "id": "dev.astryx.nsh.command-palette-input",
+  "rust": "../../settings",
+  "root": "CommandPaletteInputExample"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "GridSpan",
+  "slug": "grid-span/",
+  "rustExample": "examples/grid-span/rust/example.rs",
+  "tsxExample": "examples/grid-span/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Span a Grid item across multiple columns, full grid width, or multiple rows without breaking source order.",
+      "keyboard": "GridSpan adjusts visual grid placement only and preserves the keyboard focus order of its children."
+    },
+    "zh": {
+      "description": "让 Grid 子项跨越多列、占满整行宽度或跨越多行，同时保持原有文档顺序。",
+      "keyboard": "GridSpan 仅改变网格中的视觉占位，不改变子元素的键盘焦点顺序。"
+    }
+  }
+}

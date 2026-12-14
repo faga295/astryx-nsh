@@ -1,0 +1,6 @@
+{
+  "name": "Astryx CollapsibleGroup",
+  "id": "dev.astryx.nsh.collapsible-group",
+  "rust": "../../settings",
+  "root": "CollapsibleGroupExample"
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ContextMenuItem",
+  "id": "dev.astryx.nsh.context-menu-item",
+  "rust": "../../settings",
+  "root": "ContextMenuItemExample"
+}

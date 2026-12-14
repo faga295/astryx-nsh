@@ -1,6 +1,6 @@
 use astryx_nsh::{
-    CardVariant, CodeBlockLength, LayoutHeight, NodeContent, TextColor, card, heading, layout,
-    layout_content, layout_panel, resize_handle, text as astryx_text, v_stack,
+    CodeBlockLength, LayoutHeight, NodeContent, TextColor, card, heading, layout, layout_content,
+    layout_panel, resize_handle, text as astryx_text, v_stack,
 };
 use nsh_core::{geometry::Axis, prelude::*};
 
@@ -19,7 +19,6 @@ pub fn scene() -> impl IntoElement {
             })
             .child(
                 card()
-                    .variant(CardVariant::Muted)
                     .height(Some(CodeBlockLength::Points(280.0)))
                     .width(Some(CodeBlockLength::Points(600.0)))
                     .max_width(Some(CodeBlockLength::Css("100%".into())))

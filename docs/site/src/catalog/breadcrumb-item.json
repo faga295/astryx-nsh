@@ -1,0 +1,16 @@
+{
+  "id": "BreadcrumbItem",
+  "slug": "breadcrumb-item/",
+  "rustExample": "examples/breadcrumb-item/rust/example.rs",
+  "tsxExample": "examples/breadcrumb-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Individual location link, current-page label, or sibling menu trigger inside Breadcrumbs. Supports leading icons, links or click handlers, and an optional dropdown menu.",
+      "keyboard": "Tab reaches link and menu breadcrumb items. Enter activates links; Space or Enter opens a menu breadcrumb, Arrow keys move between menu options, and Escape closes it."
+    },
+    "zh": {
+      "description": "Breadcrumbs 内的单个路径项，可呈现为链接、当前页标签或同级菜单触发器。支持前置图标、链接或点击处理以及可选下拉菜单。",
+      "keyboard": "用 Tab 聚焦链接或菜单路径项。按回车激活链接；按空格或回车打开路径菜单，用方向键切换菜单项，按 Escape 关闭。"
+    }
+  }
+}

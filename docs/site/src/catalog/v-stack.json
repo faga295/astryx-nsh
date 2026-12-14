@@ -1,0 +1,16 @@
+{
+  "id": "VStack",
+  "slug": "v-stack/",
+  "rustExample": "examples/v-stack/rust/example.rs",
+  "tsxExample": "examples/v-stack/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Arrange children in a vertical column with spacing steps, horizontal cross-axis alignment, and vertical main-axis alignment.",
+      "keyboard": "VStack preserves the reading and Tab order of its children. When isScrollable is enabled and content overflows, the viewport becomes focusable."
+    },
+    "zh": {
+      "description": "按垂直方向堆叠子项，支持间距步进、水平交叉轴对齐和垂直主轴对齐。",
+      "keyboard": "VStack 保留子元素的朗读和 Tab 焦点顺序。启用 isScrollable 且内容溢出时，滚动区域可获得键盘焦点。"
+    }
+  }
+}

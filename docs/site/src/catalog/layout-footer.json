@@ -1,0 +1,16 @@
+{
+  "id": "LayoutFooter",
+  "slug": "layout-footer/",
+  "rustExample": "examples/layout-footer/rust/example.rs",
+  "tsxExample": "examples/layout-footer/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Render a non-shrinking footer band at the bottom of a Layout with optional top divider, custom padding, and explicit height.",
+      "keyboard": "LayoutFooter follows content in the Tab order and preserves the focus sequence of its action controls."
+    },
+    "zh": {
+      "description": "在 Layout 底部呈现不收缩的页脚区域，支持顶部分隔线、自定义内边距与固定高度。",
+      "keyboard": "LayoutFooter 位于主内容区之后的 Tab 顺序中，并保留内部操作控件的焦点顺序。"
+    }
+  }
+}

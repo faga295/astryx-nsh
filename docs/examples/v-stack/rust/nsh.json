@@ -1,0 +1,6 @@
+{
+  "name": "Astryx VStack",
+  "id": "dev.astryx.nsh.v-stack",
+  "rust": "../../settings",
+  "root": "VStackExample"
+}
