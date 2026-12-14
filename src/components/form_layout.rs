@@ -75,6 +75,11 @@ pub struct FormLayoutProps {
     pub direction: Prop<FormLayoutDirection>,
     pub default_optionality: Prop<Option<FormOptionality>>,
     pub default_entry_error_behavior: Prop<Option<EntryErrorBehavior>>,
+    /// NSH utility classes applied to the form layout container.
+    pub class_name: Prop<Option<SharedString>>,
+    /// Native style applied to the form layout container.
+    #[prop(default)]
+    pub style: Prop<nsh_core::element::Style>,
 }
 
 /// Arrange fields and scope their optionality and entry-error policy.
@@ -89,15 +94,17 @@ pub fn FormLayout(props: FormLayoutProps) -> impl IntoElement {
     provide_context(Some(defaults));
     view()
         .app_class(move || {
-            Some(
-                match props.direction.get() {
-                    FormLayoutDirection::Horizontal => "grid grid-flow-col auto-cols-fr gap-4",
-                    _ if defaults.beside() => "flex-col gap-3",
-                    _ => "flex-col gap-4",
-                }
-                .into(),
-            )
+            let base = match props.direction.get() {
+                FormLayoutDirection::Horizontal => "grid grid-flow-col auto-cols-fr gap-4",
+                _ if defaults.beside() => "flex-col gap-3",
+                _ => "flex-col gap-4",
+            };
+            Some(match props.class_name.get() {
+                Some(extra) if !extra.is_empty() => format!("{base} {extra}").into(),
+                _ => base.into(),
+            })
         })
+        .inline_style(props.style)
         .child(props.children)
 }
 

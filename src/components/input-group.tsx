@@ -47,7 +47,12 @@ export function InputGroup(props: InputGroupProps): JSX.Element {
 
   return (
     <inputGroupContext.Provider value={value}>
-      <NativeInputGroup {...props} labelID={labelID} />
+      <NativeInputGroup
+        {...props}
+        labelID={labelID}
+        descriptionID={props.description ? descriptionID : undefined}
+        statusID={props.status?.message ? statusID : undefined}
+      />
     </inputGroupContext.Provider>
   );
 }

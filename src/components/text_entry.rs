@@ -1,15 +1,19 @@
 //! Native single- and multiline text editing, including IME composition.
 use super::{
     action_lifecycle::{Cancellation, OptimisticAction},
-    field::{FieldLabelIds, FieldParts, field_props, local, tip},
+    field::{
+        FieldLabelIds, FieldParts, accent_muted, body_input_font_size, field_props,
+        hover_inset_ring_color, input_clear_button, input_group_item_class, local,
+        secondary_icon_slot, tip,
+    },
 };
-use crate::{CallbackProp, FieldSize, NodeContent, SyncCallbackProp, theme};
+use crate::{CallbackProp, FieldSize, NodeContent, SyncCallbackProp, TextDirection, theme};
 use nsh_core::{
-    AutoCapitalize, AutoFill, KeyboardType, PasteBehavior, PasteEvent, ReturnKeyType,
-    SubmitBehavior,
+    AutoCapitalize, AutoFill, KeyboardType, PasteBehavior, PasteEvent, PointerEvents,
+    ReturnKeyType, SubmitBehavior,
     element::{
         Arg, Class, Instance, JsHost, JsIn, JsOwned, JsValue, PropError, Ret, Settles, TsTypes,
-        input, spawn,
+        input, layout_rtl, spawn,
     },
     prelude::*,
 };
@@ -745,9 +749,16 @@ fn edit(
             } else {
                 8.
             }),
-        Editor::Line { .. } => effective_size.get().height(),
+        Editor::Line { .. } => px((effective_size.get().height().0 - 2.0).max(16.0)),
     };
     let height = move || resized.get().map(px).unwrap_or_else(row_height);
+    let is_rtl = move || super::i18n::current_direction() == TextDirection::Rtl || layout_rtl();
+    let in_group = input_group.is_some() && !multiline;
+    let has_status_icon = move || {
+        !in_group
+            && field.placement.get() != crate::FieldStatusPlacement::Detached
+            && field.status.get().is_some()
+    };
     let host_focus_id = super::content_renderer::alloc_text_entry_focus_id();
     let focus_key = move || {
         super::content_renderer::TextEntryFocusKey::new(
@@ -763,7 +774,8 @@ fn edit(
         .min_w(px(0.))
         .h(height)
         .text_color(theme::foreground)
-        .text_size(px(14.))
+        .style_with(|s| s.placeholder_color(theme::secondary_foreground))
+        .text_size(body_input_font_size)
         .placeholder(move || props.placeholder.get().unwrap_or_default().to_string())
         .value(move || edit_echo.get().unwrap_or_else(displayed).to_string())
         .multiline(multiline)
@@ -966,120 +978,263 @@ fn edit(
                 });
         }
     }
-    let control_box = view()
-        .app_class(props.control_class)
-        .inline_style(props.control_style)
-        .rounded(if input_group.is_some() {
-            px(0.)
-        } else {
-            px(8.)
+    let mut control_box = view()
+        .app_class(move || {
+            let extra = in_group.then(input_group_item_class);
+            match (props.control_class.get(), extra) {
+                (Some(c), Some(e)) => Some(format!("{c} {e}").into()),
+                (Some(c), None) => Some(c),
+                (None, Some(e)) => Some(e),
+                (None, None) => None,
+            }
         })
+        .inline_style(props.control_style)
+        .z_index(1)
         .border(px(1.))
         .border_color(move || field.status_color())
         .bg(theme::surface)
         .text_color(theme::foreground)
-        .focus_within(|s| s.outline(px(2.)).outline_color(theme::focus()))
-        .opacity(move || if field.disabled.get() { 0.55_f32 } else { 1. })
+        .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
+        .hover(move |s| {
+            s.inset_ring(move || {
+                if !field.disabled.get() && !focused.get() {
+                    px(2.)
+                } else {
+                    px(0.)
+                }
+            })
+            .inset_ring_color(move || hover_inset_ring_color(field.status.get()))
+        })
+        .focus_within(move |s| {
+            s.z_index(2)
+                .border_color(move || {
+                    if field.status.get().is_some() {
+                        field.status_color()
+                    } else {
+                        theme::accent()
+                    }
+                })
+                .inset_ring(px(2.))
+                .inset_ring_color(accent_muted)
+        })
+        .opacity(move || if field.disabled.get() { 0.5_f32 } else { 1. })
+        .style_when(move || field.disabled.get(), |s| s.cursor(Cursor::Default))
         .tooltip(tip(move || {
             if field.disabled.get() {
                 props.reason.get().unwrap_or_default()
             } else {
                 SharedString::default()
             }
-        }))
-        .child(
+        }));
+
+    if in_group {
+        control_box = control_box
+            .min_w(px(0.))
+            .w(move || field.width.get().map_or(Length::Auto, Length::from))
+            .style_when(move || field.width.get().is_none(), |s| s.flex_1())
+            .style_when(
+                move || field.width.get().is_some(),
+                |s| s.flex_shrink(1.0_f32),
+            );
+    } else {
+        control_box = control_box.rounded(theme::radius_element);
+    }
+
+    if multiline {
+        let textarea_input = input
+            .w(relative(1.))
+            .pt(move || {
+                px(if effective_size.get() == FieldSize::Lg {
+                    8.
+                } else {
+                    4.
+                })
+            })
+            .pb(move || {
+                if counter().is_some() {
+                    px(28.)
+                } else if effective_size.get() == FieldSize::Lg {
+                    px(8.)
+                } else {
+                    px(4.)
+                }
+            })
+            .style_with(move |s| {
+                let start_pad = if props.icon.get().is_some() { 32. } else { 8. };
+                let end_pad = match (busy(), has_status_icon()) {
+                    (true, true) => 56.,
+                    (true, false) | (false, true) => 32.,
+                    (false, false) => 8.,
+                };
+                if is_rtl() {
+                    s.pr(px(start_pad)).pl(px(end_pad))
+                } else {
+                    s.pl(px(start_pad)).pr(px(end_pad))
+                }
+            });
+        control_box = control_box
+            .relative()
+            .child(textarea_input)
+            .child(when(
+                move || props.icon.get().is_some(),
+                move || {
+                    view()
+                        .absolute()
+                        .top(px(8.))
+                        .style_with(move |s| {
+                            if is_rtl() {
+                                s.right(px(8.))
+                            } else {
+                                s.left(px(8.))
+                            }
+                        })
+                        .pointer_events(PointerEvents::None)
+                        .child(
+                            secondary_icon_slot()
+                                .content(props.icon)
+                                .host(host)
+                                .key_name("entry-icon"),
+                        )
+                },
+            ))
+            .child(when(
+                move || busy() || has_status_icon(),
+                move || {
+                    view()
+                        .absolute()
+                        .top(px(8.))
+                        .style_with(move |s| {
+                            if is_rtl() {
+                                s.left(px(8.))
+                            } else {
+                                s.right(px(8.))
+                            }
+                        })
+                        .pointer_events(PointerEvents::None)
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(when(busy, || {
+                            super::button::spinner_sized(px(14.), theme::secondary_foreground)
+                        }))
+                        .child(field.indicator())
+                },
+            ))
+            .child(when(
+                move || counter().is_some(),
+                move || {
+                    view()
+                        .absolute()
+                        .bottom(px(4.))
+                        .style_with(move |s| {
+                            if is_rtl() {
+                                s.left(px(8.))
+                            } else {
+                                s.right(px(8.))
+                            }
+                        })
+                        .pointer_events(PointerEvents::None)
+                        .flex_row()
+                        .items_center()
+                        .gap(px(4.))
+                        .text_size(px(12.))
+                        .text_color(move || {
+                            if over_limit() {
+                                theme::danger()
+                            } else {
+                                theme::secondary_foreground()
+                            }
+                        })
+                        .child(when(over_limit, || {
+                            crate::icon("warning")
+                                .size(crate::IconSize::Sm)
+                                .color(crate::IconColor::Error)
+                        }))
+                        .child(text(count_text))
+                },
+            ))
+            .child(
+                view()
+                    .absolute()
+                    .bottom(px(0.))
+                    .style_with(move |s| {
+                        if is_rtl() {
+                            s.left(px(0.))
+                        } else {
+                            s.right(px(0.))
+                        }
+                    })
+                    .w(px(16.))
+                    .h(px(12.))
+                    .justify_center()
+                    .items_center()
+                    .cursor(Cursor::NsResize)
+                    .label(local("Resize text area", "调整文本框高度"))
+                    .focusable(false)
+                    .claim_touches(TouchClaim::on_start().ask(|claim: &ClaimRequest| claim.claim()))
+                    .keep_touches(true)
+                    .on_responder_grant(move |_: &ResponderEvent| {
+                        drag_start.replace(height().0);
+                    })
+                    .on_responder_move(move |e: &ResponderEvent| {
+                        resized.set(Some((drag_start.get() + e.gesture.delta.y.0).max(28.)))
+                    })
+                    .child(view().w(px(8.)).h(px(2.)).bg(theme::border)),
+            );
+    } else {
+        control_box = control_box.child(
             view()
                 .flex_row()
-                .style_with(move |style| {
-                    if multiline {
-                        style.items_start()
-                    } else {
-                        style.items_center()
-                    }
-                })
+                .items_center()
                 .gap(px(6.))
                 .px(px(8.))
-                .child(dynamic(move || {
-                    props
-                        .icon
-                        .get()
-                        .map(|i| super::icon::render_icon(&i, host, "entry-icon", px(16.)))
-                }))
+                .child(when(
+                    move || props.icon.get().is_some(),
+                    move || {
+                        secondary_icon_slot()
+                            .content(props.icon)
+                            .host(host)
+                            .key_name("entry-icon")
+                    },
+                ))
                 .child(input)
                 .child(when(busy, || {
                     super::button::spinner_sized(px(14.), theme::secondary_foreground)
                 }))
                 .child(when(
                     move || {
-                        matches!(editor, Editor::Line{clear,..} if clear.get())
+                        matches!(editor, Editor::Line { clear, .. } if clear.get())
                             && !displayed().is_empty()
                             && !frozen()
                     },
                     move || {
-                        view()
-                            .role(AccessibilityRole::Button)
-                            .focusable(true)
-                            .label(move || {
-                                format!("{} {}", local("Clear", "清除"), field.label.get())
-                            })
-                            .on_press(move || {
+                        input_clear_button(
+                            move || format!("{} {}", local("Clear", "清除"), field.label.get()),
+                            move || {
                                 if !frozen() {
                                     change(SharedString::default(), SharedString::default());
                                     control.focus();
                                 }
-                            })
-                            .child(crate::icon("close").size(crate::IconSize::Sm))
+                            },
+                        )
                     },
                 ))
                 .child(field.indicator()),
-        )
-        .child(when(
-            move || counter().is_some(),
-            move || {
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(4.))
-                    .self_end()
-                    .px(px(8.))
-                    .text_size(px(12.))
-                    .text_color(move || {
-                        if over_limit() {
-                            theme::danger()
-                        } else {
-                            theme::secondary_foreground()
-                        }
-                    })
-                    .child(when(over_limit, || {
-                        crate::icon("warning").size(crate::IconSize::Sm)
-                    }))
-                    .child(text(count_text))
-            },
-        ));
-    let control_box = control_box.child(multiline.then(|| {
-        view()
-            .self_end()
-            .w(px(16.))
-            .h(px(12.))
-            .justify_center()
-            .items_center()
-            .label(local("Resize text area", "调整文本框高度"))
-            .focusable(false)
-            .claim_touches(TouchClaim::on_start().ask(|claim: &ClaimRequest| claim.claim()))
-            .keep_touches(true)
-            .on_responder_grant(move |_: &ResponderEvent| {
-                drag_start.replace(height().0);
-            })
-            .on_responder_move(move |e: &ResponderEvent| {
-                resized.set(Some((drag_start.get() + e.gesture.delta.y.0).max(28.)))
-            })
-            .child(view().w(px(8.)).h(px(2.)).bg(theme::border))
-    }));
-    field.wrap(
-        control_box,
-        move || control.focus(),
-        None,
-        FieldLabelIds::default(),
-        host,
-    )
+        );
+    }
+
+    if in_group {
+        control_box.into_element()
+    } else {
+        field
+            .wrap_sized(
+                control_box,
+                move || control.focus(),
+                None,
+                FieldLabelIds::default(),
+                host,
+                effective_size,
+            )
+            .into_element()
+    }
 }
