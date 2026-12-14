@@ -3,8 +3,8 @@ use super::{
     chat::slot,
     list::{ListContainerPadding, provide_list_padding},
     scrollable_area::{
-        ContainerPadding, provide_container_padding, single_visible_child,
-        use_container_block_bleed, use_container_padding,
+        ContainerPadding, provide_container_padding, use_container_block_bleed,
+        use_container_padding,
     },
     theme_variant::theme_variant,
 };
@@ -65,7 +65,9 @@ pub struct SectionProps {
 
 #[component]
 pub fn Section(props: SectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    theme::bind_surface_foreground_boundary(move || props.variant.get() == SectionVariant::Transparent);
+    theme::bind_surface_foreground_boundary(move || {
+        props.variant.get() == SectionVariant::Transparent
+    });
     let outer_inline = use_context::<ListContainerPadding>();
     let outer = use_container_padding();
     let node_ref = element_ref();
@@ -100,23 +102,18 @@ pub fn Section(props: SectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
             px(0.)
         }
     });
-    let p = ContainerPadding {
-        inline_start: edge(props.padding_inline_start, props.padding_inline),
-        inline_end: edge(props.padding_inline_end, props.padding_inline),
-        block_start: edge(props.padding_block_start, props.padding_block),
-        block_end: edge(props.padding_block_end, props.padding_block),
+    let p = ContainerPadding::new(
+        edge(props.padding_inline_start, props.padding_inline),
+        edge(props.padding_inline_end, props.padding_inline),
+        edge(props.padding_block_start, props.padding_block),
+        edge(props.padding_block_end, props.padding_block),
         border_start,
         border_end,
-        single_child: single_visible_child(props.children),
-        host_ref: node_ref,
+        props.children,
+        node_ref,
         layout_tick,
-        scroll_offset_y: signal(0.),
-        scroll_content_height: signal(0.),
-    };
-    effect(move || {
-        let _ = props.children.get();
-        layout_tick.update(|n| *n += 1);
-    });
+        signal(0.),
+    );
     provide_container_padding(p);
     provide_list_padding(move || p.inline_start.get(), move || p.inline_end.get());
     view()
@@ -127,12 +124,10 @@ pub fn Section(props: SectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
         })
         .ps(move || p.inline_start.get())
         .pe(move || p.inline_end.get())
-        .pt(move || p.block_start.get())
-        .pb(move || p.block_end.get())
+        .pt(move || p.effective_block_start.get())
+        .pb(move || p.effective_block_end.get())
         .ms(move || outer_inline.map_or(px(0.), |p| -p.inline(true)))
         .me(move || outer_inline.map_or(px(0.), |p| -p.inline(false)))
-        .mt(move || bleed.mt.get())
-        .mb(move || bleed.mb.get())
         .bg(move || props.variant.get().fill())
         .style_with(move |s| {
             let s = if props.variant.get() != SectionVariant::Transparent

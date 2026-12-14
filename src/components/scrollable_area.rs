@@ -26,18 +26,195 @@ pub enum ScrollableAreaRole {
 }
 
 #[derive(Clone, Copy)]
+struct BleedEntry {
+    id: u64,
+    node_ref: ElementRef,
+    enabled: Memo<bool>,
+}
+
+impl PartialEq for BleedEntry {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ContainerBleedAllowed(Memo<bool>);
+
+pub(super) fn provide_container_bleed_allowed(allowed: Memo<bool>) {
+    provide_context(ContainerBleedAllowed(allowed));
+}
+
+pub(super) fn use_container_bleed_allowed() -> Memo<bool> {
+    use_context::<ContainerBleedAllowed>()
+        .map(|flag| flag.0)
+        .unwrap_or_else(|| computed(|| true))
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct ContainerPadding {
     pub(super) inline_start: Memo<Points>,
     pub(super) inline_end: Memo<Points>,
     pub(super) block_start: Memo<Points>,
     pub(super) block_end: Memo<Points>,
-    pub(super) border_start: Memo<Points>,
-    pub(super) border_end: Memo<Points>,
-    pub(super) single_child: Memo<bool>,
-    pub(super) host_ref: ElementRef,
-    pub(super) layout_tick: Signal<u64>,
-    pub(super) scroll_offset_y: Signal<f32>,
-    pub(super) scroll_content_height: Signal<f32>,
+    pub(super) effective_block_start: Memo<Points>,
+    pub(super) effective_block_end: Memo<Points>,
+    single_child: Memo<bool>,
+    layout_tick: Signal<u64>,
+    bleed_edges: Signal<(bool, bool)>,
+    measured: Signal<bool>,
+    bleeders: Signal<Vec<BleedEntry>>,
+    next_bleeder_id: Signal<u64>,
+}
+
+impl ContainerPadding {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new(
+        inline_start: Memo<Points>,
+        inline_end: Memo<Points>,
+        block_start: Memo<Points>,
+        block_end: Memo<Points>,
+        border_start: Memo<Points>,
+        border_end: Memo<Points>,
+        children: Prop<Option<NodeContent>>,
+        host_ref: ElementRef,
+        layout_tick: Signal<u64>,
+        scroll_content_height: Signal<f32>,
+    ) -> Self {
+        let single_child = single_visible_child(children);
+        let bleed_edges = signal((false, false));
+        let measured = signal(false);
+        let bleeders = signal(Vec::<BleedEntry>::new());
+        let next_bleeder_id = signal(1_u64);
+        let generation = signal(0_u64);
+
+        effect(move || {
+            let _ = children.get();
+            layout_tick.update(|n| *n += 1);
+        });
+
+        // Single-owner block-bleed resolution: the padded container suppresses
+        // its own block_start/block_end padding whenever a registered bleeding
+        // child touches that inner edge. Because children apply zero negative
+        // block margins, changing container pt/pb never alters relative child
+        // positions — eliminating closed-loop oscillation and parasitic fixed
+        // points by construction.
+        effect(move || {
+            let _ = layout_tick.get();
+            let _ = block_start.get();
+            let _ = block_end.get();
+            let _ = border_start.get();
+            let _ = border_end.get();
+            let entries = bleeders.get();
+            let active: Vec<ElementRef> = entries
+                .iter()
+                .filter(|entry| entry.enabled.get())
+                .map(|entry| entry.node_ref)
+                .collect();
+
+            let token = generation.get_untracked() + 1;
+            generation.set(token);
+
+            if active.is_empty() {
+                if bleed_edges.get_untracked() != (false, false) {
+                    bleed_edges.set((false, false));
+                }
+                return;
+            }
+
+            let container_measure = host_ref.measure();
+            let child_measures: Vec<_> = active.iter().map(ElementRef::measure).collect();
+            spawn(async move {
+                let Some(container) = container_measure.await else {
+                    return;
+                };
+                let mut children_bounds = Vec::with_capacity(child_measures.len());
+                for measure in child_measures {
+                    if let Some(bounds) = measure.await {
+                        children_bounds.push(bounds);
+                    }
+                }
+                if generation.get_untracked() != token {
+                    return;
+                }
+                measured.set(true);
+                let (was_top, was_bottom) = bleed_edges.get_untracked();
+                let pad_top = block_start.get_untracked().0;
+                let pad_bottom = block_end.get_untracked().0;
+                let current_pt = if was_top { 0.0 } else { pad_top };
+                let current_pb = if was_bottom { 0.0 } else { pad_bottom };
+                let border_top = border_start.get_untracked().0;
+                let border_bottom = border_end.get_untracked().0;
+                let frame_h = container.frame.size.height.0;
+                let scroll_h = scroll_content_height.get_untracked();
+                let next = if frame_h <= 0.0 {
+                    (false, false)
+                } else {
+                    let content_top = container.page.y.0 + border_top + current_pt;
+                    let content_bottom = if scroll_h > frame_h + 0.5 {
+                        container.page.y.0 + scroll_h
+                    } else {
+                        container.page.y.0 + frame_h - border_bottom - current_pb
+                    };
+                    let mut touches_top = false;
+                    let mut touches_bottom = false;
+                    for child in children_bounds {
+                        let child_h = child.frame.size.height.0;
+                        if child_h <= 0.0 {
+                            continue;
+                        }
+                        if pad_top > 0.0 && (child.page.y.0 - content_top) <= 1.0 {
+                            touches_top = true;
+                        }
+                        let child_bottom = child.page.y.0 + child_h;
+                        if pad_bottom > 0.0 && (content_bottom - child_bottom) <= 1.0 {
+                            touches_bottom = true;
+                        }
+                    }
+                    (touches_top, touches_bottom)
+                };
+                if next != (was_top, was_bottom) {
+                    bleed_edges.set(next);
+                }
+            });
+        });
+
+        let effective_block_start = computed(move || {
+            if bleed_edges.get().0 {
+                px(0.)
+            } else {
+                block_start.get()
+            }
+        });
+        let effective_block_end = computed(move || {
+            if bleed_edges.get().1 {
+                px(0.)
+            } else {
+                block_end.get()
+            }
+        });
+
+        Self {
+            inline_start,
+            inline_end,
+            block_start,
+            block_end,
+            effective_block_start,
+            effective_block_end,
+            single_child,
+            layout_tick,
+            bleed_edges,
+            measured,
+            bleeders,
+            next_bleeder_id,
+        }
+    }
+
+    pub(super) fn note_layout(self) {
+        if let Some(current) = untracked(|| self.layout_tick.try_get()) {
+            let _ = self.layout_tick.try_set(current + 1);
+        }
+    }
 }
 
 fn count_visible_children(content: &NodeContent) -> usize {
@@ -48,7 +225,7 @@ fn count_visible_children(content: &NodeContent) -> usize {
     }
 }
 
-pub(super) fn single_visible_child(children: Prop<Option<NodeContent>>) -> Memo<bool> {
+fn single_visible_child(children: Prop<Option<NodeContent>>) -> Memo<bool> {
     computed(move || {
         children
             .get()
@@ -59,10 +236,12 @@ pub(super) fn single_visible_child(children: Prop<Option<NodeContent>>) -> Memo<
 
 pub(super) fn provide_container_padding(padding: ContainerPadding) {
     provide_context(Some(padding));
+    provide_container_bleed_allowed(computed(|| true));
 }
 
 pub(super) fn reset_container_padding() {
     provide_context(None::<ContainerPadding>);
+    provide_container_bleed_allowed(computed(|| true));
 }
 
 pub(super) fn use_container_padding() -> Option<ContainerPadding> {
@@ -71,114 +250,64 @@ pub(super) fn use_container_padding() -> Option<ContainerPadding> {
 
 #[derive(Clone, Copy)]
 pub(super) struct BlockBleed {
-    pub(super) mt: Memo<Points>,
-    pub(super) mb: Memo<Points>,
-    pub(super) child_tick: Signal<u64>,
+    outer: Option<ContainerPadding>,
 }
 
 impl BlockBleed {
     pub(super) fn note_layout(self) {
-        self.child_tick.update(|n| *n += 1);
+        if let Some(outer) = self.outer {
+            outer.note_layout();
+        }
     }
 }
 
-/// Geometrically resolve whether a bleeding child touches the top and/or bottom
-/// inner edge of its nearest padded `ContainerPadding` ancestor.
-///
-/// Uses the exact algebraic fixed point of `child.margin_box` relative to
-/// `container.content_box` in root page coordinates, so sibling detection works
-/// identically across TSX thunks, wrapper components (`Toolbar`,
-/// `TableSelectionToolbar`, `Stack`), Rust-native children, and scroll views.
+/// Register a bleeding child (`Section`, `Layout`, `ScrollableArea`) with its
+/// nearest padded `ContainerPadding` ancestor so the container suppresses its
+/// own block padding when this child touches the top or bottom inner edge.
 pub(super) fn use_container_block_bleed(
     outer: Option<ContainerPadding>,
     child_ref: ElementRef,
     enabled: impl Fn() -> bool + Copy + 'static,
 ) -> BlockBleed {
-    let initial = outer.is_some_and(|p| p.single_child.get_untracked() && untracked(enabled));
-    let edges = signal((initial, initial));
-    let child_tick = signal(0_u64);
-    let generation = signal(0_u64);
+    let allow_bleed = use_container_bleed_allowed();
+    let active = computed(move || allow_bleed.get() && enabled());
 
     if let Some(outer) = outer {
-        effect(move || {
-            let active = enabled();
-            let _ = outer.layout_tick.get();
-            let _ = child_tick.get();
-            let _ = outer.block_start.get();
-            let _ = outer.block_end.get();
-            let _ = outer.border_start.get();
-            let _ = outer.border_end.get();
-
-            let token = generation.get_untracked() + 1;
-            generation.set(token);
-            if !active {
-                if edges.get_untracked() != (false, false) {
-                    edges.set((false, false));
-                }
-                return;
+        let id = untracked(|| {
+            let next = outer.next_bleeder_id.get_untracked();
+            outer.next_bleeder_id.set(next + 1);
+            next
+        });
+        untracked(|| {
+            if let Some(mut list) = outer.bleeders.try_get() {
+                list.push(BleedEntry {
+                    id,
+                    node_ref: child_ref,
+                    enabled: active,
+                });
+                let _ = outer.bleeders.try_set(list);
             }
-            let container_measure = outer.host_ref.measure();
-            let child_measure = child_ref.measure();
-            spawn(async move {
-                let Some(container) = container_measure.await else {
-                    return;
-                };
-                let Some(child) = child_measure.await else {
-                    return;
-                };
-                if generation.get_untracked() != token {
-                    return;
-                }
-                let (was_top, was_bottom) = edges.get_untracked();
-                let pad_top = outer.block_start.get_untracked().0;
-                let pad_bottom = outer.block_end.get_untracked().0;
-                let border_top = outer.border_start.get_untracked().0;
-                let border_bottom = outer.border_end.get_untracked().0;
-                let scroll_y = outer.scroll_offset_y.get_untracked();
-                let container_h = outer
-                    .scroll_content_height
-                    .get_untracked()
-                    .max(container.frame.size.height.0);
-                let child_h = child.frame.size.height.0;
-                let next = if child_h <= 0.0 || container_h <= 0.0 {
-                    (false, false)
-                } else {
-                    let m_top = if was_top { -pad_top } else { 0.0 };
-                    let m_bottom = if was_bottom { -pad_bottom } else { 0.0 };
-                    let rel_top = (child.page.y.0 - container.page.y.0) + scroll_y;
-                    let inner_top = border_top + pad_top;
-                    let inner_h = (container_h - inner_top - border_bottom - pad_bottom).max(0.0);
-                    let height_above = (rel_top - m_top) - inner_top;
-                    let effective_bottom = (rel_top + child_h + m_bottom) - inner_top;
-                    let height_below = inner_h
-                        - if was_bottom {
-                            effective_bottom.max(0.0)
-                        } else {
-                            effective_bottom
-                        };
-                    (
-                        pad_top > 0.0 && height_above <= 1.0,
-                        pad_bottom > 0.0 && height_below <= 1.0,
-                    )
-                };
-                if next != (was_top, was_bottom) {
-                    edges.set(next);
-                }
-            });
+            if !outer.measured.get_untracked()
+                && outer.single_child.get_untracked()
+                && active.get_untracked()
+            {
+                let _ = outer.bleed_edges.try_set((true, true));
+            }
+        });
+        effect(move || {
+            let _ = active.get();
+            outer.note_layout();
+        });
+        cleanup(move || {
+            if let Some(mut list) = untracked(|| outer.bleeders.try_get()) {
+                list.retain(|entry| entry.id != id);
+                let _ = outer.bleeders.try_set(list);
+            }
+            outer.note_layout();
         });
     }
 
-    let mt = computed(move || {
-        outer
-            .filter(|_| enabled() && edges.get().0)
-            .map_or(px(0.), |p| -p.block_start.get())
-    });
-    let mb = computed(move || {
-        outer
-            .filter(|_| enabled() && edges.get().1)
-            .map_or(px(0.), |p| -p.block_end.get())
-    });
-    BlockBleed { mt, mb, child_tick }
+    BlockBleed { outer }
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -226,11 +355,15 @@ pub struct ScrollableAreaProps {
 #[component]
 pub fn ScrollableArea(props: ScrollableAreaProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let inherited = use_container_padding();
+    let allow_bleed = use_container_bleed_allowed();
+    let bleed_ref = element_ref();
+    let bleed = use_container_block_bleed(inherited, bleed_ref, move || props.is_full_bleed.get());
+
     let content_ref = element_ref();
     let layout_tick = signal(0_u64);
     let zero_border = computed(|| px(0.));
-    let padding = ContainerPadding {
-        inline_start: computed(move || {
+    let padding = ContainerPadding::new(
+        computed(move || {
             props
                 .padding_inline_start
                 .get()
@@ -238,7 +371,7 @@ pub fn ScrollableArea(props: ScrollableAreaProps, cx: Scope<NoEvent>) -> impl In
                 .unwrap_or_else(|| props.padding.get())
                 .points()
         }),
-        inline_end: computed(move || {
+        computed(move || {
             props
                 .padding_inline_end
                 .get()
@@ -246,7 +379,7 @@ pub fn ScrollableArea(props: ScrollableAreaProps, cx: Scope<NoEvent>) -> impl In
                 .unwrap_or_else(|| props.padding.get())
                 .points()
         }),
-        block_start: computed(move || {
+        computed(move || {
             props
                 .padding_block_start
                 .get()
@@ -254,7 +387,7 @@ pub fn ScrollableArea(props: ScrollableAreaProps, cx: Scope<NoEvent>) -> impl In
                 .unwrap_or_else(|| props.padding.get())
                 .points()
         }),
-        block_end: computed(move || {
+        computed(move || {
             props
                 .padding_block_end
                 .get()
@@ -262,32 +395,27 @@ pub fn ScrollableArea(props: ScrollableAreaProps, cx: Scope<NoEvent>) -> impl In
                 .unwrap_or_else(|| props.padding.get())
                 .points()
         }),
-        border_start: zero_border,
-        border_end: zero_border,
-        single_child: single_visible_child(props.children),
-        host_ref: content_ref,
+        zero_border,
+        zero_border,
+        props.children,
+        content_ref,
         layout_tick,
-        scroll_offset_y: signal(0.),
-        scroll_content_height: signal(0.),
-    };
-    effect(move || {
-        let _ = props.children.get();
-        layout_tick.update(|n| *n += 1);
-    });
+        signal(0.),
+    );
     provide_container_padding(padding);
     super::list::provide_list_padding(
         move || padding.inline_start.get(),
         move || padding.inline_end.get(),
     );
-    let bleed_ref = element_ref();
-    let bleed = use_container_block_bleed(inherited, bleed_ref, move || props.is_full_bleed.get());
     dynamic(move || {
         viewport(
             &props,
             props.axis.get(),
             inherited,
+            allow_bleed,
             bleed_ref,
             bleed,
+            padding,
             content_ref,
             layout_tick,
             cx.__host(),
@@ -300,8 +428,10 @@ fn viewport(
     props: &ScrollableAreaProps,
     axis: ScrollableAreaAxis,
     inherited: Option<ContainerPadding>,
+    allow_bleed: Memo<bool>,
     bleed_ref: ElementRef,
     bleed: BlockBleed,
+    padding: ContainerPadding,
     content_ref: ElementRef,
     layout_tick: Signal<u64>,
     host: nsh_core::NodeId,
@@ -313,13 +443,6 @@ fn viewport(
         height,
         max_width,
         min_height,
-        padding,
-        padding_inline,
-        padding_block,
-        padding_inline_start,
-        padding_inline_end,
-        padding_block_start,
-        padding_block_end,
         is_full_bleed,
         children,
         ..
@@ -329,34 +452,10 @@ fn viewport(
         view()
             .element_ref(&content_ref)
             .on_layout(move |_: &Bounds<Points>| layout_tick.update(|n| *n += 1))
-            .ps(move || {
-                padding_inline_start
-                    .get()
-                    .or_else(|| padding_inline.get())
-                    .unwrap_or_else(|| padding.get())
-                    .points()
-            })
-            .pe(move || {
-                padding_inline_end
-                    .get()
-                    .or_else(|| padding_inline.get())
-                    .unwrap_or_else(|| padding.get())
-                    .points()
-            })
-            .pt(move || {
-                padding_block_start
-                    .get()
-                    .or_else(|| padding_block.get())
-                    .unwrap_or_else(|| padding.get())
-                    .points()
-            })
-            .pb(move || {
-                padding_block_end
-                    .get()
-                    .or_else(|| padding_block.get())
-                    .unwrap_or_else(|| padding.get())
-                    .points()
-            })
+            .ps(move || padding.inline_start.get())
+            .pe(move || padding.inline_end.get())
+            .pt(move || padding.effective_block_start.get())
+            .pb(move || padding.effective_block_end.get())
             .child(dynamic(move || {
                 children
                     .get()
@@ -366,27 +465,23 @@ fn viewport(
     .element_ref(&bleed_ref)
     .on_layout(move |_: &Bounds<Points>| bleed.note_layout())
     .min_w(px(0.))
+    .flex_shrink(1.)
     .ms(move || {
         inherited
-            .filter(|_| is_full_bleed.get())
+            .filter(|_| is_full_bleed.get() && allow_bleed.get())
             .map_or(px(0.), |padding| -padding.inline_start.get())
     })
     .me(move || {
         inherited
-            .filter(|_| is_full_bleed.get())
+            .filter(|_| is_full_bleed.get() && allow_bleed.get())
             .map_or(px(0.), |padding| -padding.inline_end.get())
     })
-    .mt(move || bleed.mt.get())
-    .mb(move || bleed.mb.get())
     .style_with(move |mut style| {
         if let Some(width) = width.get() {
             style = style.w(width);
         }
         if let Some(height) = height.get() {
             style = style.h(height);
-            if is_full_bleed.get() && inherited.is_some() && height == relative(1.) {
-                style = style.flex_grow(1.);
-            }
         }
         if let Some(max_width) = max_width.get() {
             style = style.max_w(max_width);
@@ -402,13 +497,12 @@ fn viewport(
     .label(label)
 }
 
-/// A focusable-on-overflow vertical scroll viewport that lays children out
-/// directly inside the `Scroll` (so `Layout height="fill"` and `height="100%"`
-/// children resolve against the viewport's definite height while plain tall
-/// children still overflow and scroll).
+/// A focusable-on-overflow vertical scroll viewport that tracks content height
+/// via `watch_scroll` so an inner `h(100%)` flex-column wrapper preserves normal
+/// flex-shrink and percentage-height resolution while overflowing plain content
+/// still propagates to the scroll container.
 pub(crate) fn direct_overflow_viewport(
     scroll_ref: ElementRef,
-    scroll_offset_y: Signal<f32>,
     scroll_content_height: Signal<f32>,
     layout_tick: Signal<u64>,
 ) -> Scroll {
@@ -417,17 +511,15 @@ pub(crate) fn direct_overflow_viewport(
     watch_scroll(
         move || scroll_ref.node(),
         move |event: &nsh_core::element::ScrollEvent| {
-            let next_offset = event.offset.y.0;
-            if (scroll_offset_y.get_untracked() - next_offset).abs() > 0.5 {
-                scroll_offset_y.set(next_offset);
-            }
             let next_content = event.content_size.height.0;
-            let content_changed = (scroll_content_height.get_untracked() - next_content).abs() > 0.5;
+            let content_changed =
+                (scroll_content_height.get_untracked() - next_content).abs() > 0.5;
             if content_changed {
                 scroll_content_height.set(next_content);
             }
             let next_viewport = event.size.height;
-            let viewport_changed = (viewport_height.get_untracked().0 - next_viewport.0).abs() > 0.5;
+            let viewport_changed =
+                (viewport_height.get_untracked().0 - next_viewport.0).abs() > 0.5;
             if viewport_changed {
                 viewport_height.set(next_viewport);
             }
@@ -440,8 +532,7 @@ pub(crate) fn direct_overflow_viewport(
         .element_ref(&scroll_ref)
         .focusable(move || {
             let viewport = viewport_height.get();
-            focused.get()
-                || (viewport > px(0.) && scroll_content_height.get() > viewport.0 + 1.)
+            focused.get() || (viewport > px(0.) && scroll_content_height.get() > viewport.0 + 1.)
         })
         .on_focus(move || focused.set(true))
         .on_blur(move || focused.set(false))

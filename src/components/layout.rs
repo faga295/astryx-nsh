@@ -1,8 +1,8 @@
 use super::{
     chat::{slot, visible},
     scrollable_area::{
-        ContainerPadding, provide_container_padding, reset_container_padding, single_visible_child,
-        use_container_block_bleed, use_container_padding,
+        ContainerPadding, provide_container_padding, reset_container_padding,
+        use_container_bleed_allowed, use_container_block_bleed, use_container_padding,
     },
 };
 use crate::{CodeBlockLength, NodeContent, ResizeController, SpacingStep, theme};
@@ -49,10 +49,11 @@ pub struct LayoutProps {
 pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let outer = use_context::<LayoutDefaults>();
     let container_padding = use_container_padding();
-    reset_container_padding();
-    super::list::provide_list_padding(|| px(0.), || px(0.));
+    let allow_bleed = use_container_bleed_allowed();
     let layout_ref = element_ref();
     let bleed = use_container_block_bleed(container_padding, layout_ref, || true);
+    reset_container_padding();
+    super::list::provide_list_padding(|| px(0.), || px(0.));
     let divider = computed(move || {
         props
             .default_has_dividers
@@ -81,10 +82,16 @@ pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .on_layout(move |_: &Bounds<Points>| bleed.note_layout())
         .min_w(px(0.))
         .min_h(px(0.))
-        .ms(move || container_padding.map_or(px(0.), |p| -p.inline_start.get()))
-        .me(move || container_padding.map_or(px(0.), |p| -p.inline_end.get()))
-        .mt(move || bleed.mt.get())
-        .mb(move || bleed.mb.get())
+        .ms(move || {
+            container_padding
+                .filter(|_| allow_bleed.get())
+                .map_or(px(0.), |p| -p.inline_start.get())
+        })
+        .me(move || {
+            container_padding
+                .filter(|_| allow_bleed.get())
+                .map_or(px(0.), |p| -p.inline_end.get())
+        })
         .style_when(fill, |s| s.flex_1().h(relative(1.)))
         .child(area(Area::Header, props.header, "header"))
         .child(
@@ -121,10 +128,9 @@ pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
 }
 
 struct RegionPadding {
-    pad: Memo<Points>,
+    padding: ContainerPadding,
     host_ref: ElementRef,
     layout_tick: Signal<u64>,
-    scroll_offset_y: Signal<f32>,
     scroll_content_height: Signal<f32>,
 }
 
@@ -149,31 +155,25 @@ fn region_padding(
     });
     let host_ref = element_ref();
     let layout_tick = signal(0_u64);
-    let scroll_offset_y = signal(0_f32);
     let scroll_content_height = signal(0_f32);
-    effect(move || {
-        let _ = children.get();
-        layout_tick.update(|n| *n += 1);
-    });
-    super::list::provide_list_padding(move || pad.get(), move || pad.get());
-    provide_container_padding(ContainerPadding {
-        inline_start: pad,
-        inline_end: pad,
-        block_start: pad,
+    let padding = ContainerPadding::new(
+        pad,
+        pad,
+        pad,
         block_end,
         border_start,
         border_end,
-        single_child: single_visible_child(children),
+        children,
         host_ref,
         layout_tick,
-        scroll_offset_y,
         scroll_content_height,
-    });
+    );
+    super::list::provide_list_padding(move || pad.get(), move || pad.get());
+    provide_container_padding(padding);
     RegionPadding {
-        pad,
+        padding,
         host_ref,
         layout_tick,
-        scroll_offset_y,
         scroll_content_height,
     }
 }
@@ -193,18 +193,21 @@ macro_rules! layout_band {
             let border_start=computed(move || if !$header && has_divider.get() { px(1.) } else { px(0.) });
             let border_end=computed(move || if $header && has_divider.get() { px(1.) } else { px(0.) });
             let rp=region_padding(props.padding,props.children,props.block_end(),border_start,border_end);
-            let padding=rp.pad;
+            let padding=rp.padding;
             let root=view()
                 .element_ref(&rp.host_ref)
                 .on_layout(move |_: &Bounds<Points>| rp.layout_tick.update(|n| *n += 1))
                 .min_w(px(0.)).flex_shrink_0().optional_label(props.label)
-                .role(move ||props.role.get().unwrap_or_default()).p(move ||padding.get())
+                .role(move ||props.role.get().unwrap_or_default())
+                .ps(move || padding.inline_start.get())
+                .pe(move || padding.inline_end.get())
+                .pt(move || padding.effective_block_start.get())
+                .pb(move || padding.effective_block_end.get())
                 .style_with(move |s| {
                     let s=if let Some(h)=props.height.get().and_then(|v|v.length()){s.h(h)}else{s};
                     if !has_divider.get(){s}else if $header{s.border_b_1().border_color(theme::border)}else{s.border_t_1().border_color(theme::border)}
                 });
-            root.pb(move ||props.block_end().and_then(|p|p.get()).map_or_else(||padding.get(),SpacingStep::points))
-                .child(slot(props.children,cx.__host(),"children"))
+            root.child(slot(props.children,cx.__host(),"children"))
         }
     };
 }
@@ -239,19 +242,15 @@ fn region(
     fill: impl Fn() -> bool + Copy + 'static,
     host: nsh_core::NodeId,
 ) -> AnyElement {
+    let scroll_ref = element_ref();
     effect(move || {
         if !scrollable.get() {
-            rp.scroll_offset_y.set(0.);
             rp.scroll_content_height.set(0.);
         }
     });
     watch_scroll(
-        move || scrollable.get().then(|| rp.host_ref.node()).flatten(),
+        move || scrollable.get().then(|| scroll_ref.node()).flatten(),
         move |event: &nsh_core::element::ScrollEvent| {
-            let next_offset = event.offset.y.0;
-            if (rp.scroll_offset_y.get_untracked() - next_offset).abs() > 0.5 {
-                rp.scroll_offset_y.set(next_offset);
-            }
             let next_content = event.content_size.height.0;
             if (rp.scroll_content_height.get_untracked() - next_content).abs() > 0.5 {
                 rp.scroll_content_height.set(next_content);
@@ -271,15 +270,26 @@ fn region(
         };
         if scrollable.get() {
             scroll()
-                .element_ref(&rp.host_ref)
-                .on_layout(move |_: &Bounds<Points>| rp.layout_tick.update(|n| *n += 1))
+                .element_ref(&scroll_ref)
                 .min_w(px(0.))
                 .min_h(px(0.))
                 .style_when(fill, |s| s.flex_auto())
-                .p(move || rp.pad.get())
                 .optional_label(label)
                 .role(role)
-                .child(slot(children, host, "children"))
+                .child(
+                    view()
+                        .element_ref(&rp.host_ref)
+                        .on_layout(move |_: &Bounds<Points>| rp.layout_tick.update(|n| *n += 1))
+                        .min_w(px(0.))
+                        .min_h(px(0.))
+                        .flex_shrink_0()
+                        .style_when(fill, |s| s.h(relative(1.)))
+                        .ps(move || rp.padding.inline_start.get())
+                        .pe(move || rp.padding.inline_end.get())
+                        .pt(move || rp.padding.effective_block_start.get())
+                        .pb(move || rp.padding.effective_block_end.get())
+                        .child(slot(children, host, "children")),
+                )
                 .into_element()
         } else {
             view()
@@ -288,7 +298,10 @@ fn region(
                 .min_w(px(0.))
                 .min_h(px(0.))
                 .style_when(fill, |s| s.flex_auto().h(relative(1.)))
-                .p(move || rp.pad.get())
+                .ps(move || rp.padding.inline_start.get())
+                .pe(move || rp.padding.inline_end.get())
+                .pt(move || rp.padding.effective_block_start.get())
+                .pb(move || rp.padding.effective_block_end.get())
                 .optional_label(label)
                 .role(role)
                 .child(slot(children, host, "children"))

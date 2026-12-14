@@ -1,7 +1,11 @@
 //! Astryx flex layout for Rust and TSX.
 
+use super::list::{ListContainerPadding, provide_list_padding};
 use super::node_content::NodeContent;
-use super::scrollable_area::{ScrollableAreaAxis, overflow_viewport};
+use super::scrollable_area::{
+    ScrollableAreaAxis, overflow_viewport, provide_container_bleed_allowed,
+    use_container_bleed_allowed, use_container_padding,
+};
 use nsh_core::{
     StyleKey, StyleValue, WebElement,
     element::{
@@ -271,6 +275,28 @@ pub fn Stack(props: StackProps, cx: Scope<NoEvent>) -> impl IntoElement {
 }
 
 fn render_stack(props: StackProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let outer_inline = use_context::<ListContainerPadding>();
+    let outer_allow_bleed = use_container_bleed_allowed();
+    let allow_bleed = computed(move || {
+        outer_allow_bleed.get() && props.direction.get() == StackDirection::Vertical
+    });
+    provide_container_bleed_allowed(allow_bleed);
+    provide_list_padding(
+        move || {
+            if props.direction.get() == StackDirection::Horizontal {
+                px(0.)
+            } else {
+                outer_inline.map_or(px(0.), |p| p.inline(true))
+            }
+        },
+        move || {
+            if props.direction.get() == StackDirection::Horizontal {
+                px(0.)
+            } else {
+                outer_inline.map_or(px(0.), |p| p.inline(false))
+            }
+        },
+    );
     provide_context(props);
     stack_projection().child(dynamic(move || {
         props.children.get().render(cx.__host(), "children")
@@ -285,6 +311,7 @@ struct StackProjectionProps {
 #[component]
 fn StackProjection(projection: StackProjectionProps) -> impl IntoElement {
     let props = use_context::<StackProps>().expect("Stack provides its layout");
+    let outer_container = use_container_padding();
     let mode = changing_layout(move || {
         (
             props.tag.get(),
@@ -293,6 +320,11 @@ fn StackProjection(projection: StackProjectionProps) -> impl IntoElement {
     });
     let (registry, children) = movable_children(projection.children);
     view()
+        .on_layout(move |_: &Bounds<Points>| {
+            if let Some(outer) = outer_container {
+                outer.note_layout();
+            }
+        })
         .style_with(move |style| stack_size(style, &props))
         .child(registry)
         .child(dynamic(move || {
