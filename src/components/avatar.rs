@@ -4,7 +4,8 @@ use super::{
     interaction::{self, FocusRingTone},
 };
 use crate::{
-    ButtonClickEvent, ButtonClickHandler, LinkComponentType, LinkDestination, NodeContent, theme,
+    ButtonClickEvent, ButtonClickHandler, ContentRenderer, LinkComponentType, LinkDestination,
+    NodeContent, theme,
 };
 use nsh_core::{
     ResizeMode,
@@ -252,7 +253,8 @@ pub fn Avatar(props: AvatarProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .get()
             .filter(|s| !s.trim().is_empty())
             .or_else(named);
-        match (base, status.get()) {
+        let status_label = status.get().filter(|s| !s.trim().is_empty());
+        match (base, status_label) {
             (Some(a), Some(b)) => Some(format!("{a}, {b}").into()),
             (a, b) => a.or(b),
         }
@@ -397,26 +399,105 @@ pub fn Avatar(props: AvatarProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let group_for_render = group.clone();
     dynamic(move || {
         if let Some(href) = valid_href() {
-            if matches!(
-                crate::use_link_component(props.link_as.get()),
-                LinkComponentType::Custom(_)
-            ) {
-                let link_el = crate::link(NodeContent::new(picture))
-                    .href(Some(LinkDestination::Path(href)))
-                    .link_as(props.link_as)
-                    .target(props.target)
-                    .rel(props.rel)
-                    .click_handler(props.click_handler)
-                    .label(name)
-                    .tooltip(tip)
-                    .has_underline(false);
-                return if in_group {
+            if let LinkComponentType::Custom(renderer) =
+                crate::use_link_component(props.link_as.get())
+            {
+                let is_script = matches!(renderer, ContentRenderer::Script(_));
+                let target = props.target.get();
+                let rel = super::link::anchor_rel(target.as_deref(), props.rel.get());
+                let render_host = if cx.__host() != 0 {
+                    cx.__host()
+                } else {
+                    use_context::<super::link::LinkRenderHost>().map_or(cx.__host(), |h| h.0)
+                };
+                let rendered = renderer.render(
+                    render_host,
+                    "avatarLink".into(),
+                    super::link::LinkRenderProps {
+                        to: Some(LinkDestination::Path(href.clone())),
+                        href: Some(LinkDestination::Path(href)),
+                        target,
+                        rel,
+                        label: name(),
+                        children: if is_script {
+                            NodeContent::Empty
+                        } else {
+                            NodeContent::new(picture)
+                        },
+                        download: None,
+                        referrer_policy: None,
+                        on_click: props.click_handler.get().map(super::link::LinkClick::Caller),
+                        is_loading: false,
+                        is_disabled: false,
+                        is_external_link: false,
+                        new_tab_label: None,
+                        has_underline: false,
+                        is_standalone: false,
+                        tooltip: tip(),
+                        text_type: crate::LinkTextType::default(),
+                        display: crate::TextDisplay::Inline,
+                        max_lines: 0,
+                        color: None,
+                        size: None,
+                        weight: None,
+                    },
+                );
+                let custom_content = if is_script {
                     view()
-                        .ms(move || px(-group_overlap()))
-                        .child(link_el)
+                        .relative()
+                        .size(move || px(outer_size()))
+                        .flex_shrink_0()
+                        .child(picture())
+                        .child(view().absolute().inset(px(0.)).child(rendered))
                         .into_element()
                 } else {
-                    link_el.into_element()
+                    rendered
+                };
+                return if let (Some(g), Some(node)) = (&group_for_render, focus_node) {
+                    let focus_inside = signal(false);
+                    let delegating = signal(false);
+                    let no_inner_focus = signal(false);
+                    let g_in = g.clone();
+                    node.on_focus_in(move || {
+                        focus_inside.set(true);
+                        delegating.set(false);
+                        g_in.focus.take(node);
+                        g_in.focus.focused.set(Some(node));
+                    });
+                    let g_out = g.clone();
+                    node.on_focus_out(move || {
+                        focus_inside.set(false);
+                        if delegating.get_untracked() {
+                            delegating.set(false);
+                            no_inner_focus.set(true);
+                            node.focus();
+                            return;
+                        }
+                        if g_out.focus.focused.try_get() == Some(Some(node)) {
+                            g_out.focus.focused.try_set(None);
+                        }
+                    });
+                    let g_stop = g.clone();
+                    let g_focus = g.clone();
+                    view()
+                        .element_ref(&node)
+                        .ms(move || px(-group_overlap()))
+                        .focusable(move || {
+                            (!focus_inside.get() || no_inner_focus.get())
+                                && g_stop.focus.tab_stop().get() == Some(node)
+                        })
+                        .on_focus(move || {
+                            g_focus.focus.take(node);
+                            g_focus.focus.focused.set(Some(node));
+                            if !no_inner_focus.get_untracked() {
+                                delegating.set(true);
+                                node.focus_past(None, true);
+                            }
+                        })
+                        .child(custom_content)
+                        .into_element()
+                } else {
+                    custom_content
                 };
             }
             let link_focused = signal(false);
@@ -547,8 +628,9 @@ fn status_dot_glyph(variant: &crate::StatusDotVariant) -> Option<StatusDotGlyphS
 pub fn AvatarStatusDot(props: AvatarStatusDotProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let host = cx.__host();
     theme::enable_icon_foreground_inheritance();
+    let label = move || props.label.get().filter(|s| !s.trim().is_empty());
     if let Some(AvatarStatus(status)) = use_context() {
-        effect(move || status.set(props.label.get()));
+        effect(move || status.set(label()));
         cleanup(move || {
             status.try_set(None);
         });
@@ -558,7 +640,6 @@ pub fn AvatarStatusDot(props: AvatarStatusDotProps, cx: Scope<NoEvent>) -> impl 
         let avatar_px = avatar_size_ctx.map_or_else(|| AvatarSize::Md.points(), |c| c.0.get());
         StatusDotMetrics::for_avatar_size(avatar_px)
     });
-    let label = move || props.label.get().filter(|s| !s.is_empty());
     view()
         .flex_shrink_0()
         .rounded_full()

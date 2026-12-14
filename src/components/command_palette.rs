@@ -12,8 +12,7 @@ pub use parts::*;
 
 use super::{field::local, interaction, search_source::Suggestions};
 use crate::{
-    CodeBlockLength, DialogPurpose, NodeContent, PairRenderer, SearchSource, SearchableItem,
-    SpacingStep, theme,
+    CodeBlockLength, NodeContent, PairRenderer, SearchSource, SearchableItem, theme,
 };
 use nsh_core::prelude::*;
 
@@ -235,20 +234,48 @@ pub fn CommandPalette(
             .get()
             .unwrap_or_else(|| local("Command palette", "命令面板").into())
     };
-    let list_max_height = move || {
-        let viewport_cap = window().height.0 * 0.55;
-        let dialog_cap = match props.max_height.get().and_then(|v| v.length()) {
-            Some(DefiniteLength::Absolute(v)) => {
-                (v.to_points(px(16.)).0 - 104.0).max(120.0)
-            }
-            None => 480.0 - 104.0,
-            Some(_) => viewport_cap,
-        };
-        px(dialog_cap.min(viewport_cap))
-    };
-    let panel = move || {
+    let announcements = super::announcements::Announcements::provide_modal(move || {
+        props.is_open.get() && !props.is_inline.get()
+    });
+    super::table::reset_table_context();
+    super::app_shell::reset_app_shell_top_nav_slot();
+    provide_context(None::<super::form_layout::FormDefaults>);
+    let card = move || {
         view()
+            .on_press(|| {})
+            .role(AccessibilityRole::Group)
+            .optional_label(move || props.is_inline.get().then(name))
+            .focusable(false)
+            .w(move || {
+                props
+                    .width
+                    .get()
+                    .and_then(|v| v.length())
+                    .unwrap_or_else(|| px(640.).into())
+            })
+            .max_w(relative(1.))
+            .max_h(move || {
+                props
+                    .max_height
+                    .get()
+                    .and_then(|v| v.length())
+                    .unwrap_or_else(|| {
+                        let cap = if props.is_inline.get() {
+                            480.0
+                        } else {
+                            480_f32.min(window().height.0)
+                        };
+                        px(cap).into()
+                    })
+            })
+            .rounded(theme::radius_container)
+            .border(px(1.))
+            .border_color(theme::border)
+            .shadow_lg()
+            .overflow_hidden()
             .min_w(px(0.))
+            .min_h(px(0.))
+            .bg(theme::surface)
             .text_color(theme::foreground)
             .child(
                 view()
@@ -266,7 +293,7 @@ pub fn CommandPalette(
                 parts::list_surface(Prop::new(None), Some(palette))
                     .native_id(&list_id.get())
                     .element_ref(&palette.list)
-                    .max_h(list_max_height)
+                    .flex_shrink(1.0_f32)
                     .child(when(
                         move || rows.with(Vec::is_empty),
                         move || {
@@ -376,32 +403,40 @@ pub fn CommandPalette(
                 Some(_) => view().into_element(),
             }))
     };
-    crate::components::dialog::dialog()
-        .is_open(move || Some(props.is_open.get()))
-        .is_inline(props.is_inline)
-        .purpose(DialogPurpose::Info)
-        .label(move || Some(name()))
-        .padding(Some(SpacingStep::from(0.)))
-        .width(move || {
-            props
-                .width
-                .get()
-                .and_then(|v| v.length())
-                .or(Some(px(640.).into()))
-        })
-        .max_height(move || {
-            props
-                .max_height
-                .get()
-                .and_then(|v| v.length())
-                .or(Some(px(480.).into()))
-        })
-        .children(NodeContent::new(panel))
-        .on_open_change(move |open: &bool| {
-            if !*open {
-                palette.close()
-            }
-        })
+    when(
+        move || props.is_open.get(),
+        move || {
+            dynamic(move || {
+                if props.is_inline.get() {
+                    return card().into_element();
+                }
+
+                nsh_base::dialog()
+                    .role(AccessibilityRole::Dialog)
+                    .animation(ModalAnimation::None)
+                    .close_on_escape(false)
+                    .close_on_backdrop_press(false)
+                    .close_on_swipe(false)
+                    .label(name)
+                    .on_cancel(move || palette.close())
+                    .flex_1()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        view()
+                            .absolute()
+                            .inset_0()
+                            .accessibility_elements_hidden(true)
+                            .bg(AdaptiveColor::rgb(0, 0).opacity(0.45))
+                            .on_press(move || palette.close())
+                            .focusable(false),
+                    )
+                    .child(card())
+                    .child(announcements.region())
+                    .into_element()
+            })
+        },
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Props)]

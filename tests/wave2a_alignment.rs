@@ -1,8 +1,9 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use astryx_nsh::{
-    ChatDensity, ChevronPosition, CollapsibleGroupType, NodeContent, collapsible,
-    collapsible_group, theme,
+    AvatarSize, ButtonClickHandler, ChatDensity, ChevronPosition, CollapsibleGroupType,
+    ContentRenderer, LinkComponentType, LinkRenderProps, NodeContent, avatar, avatar_group,
+    avatar_group_overflow, button, collapsible, collapsible_group, theme,
 };
 use nsh_core::{
     Cursor, MountItem, NodeId, ResizeMode, ViewStyle,
@@ -18,10 +19,17 @@ use std::{
 };
 
 fn js_app(source: &str) -> Result<Headless, String> {
+    js_app_sized(source, None)
+}
+
+fn js_app_sized(source: &str, window: Option<(f32, f32)>) -> Result<Headless, String> {
     let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
     config.ui_sets = astryx_nsh::package_ui_sets();
     config.environment.os = Os::Linux;
     config.environment.idiom = Idiom::Desktop;
+    if let Some((w, h)) = window {
+        config.environment.window = size(px(w), px(h));
+    }
     Headless::start(config).map_err(|e| e.to_string())
 }
 
@@ -640,5 +648,336 @@ mount(() => {
     app.press("role:combobox[Search commands]")?;
     app.press_key("escape")?;
     app.wait_for("palette=false pop=false")?;
+    Ok(())
+}
+
+#[test]
+fn avatar_custom_link_component_renders_in_js_and_roves_in_group() -> Result<(), String> {
+    // 1. JS/TSX custom LinkComponentType via `as` and `<LinkProvider>` renders cleanly without PropError.
+    let mut app = js_app_sized(
+        r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Avatar, LinkProvider} from 'astryx-nsh/native';
+mount(() => {
+  const calls = signal(0);
+  const CustomLink = (p) => {
+    calls.update(n => n + 1);
+    return View({
+      role: 'link',
+      accessibilityLabel: p.label || 'Custom',
+      focusable: true,
+      children: [Text({children: 'CUSTOM_RENDERED:' + p.href}), p.children],
+    });
+  };
+  return View({style: {width: 600, alignItems: 'flex-start'}, children: [
+    Avatar({name: 'Alice Custom', href: '/users/alice', as: CustomLink}),
+    LinkProvider({
+      component: CustomLink,
+      children: [
+        Avatar({name: 'Bob Provider', href: '/users/bob'}),
+      ],
+    }),
+    Text({get children() { return 'RendererCalls=' + calls(); }}),
+  ]});
+});
+"#,
+        Some((800.0, 600.0)),
+    )?;
+
+    app.wait_for("CUSTOM_RENDERED:/users/alice")?;
+    app.wait_for("CUSTOM_RENDERED:/users/bob")?;
+    app.wait_for("RendererCalls=2")?;
+    assert!(app.screen().matches("role:link[Alice Custom]")?);
+    assert!(app.screen().matches("role:link[Bob Provider]")?);
+    assert!(app.screen().shows("AC"));
+    assert!(app.screen().shows("BP"));
+
+    // 2. Rust custom LinkComponentType inside AvatarGroup participates in bidirectional roving focus.
+    #[component]
+    fn RustCustomLinkGroupScene() -> impl IntoElement {
+        let log = signal(SharedString::new_static("none"));
+        let custom_link = LinkComponentType::Custom(ContentRenderer::new(
+            move |p: &LinkRenderProps| {
+                let dest = match &p.href {
+                    Some(astryx_nsh::LinkDestination::Path(path)) => path.clone(),
+                    _ => SharedString::new_static("?"),
+                };
+                let label = p.label.clone();
+                view()
+                    .role(AccessibilityRole::Link)
+                    .optional_label(move || label.clone())
+                    .focusable(true)
+                    .on_press(move || log.set(format!("custom:{dest}").into()))
+                    .child(p.children.render(nsh_core::NodeId::default(), "custom"))
+            },
+        ));
+        view()
+            .w(px(600.))
+            .items_start()
+            .child(button("Before").on_click(move || log.set("before".into())))
+            .child(
+                avatar_group()
+                    .size(AvatarSize::Md)
+                    .label("Rust custom group")
+                    .child(
+                        avatar()
+                            .name("Alice Custom")
+                            .href("/users/alice")
+                            .link_as(Some(custom_link)),
+                    )
+                    .child(
+                        avatar()
+                            .name("Bob Button")
+                            .click_handler(Some(ButtonClickHandler::new(move |_| {
+                                log.set("bob".into());
+                            }))),
+                    )
+                    .child(
+                        avatar_group_overflow()
+                            .count(2)
+                            .click_handler(Some(ButtonClickHandler::new(move |_| {
+                                log.set("overflow".into());
+                            }))),
+                    ),
+            )
+            .child(button("After").on_click(move || log.set("after".into())))
+            .child(text(move || format!("Log={}", log.get())))
+    }
+
+    let mut config = EngineConfig::new(windowed_root::<RustCustomLinkGroupScene>());
+    config.environment.os = Os::Linux;
+    config.environment.idiom = Idiom::Desktop;
+    let mut rust_app = Headless::start(config).map_err(|e| e.to_string())?;
+
+    rust_app.wait_for("role:link[Alice Custom]")?;
+    rust_app.wait_for("role:button[Bob Button]")?;
+
+    rust_app.press_key("tab")?;
+    rust_app.press_key("return")?;
+    rust_app.wait_for("Log=before")?;
+
+    // Tab enters AvatarGroup on Alice Custom -> delegates focus to custom link -> Return activates it.
+    rust_app.press_key("tab")?;
+    rust_app.press_key("return")?;
+    rust_app.wait_for("Log=custom:/users/alice")?;
+
+    // ArrowRight moves focus to Bob Button -> Return activates Bob.
+    rust_app.press_key("right")?;
+    rust_app.press_key("return")?;
+    rust_app.wait_for("Log=bob")?;
+
+    // ArrowLeft moves focus back to Alice Custom -> Return activates Alice again.
+    rust_app.press_key("left")?;
+    rust_app.press_key("return")?;
+    rust_app.wait_for("Log=custom:/users/alice")?;
+    Ok(())
+}
+
+#[test]
+fn avatar_status_dot_ignores_empty_and_whitespace_labels() -> Result<(), String> {
+    let mut app = js_app_sized(
+        r#"
+import {mount, View, Text} from 'nsh';
+import {Avatar, AvatarStatusDot} from 'astryx-nsh/native';
+mount(() => View({
+  style: {width: 600, gap: 12},
+  children: [
+    Avatar({
+      name: 'Ada Lovelace',
+      status: AvatarStatusDot({variant: 'success', label: ''}),
+    }),
+    Avatar({
+      name: 'Grace Hopper',
+      status: AvatarStatusDot({variant: 'warning', label: '   '}),
+    }),
+    Avatar({
+      status: AvatarStatusDot({variant: 'neutral', label: ''}),
+    }),
+    Text({children: 'READY_A11Y'}),
+  ],
+}));
+"#,
+        Some((800.0, 600.0)),
+    )?;
+
+    app.wait_for("READY_A11Y")?;
+    assert!(app.screen().matches("role:image[Ada Lovelace]")?);
+    assert!(!app.screen().matches("role:image[Ada Lovelace, ]")?);
+    assert!(app.screen().matches("role:image[Grace Hopper]")?);
+    assert!(!app.screen().matches("role:image[Grace Hopper,    ]")?);
+    assert!(!app.screen().matches("role:image[]")?);
+    Ok(())
+}
+
+#[test]
+fn command_palette_keeps_footer_within_card_for_small_tall_and_percentage_max_heights()
+-> Result<(), String> {
+    // 1. Small explicit maxHeight=180 keeps default footer inside card bounds.
+    let mut small = js_app_sized(
+        r#"
+import {mount, View} from 'nsh';
+import {CommandPalette} from 'astryx-nsh/native';
+mount(() => {
+  const items = Array.from({length: 20}, (_, i) => ({id: 'item-' + i, label: 'Command Item ' + i}));
+  const source = { bootstrap: () => items, search: () => items };
+  return View({style: {width: 800, height: 800}, children: [
+    CommandPalette({
+      isOpen: true,
+      isInline: true,
+      label: 'Small MaxHeight Palette',
+      maxHeight: 180,
+      onOpenChange: () => {},
+      searchSource: source,
+    }),
+  ]});
+});
+"#,
+        Some((900.0, 800.0)),
+    )?;
+    small.wait_for("role:option[Command Item 0]")?;
+    small.wait_for("text:Navigate")?;
+    let small_card = small
+        .screen()
+        .layout("role:group[Small MaxHeight Palette]")?
+        .ok_or("missing small card")?
+        .bounds;
+    let small_footer = small
+        .screen()
+        .layout("text:Navigate")?
+        .ok_or("missing small footer")?
+        .bounds;
+    assert!(
+        small_footer.origin.y.0 + small_footer.size.height.0
+            <= small_card.origin.y.0 + small_card.size.height.0 + 1.0,
+        "maxHeight=180 footer overflowed card: footer={small_footer:?} card={small_card:?}"
+    );
+
+    // 2. Default maxHeight=480 with tall multi-row custom footer keeps footer inside card bounds.
+    let mut tall = js_app_sized(
+        r#"
+import {mount, View, Text} from 'nsh';
+import {Button, CommandPalette} from 'astryx-nsh/native';
+mount(() => {
+  const items = Array.from({length: 20}, (_, i) => ({id: 'item-' + i, label: 'Command Item ' + i}));
+  const source = { bootstrap: () => items, search: () => items };
+  return View({style: {width: 800, height: 800}, children: [
+    CommandPalette({
+      isOpen: true,
+      isInline: true,
+      label: 'Tall Footer Palette',
+      maxHeight: 480,
+      onOpenChange: () => {},
+      searchSource: source,
+      footer: View({
+        testID: 'tall-footer',
+        children: [
+          Button({label: 'Footer Row 1'}),
+          Button({label: 'Footer Row 2'}),
+          Button({label: 'Footer Row 3'}),
+          Text({children: 'TALL_FOOTER_BOTTOM'}),
+        ],
+      }),
+    }),
+  ]});
+});
+"#,
+        Some((900.0, 800.0)),
+    )?;
+    tall.wait_for("TALL_FOOTER_BOTTOM")?;
+    let tall_card = tall
+        .screen()
+        .layout("role:group[Tall Footer Palette]")?
+        .ok_or("missing tall card")?
+        .bounds;
+    let tall_footer = tall
+        .screen()
+        .layout("id:tall-footer")?
+        .ok_or("missing tall footer")?
+        .bounds;
+    assert!(
+        tall_footer.origin.y.0 + tall_footer.size.height.0
+            <= tall_card.origin.y.0 + tall_card.size.height.0 + 1.0,
+        "tall custom footer overflowed card: footer={tall_footer:?} card={tall_card:?}"
+    );
+
+    // 3. Inline percentage maxHeight='30%' keeps footer inside 270px card bounds.
+    let mut inline_pct = js_app_sized(
+        r#"
+import {mount, View} from 'nsh';
+import {CommandPalette} from 'astryx-nsh/native';
+mount(() => {
+  const items = Array.from({length: 16}, (_, i) => ({id: 'cmd-' + i, label: 'Command item ' + i}));
+  const source = { bootstrap: () => items, search: () => items };
+  return View({style: {width: 800, height: 900}, children: [
+    CommandPalette({
+      isOpen: true,
+      isInline: true,
+      label: 'Pct palette',
+      maxHeight: '30%',
+      onOpenChange: () => {},
+      searchSource: source,
+    }),
+  ]});
+});
+"#,
+        Some((800.0, 900.0)),
+    )?;
+    inline_pct.wait_for("role:option[Command item 15]")?;
+    inline_pct.wait_for("text:Navigate")?;
+    let ip_card = inline_pct
+        .screen()
+        .layout("role:group[Pct palette]")?
+        .ok_or("missing pct card")?
+        .bounds;
+    let ip_footer = inline_pct
+        .screen()
+        .layout("text:Navigate")?
+        .ok_or("missing pct footer")?
+        .bounds;
+    assert!(
+        ip_footer.origin.y.0 + ip_footer.size.height.0
+            <= ip_card.origin.y.0 + ip_card.size.height.0 + 1.0,
+        "inline maxHeight='30%' footer overflowed card: footer={ip_footer:?} card={ip_card:?}"
+    );
+
+    // 4. Modal percentage maxHeight='30%' keeps footer inside modal card bounds.
+    let mut modal_pct = js_app_sized(
+        r#"
+import {mount, View} from 'nsh';
+import {CommandPalette} from 'astryx-nsh/native';
+mount(() => {
+  const items = Array.from({length: 20}, (_, i) => ({id: 'item-' + i, label: 'Command Item ' + i}));
+  const source = { bootstrap: () => items, search: () => items };
+  return View({style: {width: 800, height: 800}, children: [
+    CommandPalette({
+      isOpen: true,
+      isInline: false,
+      label: 'Modal Percent Palette',
+      maxHeight: '30%',
+      onOpenChange: () => {},
+      searchSource: source,
+    }),
+  ]});
+});
+"#,
+        Some((900.0, 800.0)),
+    )?;
+    modal_pct.wait_for("role:option[Command Item 0]")?;
+    modal_pct.wait_for("text:Navigate")?;
+    let mp_card = modal_pct
+        .screen()
+        .layout("role:group")?
+        .ok_or("missing modal card")?
+        .bounds;
+    let mp_footer = modal_pct
+        .screen()
+        .layout("text:Navigate")?
+        .ok_or("missing modal footer")?
+        .bounds;
+    assert!(
+        mp_footer.origin.y.0 + mp_footer.size.height.0
+            <= mp_card.origin.y.0 + mp_card.size.height.0 + 1.0,
+        "modal maxHeight='30%' footer overflowed card: footer={mp_footer:?} card={mp_card:?}"
+    );
     Ok(())
 }
