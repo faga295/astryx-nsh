@@ -1,0 +1,26 @@
+{
+  "id": "SelectorOption",
+  "slug": "selector-option/",
+  "rustExample": "examples/selector-option/rust/example.rs",
+  "tsxExample": "examples/selector-option/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Reusable layout primitive for custom Selector options and trigger values inside renderOption and renderValue, combining a leading icon, primary label, secondary description, and trailing endContent.",
+      "keyboard": "SelectorOption is a presentational row layout. Keyboard navigation, active highlight, selection, and dismissal are owned by the enclosing Selector listbox.",
+      "notes": [
+        "Set layout=\"stacked\" (default) to place description below label inside dropdown rows, or layout=\"inline\" to keep label and description on a single line inside compact Selector trigger values.",
+        "icon accepts a built-in Astryx icon name (such as \"rocket\" or \"shield\") or custom native content. endContent places trailing badges or metadata at the row end.",
+        "Do not attach click handlers to SelectorOption; let Selector.onChange handle option selection."
+      ]
+    },
+    "zh": {
+      "description": "面向 Selector 的 renderOption 与 renderValue 的可复用选项布局组件，组合前置图标、主标签、次要描述与尾部 endContent。",
+      "keyboard": "SelectorOption 仅负责内容排版，键盘导航、高亮、选中与关闭行为均由外层 Selector 列表框管理。",
+      "notes": [
+        "layout=\"stacked\"（默认）将描述排在标签下方，适合下拉选项行；layout=\"inline\" 将标签与描述排在同一行，适合单行高度的 Selector 触发器值。",
+        "icon 可传内置 Astryx 图标名（如 \"rocket\"、\"shield\"）或自定义节点；endContent 用于在行尾展示徽章或补充信息。",
+        "不要在 SelectorOption 上绑定点击事件，应由 Selector.onChange 统一处理选项选择。"
+      ]
+    }
+  }
+}

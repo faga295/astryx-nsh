@@ -1,0 +1,6 @@
+{
+  "name": "Astryx RadioIndicator",
+  "id": "dev.astryx.nsh.radioindicator",
+  "rust": "../../settings",
+  "root": "RadioIndicatorExample"
+}

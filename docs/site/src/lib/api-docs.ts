@@ -81,9 +81,7 @@ const relatedProps = new Map<string, string[]>([
   ],
   ["Field", ["FieldLabel"]],
   ["Grid", ["GridSpan"]],
-  ["Indicator", ["CheckIndicator", "CheckboxIndicator", "RadioIndicator"]],
   ["InputGroup", ["InputGroupText"]],
-  ["Layer", ["LayerProvider"]],
   ["Layout", ["LayoutHeader", "LayoutFooter", "LayoutPanel", "LayoutContent"]],
   ["Lightbox", ["LightboxTrigger"]],
   ["Link", ["LinkProvider"]],
@@ -145,9 +143,12 @@ const rootHelperExports = new Map<string, string[]>([
 const relatedTypes = new Map<string, string[]>([
   ["AlertDialog", ["AlertDialogOptions", "ImperativeAlertDialogReturn"]],
   ["AppShell", ["MobileNavConfig", "AppShellMobileContextValue"]],
+  ["BaseTypeahead", ["SearchableItem", "SearchSource", "BaseTypeaheadMenu"]],
   ["Button", ["ButtonClickEvent"]],
   ["Calendar", ["CalendarHandle", "CalendarValue", "DateRange"]],
   ["Carousel", ["CarouselHandle"]],
+  ["CheckIndicator", ["IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
+  ["CheckboxIndicator", ["IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
   ["CheckboxInput", ["CheckboxChangeEvent", "CheckboxFocusEvent", "CheckboxValue"]],
   [
     "CodeBlock",
@@ -161,19 +162,33 @@ const relatedTypes = new Map<string, string[]>([
     ],
   ],
   ["CommandPalette", ["CommandPaletteContextValue", "CommandPaletteOption"]],
-  ["Indicator", ["IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
   ["InternationalizationProvider", ["InternationalizationContextValue"]],
-  ["Layer", ["LayerContextValue", "LayerInset", "LayerEscapeBehavior", "UseLayerDismissalOptions"]],
+  ["LayerDepthProvider", ["LayerEscapeBehavior", "UseLayerDismissalOptions", "UseLayerDismissalReturn"]],
+  [
+    "LayerProvider",
+    [
+      "LayerContextValue",
+      "LayerInset",
+      "LayerToastConfig",
+      "LayerToastPosition",
+      "LayerEscapeBehavior",
+      "UseLayerDismissalOptions",
+      "UseLayerDismissalReturn",
+    ],
+  ],
   ["Lightbox", ["LightboxMedia", "UseLightboxOptions", "UseLightboxReturn"]],
   ["Link", ["LinkifyPattern", "UseLinkifyOptions"]],
+  ["LinkProvider", ["LinkComponentType", "LinkRenderProps"]],
   ["List", ["Swipe", "CreateSwipeOptions"]],
   ["MediaTheme", ["MediaThemeMode", "MediaThemeFallback"]],
   ["Outline", ["OutlineItem", "ParseOutlineFromMarkdownOptions"]],
   ["Pagination", ["PageRangeItem"]],
   ["PowerSearch", ["FieldDefinition", "InferData", "PowerSearchConfig", "PowerSearchFilter"]],
+  ["RadioIndicator", ["IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
   ["RichTextEditor", ["RichTextEditorHandle"]],
   ["SyntaxTheme", ["SyntaxThemeInput", "SyntaxThemeDefinition"]],
   ["TabList", ["TabMenuOption", "TabListState"]],
+  ["TabMenu", ["TabMenuOption"]],
   ["Table", ["TableColumn", "TablePlugin"]],
   ["Tokenizer", ["TokenizerChange", "TokenizerHandle", "SearchSource", "SearchableItem"]],
   ["TreeList", ["TreeListItemData"]],
@@ -187,10 +202,10 @@ const subpathOwners: Record<string, string> = {
   "astryx-nsh/CommandPalette": "CommandPalette",
   "astryx-nsh/ComplexSelector": "ComplexSelector",
   "astryx-nsh/DateRangeInput": "DateRangeInput",
-  "astryx-nsh/Indicator": "Indicator",
+  "astryx-nsh/Indicator": "CheckboxIndicator",
   "astryx-nsh/InputGroup": "InputGroup",
   "astryx-nsh/i18n": "InternationalizationProvider",
-  "astryx-nsh/Layer": "Layer",
+  "astryx-nsh/Layer": "LayerProvider",
   "astryx-nsh/Lightbox": "Lightbox",
   "astryx-nsh/Link": "Link",
   "astryx-nsh/NavMenu": "NavHeadingMenu",
@@ -203,20 +218,32 @@ const subpathOwners: Record<string, string> = {
 
 const subpathOverrides: Record<string, string> = {
   AlertDialog: "astryx-nsh/AlertDialog",
+  BaseTypeahead: "astryx-nsh/Typeahead",
   ChatDictationButton: "astryx-nsh/ChatDictation",
+  CheckIndicator: "astryx-nsh/Indicator",
+  CheckboxIndicator: "astryx-nsh/Indicator",
   CommandPalette: "astryx-nsh/CommandPalette",
   ComplexSelector: "astryx-nsh/ComplexSelector",
   DateRangeInput: "astryx-nsh/DateRangeInput",
-  Indicator: "astryx-nsh/Indicator",
   InputGroup: "astryx-nsh/InputGroup",
+  InputGroupText: "astryx-nsh/InputGroup",
   InternationalizationProvider: "astryx-nsh/i18n",
-  Layer: "astryx-nsh/Layer",
+  LayerDepthProvider: "astryx-nsh/Layer",
+  LayerProvider: "astryx-nsh/Layer",
   Lightbox: "astryx-nsh/Lightbox",
   Link: "astryx-nsh/Link",
+  LinkProvider: "astryx-nsh/Link",
   NavHeadingMenu: "astryx-nsh/NavMenu",
   PowerSearch: "astryx-nsh/PowerSearch",
+  RadioIndicator: "astryx-nsh/Indicator",
   SyntaxTheme: "astryx-nsh/SyntaxTheme",
   Table: "astryx-nsh/Table",
+  TableBody: "astryx-nsh/Table",
+  TableCell: "astryx-nsh/Table",
+  TableFooter: "astryx-nsh/Table",
+  TableHeader: "astryx-nsh/Table",
+  TableHeaderCell: "astryx-nsh/Table",
+  TableRow: "astryx-nsh/Table",
   TableSelectionToolbar: "astryx-nsh/Table",
   Tokenizer: "astryx-nsh/Tokenizer",
   Typeahead: "astryx-nsh/Typeahead",
@@ -226,11 +253,12 @@ const subpathOverrides: Record<string, string> = {
 const tsxSymbolOverrides: Record<string, string[]> = {
   AlertDialog: ["AlertDialog", "useImperativeAlertDialog"],
   ChatDictationButton: ["ChatDictationButton", "useChatDictation"],
-  Indicator: ["CheckIndicator", "CheckboxIndicator", "RadioIndicator"],
   InputGroup: ["InputGroup", "InputGroupText"],
   InternationalizationProvider: ["InternationalizationProvider", "useLocale"],
-  Layer: ["LayerProvider", "useLayer"],
+  LayerDepthProvider: ["LayerDepthProvider", "useLayerDismissal"],
+  LayerProvider: ["LayerProvider", "useLayer"],
   Lightbox: ["Lightbox", "useLightbox"],
+  LinkProvider: ["LinkProvider", "useLinkComponent"],
   NavHeadingMenu: ["NavHeadingMenu", "NavHeadingMenuItem"],
   PowerSearch: ["PowerSearch", "createPowerSearchConfig"],
   SyntaxTheme: ["SyntaxTheme", "defineSyntaxTheme"],
@@ -238,8 +266,7 @@ const tsxSymbolOverrides: Record<string, string[]> = {
 };
 
 const rustSymbolOverrides: Record<string, string[]> = {
-  Indicator: ["check_indicator", "checkbox_indicator", "radio_indicator"],
-  Layer: ["layer_provider"],
+  LayerDepthProvider: ["layer_provider"],
   Stack: ["h_stack", "v_stack"],
 };
 
@@ -639,7 +666,11 @@ function isComponentRenderSymbol(
   if (name === componentId || ownedComponentNames.has(name)) return true;
   if (/^[A-Z]/.test(name)) {
     const propsName = `${name}Props`;
-    if (index.interfacesByName.has(propsName) || index.typeAliasesByName.has(propsName)) {
+    if (
+      index.interfacesByName.has(propsName) ||
+      index.typeAliasesByName.has(propsName) ||
+      name.endsWith("Provider")
+    ) {
       return true;
     }
   }
@@ -711,6 +742,26 @@ export function getComponentApiModel(componentId: string): ComponentApiModel {
           code: sliceWithJsDoc(index.source, stmt),
           description: extractLeadingJsDoc(index.source, stmt) || undefined,
         });
+      }
+    }
+  }
+
+  if (interfaces.length === 0) {
+    const componentStmts = index.statementsByName.get(componentId) ?? [];
+    for (const stmt of componentStmts) {
+      if (ts.isFunctionDeclaration(stmt) && stmt.parameters.length > 0) {
+        const paramType = stmt.parameters[0].type;
+        if (paramType && ts.isTypeLiteralNode(paramType)) {
+          const props = parseMemberList(paramType.members, index);
+          if (props.length > 0) {
+            interfaces.push({
+              name: `${componentId}Props`,
+              description: extractLeadingJsDoc(index.source, stmt) || undefined,
+              props,
+            });
+            break;
+          }
+        }
       }
     }
   }

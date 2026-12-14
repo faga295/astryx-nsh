@@ -1,0 +1,26 @@
+{
+  "id": "BaseTypeahead",
+  "slug": "base-typeahead/",
+  "rustExample": "examples/base-typeahead/rust/example.rs",
+  "tsxExample": "examples/base-typeahead/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Bare combobox search engine providing debounced source querying, keyboard navigation, and an anchored suggestion dropdown without field chrome or selected-value token rendering.",
+      "keyboard": "Type to query the searchSource, press Up or Down to highlight suggestions, Enter to select, and Escape to cancel pending work and close the menu while preserving the query.",
+      "notes": [
+        "BaseTypeahead intentionally renders no outer border, label, clear button, or selected-value token. Wrap it in custom chrome, name the input with aria-label (or label in Rust), and pass anchorRef so the dropdown aligns with your wrapper.",
+        "Use Typeahead or Tokenizer for standard labeled fields. Choose BaseTypeahead when building custom search bars, inline command inputs, or custom menu layouts via menu={role: \"listbox\" | \"dialog\", render}.",
+        "Set hasEntriesOnFocus to load bootstrap suggestions on focus before typing, debounceMs={0} for synchronous static sources via createStaticSource, and inputXStyle / xstyle / style to style the native input."
+      ]
+    },
+    "zh": {
+      "description": "可组合的裸组合框搜索引擎，提供防抖数据源查询、键盘导航与锚定结果下拉列表，不附带字段外框、标签或已选值令牌。",
+      "keyboard": "输入关键词查询 searchSource，用上下方向键移动高亮项，按回车选中，按 Escape 取消进行中的请求并关闭列表同时保留输入内容。",
+      "notes": [
+        "BaseTypeahead 有意不渲染外边框、标签、清除按钮或已选值令牌。调用方需自行提供外框容器，通过 aria-label（Rust 中使用 label）命名输入框，并传入 anchorRef 使下拉列表与自定义外框对齐。",
+        "标准表单字段请优先使用 Typeahead 或 Tokenizer；仅在构建自定义搜索栏、内联命令框或通过 menu={role: \"listbox\" | \"dialog\", render} 定制弹层时使用 BaseTypeahead。",
+        "设置 hasEntriesOnFocus 可在聚焦时先展示 bootstrap 建议；配合 createStaticSource 等同步源可将 debounceMs 设为 0；通过 inputXStyle、xstyle 与 style 按顺序定制输入框样式。"
+      ]
+    }
+  }
+}

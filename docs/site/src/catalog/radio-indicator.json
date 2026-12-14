@@ -1,0 +1,26 @@
+{
+  "id": "RadioIndicator",
+  "slug": "radio-indicator/",
+  "rustExample": "examples/radio-indicator/rust/example.rs",
+  "tsxExample": "examples/radio-indicator/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Decorative single-selection radio visual rendering a circle with an empty ring when unchecked and an accent fill with an inner dot when checked.",
+      "keyboard": "RadioIndicator is non-focusable and hidden from assistive technology. The enclosing radio or option control owns focus, arrow-key navigation, and selection state.",
+      "notes": [
+        "state accepts \"unchecked\" or \"checked\". Because RadioIndicator draws an empty circle in the unchecked state, it can stand in for CheckIndicator when unselected rows should remain visually bounded.",
+        "size selects 20pt (\"sm\") or 24pt (\"md\", default). isDisabled dims the indicator and applies muted unchecked styling purely visually.",
+        "Passing renderable children replaces the centered inner dot inside the circle."
+      ]
+    },
+    "zh": {
+      "description": "用于单选控件的装饰性圆形指示器，未选中时绘制空心圆圈，选中时呈现强调色填充与居中圆点。",
+      "keyboard": "RadioIndicator 本身不可聚焦且对辅助技术隐藏，焦点、方向键切换与选中状态由外层单选或选项控件负责。",
+      "notes": [
+        "state 接受 \"unchecked\" 或 \"checked\"。由于未选中时仍保留空心圆圈，它适合在需要为未选项展示占位边框的单选场景中替代 CheckIndicator。",
+        "size 可选 \"sm\"（20pt）或 \"md\"（默认 24pt）；isDisabled 仅提供视觉禁用效果，不影响外层控件语义。",
+        "传入可渲染的 children 可替换圆形内部的默认圆点。"
+      ]
+    }
+  }
+}

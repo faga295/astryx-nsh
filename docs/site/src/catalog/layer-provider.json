@@ -1,0 +1,26 @@
+{
+  "id": "LayerProvider",
+  "slug": "layer-provider/",
+  "rustExample": "examples/layer-provider/rust/example.rs",
+  "tsxExample": "examples/layer-provider/App.tsx",
+  "copy": {
+    "en": {
+      "description": "App-level configuration provider for overlay viewport insets and toast placement. Anchored layers and toasts inside the subtree clear the declared viewport edges.",
+      "keyboard": "LayerProvider adds no focus stops itself. Anchored layers rendered via useLayer or Popover inside it support Escape and outside-press dismissal when lightDismiss is enabled.",
+      "notes": [
+        "Mount LayerProvider once near the app root with toast ({ position, maxVisible, inset }) and inset ({ blockStart, blockEnd, inlineStart, inlineEnd }) to clear persistent headers, footers, or sidebars.",
+        "Nested LayerProvider instances inherit the root provider's toast configuration and mount no second toast viewport; supply inset on a nested provider only to override viewport edge clearance for that subtree.",
+        "Read the active configuration in TSX with useLayerContext() from \"astryx-nsh\" or \"astryx-nsh/Layer\"."
+      ]
+    },
+    "zh": {
+      "description": "面向浮层与提示系统的应用级配置提供者，用于统一声明视口边缘避让 inset 与 Toast 堆叠位置，使子树内的锚定浮层和 Toast 自动避开常驻栏位。",
+      "keyboard": "LayerProvider 本身不增加焦点停靠点；子树中通过 useLayer 或 Popover 渲染的浮层在启用 lightDismiss 时支持按 Escape 或点击外部关闭。",
+      "notes": [
+        "通常在应用根节点挂载一次 LayerProvider，并通过 toast（position、maxVisible、inset）与 inset（blockStart、blockEnd、inlineStart、inlineEnd）声明顶部导航栏、底栏或侧边栏的占位边距。",
+        "嵌套的 LayerProvider 会沿用根节点的 toast 配置且不会重复挂载 Toast 视口；仅在显式传入 inset 时覆盖当前子树的视口避让边距。",
+        "在 TSX 中可通过 \"astryx-nsh\" 或 \"astryx-nsh/Layer\" 导出的 useLayerContext() 读取当前生效的浮层上下文配置。"
+      ]
+    }
+  }
+}

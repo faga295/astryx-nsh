@@ -1,0 +1,26 @@
+{
+  "id": "InputGroupText",
+  "slug": "input-group-text/",
+  "rustExample": "examples/input-group-text/rust/example.rs",
+  "tsxExample": "examples/input-group-text/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Static prefix or suffix addon cell inside an InputGroup for rendering short text labels (such as currency symbols, URL schemes, or units) or decorative icons.",
+      "keyboard": "InputGroupText is non-interactive and excluded from Tab traversal. Focus moves directly between adjacent inputs and buttons inside the enclosing InputGroup.",
+      "notes": [
+        "Place InputGroupText inside an InputGroup so its height automatically matches the group's size (sm, md, or lg) and its outer corners and borders join adjacent controls seamlessly.",
+        "Keep addon text concise (such as $, https://, or USD) and provide full context in the adjacent input's accessible label; InputGroupText is decorative static text, not an input label.",
+        "Do not place interactive buttons or links inside InputGroupText; place a Button directly as an InputGroup child for actions."
+      ]
+    },
+    "zh": {
+      "description": "用于 InputGroup 内的静态前缀或后缀附加单元格，适合展示简短文本（如货币符号、协议头、单位）或装饰性图标。",
+      "keyboard": "InputGroupText 不可交互，不参与 Tab 焦点遍历；焦点会在所属 InputGroup 内的相邻输入框和按钮间直接移动。",
+      "notes": [
+        "应将 InputGroupText 置于 InputGroup 内使用，以自动继承整组尺寸（sm、md、lg）并使圆角与边框与相邻控件无缝衔接。",
+        "附加文本应保持简短（如 $、https:// 或 USD），并在相邻输入框的 label 中补充完整语义；InputGroupText 仅作为静态附加文本，不替代输入框标签。",
+        "不要在 InputGroupText 内嵌套按钮或链接，需要交互操作时请直接将 Button 作为 InputGroup 的子节点。"
+      ]
+    }
+  }
+}

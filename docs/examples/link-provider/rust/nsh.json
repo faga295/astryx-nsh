@@ -1,0 +1,6 @@
+{
+  "name": "Astryx LinkProvider",
+  "id": "dev.astryx.nsh.linkprovider",
+  "rust": "../../settings",
+  "root": "LinkProviderExample"
+}

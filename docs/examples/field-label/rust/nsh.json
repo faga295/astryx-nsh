@@ -1,0 +1,6 @@
+{
+  "name": "Astryx FieldLabel",
+  "id": "dev.astryx.nsh.fieldlabel",
+  "rust": "../../settings",
+  "root": "FieldLabelExample"
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx LayerProvider",
+  "id": "dev.astryx.nsh.layerprovider",
+  "rust": "../../settings",
+  "root": "LayerProviderExample"
+}

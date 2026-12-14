@@ -1,0 +1,26 @@
+{
+  "id": "CheckIndicator",
+  "slug": "check-indicator/",
+  "rustExample": "examples/check-indicator/rust/example.rs",
+  "tsxExample": "examples/check-indicator/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Decorative single-selection checkmark indicator used on chosen rows in selectors and menus. Renders a 16pt check icon when checked and renders nothing when unchecked unless custom children are passed.",
+      "keyboard": "CheckIndicator is non-focusable and hidden from assistive technology. The enclosing interactive row or button owns focus, keyboard toggling, and selection state.",
+      "notes": [
+        "state accepts \"unchecked\" or \"checked\". Unlike CheckboxIndicator and RadioIndicator, CheckIndicator draws no surrounding box or circle when unchecked.",
+        "size accepts \"sm\" or \"md\" to match the indicator scale, and isDisabled applies disabled icon color.",
+        "Passing renderable children (such as a Spinner or custom icon) replaces the default checkmark in both checked and unchecked states."
+      ]
+    },
+    "zh": {
+      "description": "用于选择器与菜单已选项的装饰性勾选指示器。选中时渲染 16pt 勾选图标，未选中时不渲染任何图形，除非传入自定义 children 覆盖。",
+      "keyboard": "CheckIndicator 本身不可聚焦且对辅助技术隐藏，键盘聚焦、切换与选中语义由外层交互控件负责。",
+      "notes": [
+        "state 接受 \"unchecked\" 或 \"checked\"。与 CheckboxIndicator、RadioIndicator 不同，CheckIndicator 在未选中时不绘制外框或圆圈。",
+        "size 支持 \"sm\" 与 \"md\" 以对齐指示器尺寸体系，isDisabled 应用禁用态图标颜色。",
+        "传入可渲染的 children（如加载旋转器或自定义图标）后，无论选中与否都会替换默认勾选图标。"
+      ]
+    }
+  }
+}

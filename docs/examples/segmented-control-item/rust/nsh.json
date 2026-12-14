@@ -1,0 +1,6 @@
+{
+  "name": "Astryx SegmentedControlItem",
+  "id": "dev.astryx.nsh.segmentedcontrolitem",
+  "rust": "../../settings",
+  "root": "SegmentedControlItemExample"
+}
