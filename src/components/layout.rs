@@ -1,6 +1,6 @@
 use super::{
     chat::{slot, visible},
-    scrollable_area::ContainerPadding,
+    scrollable_area::{ContainerPadding, block_bleed_class},
 };
 use crate::{CodeBlockLength, NodeContent, ResizeController, SpacingStep, theme};
 use nsh_core::prelude::*;
@@ -45,6 +45,7 @@ pub struct LayoutProps {
 #[component]
 pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let outer = use_context::<LayoutDefaults>();
+    let container_padding = use_context::<ContainerPadding>();
     let divider = computed(move || {
         props
             .default_has_dividers
@@ -71,6 +72,9 @@ pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
     view()
         .min_w(px(0.))
         .min_h(px(0.))
+        .ms(move || container_padding.map_or(px(0.), |p| -p.inline_start.get()))
+        .me(move || container_padding.map_or(px(0.), |p| -p.inline_end.get()))
+        .app_class(move || block_bleed_class(container_padding, cx.__host()))
         .style_when(fill, |s| s.flex_1().h(relative(1.)))
         .child(area(Area::Header, props.header, "header"))
         .child(
@@ -106,7 +110,10 @@ pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .child(area(Area::Footer, props.footer, "footer"))
 }
 
-fn padding(own: Prop<Option<SpacingStep>>) -> Memo<Points> {
+fn padding(
+    own: Prop<Option<SpacingStep>>,
+    children: Prop<Option<NodeContent>>,
+) -> Memo<Points> {
     let parent = use_context::<LayoutDefaults>();
     let padding = computed(move || {
         own.get()
@@ -120,6 +127,7 @@ fn padding(own: Prop<Option<SpacingStep>>) -> Memo<Points> {
         inline_end: padding,
         block_start: padding,
         block_end: padding,
+        children: Some(children),
     });
     padding
 }
@@ -135,7 +143,7 @@ macro_rules! layout_band {
         #[component]
         pub fn $name(props:$props,cx:Scope<NoEvent>)->impl IntoElement{
             let parent=use_context::<LayoutDefaults>();
-            let padding=padding(props.padding);
+            let padding=padding(props.padding,props.children);
             let root=view().min_w(px(0.)).flex_shrink_0().optional_label(props.label)
                 .role(move ||props.role.get().unwrap_or_default()).p(move ||padding.get())
                 .style_with(move |s| {
@@ -221,7 +229,7 @@ pub fn LayoutContent(props: LayoutContentProps, cx: Scope<NoEvent>) -> impl Into
             props.is_scrollable,
             props.label,
             props.role,
-            padding(props.padding),
+            padding(props.padding, props.children),
             fill,
             cx.__host(),
         ))
@@ -277,7 +285,7 @@ pub fn LayoutPanel(props: LayoutPanelProps, cx: Scope<NoEvent>) -> impl IntoElem
             props.is_scrollable,
             props.label,
             props.role,
-            padding(props.padding),
+            padding(props.padding, props.children),
             fill,
             cx.__host(),
         ))

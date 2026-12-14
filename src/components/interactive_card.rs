@@ -22,7 +22,7 @@ macro_rules! card_props {
         }
         impl $name {
             fn surface(&self) -> View {
-                let (root, pad) = card_surface(self.padding,self.variant,self.elevation);
+                let (root, pad) = card_surface(self.padding,self.variant,self.elevation,self.children);
                 let (width,height,max_width)=(self.width,self.height,self.max_width);
                 let disabled=self.is_disabled;
                 root.label(self.label).focusable(true).disabled(disabled).p(move ||pad.get())
@@ -65,7 +65,9 @@ pub fn SelectableCard(
             ..Default::default()
         })
         .style_when(props.is_selected, |s| {
-            s.inset_ring(px(2.)).inset_ring_color(theme::accent)
+            s.border_color(theme::accent)
+                .inset_ring(px(2.))
+                .inset_ring_color(theme::accent)
         })
         .on_press(move || {
             if !props.is_disabled.get_untracked() {
