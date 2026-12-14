@@ -1,20 +1,20 @@
 use super::{
     field::{
-        FieldLabelIds, accent_muted, control_foreground, control_surface, field_props,
-        input_clear_button, local, tip,
+        FieldLabelIds, accent_muted, control_foreground, control_surface, effective_rtl,
+        field_props, inline_row, input_clear_button, local, tip,
     },
     interaction::{self, DisabledTabStop},
     node_content::{RetainedJsValue, retain_js_value},
 };
 use crate::{
     CallbackProp, FieldSize, FieldStatusPlacement, IconColor, IconSize, InputStatus,
-    InputStatusType, TextDirection, theme,
+    InputStatusType, theme,
 };
 use nsh_core::{
     PointerEvents,
     element::{
         FileDragEvent, FileDropEvent, JsHost, JsIn, JsKind, JsOwned, PropError, Settles, TsTypes,
-        layout_rtl, pick_files,
+        pick_files,
     },
     file_dialog::FileFilter,
     picker::{FilePickRequest, PickedFile, PickedStatus},
@@ -194,18 +194,8 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
             .or_else(|| props.status.get())
     });
     // Dropzone mode cannot use an attached flush box beneath a dashed dropzone:
-    // default Attached -> Detached (matching upstream FileInput & CheckboxList),
-    // while preserving explicit Tooltip placement.
-    field.placement = Prop::bind(move || {
-        let requested = props.status_variant.get();
-        if props.mode.get() == FileInputMode::Dropzone
-            && requested == FieldStatusPlacement::Attached
-        {
-            FieldStatusPlacement::Detached
-        } else {
-            requested
-        }
-    });
+    // resolve Attached -> Detached via the shared FieldParts helper while preserving Tooltip.
+    field = field.with_detached_when(move || props.mode.get() == FileInputMode::Dropzone);
     let send = move |value: FileInputValue, run_action: bool| {
         cx.emit(FileInputEvent::Change(value.clone()));
         if run_action && let Some(action) = props.change_action.get_untracked() {
@@ -308,7 +298,7 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
     let drag_over = signal(false);
     let focused = signal(false);
     let is_dropzone = move || props.mode.get() == FileInputMode::Dropzone;
-    let is_rtl = move || super::i18n::current_direction() == TextDirection::Rtl || layout_rtl();
+    let is_rtl = effective_rtl;
     let has_files = move || !display().names().is_empty();
     let display_text = move || -> SharedString {
         let names = display().names();
@@ -363,9 +353,9 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
                             .py(px(24.))
                             .px(px(16.))
                     } else {
-                        s.flex_1()
+                        inline_row(s, is_rtl())
+                            .flex_1()
                             .self_stretch()
-                            .flex_row()
                             .items_center()
                             .gap(px(8.))
                     }
@@ -440,7 +430,7 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
                             .justify_center()
                             .p(px(0.))
                     } else {
-                        s.flex_row()
+                        inline_row(s, is_rtl())
                             .items_center()
                             .gap(px(8.))
                             .min_h(px(32.))

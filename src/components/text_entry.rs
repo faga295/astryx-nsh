@@ -3,17 +3,17 @@ use super::{
     action_lifecycle::{Cancellation, OptimisticAction},
     field::{
         FieldLabelIds, FieldParts, accent_muted, body_input_font_size, control_foreground,
-        control_surface, field_props, hover_inset_ring_color, input_clear_button,
-        input_group_item_class, local, secondary_icon_slot, tip,
+        control_surface, effective_rtl, field_props, hover_inset_ring_color, inline_row,
+        input_clear_button, input_group_item_class, local, secondary_icon_slot, tip,
     },
 };
-use crate::{CallbackProp, FieldSize, NodeContent, SyncCallbackProp, TextDirection, theme};
+use crate::{CallbackProp, FieldSize, NodeContent, SyncCallbackProp, theme};
 use nsh_core::{
     AutoCapitalize, AutoFill, KeyboardType, PasteBehavior, PasteEvent, PointerEvents,
     ReturnKeyType, SubmitBehavior,
     element::{
         Arg, Class, Instance, JsHost, JsIn, JsOwned, JsValue, PropError, Ret, Settles, TsTypes,
-        input, layout_rtl, spawn,
+        input, spawn,
     },
     prelude::*,
 };
@@ -752,7 +752,7 @@ fn edit(
         Editor::Line { .. } => px((effective_size.get().height().0 - 2.0).max(16.0)),
     };
     let height = move || resized.get().map(px).unwrap_or_else(row_height);
-    let is_rtl = move || super::i18n::current_direction() == TextDirection::Rtl || layout_rtl();
+    let is_rtl = effective_rtl;
     let in_group = input_group.is_some() && !multiline;
     let has_status_icon = move || {
         !in_group
@@ -1211,7 +1211,7 @@ fn edit(
     } else {
         control_box = control_box.child(
             view()
-                .flex_row()
+                .style_with(move |s| inline_row(s, is_rtl()))
                 .items_center()
                 .gap(px(6.))
                 .px(px(8.))

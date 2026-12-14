@@ -709,20 +709,27 @@ mount(() => View({style: {width: 420, padding: 16}, children: [
 }
 
 #[test]
-fn radio_list_no_negative_margin_bleed_and_dropzone_uses_detached_status() -> Result<(), String> {
+fn field_wrap_attached_status_tucks_behind_control_and_dropzone_uses_detached_status()
+-> Result<(), String> {
     let source = r#"
 import {mount, View} from 'nsh';
-import {RadioList, RadioListItem, FileInput} from 'astryx-nsh/native';
+import {Field, FileInput} from 'astryx-nsh/native';
 
 mount(() => View({style: {width: 420, padding: 16, gap: 16}, children: [
-  RadioList({
-    label: 'Plan',
-    value: 'free',
-    status: {type: 'error', message: 'Choose a paid plan'},
-    children: [
-      RadioListItem({label: 'Free', value: 'free'}),
-      RadioListItem({label: 'Pro', value: 'pro'}),
-    ],
+  Field({
+    label: 'Custom control',
+    inputID: 'custom-1',
+    status: {type: 'error', message: 'Field attached error'},
+    children: View({
+      testID: 'custom-box',
+      style: {
+        height: 32,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#c0262c',
+        backgroundColor: '#ffffff',
+      },
+    }),
   }),
   FileInput({
     label: 'Drop files',
@@ -739,24 +746,42 @@ mount(() => View({style: {width: 420, padding: 16, gap: 16}, children: [
   }),
 ]}));
 "#;
-    let (mut app, _) = start_with_env(source, ColorScheme::Light, 1.0, true)?;
-    app.wait_for("Choose a paid plan")?;
+    let (mut app, obs) = start_with_obs(source, ColorScheme::Light, 1.0, true)?;
+    app.wait_for("Field attached error")?;
     app.wait_for("File required")?;
 
-    // RadioList FieldStatus must not pull up behind the last radio option.
-    let pro_box = app.screen().layout("role:radio[Pro]")?.unwrap().bounds;
-    let status_box = app
-        .screen()
-        .layout("text:Choose a paid plan")?
-        .unwrap()
-        .bounds;
+    // <Field> (calling FieldParts::wrap with control_size: None) must still tuck its attached
+    // FieldStatus 16pt behind the control with z_index(-1), eliminating corner gaps.
+    let custom_box = app.screen().layout("id:custom-box")?.unwrap().bounds;
+    let attached_bg_frame = {
+        let state = obs.lock().unwrap();
+        state
+            .styles
+            .iter()
+            .find_map(|(id, s)| {
+                let is_err_bg = color_rgb(s.background_color) == (0xff, 0xc4, 0xbe);
+                let is_attached_shape =
+                    s.radii().top_left.0 < 0.1 && (s.radii().bottom_left.0 - 10.0).abs() < 0.1;
+                (is_err_bg && is_attached_shape).then(|| state.frames.get(id).copied())
+            })
+            .flatten()
+            .expect("attached FieldStatus frame for <Field>")
+    };
+    let overlap = (custom_box.origin.y.0 + custom_box.size.height.0) - attached_bg_frame.origin.y.0;
     assert!(
-        status_box.origin.y.0 >= pro_box.origin.y.0 + pro_box.size.height.0 - 1.0,
-        "RadioList status ({status_box:?}) overlapped last radio option ({pro_box:?})"
+        overlap >= 14.0,
+        "<Field> attached FieldStatus must tuck ~16pt behind control, got overlap={overlap:.1}pt (custom={custom_box:?}, status={attached_bg_frame:?})"
+    );
+    let has_detached_10pt_status = obs.lock().unwrap().styles.values().any(|s| {
+        color_rgb(s.background_color) == (0xff, 0xc4, 0xbe)
+            && (s.radii().top_left.0 - 10.0).abs() < 0.1
+            && (s.radii().bottom_left.0 - 10.0).abs() < 0.1
+    });
+    assert!(
+        has_detached_10pt_status,
+        "FileInput(mode='dropzone') must resolve default status to Detached (10pt top & bottom radii)"
     );
 
-    // Dropzone with default status resolves to Detached (no tooltip button, message visible below).
-    assert!(app.screen().shows("File required"));
     // Dropzone with explicit statusVariant='tooltip' renders the Error details button.
     app.wait_for("role:button[Error details]")?;
     Ok(())
@@ -863,7 +888,22 @@ mount(() => View({style: {width: 480, padding: 16, gap: 16}, children: [
         "NumberInput row must set overflow: hidden to clip stepper buttons inside rounded corners"
     );
 
-    // RTL stepper column must use right border (facing input in RTL) instead of left border.
+    // RTL stepper column must sit on the inline-end LEFT side of the input (not hanging on the right)
+    // and place its divider border on the right side facing the input.
+    let rtl_input_box = app
+        .screen()
+        .layout("role:spinbutton[RTL Qty]")?
+        .unwrap()
+        .bounds;
+    let rtl_inc_box = app
+        .screen()
+        .layout("role:button[Increment RTL Qty]")?
+        .unwrap()
+        .bounds;
+    assert!(
+        rtl_inc_box.origin.x.0 < rtl_input_box.origin.x.0,
+        "RTL NumberInput stepper ({rtl_inc_box:?}) must sit to the LEFT of the input ({rtl_input_box:?})"
+    );
     let has_rtl_stepper_border = state.styles.iter().any(|(id, s)| {
         let is_stepper_col_width = state
             .frames

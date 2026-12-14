@@ -141,6 +141,20 @@ pub(super) struct FieldParts {
     pub status: Prop<Option<InputStatus>>,
     pub placement: Prop<FieldStatusPlacement>,
 }
+pub(super) fn effective_rtl() -> bool {
+    use_context::<super::i18n::I18nContext>()
+        .map(|ctx| ctx.direction.get() == crate::TextDirection::Rtl)
+        .unwrap_or_else(nsh_core::element::layout_rtl)
+}
+
+pub(super) fn inline_row(style: StyleRefinement, rtl: bool) -> StyleRefinement {
+    if rtl != nsh_core::element::layout_rtl() {
+        style.flex_row_reverse()
+    } else {
+        style.flex_row()
+    }
+}
+
 pub(super) fn local(en: &'static str, zh: &'static str) -> &'static str {
     let active = super::i18n::current_locale();
     let primary = active.split(['-', '_']).next().unwrap_or_default();
@@ -406,6 +420,24 @@ fn field_name(
 }
 
 impl FieldParts {
+    /// Resolves `Attached` -> `Detached` whenever `detached()` is true (for unbordered
+    /// controls such as `FileInput(mode="dropzone")`, `CheckboxList`, or `RadioList`),
+    /// preserving explicit `Tooltip` placement.
+    pub(super) fn with_detached_when(
+        mut self,
+        detached: impl Fn() -> bool + Copy + 'static,
+    ) -> Self {
+        let placement = self.placement;
+        self.placement = Prop::bind(move || {
+            let requested = placement.get();
+            if detached() && requested == FieldStatusPlacement::Attached {
+                FieldStatusPlacement::Detached
+            } else {
+                requested
+            }
+        });
+        self
+    }
     pub fn name(self) -> SharedString {
         field_name(self.label, self.optional, self.required, self.form)
     }
@@ -541,8 +573,11 @@ impl FieldParts {
         control_size: Option<Memo<FieldSize>>,
         is_group_label: Prop<bool>,
     ) -> impl IntoElement {
+        // `Attached` always owns half-height overlap (default `FieldSize::Md` = 16pt when
+        // `control_size` is `None`, matching upstream `--_field-status-overlap`). Unbordered
+        // controls opt into `Detached` via `FieldParts::with_detached_when(...)`.
         let overlap = computed(move || {
-            control_size.map_or(0.0_f32, |s| s.get().height().0 * 0.5)
+            control_size.map_or(FieldSize::Md.height().0 * 0.5, |s| s.get().height().0 * 0.5)
         });
         provide_context(AttachedStatusOverlap(overlap));
 
@@ -695,8 +730,28 @@ impl FieldParts {
                                 move || self.placement.get() == FieldStatusPlacement::Attached,
                                 |s| s.z_index(0),
                             )
-                            .child(control)
-                            .child(status_node),
+                            .child(
+                                view()
+                                    .min_w(px(0.))
+                                    .style_when(
+                                        move || {
+                                            self.placement.get() == FieldStatusPlacement::Attached
+                                        },
+                                        |s| s.z_index(1),
+                                    )
+                                    .child(control),
+                            )
+                            .child(
+                                view()
+                                    .min_w(px(0.))
+                                    .style_when(
+                                        move || {
+                                            self.placement.get() == FieldStatusPlacement::Attached
+                                        },
+                                        |s| s.z_index(-1),
+                                    )
+                                    .child(status_node),
+                            ),
                     ),
             )
     }

@@ -2,18 +2,18 @@ mod parse;
 use super::{
     field::{
         FieldLabelIds, accent_muted, body_input_font_size, control_foreground, control_surface,
-        field_props, hover_inset_ring_color, input_clear_button, input_group_item_class, local,
-        secondary_icon_slot, tip,
+        effective_rtl, field_props, hover_inset_ring_color, inline_row, input_clear_button,
+        input_group_item_class, local, secondary_icon_slot, tip,
     },
     interaction::{self, InteractiveChromeOptions},
 };
 use crate::{
     EntryErrorBehavior, FieldSize, IconColor, InputStatus, InputStatusType, NodeContent,
-    SyncCallbackProp, TextDirection, TextEntryEvent, TextEntryHandler, theme,
+    SyncCallbackProp, TextEntryEvent, TextEntryHandler, theme,
 };
 use nsh_core::{
     AccessibilityState, AccessibilityValue, AutoFill, KeyboardType, SubmitBehavior,
-    element::{KeyOptions, idiom, input, layout_rtl, locale, on_key_with, timer},
+    element::{KeyOptions, idiom, input, locale, on_key_with, timer},
     keymap::When,
     platform::Idiom,
     prelude::*,
@@ -526,7 +526,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
             && !props.is_read_only.get()
             && !matches!(idiom(), Idiom::Phone | Idiom::Pad)
     };
-    let is_rtl = move || super::i18n::current_direction() == TextDirection::Rtl || layout_rtl();
+    let is_rtl = effective_rtl;
     let in_group = input_group.is_some();
 
     let stepper = move |up| {
@@ -643,12 +643,13 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
         .inline_style(props.control_style)
         .z_index(1)
         .overflow_hidden()
-        .flex_row()
         .gap(px(4.))
         .items_center()
         .style_with(move |s| {
+            let rtl = is_rtl();
+            let s = inline_row(s, rtl);
             let end_pad = if show_steppers() { px(0.) } else { px(8.) };
-            if is_rtl() {
+            if rtl {
                 s.pr(px(8.)).pl(end_pad)
             } else {
                 s.pl(px(8.)).pr(end_pad)

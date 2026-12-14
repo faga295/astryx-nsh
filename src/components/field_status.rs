@@ -105,11 +105,7 @@ pub fn FieldStatus(props: FieldStatusProps) -> impl IntoElement {
                         .px(px(8.))
                         .rounded_b(theme::radius_element())
                         .pointer_events(PointerEvents::None);
-                    if in_field && ov > 0.0 {
-                        s.z_index(-1)
-                    } else {
-                        s
-                    }
+                    if in_field { s.z_index(-1) } else { s }
                 } else {
                     s.mt(px(4.)).p(px(8.)).rounded(theme::radius_element())
                 }
