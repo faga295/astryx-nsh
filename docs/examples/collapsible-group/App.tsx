@@ -1,11 +1,11 @@
 import { mount, signal, View } from "nsh";
 import {
+  Button,
+  ButtonGroup,
   Card,
   Collapsible,
   CollapsibleGroup,
   HStack,
-  SegmentedControl,
-  SegmentedControlItem,
   Text,
   VStack,
 } from "astryx-nsh";
@@ -18,20 +18,23 @@ function App() {
     <View class="p-6">
       <VStack gap={4}>
         <HStack gap={3} vAlign="center" hAlign="between">
-          <SegmentedControl
-            value={mode()}
-            onChange={(next) => {
-              const nextMode = next === "multiple" ? "multiple" : "single";
-              mode.set(nextMode);
-              if (nextMode === "single") {
+          <ButtonGroup label="Selection mode">
+            <Button
+              label="Single"
+              size="sm"
+              variant={mode() === "single" ? "primary" : "secondary"}
+              onClick={() => {
+                mode.set("single");
                 openItems.set(openItems().slice(0, 1));
-              }
-            }}
-            label="Selection mode"
-          >
-            <SegmentedControlItem value="single" label="Single" />
-            <SegmentedControlItem value="multiple" label="Multiple" />
-          </SegmentedControl>
+              }}
+            />
+            <Button
+              label="Multiple"
+              size="sm"
+              variant={mode() === "multiple" ? "primary" : "secondary"}
+              onClick={() => mode.set("multiple")}
+            />
+          </ButtonGroup>
           <Text type="supporting" color="secondary">
             {`${openItems().length} open`}
           </Text>

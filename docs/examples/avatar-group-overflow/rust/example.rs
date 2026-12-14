@@ -1,8 +1,7 @@
 use astryx_nsh::{
     AvatarShape, AvatarSize, ButtonClickHandler, ButtonSize, ButtonVariant, NodeContent,
     StackAlignment, StackDirection, StackWrap, TextColor, TextSize, TextType, TextWeight, avatar,
-    avatar_group, avatar_group_overflow, button, segmented_control, segmented_control_item, stack,
-    text,
+    avatar_group, avatar_group_overflow, button, button_group, stack, text,
 };
 use nsh_core::prelude::*;
 
@@ -29,13 +28,44 @@ pub fn scene() -> impl IntoElement {
             .direction(StackDirection::Vertical)
             .gap(6.0)
             .child(
-                segmented_control()
+                button_group()
                     .label("Avatar size")
-                    .value(size_key)
-                    .on_change(move |next: &SharedString| size_key.set(next.clone()))
-                    .child(segmented_control_item().value("sm").label("Small"))
-                    .child(segmented_control_item().value("md").label("Medium"))
-                    .child(segmented_control_item().value("lg").label("Large")),
+                    .child(
+                        button("Small")
+                            .size(ButtonSize::Sm)
+                            .variant(move || {
+                                if size_key.get().as_ref() == "sm" {
+                                    ButtonVariant::Primary
+                                } else {
+                                    ButtonVariant::Secondary
+                                }
+                            })
+                            .on_click(move || size_key.set("sm".into())),
+                    )
+                    .child(
+                        button("Medium")
+                            .size(ButtonSize::Sm)
+                            .variant(move || {
+                                if size_key.get().as_ref() == "md" {
+                                    ButtonVariant::Primary
+                                } else {
+                                    ButtonVariant::Secondary
+                                }
+                            })
+                            .on_click(move || size_key.set("md".into())),
+                    )
+                    .child(
+                        button("Large")
+                            .size(ButtonSize::Sm)
+                            .variant(move || {
+                                if size_key.get().as_ref() == "lg" {
+                                    ButtonVariant::Primary
+                                } else {
+                                    ButtonVariant::Secondary
+                                }
+                            })
+                            .on_click(move || size_key.set("lg".into())),
+                    ),
             )
             .child(
                 stack()

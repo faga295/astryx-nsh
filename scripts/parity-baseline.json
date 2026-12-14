@@ -11,7 +11,6 @@
     "chat-composer",
     "chat-dictation-button",
     "chat-layout",
-    "collapsible",
     "complex-selector",
     "context-menu",
     "date-input",
@@ -33,9 +32,7 @@
     "typeahead",
     "typeahead-item"
   ],
-  "focusableOptions": [
-    "command-palette"
-  ],
+  "focusableOptions": [],
   "upstreamNonHookCatalogGaps": [
     "CommentPin",
     "ListInput",

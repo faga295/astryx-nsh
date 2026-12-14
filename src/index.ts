@@ -8,7 +8,6 @@ export {
   AppShell,
   AppShellMobileContext,
   AspectRatio,
-  Avatar,
   AvatarGroup,
   AvatarGroupOverflow,
   AvatarStatusDot,
@@ -201,7 +200,6 @@ export type {
   AutoCapitalize,
   AvatarGroupOverflowProps,
   AvatarGroupProps,
-  AvatarProps,
   AvatarShape,
   AvatarStatusDotProps,
   Axis,
@@ -1034,6 +1032,7 @@ export {
   type PopoverTriggerRenderProps,
 } from "./components/popover";
 
+export { Avatar, type AvatarProps } from "./components/avatar";
 export { HoverCard, type HoverCardProps } from "./components/hover-card";
 
 export {

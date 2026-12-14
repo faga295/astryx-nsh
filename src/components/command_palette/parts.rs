@@ -1,5 +1,5 @@
 use super::{CommandPaletteItemMouseEvent, Palette, local};
-use crate::{NodeContent, theme};
+use crate::{NodeContent, components::interaction, theme};
 use nsh_core::{AccessibilityState, LineHeight, prelude::*};
 
 pub(super) fn list_surface(label: Prop<Option<SharedString>>, palette: Option<Palette>) -> Scroll {
@@ -40,35 +40,58 @@ pub fn CommandPaletteList(props: CommandPaletteListProps, cx: Scope<NoEvent>) ->
 
 pub(super) fn option_surface(
     selected: impl Fn() -> bool + Copy + 'static,
-    highlighted: impl Fn() -> bool + 'static,
+    highlighted: impl Fn() -> bool + Copy + 'static,
     disabled: Prop<bool>,
 ) -> View {
-    view()
-        .role(AccessibilityRole::Option)
-        .text_color(theme::foreground)
-        .flex_row()
-        .items_center()
-        .gap(px(8.))
-        .px(px(12.))
-        .py(px(8.))
-        .rounded(px(6.))
-        .disabled(disabled)
-        .style_with(move |s| {
-            s.cursor(if disabled.get() {
-                Cursor::Default
-            } else {
-                Cursor::Pointer
+    let base_fill = move || {
+        if selected() {
+            theme::adaptive("astryx-accent-muted", theme::neutral())
+        } else if highlighted() {
+            theme::button_hover(interaction::transparent_fill())
+        } else {
+            interaction::transparent_fill()
+        }
+    };
+    interaction::interactive_cursor(
+        view()
+            .role(AccessibilityRole::Option)
+            .focusable(false)
+            .text_color(theme::foreground)
+            .flex_row()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(8.))
+            .rounded(theme::radius_inner)
+            .disabled(disabled)
+            .accessibility_state(move || AccessibilityState {
+                selected: selected(),
+                ..Default::default()
             })
-        })
-        .accessibility_state(move || AccessibilityState {
-            selected: selected(),
-            ..Default::default()
-        })
-        .style_when(highlighted, |s| s.bg(theme::neutral))
-        .style_when(selected, |s| {
-            s.bg(|| theme::adaptive("astryx-accent-muted", theme::neutral()))
-        })
-        .opacity(move || if disabled.get() { 0.5_f32 } else { 1. })
+            .bg(base_fill)
+            .hover(move |s| {
+                s.bg(move || {
+                    if disabled.get() {
+                        base_fill()
+                    } else if selected() {
+                        theme::button_hover(base_fill())
+                    } else {
+                        theme::button_hover(interaction::transparent_fill())
+                    }
+                })
+            })
+            .active(move |s| {
+                s.bg(move || {
+                    if disabled.get() {
+                        base_fill()
+                    } else {
+                        theme::button_pressed(base_fill())
+                    }
+                })
+            })
+            .opacity(move || if disabled.get() { 0.5_f32 } else { 1. }),
+        move || !disabled.get(),
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Props)]
@@ -133,25 +156,13 @@ pub fn CommandPaletteItem(
             }
         });
     }
-    option_surface(selected, highlighted, props.is_disabled)
-        .optional_label(props.accessibility_label)
-        .app_class(props.class_name)
-        .element_ref(&node)
-        .on_mouse_enter(move |mouse: &MouseEvent| {
-            if let Some(notify) = props.on_mouse_enter.get_untracked() {
-                let call = notify.call(CommandPaletteItemMouseEvent {
-                    mouse: *mouse,
-                    current_target: cx.__host(),
-                });
-                spawn(async move {
-                    let _ = call.await;
-                });
-            }
-        })
-        .on_press(move |press: &PressEvent| {
-            if props.is_disabled.get_untracked() {
-                return;
-            }
+    interaction::non_focusable_option_press(
+        option_surface(selected, highlighted, props.is_disabled)
+            .optional_label(props.accessibility_label)
+            .app_class(props.class_name)
+            .element_ref(&node),
+        move || props.is_disabled.get(),
+        move |press: &PressEvent| {
             let value = props.value.get_untracked();
             let select = move || {
                 cx.emit(CommandPaletteItemEvent::Select(value.clone()));
@@ -171,10 +182,22 @@ pub fn CommandPaletteItem(
             } else {
                 select();
             }
-        })
-        .child(dynamic(move || {
-            props.children.get().render(cx.__host(), "children")
-        }))
+        },
+    )
+    .on_mouse_enter(move |mouse: &MouseEvent| {
+        if let Some(notify) = props.on_mouse_enter.get_untracked() {
+            let call = notify.call(CommandPaletteItemMouseEvent {
+                mouse: *mouse,
+                current_target: cx.__host(),
+            });
+            spawn(async move {
+                let _ = call.await;
+            });
+        }
+    })
+    .child(dynamic(move || {
+        props.children.get().render(cx.__host(), "children")
+    }))
 }
 
 pub(super) fn empty_surface() -> View {

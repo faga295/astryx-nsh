@@ -2,13 +2,21 @@ import { mount, signal, View } from "nsh";
 import {
   Avatar,
   AvatarStatusDot,
+  Button,
+  ButtonGroup,
   Icon,
-  SegmentedControl,
-  SegmentedControlItem,
   Stack,
   Text,
   type StatusDotVariant,
 } from "astryx-nsh";
+
+const STATUSES: ReadonlyArray<{ value: StatusDotVariant; label: string }> = [
+  { value: "success", label: "Online" },
+  { value: "warning", label: "Away" },
+  { value: "error", label: "Busy" },
+  { value: "neutral", label: "Offline" },
+  { value: "accent", label: "Presenting" },
+];
 
 const STATUS_LABELS: Record<string, string> = {
   success: "Online",
@@ -24,17 +32,16 @@ function App() {
   return (
     <View class="p-6">
       <Stack direction="vertical" gap={6}>
-        <SegmentedControl
-          label="Presence"
-          value={status()}
-          onChange={(next) => status.set(next as StatusDotVariant)}
-        >
-          <SegmentedControlItem value="success" label="Online" />
-          <SegmentedControlItem value="warning" label="Away" />
-          <SegmentedControlItem value="error" label="Busy" />
-          <SegmentedControlItem value="neutral" label="Offline" />
-          <SegmentedControlItem value="accent" label="Presenting" />
-        </SegmentedControl>
+        <ButtonGroup label="Presence">
+          {STATUSES.map((item) => (
+            <Button
+              label={item.label}
+              size="sm"
+              variant={status() === item.value ? "primary" : "secondary"}
+              onClick={() => status.set(item.value)}
+            />
+          ))}
+        </ButtonGroup>
 
         <Stack direction="horizontal" gap={4} vAlign="center" wrap="wrap">
           <Avatar
@@ -58,7 +65,7 @@ function App() {
         <Stack direction="horizontal" gap={4} vAlign="center" wrap="wrap">
           <Avatar
             name="Drew Young"
-            size="md"
+            size="lg"
             status={
               <AvatarStatusDot
                 variant="success"
@@ -69,17 +76,17 @@ function App() {
           />
           <Avatar
             name="Jihoo Song"
-            size="md"
+            size="lg"
             status={<AvatarStatusDot variant="warning" label="Away" />}
           />
           <Avatar
             name="Nam Tran"
-            size="md"
+            size="lg"
             status={<AvatarStatusDot variant="error" label="Do not disturb" />}
           />
           <Avatar
             name="Maya Patel"
-            size="md"
+            size="lg"
             status={<AvatarStatusDot variant="neutral" label="Offline" />}
           />
         </Stack>
