@@ -1,9 +1,30 @@
 mod change;
 
-use super::{checkbox_types::*, icon::render_icon, node_content::NodeContent};
+use super::{
+    checkbox_types::*,
+    field::local,
+    icon::render_icon,
+    indicator::{
+        IndicatorSize, MultiSelectionIndicatorState, checkbox_indicator_interactive,
+    },
+    interaction::{self, DisabledTabStop, FocusRingTone},
+    node_content::NodeContent,
+};
 use crate::theme;
 use change::ChangeLifecycle;
 use nsh_core::prelude::*;
+
+/// Explicit hover/press/description binding passed directly from `CheckboxListItem` to its
+/// leading `CheckboxInput` so row pointer feedback, unified pointer+keyboard activation,
+/// accessibility description, and disabled opacity stay single-owner with zero context leakage.
+#[derive(Clone)]
+pub(super) struct CheckboxRowInteraction {
+    pub hovered: Signal<bool>,
+    pub pressed: Signal<bool>,
+    pub item_description: Memo<Option<SharedString>>,
+    pub on_activate: Option<std::rc::Rc<dyn Fn(PressEvent)>>,
+    pub suppress_disabled_opacity: bool,
+}
 
 /// Compatibility name for the upstream checkbox size.
 pub type CheckboxSize = CheckboxInputSize;
@@ -128,8 +149,19 @@ impl CheckboxInputApi {
 #[component(methods = CheckboxInputApi)]
 pub fn CheckboxInput(props: CheckboxInputProps, cx: Scope<NoEvent>) -> impl IntoElement {
     super::typeahead_menu::warn_if_outside_custom_listbox();
-    render_binary_input(props, cx, None, move |input, value| {
+    render_binary_input(props, cx, None, None, move |input, value| {
         cx.methods(CheckboxInputApi { input, value })
+    })
+}
+
+pub(super) fn render_row_checkbox(
+    props: CheckboxInputProps,
+    cx: Scope<NoEvent>,
+    row_binding: CheckboxRowInteraction,
+    on_handle: impl FnOnce(ElementRef),
+) -> impl IntoElement {
+    render_binary_input(props, cx, None, Some(row_binding), move |input, _| {
+        on_handle(input);
     })
 }
 
@@ -143,6 +175,7 @@ pub(super) fn render_binary_input(
     props: CheckboxInputProps,
     cx: Scope<NoEvent>,
     switch: Option<super::switch::SwitchLayout>,
+    row_bridge: Option<CheckboxRowInteraction>,
     register: impl FnOnce(ElementRef, Memo<CheckboxValue>),
 ) -> impl IntoElement {
     use nsh_core::{
@@ -172,6 +205,17 @@ pub(super) fn render_binary_input(
     });
     let hovered = signal(false);
     let pressed = signal(false);
+    let row_hovered = row_bridge.as_ref().map(|b| b.hovered);
+    let row_pressed = row_bridge.as_ref().map(|b| b.pressed);
+    let row_item_description = row_bridge.as_ref().map(|b| b.item_description);
+    let suppress_disabled_opacity = row_bridge
+        .as_ref()
+        .is_some_and(|b| b.suppress_disabled_opacity);
+    let row_on_activate = row_bridge.and_then(|b| b.on_activate);
+    let effective_hovered =
+        move || hovered.get() || row_hovered.is_some_and(|h| h.get());
+    let effective_pressed =
+        move || pressed.get() || row_pressed.is_some_and(|p| p.get());
     let armed = signal(false);
     let row_height = signal(px(24.));
     let handle = element_ref();
@@ -191,41 +235,33 @@ pub(super) fn render_binary_input(
         if let Some(s) = props.description.get().filter(|s| !s.is_empty()) {
             parts.push(s.to_string());
         }
+        if let Some(s) = row_item_description
+            .and_then(|d| d.get())
+            .filter(|s| !s.is_empty())
+        {
+            parts.push(s.to_string());
+        }
         if let Some(status) = props.status.get() {
             if let Some(s) = status.message.filter(|s| !s.is_empty()) {
                 parts.push(s.to_string());
             }
         }
-        if props.is_disabled.get() {
-            if let Some(s) = props.disabled_message.get().filter(|s| !s.is_empty()) {
-                parts.push(s.to_string());
-            }
-        }
         if props.is_read_only.get() {
-            parts.push(
-                if locale().language() == "zh" {
-                    "只读"
-                } else {
-                    "Read only"
-                }
-                .into(),
-            );
+            parts.push(local("Read only", "只读").into());
         }
         if props.is_required.get() && props.is_optional.get() {
-            parts.push(
-                if locale().language() == "zh" {
-                    "必填"
-                } else {
-                    "Required"
-                }
-                .into(),
-            );
+            parts.push(local("Required", "必填").into());
         }
-        if parts.is_empty() {
+        let base = if parts.is_empty() {
             None
         } else {
             Some(SharedString::from(parts.join(". ")))
-        }
+        };
+        interaction::disabled_accessibility_description(
+            props.is_disabled.get(),
+            props.disabled_message.get(),
+            base,
+        )
     };
     let announced_busy = computed(busy);
     effect(move || {
@@ -254,144 +290,61 @@ pub(super) fn render_binary_input(
     });
     let activate = move || change.activate();
     let marked = move || value() != CheckboxValue::Unchecked;
-    let fill = move || {
-        if marked() {
-            theme::accent()
-        } else if props.is_disabled.get() {
-            theme::adaptive(
-                "astryx-background-muted",
-                AdaptiveColor::rgb(0xf1f1f1, 0x1b1b1b),
-            )
-        } else {
-            theme::surface()
-        }
-    };
     let indicator = if switch.is_some() {
         super::switch::track(
             props.size,
             props.is_disabled,
             marked,
             busy,
+            effective_hovered,
+            effective_pressed,
             focused,
             move || {
                 handle.focus();
                 activate();
             },
         )
+        .into_element()
     } else {
-        view()
-            .relative()
-            .size(indicator_size)
-            .flex_shrink_0()
-            .rounded(px(6.))
-            .items_center()
-            .justify_center()
-            .border_1()
-            .bg(move || {
-                if pressed.get() && !props.is_disabled.get() {
-                    theme::button_pressed(fill())
-                } else {
-                    fill()
-                }
-            })
-            .project_hovered(hovered)
-            .hover(|s| {
-                s.bg(move || {
-                    if props.is_disabled.get() {
-                        fill()
-                    } else {
-                        theme::button_overlay(
-                            fill(),
-                            "astryx-checkbox-hover",
-                            if pressed.get() {
-                                0.1
-                            } else if marked() {
-                                0.15
-                            } else {
-                                0.05
-                            },
-                        )
-                    }
-                })
-            })
-            .border_color(move || {
-                if props.is_disabled.get() {
-                    theme::adaptive(
-                        "astryx-checkbox-disabled-border",
-                        AdaptiveColor::new(
-                            rgb(0).opacity(20. / 255.),
-                            rgb(0xffffff).opacity(26. / 255.),
-                        ),
-                    )
-                } else {
-                    let border = if marked() {
-                        theme::accent()
-                    } else {
-                        theme::adaptive(
-                            "astryx-border-emphasized",
-                            AdaptiveColor::rgb(0xd4d4d4, 0x525252),
-                        )
-                    };
-                    if hovered.get() {
-                        theme::button_overlay(
-                            border,
-                            "astryx-checkbox-border-hover",
-                            if marked() { 0.15 } else { 0.20 },
-                        )
-                    } else {
-                        border
-                    }
-                }
-            })
-            .opacity(move || if props.is_disabled.get() { 0.5_f32 } else { 1. })
-            .project_focused(focused)
-            .focus_visible(|s| {
-                s.outline(px(2.))
-                    .outline_offset(px(2.))
-                    .outline_color(theme::focus)
-            })
-            .accessibility_elements_hidden(true)
-            .child(when(busy, move || {
-                super::button::spinner_sized(px(10.), move || {
-                    if marked() {
-                        theme::on_accent()
-                    } else {
-                        theme::accent()
-                    }
-                })
-            }))
-            .child(when(
-                move || !busy() && value() == CheckboxValue::Indeterminate,
-                move || {
-                    view()
-                        .w(move || indicator_size() / 2.)
-                        .h(px(2.))
-                        .rounded_full()
-                        .bg(theme::on_accent)
-                },
-            ))
-            .child(when(
-                move || !busy() && value() == CheckboxValue::Checked,
-                move || {
-                    checkmark(move || {
-                        px(if props.size.get() == CheckboxInputSize::Sm {
-                            12.
-                        } else {
-                            14.
-                        })
-                    })
-                },
-            ))
+        checkbox_indicator_interactive(
+            cx.__host(),
+            move || match value() {
+                CheckboxValue::Unchecked => MultiSelectionIndicatorState::Unchecked,
+                CheckboxValue::Checked => MultiSelectionIndicatorState::Checked,
+                CheckboxValue::Indeterminate => MultiSelectionIndicatorState::Indeterminate,
+            },
+            move || match props.size.get() {
+                CheckboxInputSize::Sm => IndicatorSize::Sm,
+                CheckboxInputSize::Md => IndicatorSize::Md,
+            },
+            move || props.is_disabled.get(),
+            busy,
+            effective_hovered,
+            effective_pressed,
+            focused,
+            !suppress_disabled_opacity,
+        )
     };
-    let tooltip = move || {
+    let disabled_tooltip = move || {
         if props.is_disabled.get()
             && let Some(reason) = props.disabled_message.get().filter(|s| !s.is_empty())
         {
             return reason;
         }
+        SharedString::default()
+    };
+    let switch_label_tooltip = move || {
         switch
             .and_then(|layout| layout.tooltip.get())
-            .unwrap_or_default()
+            .filter(|s| !s.trim().is_empty())
+    };
+    let is_disabled = move || props.is_disabled.get();
+    let pointer_enabled = move || !props.is_disabled.get() && !props.is_read_only.get();
+    let enabled_keys = || {
+        KeyCapture::keys(
+            ["space", "shift+space", "enter", "shift+enter"]
+                .map(|key| Keystroke::parse_with(key, false).expect("valid checkbox key")),
+        )
     };
     let row = view()
         .element_ref(&handle)
@@ -420,73 +373,59 @@ pub(super) fn render_binary_input(
                 .get()
                 .is_some_and(|status| status.r#type == InputStatusType::Error),
             ..AccessibilityState::default()
-        })
-        .focusable(true)
-        .disabled(props.is_disabled)
-        .self_start()
-        .max_w(relative(1.))
-        .flex_row()
-        .style_with(move |mut s| {
-            if let Some(layout) = switch {
-                if layout.position.get() == super::switch::SwitchLabelPosition::Start {
-                    s = s.flex_row_reverse();
-                }
-                if layout.spacing.get() == super::switch::SwitchLabelSpacing::Spread {
-                    s = s.self_stretch().justify_between();
-                }
-            }
-            s
-        })
-        .items_start()
-        .gap(move || px(if props.is_label_hidden.get() { 0. } else { 8. }))
-        .min_w(px(0.))
-        .on_layout(move |bounds: &Bounds<Points>| row_height.set(bounds.size.height))
-        .hit_slop(move || {
-            use nsh_core::{EdgeInsets, element::idiom, platform::Idiom};
-            if props.is_disabled.get()
-                || props.is_read_only.get()
-                || !matches!(idiom(), Idiom::Phone | Idiom::Pad)
-            {
-                EdgeInsets::all(px(0.))
-            } else if props.is_label_hidden.get() {
-                EdgeInsets::all(px(((24. - indicator_size().0) / 2.).max(0.)))
-            } else {
-                EdgeInsets {
-                    top: px(((44. - row_height.get().0) / 2.).max(0.)),
-                    bottom: px(((44. - row_height.get().0) / 2.).max(0.)),
-                    left: px(0.),
-                    right: px(0.),
-                }
-            }
-        })
-        .capture_keys(KeyCapture::keys(
-            ["space", "shift+space", "enter", "shift+enter"]
-                .map(|key| Keystroke::parse_with(key, false).expect("valid checkbox key")),
-        ))
-        .on_key_down(move |event: &KeyEvent| {
-            if event.key == " "
-                && !event.repeat
-                && !event.modifiers.ctrl
-                && !event.modifiers.alt
-                && !event.modifiers.cmd
-            {
-                armed.set(true);
-            }
-        })
+        });
+    let row = interaction::apply_disabled_contract_with_keys(
+        row,
+        is_disabled,
+        DisabledTabStop::Focusable,
+        enabled_keys,
+    );
+    let row = interaction::interactive_cursor(row, pointer_enabled);
+    let row = interaction::guarded_key_down(row, is_disabled, move |event: &KeyEvent| {
+        if event.key == " "
+            && !event.repeat
+            && !event.modifiers.ctrl
+            && !event.modifiers.alt
+            && !event.modifiers.cmd
+        {
+            armed.set(true);
+        }
+    });
+    let press_activate = row_on_activate.clone();
+    let row = interaction::guarded_press(row, is_disabled, move |press| {
+        handle.focus();
+        if let Some(ref on_row_activate) = press_activate {
+            on_row_activate(*press);
+        } else {
+            activate();
+        }
+    });
+    let has_description = move || props.description.get().is_some_and(|s| !s.is_empty());
+    let key_activate = row_on_activate;
+    let base_control = row
         .on_key_up(move |event: &KeyEvent| {
             if event.key == " " && armed.get_untracked() {
                 armed.set(false);
-                activate();
+                if !props.is_disabled.get_untracked() {
+                    if let Some(ref on_row_activate) = key_activate {
+                        on_row_activate(PressEvent {
+                            position: nsh_core::geometry::Point::default(),
+                            page_position: nsh_core::geometry::Point::default(),
+                            modifiers: event.modifiers,
+                            clicks: 0,
+                        });
+                    } else {
+                        activate();
+                    }
+                }
             }
         })
-        .on_press_down(move || pressed.set(true))
-        .on_press_up(move || pressed.set(false))
-        .on_mouse_enter(move |_: &nsh_core::MouseEvent| hovered.set(true))
-        .on_mouse_leave(move |_: &nsh_core::MouseEvent| hovered.set(false))
-        .on_press(move || {
-            handle.focus();
-            activate();
+        .on_press_down(move || {
+            if !props.is_disabled.get_untracked() {
+                pressed.set(true);
+            }
         })
+        .on_press_up(move || pressed.set(false))
         .on_focus(move || {
             focused.set(true);
             if let Some(callback) = props.on_focus.get_untracked() {
@@ -508,6 +447,7 @@ pub(super) fn render_binary_input(
         .on_blur(move || {
             focused.set(false);
             armed.set(false);
+            pressed.set(false);
             if let Some(callback) = props.on_blur.get_untracked() {
                 let event = CheckboxFocusEvent::new(
                     value(),
@@ -526,88 +466,276 @@ pub(super) fn render_binary_input(
         })
         .tooltip(
             nsh_base::tooltip()
-                .disabled(move || tooltip().is_empty())
+                .disabled(move || disabled_tooltip().is_empty())
                 .rounded(px(8.))
                 .bg(theme::inverse_surface)
                 .text_color(theme::surface)
                 .text_size(px(12.))
                 .px(px(8.))
                 .py(px(4.))
-                .child(text(tooltip)),
-        )
-        .child(indicator)
-        .child(when(
+                .child(text(disabled_tooltip)),
+        );
+
+    let make_label_text_group = move || {
+        view()
+            .flex_row()
+            .items_center()
+            .min_w(px(0.))
+            .flex_shrink(1_f32)
+            .gap(px(4.))
+            .accessibility_elements_hidden(true)
+            .child(when(
+                move || props.label_icon.get().is_some(),
+                move || {
+                    view()
+                        .h(indicator_size)
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .child(dynamic(move || {
+                            props.label_icon.get().map(|icon| {
+                                render_icon(&icon, cx.__host(), "labelIcon", px(16.))
+                            })
+                        }))
+                },
+            ))
+            .child(
+                text(props.label)
+                    .min_w(px(0.))
+                    .flex_shrink(1_f32)
+                    .py(move || px((indicator_size().0 - 20.) / 2.))
+                    .text_size(px(14.))
+                    .line_height(LineHeight::Points(px(20.)))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(move || {
+                        if props.is_disabled.get() {
+                            theme::text_disabled()
+                        } else {
+                            theme::secondary_foreground()
+                        }
+                    }),
+            )
+            .child(when(
+                move || !optionality().is_empty(),
+                move || {
+                    view()
+                        .h(indicator_size)
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .child(
+                            text(move || format!("∙ {}", optionality()))
+                                .text_size(px(12.))
+                                .line_height(LineHeight::Points(px(20.)))
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(theme::secondary_foreground),
+                        )
+                },
+            ))
+    };
+
+    let make_description_text = move || {
+        text(move || props.description.get().unwrap_or_default())
+            .accessibility_elements_hidden(true)
+            .text_size(px(12.))
+            .line_height(LineHeight::Points(px(20.)))
+            .text_color(theme::secondary_foreground)
+    };
+
+    let control_row = if let Some(layout) = switch {
+        let switch_control = base_control
+            .flex_shrink_0()
+            .hit_slop(move || {
+                use nsh_core::{EdgeInsets, element::idiom, platform::Idiom};
+                if props.is_disabled.get()
+                    || props.is_read_only.get()
+                    || !matches!(idiom(), Idiom::Phone | Idiom::Pad)
+                {
+                    EdgeInsets::all(px(0.))
+                } else {
+                    EdgeInsets::all(px(((44. - indicator_size().0) / 2.).max(0.)))
+                }
+            })
+            .child(indicator);
+
+        let switch_label_column = when(
             move || !props.is_label_hidden.get(),
             move || {
+                let switch_info_btn = when(
+                    move || switch_label_tooltip().is_some(),
+                    move || {
+                        let shown = signal(false);
+                        let message = move || switch_label_tooltip().unwrap_or_default();
+                        let tip = super::field::tip(message)
+                            .open(move || Some(shown.get()))
+                            .on_open_change(move |event: &nsh_base::TooltipEvent| {
+                                if let nsh_base::TooltipEvent::OpenChange(open, _) = event {
+                                    shown.set(*open);
+                                }
+                            });
+                        view()
+                            .h(indicator_size)
+                            .items_center()
+                            .justify_center()
+                            .flex_shrink_0()
+                            .child(
+                                view()
+                                    .role(AccessibilityRole::Button)
+                                    .focusable(true)
+                                    .cursor_pointer()
+                                    .rounded(theme::radius_inner)
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .justify_center()
+                                    .focus_visible(|s| {
+                                        interaction::focus_ring_style(s, FocusRingTone::Accent)
+                                    })
+                                    .label(move || {
+                                        format!("{} {}", local("About", "关于"), props.label.get())
+                                    })
+                                    .accessibility_description(message)
+                                    .on_press(move || shown.set(!shown.get_untracked()))
+                                    .tooltip(tip)
+                                    .child(crate::icon("info").size(crate::IconSize::Sm)),
+                            )
+                    },
+                );
+                let clickable_label = interaction::interactive_cursor(
+                    interaction::non_button_pointer_activate(view(), is_disabled, move |_| {
+                        handle.focus();
+                        activate();
+                    }),
+                    pointer_enabled,
+                )
+                .min_w(px(0.))
+                .flex_shrink(1_f32)
+                .on_press_down(move || {
+                    if !props.is_disabled.get_untracked() {
+                        pressed.set(true);
+                    }
+                })
+                .on_press_up(move || pressed.set(false))
+                .child(make_label_text_group());
+
                 view()
                     .min_w(px(0.))
                     .flex_shrink(1_f32)
-                    .accessibility_elements_hidden(true)
                     .child(
                         view()
                             .flex_row()
-                            .items_start()
+                            .items_center()
                             .min_h(indicator_size)
                             .gap(px(4.))
-                            .child(when(
-                                move || props.label_icon.get().is_some(),
-                                move || {
-                                    view()
-                                        .h(indicator_size)
-                                        .items_center()
-                                        .justify_center()
-                                        .flex_shrink_0()
-                                        .child(dynamic(move || {
-                                            props.label_icon.get().map(|icon| {
-                                                render_icon(&icon, cx.__host(), "labelIcon", px(16.))
-                                            })
-                                        }))
-                                },
-                            ))
-                            .child(
-                                text(props.label)
-                                    .min_w(px(0.))
-                                    .flex_shrink(1_f32)
-                                    .py(move || px((indicator_size().0 - 20.) / 2.))
-                                    .text_size(px(14.))
-                                    .line_height(LineHeight::Points(px(20.)))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(move || {
-                                        if props.is_disabled.get() {
-                                            theme::text_disabled()
-                                        } else {
-                                            theme::foreground()
-                                        }
-                                    }),
-                            )
-                            .child(when(
-                                move || !optionality().is_empty(),
-                                move || {
-                                    view()
-                                        .h(indicator_size)
-                                        .items_center()
-                                        .justify_center()
-                                        .flex_shrink_0()
-                                        .child(
-                                            text(move || format!("∙ {}", optionality()))
-                                                .text_size(px(12.))
-                                                .line_height(LineHeight::Points(px(20.)))
-                                                .text_color(theme::secondary_foreground),
-                                        )
-                                },
-                            )),
+                            .child(clickable_label)
+                            .child(switch_info_btn),
                     )
-                    .child(when(
-                        move || props.description.get().is_some_and(|s| !s.is_empty()),
-                        move || {
-                            text(move || props.description.get().unwrap_or_default())
-                                .text_size(px(12.))
-                                .line_height(LineHeight::Points(px(20.)))
-                                .text_color(theme::secondary_foreground)
-                        },
-                    ))
+                    .child(when(has_description, move || {
+                        interaction::interactive_cursor(
+                            interaction::non_button_pointer_activate(
+                                view(),
+                                is_disabled,
+                                move |_| {
+                                    handle.focus();
+                                    activate();
+                                },
+                            ),
+                            pointer_enabled,
+                        )
+                        .on_press_down(move || {
+                            if !props.is_disabled.get_untracked() {
+                                pressed.set(true);
+                            }
+                        })
+                        .on_press_up(move || pressed.set(false))
+                        .child(make_description_text())
+                    }))
             },
-        ));
+        );
+
+        view()
+            .max_w(relative(1.))
+            .min_w(px(0.))
+            .flex_row()
+            .style_with(move |mut s| {
+                s = if has_description() {
+                    s.items_start()
+                } else {
+                    s.items_center()
+                };
+                if layout.position.get() == super::switch::SwitchLabelPosition::Start {
+                    s = s.flex_row_reverse();
+                }
+                if layout.spacing.get() == super::switch::SwitchLabelSpacing::Spread {
+                    s = s.w_full().justify_between();
+                }
+                s
+            })
+            .gap(move || px(if props.is_label_hidden.get() { 0. } else { 8. }))
+            .on_mouse_enter(move |_: &nsh_core::MouseEvent| hovered.set(true))
+            .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
+                hovered.set(false);
+                pressed.set(false);
+            })
+            .child(switch_control)
+            .child(switch_label_column)
+            .into_element()
+    } else {
+        base_control
+            .max_w(relative(1.))
+            .flex_row()
+            .style_with(move |s| {
+                if has_description() {
+                    s.items_start()
+                } else {
+                    s.items_center()
+                }
+            })
+            .gap(move || px(if props.is_label_hidden.get() { 0. } else { 8. }))
+            .min_w(px(0.))
+            .on_layout(move |bounds: &Bounds<Points>| row_height.set(bounds.size.height))
+            .hit_slop(move || {
+                use nsh_core::{EdgeInsets, element::idiom, platform::Idiom};
+                if props.is_disabled.get()
+                    || props.is_read_only.get()
+                    || !matches!(idiom(), Idiom::Phone | Idiom::Pad)
+                {
+                    EdgeInsets::all(px(0.))
+                } else if props.is_label_hidden.get() {
+                    EdgeInsets::all(px(((24. - indicator_size().0) / 2.).max(0.)))
+                } else {
+                    EdgeInsets {
+                        top: px(((44. - row_height.get().0) / 2.).max(0.)),
+                        bottom: px(((44. - row_height.get().0) / 2.).max(0.)),
+                        left: px(0.),
+                        right: px(0.),
+                    }
+                }
+            })
+            .on_mouse_enter(move |_: &nsh_core::MouseEvent| hovered.set(true))
+            .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
+                hovered.set(false);
+                pressed.set(false);
+            })
+            .child(indicator)
+            .child(when(
+                move || !props.is_label_hidden.get(),
+                move || {
+                    view()
+                        .min_w(px(0.))
+                        .flex_shrink(1_f32)
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .min_h(indicator_size)
+                                .gap(px(4.))
+                                .child(make_label_text_group()),
+                        )
+                        .child(when(has_description, make_description_text))
+                },
+            ))
+            .into_element()
+    };
     view()
         .w(move || props.width.get().map_or(Length::Auto, Length::from))
         .min_w(px(0.))
@@ -630,7 +758,7 @@ pub(super) fn render_binary_input(
                 })
                 .child(text(status_announcement).text_color(AdaptiveColor::TRANSPARENT)),
         )
-        .child(row)
+        .child(control_row)
         .child(when(
             move || {
                 props

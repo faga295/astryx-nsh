@@ -270,7 +270,8 @@ event_value!(CheckboxFocusEvent);
 pub(crate) fn register_checkbox_types(registry: &mut Registry) {
     registry
         .class::<events::CheckboxChangeEvent>()
-        .class::<events::CheckboxFocusEvent>();
+        .class::<events::CheckboxFocusEvent>()
+        .register::<super::indicator::NativeIndicatorProvider>();
 }
 
 /// The onChange callback, called before changeAction.

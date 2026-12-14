@@ -173,24 +173,27 @@ fn tristate_keyboard_preserves_disabled_semantics_and_nsh_focus_limit() -> Resul
         Some(Checked::False)
     );
     app.press_key("tab")?;
-    // Unmodified NSH excludes disabled nodes even with focusable(true).
-    app.wait_for("Readonly focused")?;
-    assert!(!app.screen().shows("Disabled focused"));
+    // Disabled CheckboxInput stays focusable in Tab order so disabledMessage is keyboard-discoverable (#158).
+    app.wait_for("Disabled focused")?;
     app.press_key("space")?;
+    app.press_key("enter")?;
+    app.press("role:checkbox[Disabled]")?;
     let disabled = app
         .screen()
         .accessibility(Some("role:checkbox[Disabled]"))?
         .unwrap();
-    assert!(disabled.disabled);
     assert_eq!(disabled.checked, Some(Checked::Mixed));
+    let disabled_desc = disabled.description.as_deref().unwrap_or_default();
     assert!(
-        disabled
-            .description
-            .as_deref()
-            .unwrap_or_default()
-            .contains("Managed by administrator")
+        disabled_desc.contains("Disabled"),
+        "expected standalone Disabled state in description, got: {disabled_desc}"
+    );
+    assert!(
+        disabled_desc.contains("Managed by administrator"),
+        "expected disabledMessage in description, got: {disabled_desc}"
     );
     app.press_key("tab")?;
+    app.wait_for("Readonly focused")?;
     app.press_key("space")?;
     app.press("role:checkbox[Readonly]")?;
     app.press("role:checkbox[Loading]")?;
@@ -210,8 +213,8 @@ fn tristate_keyboard_preserves_disabled_semantics_and_nsh_focus_limit() -> Resul
     );
     assert!(app.screen().shows("Changes: 2 Actions: 0"));
     app.press("Focus disabled")?;
+    app.wait_for("Disabled focused")?;
     app.hover("role:checkbox[Mixed]")?;
-    assert!(!app.screen().shows("Disabled focused"));
     app.wait_for_gone(
         "Managed by administrator",
         std::time::Duration::from_secs(1),

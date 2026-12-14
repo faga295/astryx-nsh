@@ -25,14 +25,14 @@ function ButtonGroupDemo() {
           />
           <Button
             label="Cut"
-            icon={<Icon icon="edit" />}
+            icon={<Icon icon="cut" />}
             onClick={() =>
               showToast({ body: "Demo: the selection would be cut here" })
             }
           />
           <Button
             label="Paste"
-            icon={<Icon icon="document" />}
+            icon={<Icon icon="paste" />}
             onClick={() =>
               showToast({ body: "Demo: the clipboard would be pasted here" })
             }
