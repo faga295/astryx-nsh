@@ -6,19 +6,26 @@ export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 
 usage() {
   cat <<'EOF'
-Usage: scripts/check [--staged | --all | --full]
+Usage: scripts/check [--staged | --all | --full | --parity [parity-check args...]]
 
   --staged  Run checks scoped to git staged files (used by .githooks/pre-commit).
   --all     Run static guards, workspace cargo check, package_surface test, and nsh checks (default).
   --full    Run --all plus the full `cargo test --locked -p astryx-nsh` suite.
+  --parity  Run --all plus `scripts/parity-check` against built `dist/` (forwards trailing flags such as `--components` or `--strict`).
 EOF
 }
 
 mode="all"
+parity_args=()
 case "${1-}" in
   ""|--all) mode="all" ;;
   --staged) mode="staged" ;;
   --full) mode="full" ;;
+  --parity)
+    mode="parity"
+    shift
+    parity_args=("$@")
+    ;;
   -h|--help) usage; exit 0 ;;
   *)
     printf 'Unknown option: %s\n' "$1" >&2
@@ -28,10 +35,20 @@ case "${1-}" in
 esac
 
 check_shell_scripts() {
-  local script
+  local script first_line
   for script in "$@"; do
     [[ -f "$script" ]] || continue
-    bash -n "$script"
+    case "$script" in
+      *.json) continue ;;
+      *.py)
+        python3 -B -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"), filename=sys.argv[1])' "$script"
+        continue
+        ;;
+    esac
+    first_line="$(head -n 1 "$script" || true)"
+    case "$first_line" in
+      *bash*|*sh*) bash -n "$script" ;;
+    esac
   done
 }
 
@@ -149,4 +166,9 @@ fi
 if [[ "$run_full_tests" -eq 1 ]]; then
   printf '\n==> cargo test --locked -p astryx-nsh\n'
   cargo test --locked -p astryx-nsh
+fi
+
+if [[ "$mode" == "parity" ]]; then
+  printf '\n==> scripts/parity-check\n'
+  ./scripts/parity-check "${parity_args[@]}"
 fi

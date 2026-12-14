@@ -388,3 +388,289 @@ pub(crate) fn button_overlay(fill: AdaptiveColor, key: &str, opacity: f32) -> Ad
         over(fill.dark.into(), overlay.dark.into()),
     )
 }
+
+// =============================================================================
+// Neutral Radius Tokens (upstream packages/themes/neutral/src/neutralTheme.ts)
+// =============================================================================
+
+/// Sharp corner radius (`--radius-none`: `0px`).
+pub const RADIUS_NONE: f32 = 0.0;
+/// Inner control/item corner radius (`--radius-inner`: `0.375rem` = `6px`).
+pub const RADIUS_INNER: f32 = 6.0;
+/// Standard interactive element corner radius (`--radius-element`: `0.625rem` = `10px`).
+pub const RADIUS_ELEMENT: f32 = 10.0;
+/// Card and floating container corner radius (`--radius-container`: `0.75rem` = `12px`).
+pub const RADIUS_CONTAINER: f32 = 12.0;
+/// Page and sheet corner radius (`--radius-page`: `1.75rem` = `28px`).
+pub const RADIUS_PAGE: f32 = 28.0;
+/// Chat surface corner radius (`--radius-chat`: `28px`).
+pub const RADIUS_CHAT: f32 = 28.0;
+/// Pill / circular corner radius (`--radius-full`: `9999px`).
+pub const RADIUS_FULL: f32 = 9999.0;
+
+fn radius_token(name: &str, fallback: f32) -> Points {
+    px(nsh_core::element::tokens().number(name).unwrap_or(fallback))
+}
+
+pub fn radius_none() -> Points {
+    radius_token("astryx-radius-none", RADIUS_NONE)
+}
+
+pub fn radius_inner() -> Points {
+    radius_token("astryx-radius-inner", RADIUS_INNER)
+}
+
+pub fn radius_element() -> Points {
+    radius_token("astryx-radius-element", RADIUS_ELEMENT)
+}
+
+pub fn radius_container() -> Points {
+    radius_token("astryx-radius-container", RADIUS_CONTAINER)
+}
+
+pub fn radius_page() -> Points {
+    radius_token("astryx-radius-page", RADIUS_PAGE)
+}
+
+pub fn radius_chat() -> Points {
+    radius_token("astryx-radius-chat", RADIUS_CHAT)
+}
+
+pub fn radius_full() -> Points {
+    radius_token("astryx-radius-full", RADIUS_FULL)
+}
+
+// =============================================================================
+// Neutral Motion Tokens & Transition Helpers
+// =============================================================================
+// Values match upstream Neutral theme (`motion: { fast: 125, medium: 300,
+// slow: 700, ratio: 0.75 }`), `tokens.stylex.ts`, and `layerAnimations.stylex.ts`.
+
+/// Micro-interaction minimum duration (`--duration-fast-min`: `95ms`).
+pub const DURATION_FAST_MIN: f32 = 95.0;
+/// Micro-interaction standard duration (`--duration-fast`: `125ms`).
+pub const DURATION_FAST: f32 = 125.0;
+/// Micro-interaction maximum / popover entrance duration (`--duration-fast-max`: `165ms`).
+pub const DURATION_FAST_MAX: f32 = 165.0;
+/// Panel / disclosure minimum duration (`--duration-medium-min`: `225ms`).
+pub const DURATION_MEDIUM_MIN: f32 = 225.0;
+/// Panel / dialog standard duration (`--duration-medium`: `300ms`).
+pub const DURATION_MEDIUM: f32 = 300.0;
+/// Panel / dialog maximum duration (`--duration-medium-max`: `400ms`).
+pub const DURATION_MEDIUM_MAX: f32 = 400.0;
+/// Continuous / slow motion minimum duration (`--duration-slow-min`: `525ms`).
+pub const DURATION_SLOW_MIN: f32 = 525.0;
+/// Continuous / slow motion standard duration (`--duration-slow`: `700ms`).
+pub const DURATION_SLOW: f32 = 700.0;
+/// Continuous / slow motion maximum duration (`--duration-slow-max`: `935ms`).
+pub const DURATION_SLOW_MAX: f32 = 935.0;
+/// Standard dismissal duration (`--duration-exit`: `var(--duration-fast)` = `125ms`).
+pub const DURATION_EXIT: f32 = DURATION_FAST;
+/// Cross-fade duration under reduced motion on coarse pointers (`200ms`).
+pub const DURATION_REDUCED_FADE: f32 = 200.0;
+
+/// Decelerating standard curve (`--ease-standard`: `cubic-bezier(0.24, 1, 0.4, 1)`).
+pub const EASE_STANDARD: [f32; 4] = [0.24, 1.0, 0.4, 1.0];
+/// Layer / element entrance curve (`--ease-entrance`).
+pub const EASE_ENTRANCE: [f32; 4] = EASE_STANDARD;
+/// Layout / indicator move curve (`--ease-move`).
+pub const EASE_MOVE: [f32; 4] = EASE_STANDARD;
+/// Accelerating dismissal curve (`--ease-exit`: `cubic-bezier(0.3, 0, 0.6, 0.6)`).
+pub const EASE_EXIT: [f32; 4] = [0.3, 0.0, 0.6, 0.6];
+/// Reduced-motion cross-fade curve (`cubic-bezier(0.42, 0, 0.58, 1)`).
+pub const EASE_REDUCED_FADE: [f32; 4] = [0.42, 0.0, 0.58, 1.0];
+
+/// Directional travel distance for layer entrances (`--spacing-2`: `8px`).
+pub const LAYER_ENTER_STEP: f32 = 8.0;
+/// Starting scale for layer entrances (`layerAnimations.stylex.ts`: `0.95`).
+pub const LAYER_ENTER_SCALE: f32 = 0.95;
+
+/// Reusable transition timing and cubic-bezier easing specification.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MotionSpec {
+    pub duration_ms: f32,
+    pub curve: [f32; 4],
+}
+
+impl MotionSpec {
+    pub const FAST: Self = Self {
+        duration_ms: DURATION_FAST,
+        curve: EASE_STANDARD,
+    };
+    pub const FAST_MAX: Self = Self {
+        duration_ms: DURATION_FAST_MAX,
+        curve: EASE_ENTRANCE,
+    };
+    pub const MEDIUM: Self = Self {
+        duration_ms: DURATION_MEDIUM,
+        curve: EASE_STANDARD,
+    };
+    pub const EXIT: Self = Self {
+        duration_ms: DURATION_EXIT,
+        curve: EASE_EXIT,
+    };
+    pub const REDUCED_FADE: Self = Self {
+        duration_ms: DURATION_REDUCED_FADE,
+        curve: EASE_REDUCED_FADE,
+    };
+
+    pub const fn new(duration_ms: f32, curve: [f32; 4]) -> Self {
+        Self { duration_ms, curve }
+    }
+}
+
+/// Anchored floating layer placement used for directional enter/exit motion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayerMotionPlacement {
+    Above,
+    Below,
+    Start,
+    End,
+}
+
+/// Returns `0.0` when `reduce_motion()` is active; otherwise `duration_ms`.
+pub fn motion_duration(duration_ms: f32) -> f32 {
+    if reduce_motion() { 0.0 } else { duration_ms }
+}
+
+/// Applies a transform transition gated by `!reduce_motion()`.
+pub fn transition_transform(
+    style: nsh_core::element::StyleRefinement,
+    spec: MotionSpec,
+) -> nsh_core::element::StyleRefinement {
+    if reduce_motion() {
+        return style.transition_none();
+    }
+    let [x1, y1, x2, y2] = spec.curve;
+    style
+        .transition_transform()
+        .duration(spec.duration_ms)
+        .ease_bezier(x1, y1, x2, y2)
+}
+
+/// Applies a color transition gated by `!reduce_motion()`.
+pub fn transition_colors(
+    style: nsh_core::element::StyleRefinement,
+    spec: MotionSpec,
+) -> nsh_core::element::StyleRefinement {
+    if reduce_motion() {
+        return style.transition_none();
+    }
+    let [x1, y1, x2, y2] = spec.curve;
+    style
+        .transition_colors()
+        .duration(spec.duration_ms)
+        .ease_bezier(x1, y1, x2, y2)
+}
+
+/// Applies an opacity transition gated by `!reduce_motion()`.
+pub fn transition_opacity(
+    style: nsh_core::element::StyleRefinement,
+    spec: MotionSpec,
+) -> nsh_core::element::StyleRefinement {
+    if reduce_motion() {
+        return style.transition_none();
+    }
+    let [x1, y1, x2, y2] = spec.curve;
+    style
+        .transition_opacity()
+        .duration(spec.duration_ms)
+        .ease_bezier(x1, y1, x2, y2)
+}
+
+/// Applies a composite surface transition (colors, opacity, shadow, transform, filter)
+/// gated by `!reduce_motion()`.
+pub fn transition_surface(
+    style: nsh_core::element::StyleRefinement,
+    spec: MotionSpec,
+) -> nsh_core::element::StyleRefinement {
+    if reduce_motion() {
+        return style.transition_none();
+    }
+    let [x1, y1, x2, y2] = spec.curve;
+    style
+        .transition()
+        .duration(spec.duration_ms)
+        .ease_bezier(x1, y1, x2, y2)
+}
+
+/// Rotates a disclosure chevron (`0deg` collapsed, `180deg` expanded) with Neutral
+/// fast transform motion when `!reduce_motion()`.
+pub fn chevron_rotation(
+    style: nsh_core::element::StyleRefinement,
+    expanded: bool,
+) -> nsh_core::element::StyleRefinement {
+    transition_transform(style, MotionSpec::FAST).rotate(deg(if expanded { 180.0 } else { 0.0 }))
+}
+
+/// Initial `(dx, dy)` offset in pixels for a layer entering from `placement`,
+/// mirroring horizontal travel when `rtl` is true (matching `layerAnimations.stylex.ts`).
+pub const fn layer_enter_offset(placement: LayerMotionPlacement, rtl: bool) -> (f32, f32) {
+    match placement {
+        LayerMotionPlacement::Below => (0.0, -LAYER_ENTER_STEP),
+        LayerMotionPlacement::Above => (0.0, LAYER_ENTER_STEP),
+        LayerMotionPlacement::End => (
+            if rtl {
+                LAYER_ENTER_STEP
+            } else {
+                -LAYER_ENTER_STEP
+            },
+            0.0,
+        ),
+        LayerMotionPlacement::Start => (
+            if rtl {
+                -LAYER_ENTER_STEP
+            } else {
+                LAYER_ENTER_STEP
+            },
+            0.0,
+        ),
+    }
+}
+
+/// Applies opacity + directional translate + scale enter/exit styling for floating
+/// surfaces (popovers, menus, tooltips, dialogs). Drops travel and scale when
+/// `reduce_motion()` is active.
+pub fn layer_enter_style(
+    style: nsh_core::element::StyleRefinement,
+    open: bool,
+    placement: LayerMotionPlacement,
+    rtl: bool,
+) -> nsh_core::element::StyleRefinement {
+    if reduce_motion() {
+        return style
+            .transition_none()
+            .opacity(if open { 1.0 } else { 0.0 })
+            .translate_x(px(0.0))
+            .translate_y(px(0.0))
+            .scale(1.0);
+    }
+    let spec = if open {
+        MotionSpec::FAST_MAX
+    } else {
+        MotionSpec::EXIT
+    };
+    let (dx, dy) = if open {
+        (0.0, 0.0)
+    } else {
+        layer_enter_offset(placement, rtl)
+    };
+    transition_surface(style, spec)
+        .opacity(if open { 1.0 } else { 0.0 })
+        .translate_x(px(dx))
+        .translate_y(px(dy))
+        .scale(if open { 1.0 } else { LAYER_ENTER_SCALE })
+}
+
+/// Applies an opacity-only enter/exit transition gated by `!reduce_motion()`.
+pub fn fade_enter_style(
+    style: nsh_core::element::StyleRefinement,
+    open: bool,
+) -> nsh_core::element::StyleRefinement {
+    let spec = if open {
+        MotionSpec::FAST
+    } else {
+        MotionSpec::EXIT
+    };
+    transition_opacity(style, spec).opacity(if open { 1.0 } else { 0.0 })
+}

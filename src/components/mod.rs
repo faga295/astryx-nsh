@@ -61,6 +61,7 @@ pub mod icon_button;
 pub mod indicator;
 pub mod info_tip;
 pub mod input_group;
+pub(crate) mod interaction;
 pub mod interactive_card;
 pub mod item;
 mod js_method;
