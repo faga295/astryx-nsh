@@ -189,7 +189,7 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
         .px(px(10.))
         .min_w(px(180.))
         .h(move || props.size.get().height())
-        .rounded(px(6.))
+        .rounded(px(10.))
         .border_1()
         .border_color(move || {
             if focused.get() && !field.invalid() {
@@ -224,6 +224,7 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                 .min_w(px(0.))
                 .flex_1()
                 .text_color(theme::foreground)
+                .text_size(px(14.))
                 .value(display_text)
                 .placeholder(placeholder_text)
                 .on_focus(move || focused.set(true))

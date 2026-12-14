@@ -327,10 +327,7 @@ pub(super) fn render_binary_input(
                     let border = if marked() {
                         theme::accent()
                     } else {
-                        theme::adaptive(
-                            "astryx-border-emphasized",
-                            AdaptiveColor::rgb(0xd4d4d4, 0x525252),
-                        )
+                        theme::control_border()
                     };
                     if hovered.get() {
                         theme::button_overlay(

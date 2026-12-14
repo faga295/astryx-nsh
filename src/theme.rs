@@ -201,6 +201,16 @@ pub fn border() -> AdaptiveColor {
     }
 }
 
+pub fn control_border() -> AdaptiveColor {
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = named("astryx-control-border", 0x848484, 0x777777);
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
+
 pub fn on_danger() -> AdaptiveColor {
     named("astryx-on-error", 0xffffff, 0x111111)
 }

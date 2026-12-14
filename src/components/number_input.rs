@@ -396,6 +396,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
             }
         })
         .h(move || effective_size.get().height())
+        .text_size(px(14.))
         .value(move || display().to_string())
         .placeholder(move || props.placeholder.get().unwrap_or_default().to_string())
         .on_composition_change(move |e: &nsh_core::element::Composition| composing.set(e.composing))
@@ -498,7 +499,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
         .rounded(if input_group.is_some() {
             px(0.)
         } else {
-            px(8.)
+            px(10.)
         })
         .border_1()
         .border_color(move || field.status_color())

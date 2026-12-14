@@ -724,7 +724,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
             .min_w(px(0.))
             .p(px(4.))
             .border_1()
-            .rounded(px(6.))
+            .rounded(px(10.))
             .border_color(move || field.status_color())
             .style_when(move || layer_open.get(), |s| s.bg(crate::theme::surface))
     };
@@ -774,6 +774,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                     .style_when(folded, |s| s.flex_grow(0.).w(px(36.)))
                     .h(move || props.size.get().height())
                     .text_color(crate::theme::foreground)
+                    .text_size(px(14.))
                     .placeholder(move || props.placeholder.get().unwrap_or_default().to_string())
                     .value(move || search.query.get().to_string())
                     .on_mouse_up(move |event: &nsh_core::MouseEvent| {

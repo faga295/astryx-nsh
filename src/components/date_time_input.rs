@@ -248,7 +248,7 @@ pub fn DateTimeInput(
         .min_w(px(0.))
         .w_full()
         .h(move || props.size.get().height())
-        .rounded(px(6.))
+        .rounded(px(10.))
         .border_1()
         .border_color(move || field.status_color())
         .text_color(theme::foreground)
@@ -275,6 +275,7 @@ pub fn DateTimeInput(
                 .min_w(px(0.))
                 .flex_1()
                 .text_color(theme::foreground)
+                .text_size(px(14.))
                 .value(date_display)
                 .placeholder(move || {
                     props
@@ -412,7 +413,7 @@ pub fn DateTimeInput(
         .min_w(px(0.))
         .w_full()
         .h(move || props.size.get().height())
-        .rounded(px(6.))
+        .rounded(px(10.))
         .border_1()
         .border_color(move || field.status_color())
         .text_color(theme::foreground)
@@ -438,6 +439,7 @@ pub fn DateTimeInput(
                 .min_w(px(0.))
                 .flex_1()
                 .text_color(theme::foreground)
+                .text_size(px(14.))
                 .value(time_display)
                 .placeholder(move || {
                     props

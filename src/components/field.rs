@@ -288,7 +288,9 @@ impl FieldParts {
     pub fn status_color(self) -> AdaptiveColor {
         self.status
             .get()
-            .map_or_else(theme::border, |s| theme::input_status_colors(s.r#type).1)
+            .map_or_else(theme::control_border, |s| {
+                theme::input_status_colors(s.r#type).1
+            })
     }
     pub fn indicator(self) -> AnyElement {
         dynamic(move || {

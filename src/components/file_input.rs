@@ -292,7 +292,7 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
                 .label(move || field.name())
                 .optional_hint(move || field.description(props.disabled_message.get(), false))
                 .border_1()
-                .rounded(px(8.))
+                .rounded(px(10.))
                 .border_color(move || field.status_color())
                 .text_color(theme::foreground)
                 .style_with(move |s| {
@@ -304,20 +304,23 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
                 })
                 .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
                 .on_press(choose)
-                .child(text(move || {
-                    let names = display().names();
-                    if !names.is_empty() {
-                        return names.into();
-                    }
-                    props.placeholder.get().unwrap_or_else(|| {
-                        if props.is_multiple.get() {
-                            local("Choose files", "选择多个文件")
-                        } else {
-                            local("Choose file", "选择文件")
+                .child(
+                    text(move || {
+                        let names = display().names();
+                        if !names.is_empty() {
+                            return names.into();
                         }
-                        .into()
+                        props.placeholder.get().unwrap_or_else(|| {
+                            if props.is_multiple.get() {
+                                local("Choose files", "选择多个文件")
+                            } else {
+                                local("Choose file", "选择文件")
+                            }
+                            .into()
+                        })
                     })
-                })),
+                    .text_size(px(14.)),
+                ),
         )
         .child(when(
             move || !display().names().is_empty(),

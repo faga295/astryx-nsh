@@ -967,12 +967,13 @@ fn edit(
         }
     }
     let control_box = view()
+        .relative()
         .app_class(props.control_class)
         .inline_style(props.control_style)
         .rounded(if input_group.is_some() {
             px(0.)
         } else {
-            px(8.)
+            px(10.)
         })
         .border(px(1.))
         .border_color(move || field.status_color())
@@ -1041,7 +1042,8 @@ fn edit(
                     .items_center()
                     .gap(px(4.))
                     .self_end()
-                    .px(px(8.))
+                    .pl(px(8.))
+                    .pr(px(20.))
                     .text_size(px(12.))
                     .text_color(move || {
                         if over_limit() {
@@ -1058,7 +1060,9 @@ fn edit(
         ));
     let control_box = control_box.child(multiline.then(|| {
         view()
-            .self_end()
+            .absolute()
+            .bottom(px(0.))
+            .right(px(0.))
             .w(px(16.))
             .h(px(12.))
             .justify_center()

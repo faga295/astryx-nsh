@@ -179,7 +179,7 @@ pub fn DateRangeInput(
         .px(px(10.))
         .min_w(px(200.))
         .h(move || props.size.get().height())
-        .rounded(px(6.))
+        .rounded(px(10.))
         .border_1()
         .border_color(move || field.status_color())
         .text_color(theme::foreground)

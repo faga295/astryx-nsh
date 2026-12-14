@@ -519,7 +519,7 @@ pub(super) fn control(
                                 if chosen() {
                                     theme::accent()
                                 } else {
-                                    theme::border()
+                                    theme::control_border()
                                 }
                             })
                             .bg(move || {
@@ -733,8 +733,10 @@ pub(super) fn control(
                     .placeholder(move || local("Search…", "搜索…"))
                     .value(move || query.get().to_string())
                     .h(px(36.))
+                    .text_size(px(14.))
                     .border_1()
-                    .border_color(theme::border)
+                    .rounded(px(10.))
+                    .border_color(theme::control_border)
                     .on_change(move |v: &str| set_query(v.to_owned().into())),
             )
             .child(options())
@@ -759,7 +761,7 @@ pub(super) fn control(
                 .items_center()
                 .gap(px(4.))
                 .border_1()
-                .rounded(px(6.))
+                .rounded(px(10.))
                 .border_color(move || field.status_color())
                 .child(super::super::chat::slot(
                     props.start_icon,

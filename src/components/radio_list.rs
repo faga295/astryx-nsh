@@ -110,7 +110,7 @@ pub fn RadioListItem(props: RadioListItemProps, cx: Scope<NoEvent>) -> impl Into
             if checked() {
                 theme::accent()
             } else {
-                theme::border()
+                theme::control_border()
             }
         })
         .child(when(checked, || {
