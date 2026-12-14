@@ -11,7 +11,6 @@
 
 use crate::theme;
 use nsh_core::{element::StyleRefinement, keymap::Keystroke, prelude::*};
-use std::{cell::Cell, rc::Rc};
 
 /// Standard focus ring width (`--focus-outline-width`: `2px`).
 pub(crate) const FOCUS_RING_WIDTH: f32 = 2.0;
@@ -19,12 +18,6 @@ pub(crate) const FOCUS_RING_WIDTH: f32 = 2.0;
 pub(crate) const FOCUS_RING_OFFSET: f32 = 3.0;
 /// Subtle scale-down factor on press when reduced motion is off.
 pub(crate) const PRESS_SCALE_FACTOR: f32 = 0.98;
-/// Pointer movement tolerance in logical points matching `nsh.js` press cancellation (`10px`).
-pub(crate) const POINTER_DRAG_SLOP: f32 = 10.0;
-/// Hit retention padding around element bounds matching `nsh-core` / `nsh.js` (`8px`).
-pub(crate) const POINTER_PRESS_RETENTION: f32 = 8.0;
-/// Default long-press threshold in milliseconds matching `nsh-core` / `nsh.js` (`500ms`).
-pub(crate) const POINTER_LONG_PRESS_THRESHOLD_MS: f64 = 500.0;
 
 /// Semantic tone for a keyboard `:focus-visible` ring.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -166,33 +159,111 @@ pub(crate) enum DisabledTabStop {
     ///
     /// Deliberately omits `.disabled(...)` and `.project_disabled(...)`: in `nsh-core 0.9.0`,
     /// `state::DISABLED` suppresses all interaction variants including `:focus-visible`.
-    /// Uses `.focusable(true)` + `.project_data("disabled", ...)` and relies on
-    /// `.style_when(disabled, ...)` for dimmed visuals plus [`guarded_press`] /
-    /// [`guarded_key_down`] and [`disabled_accessibility_description`] for inert disabled
-    /// semantics.
+    /// Single-owner closure in [`apply_disabled_contract_with_keys`] provides:
+    /// - `.focusable(true)` and Rust-side `.project_data("disabled", ...)` (`data-disabled:` styles)
+    /// - `.capture_keys(...)` capturing `Space`/`Enter` when disabled (preventing Web page scroll)
+    ///   while preserving the caller's enabled `KeyCapture`
+    /// - a no-op `.on_press(...)` interceptor so clicks on a disabled child never bubble through
+    ///   `pick_press` to enclosing clickable ancestors (such as `ClickableCard` or `Popover` triggers)
+    ///
+    /// Pair with `.style_when(disabled, ...)` for dimmed visuals, [`guarded_press`] /
+    /// [`guarded_key_down`] for guarded callbacks, and [`disabled_accessibility_description`] for
+    /// accessible disabled status.
     Focusable,
     /// Use NSH's native `.disabled(...)`, emitting `aria-disabled="true"` on Web and
     /// blocking activation natively while removing the control from Tab order.
     SkipTabOrder,
 }
 
-/// Applies the shared disabled interaction contract to an interactive `View`.
+/// Key capture rule blocking native browser defaults (`Space` page scroll / `Enter`) on a
+/// disabled focusable control.
+pub(crate) fn disabled_activation_key_capture() -> KeyCapture {
+    KeyCapture::keys(
+        ["space", "shift+space", "enter", "shift+enter"]
+            .map(|key| Keystroke::parse_with(key, false).expect("valid activation key")),
+    )
+}
+
+/// Single-owner disabled contract for interactive controls that also specify an enabled
+/// [`KeyCapture`] rule (for example `CheckboxInput` capturing Space/Enter or `Slider`
+/// capturing arrow keys).
+///
+/// In `nsh-core 0.9.0`, `Prop::KeyCapture` is a single slot; passing `enabled_keys` here
+/// guarantees disabled activation capture never clobbers the control's enabled key capture.
+pub(crate) fn apply_disabled_contract_with_keys(
+    view: View,
+    disabled: impl Fn() -> bool + Copy + 'static,
+    tab_stop: DisabledTabStop,
+    enabled_keys: impl Fn() -> KeyCapture + Copy + 'static,
+) -> View {
+    let view = interactive_cursor(view, move || !disabled());
+    match tab_stop {
+        DisabledTabStop::Focusable => view
+            .focusable(true)
+            .project_data("disabled", disabled)
+            .capture_keys(move || {
+                if disabled() {
+                    disabled_activation_key_capture()
+                } else {
+                    enabled_keys()
+                }
+            })
+            // Absorb pointer presses on the disabled focusable control itself so clicks
+            // never fall through `pick_press` to an enclosing ClickableCard or Popover trigger.
+            // Multiple `on_press` listeners chain in `nsh-core`, so a caller's `guarded_press`
+            // added afterward still runs normally when enabled.
+            .on_press(move |_: &PressEvent| {}),
+        DisabledTabStop::SkipTabOrder => view.disabled(disabled).capture_keys(move || {
+            if disabled() {
+                KeyCapture::None
+            } else {
+                enabled_keys()
+            }
+        }),
+    }
+}
+
+/// Applies the shared disabled interaction contract to an interactive `View` that needs
+/// no custom [`KeyCapture`] while enabled.
+///
+/// Controls that call `.capture_keys(...)` in the enabled state should call
+/// [`apply_disabled_contract_with_keys`] instead so one owner manages `Prop::KeyCapture`.
 pub(crate) fn apply_disabled_contract(
     view: View,
     disabled: impl Fn() -> bool + Copy + 'static,
     tab_stop: DisabledTabStop,
 ) -> View {
-    let view = interactive_cursor(view, move || !disabled());
     match tab_stop {
-        DisabledTabStop::Focusable => view.focusable(true).project_data("disabled", disabled),
-        DisabledTabStop::SkipTabOrder => view.disabled(disabled),
+        DisabledTabStop::Focusable => {
+            apply_disabled_contract_with_keys(view, disabled, tab_stop, || KeyCapture::None)
+        }
+        DisabledTabStop::SkipTabOrder => {
+            interactive_cursor(view, move || !disabled()).disabled(disabled)
+        }
     }
 }
 
-/// Composes an accessibility description for a focusable-disabled control, ensuring
-/// disabled status and any `disabled_message` reason remain announced to assistive
-/// technology (and recognizable to `scripts/parity-check`) even when
-/// `DisabledTabStop::Focusable` cannot emit `aria-disabled="true"`.
+/// Whether a reason string already begins with an explicit standalone disabled state prefix
+/// (`"Disabled"`, `"Disabled."`, `"Disabled:"`, `"已禁用"`, `"已禁用："`, etc.).
+fn starts_with_disabled_state_prefix(text: &str) -> bool {
+    let trimmed = text.trim();
+    if let Some(rest) = trimmed.strip_prefix("已禁用") {
+        return rest.is_empty() || rest.starts_with(['.', ':', '：', '。']);
+    }
+    if trimmed
+        .get(..8)
+        .is_some_and(|head| head.eq_ignore_ascii_case("disabled"))
+    {
+        let rest = &trimmed[8..];
+        return rest.is_empty() || rest.starts_with(['.', ':', ';']);
+    }
+    false
+}
+
+/// Composes an accessibility description for a focusable-disabled control, ensuring an
+/// unambiguous standalone disabled state segment (`"Disabled"` or `"已禁用"`) plus any
+/// `disabled_message` reason remain announced to assistive technology even when
+/// `DisabledTabStop::Focusable` cannot emit `aria-disabled="true"` in NSH 0.9.0.
 ///
 /// Reads locale from [`crate::components::i18n::current_locale`] so `<InternationalizationProvider>`
 /// overrides take precedence over the host locale.
@@ -213,11 +284,10 @@ pub(crate) fn disabled_accessibility_description(
             .is_some_and(|lang| lang.eq_ignore_ascii_case("zh"));
         let state_label = if is_zh { "已禁用" } else { "Disabled" };
         let reason = disabled_message.filter(|s| !s.trim().is_empty());
-        let already_mentions_state = reason.as_deref().is_some_and(|r| {
-            let lower = r.to_ascii_lowercase();
-            lower.contains("disabled") || r.contains("禁用")
-        });
-        if !already_mentions_state {
+        let has_prefix = reason
+            .as_deref()
+            .is_some_and(starts_with_disabled_state_prefix);
+        if !has_prefix {
             parts.push(state_label.to_owned());
         }
         if let Some(reason) = reason {
@@ -236,15 +306,6 @@ pub(crate) fn is_activation_key(key: &str) -> bool {
     key == "Enter" || key == " "
 }
 
-/// Key capture rule blocking native browser defaults (`Space` page scroll / `Enter`) on a
-/// disabled focusable control that does not register `.on_press(...)`.
-pub(crate) fn disabled_activation_key_capture() -> KeyCapture {
-    KeyCapture::keys(
-        ["space", "shift+space", "enter", "shift+enter"]
-            .map(|key| Keystroke::parse_with(key, false).expect("valid activation key")),
-    )
-}
-
 /// Attaches `.on_press(...)` that suppresses `on_activate` whenever `disabled()` is true.
 pub(crate) fn guarded_press(
     view: View,
@@ -258,23 +319,18 @@ pub(crate) fn guarded_press(
     })
 }
 
-/// Attaches `.capture_keys(...)` + `.on_key_down(...)` that captures and suppresses `Enter`
-/// and `Space` when `disabled()` is true (preventing Web page scroll on Space even when no
-/// `.on_press(...)` listener is mounted) while letting non-activation keys (`Escape`, `Tab`,
-/// arrow keys) pass through, mirroring upstream `disabledInteraction.ts`.
+/// Attaches `.on_key_down(...)` that suppresses `Enter` and `Space` when `disabled()` is true
+/// while letting non-activation keys (`Escape`, `Tab`, arrow keys) pass through, mirroring
+/// upstream `disabledInteraction.ts`.
+///
+/// Pure event filter: never touches `Prop::KeyCapture`, which is owned by
+/// [`apply_disabled_contract`] / [`apply_disabled_contract_with_keys`].
 pub(crate) fn guarded_key_down(
     view: View,
     disabled: impl Fn() -> bool + Copy + 'static,
     on_key: impl Fn(&KeyEvent) + 'static,
 ) -> View {
-    view.capture_keys(move || {
-        if disabled() {
-            disabled_activation_key_capture()
-        } else {
-            KeyCapture::None
-        }
-    })
-    .on_key_down(move |event: &KeyEvent| {
+    view.on_key_down(move |event: &KeyEvent| {
         if disabled() && is_activation_key(event.key.as_ref()) {
             return;
         }
@@ -305,185 +361,30 @@ pub(crate) fn non_focusable_option_press(
         })
 }
 
-/// Whether a pointer press-down/press-up pair stayed within the tap drag threshold.
-pub(crate) fn within_press_slop(start: Point<Points>, end: Point<Points>) -> bool {
-    let dx = end.x.0 - start.x.0;
-    let dy = end.y.0 - start.y.0;
-    dx.hypot(dy) <= POINTER_DRAG_SLOP
-}
-
-/// Whether a local release point stays within element bounds plus `POINTER_PRESS_RETENTION` (`8px`).
-pub(crate) fn within_retention_bounds(size: Size<Points>, local: Point<Points>) -> bool {
-    let r = POINTER_PRESS_RETENTION;
-    local.x.0 >= -r
-        && local.y.0 >= -r
-        && local.x.0 <= size.width.0 + r
-        && local.y.0 <= size.height.0 + r
-}
-
-#[derive(Clone, Copy, Debug)]
-struct ArmedPointerPress {
-    /// Page coordinates where `on_press_down` began.
-    start_page: Point<Points>,
-    /// Element page origin computed from `press.page_position - press.position`.
-    origin_page: Point<Points>,
-    /// Whether this press began with a real `TouchPhase::Start` (as opposed to a synthetic
-    /// `element.click()` or quick-scroll-tap that delivers `PressDown` + `PressUp` alone).
-    saw_touch: bool,
-    /// `TouchPhase::Start` timestamp (ms) when `saw_touch` is true.
-    start_ts: Option<f64>,
-    /// Set to `true` only when `TouchPhase::End` arrives before `on_press_up`. Cancelled
-    /// presses (pan/scroll takeover, text selection drag, slop cancel) fire `on_press_up`
-    /// while the pointer is still down (`touch_ended == false`).
-    touch_ended: bool,
-    /// Last page coordinates observed from `TouchPhase::Move` / `TouchPhase::End`.
-    last_page: Point<Points>,
-    /// `TouchPhase::End` timestamp (ms) used to reject long-press holds (`>= 500ms`).
-    end_ts: Option<f64>,
-}
-
-/// Attaches non-focusable pointer activation to a non-button container or label whose
-/// `AccessibilityRole` is `None` (for example `FieldLabel`, `ChatComposer` body wrapper,
-/// or a backdrop surface).
+/// Attaches non-focusable pointer activation to a non-button container or label (for example
+/// `FieldLabel`, `ChatComposer` body wrapper, or a backdrop surface) without turning it into
+/// an accidental `role="button"` or Tab stop on NSH Web.
 ///
-/// Why this avoids `.on_press(...)`:
-/// On NSH Web (`nsh.js`), registering `onPress` or `onLongPress` sets `el._button = true`,
-/// which causes `updateAria` to emit `role="button"` whenever `role` is `None`, even if
-/// `.focusable(false)` is set. Listening only to `on_press_down` + `on_press_up` +
-/// `on_touch` + `on_layout` still participates in NSH's `has_tap` / `pickPress` hit routing
-/// (so nested buttons win taps and mouse, touch, and synthetic clicks all work) while keeping
-/// both `el._pressable` and `el._button` false: no `role="button"` and no Tab stop.
-///
-/// Cancellation parity with native `.on_press(...)`:
-/// - Rejects mid-drag cancellations (ancestor `Pan` / `Scroll` takeover, text selection drag,
-///   slop cancel) because `on_press_up` arrives before `TouchPhase::End`.
-/// - Rejects releases outside element bounds + `8px` `PRESS_RETENTION`.
-/// - Rejects holds `>= 500ms` so descendant `.on_long_press(...)` triggers (e.g. `ContextMenu`)
-///   never fire an outer tap on release.
+/// Single-owner design:
+/// On NSH Web (`nsh.js`), `.on_press(...)` only assigns `role="button"` when `role` is
+/// `AccessibilityRole::None`. Setting `AccessibilityRole::Group` (a valid WAI-ARIA
+/// non-interactive container role with `AccessibilityRole::is_control() == false`) +
+/// `.focusable(false)` + native `.on_press(...)` keeps NSH's built-in `input::Press` / `nsh.js`
+/// press recognizer as the sole authoritative owner — preserving full parity for slow clicks,
+/// custom child `long_press_delay`, touch `scroll()` `SCROLL_PRESS_DELAY` / `PRESS_RETENTION`,
+/// pan takeover, text selection drags, and nested interactive buttons, while emitting
+/// `role="group"` (never `role="button"`) and no `tabIndex`.
 pub(crate) fn non_button_pointer_activate(
     view: View,
     disabled: impl Fn() -> bool + Copy + 'static,
     on_activate: impl Fn(&PressEvent) + 'static,
 ) -> View {
-    let layout_size: Rc<Cell<Option<Size<Points>>>> = Rc::new(Cell::new(None));
-    let pending_touch_ts: Rc<Cell<Option<f64>>> = Rc::new(Cell::new(None));
-    let armed: Rc<Cell<Option<ArmedPointerPress>>> = Rc::new(Cell::new(None));
-
-    let layout_size_on_layout = layout_size.clone();
-    let pending_ts_down = pending_touch_ts.clone();
-    let pending_ts_touch = pending_touch_ts.clone();
-    let armed_down = armed.clone();
-    let armed_touch = armed.clone();
-
-    view.focusable(false)
-        .on_layout(move |bounds: &Bounds<Points>| {
-            layout_size_on_layout.set(Some(bounds.size));
-        })
-        .on_press_down(move |press: &PressEvent| {
-            let start_ts = pending_ts_down.take();
-            if disabled() {
-                armed_down.set(None);
-                return;
+    view.role(AccessibilityRole::Group)
+        .focusable(false)
+        .on_press(move |press: &PressEvent| {
+            if !disabled() {
+                on_activate(press);
             }
-            let origin_page = Point::new(
-                px(press.page_position.x.0 - press.position.x.0),
-                px(press.page_position.y.0 - press.position.y.0),
-            );
-            armed_down.set(Some(ArmedPointerPress {
-                start_page: press.page_position,
-                origin_page,
-                saw_touch: start_ts.is_some(),
-                start_ts,
-                touch_ended: false,
-                last_page: press.page_position,
-                end_ts: None,
-            }));
-        })
-        .on_touch(move |touch: &nsh_core::TouchEvent| match touch.phase {
-            nsh_core::TouchPhase::Start => {
-                pending_ts_touch.set(Some(touch.timestamp));
-            }
-            nsh_core::TouchPhase::Cancel => {
-                pending_ts_touch.set(None);
-                armed_touch.set(None);
-            }
-            nsh_core::TouchPhase::Move => {
-                let Some(mut state) = armed_touch.get() else {
-                    return;
-                };
-                if let Some(point) = touch.points.first() {
-                    state.last_page = point.page;
-                    if !within_press_slop(state.start_page, point.page) {
-                        armed_touch.set(None);
-                    } else {
-                        armed_touch.set(Some(state));
-                    }
-                }
-            }
-            nsh_core::TouchPhase::End => {
-                pending_ts_touch.set(None);
-                let Some(mut state) = armed_touch.get() else {
-                    return;
-                };
-                state.touch_ended = true;
-                state.end_ts = Some(touch.timestamp);
-                if let Some(point) = touch.points.first() {
-                    state.last_page = point.page;
-                }
-                armed_touch.set(Some(state));
-            }
-        })
-        .on_press_up(move |press: &PressEvent| {
-            let Some(state) = armed.take() else {
-                return;
-            };
-            if disabled() {
-                return;
-            }
-            let has_press_coords = !(press.clicks == 0 && press.page_position == Point::default());
-            if state.saw_touch {
-                // Any mid-drag cancellation (pan/scroll/selection drag) fires PressUp before TouchPhase::End.
-                if !state.touch_ended {
-                    return;
-                }
-                if let (Some(start_ts), Some(end_ts)) = (state.start_ts, state.end_ts)
-                    && end_ts >= start_ts
-                    && (end_ts - start_ts) >= POINTER_LONG_PRESS_THRESHOLD_MS
-                {
-                    return;
-                }
-                let end_page = if has_press_coords {
-                    press.page_position
-                } else {
-                    state.last_page
-                };
-                if !within_press_slop(state.start_page, end_page) {
-                    return;
-                }
-                if let Some(size) = layout_size.get() {
-                    let local = if has_press_coords {
-                        press.position
-                    } else {
-                        Point::new(
-                            px(end_page.x.0 - state.origin_page.x.0),
-                            px(end_page.y.0 - state.origin_page.y.0),
-                        )
-                    };
-                    if !within_retention_bounds(size, local) {
-                        return;
-                    }
-                }
-            } else if has_press_coords {
-                if !within_press_slop(state.start_page, press.page_position) {
-                    return;
-                }
-                if let Some(size) = layout_size.get()
-                    && !within_retention_bounds(size, press.position)
-                {
-                    return;
-                }
-            }
-            on_activate(press);
         })
 }
 
@@ -496,45 +397,38 @@ mod tests {
         platform::{Idiom, Os},
     };
     use nsh_engine::EngineConfig;
-    use nsh_testing::{Headless, windowed_root};
+    use nsh_testing::{DragOptions, Headless, windowed_root};
     use std::{
         collections::HashMap,
         sync::{Arc, Mutex},
+        time::Duration,
     };
 
     #[test]
-    fn activation_key_drag_slop_and_retention_boundaries() {
+    fn activation_key_and_disabled_prefix_rules() {
         assert!(is_activation_key("Enter"));
         assert!(is_activation_key(" "));
         assert!(!is_activation_key("Escape"));
         assert!(!is_activation_key("Tab"));
         assert!(!is_activation_key("ArrowDown"));
 
-        let origin = Point::new(px(100.0), px(100.0));
-        assert!(within_press_slop(origin, Point::new(px(106.0), px(108.0))));
-        assert!(!within_press_slop(origin, Point::new(px(110.1), px(100.0))));
-        assert!(!within_press_slop(origin, Point::new(px(108.0), px(108.0))));
-
-        let size = Size {
-            width: px(20.0),
-            height: px(10.0),
-        };
-        assert!(within_retention_bounds(
-            size,
-            Point::new(px(-8.0), px(18.0))
+        assert!(starts_with_disabled_state_prefix("Disabled"));
+        assert!(starts_with_disabled_state_prefix("Disabled. Locked"));
+        assert!(starts_with_disabled_state_prefix("Disabled: Locked"));
+        assert!(starts_with_disabled_state_prefix("已禁用"));
+        assert!(starts_with_disabled_state_prefix("已禁用：管理员锁定"));
+        // Sentences merely mentioning disabled/禁用 in the middle must still receive the
+        // unambiguous standalone state prefix.
+        assert!(!starts_with_disabled_state_prefix("Disabled while syncing"));
+        assert!(!starts_with_disabled_state_prefix(
+            "Action is disabled by policy"
         ));
-        assert!(!within_retention_bounds(
-            size,
-            Point::new(px(10.0), px(18.5))
-        ));
-        assert!(!within_retention_bounds(
-            size,
-            Point::new(px(-8.5), px(5.0))
-        ));
+        assert!(!starts_with_disabled_state_prefix("管理员禁用了此操作"));
     }
 
     #[test]
-    fn disabled_description_respects_i18n_provider_and_deduplicates_state() -> Result<(), String> {
+    fn disabled_description_respects_i18n_provider_and_emits_unambiguous_prefix()
+    -> Result<(), String> {
         #[component]
         fn ZhDisabledButtons() -> impl IntoElement {
             view()
@@ -550,6 +444,21 @@ mod tests {
                                 true,
                                 Some("需要管理员权限".into()),
                                 Some("必填".into()),
+                            )
+                        }),
+                )
+                .child(
+                    view()
+                        .test_id("zh-inline")
+                        .role(AccessibilityRole::Button)
+                        .label("导出")
+                        .w(px(120.0))
+                        .h(px(32.0))
+                        .optional_accessibility_description(|| {
+                            disabled_accessibility_description(
+                                true,
+                                Some("管理员禁用了此操作".into()),
+                                None,
                             )
                         }),
                 )
@@ -575,9 +484,15 @@ mod tests {
                 Some("Required".into()),
             )
             .unwrap_or_default();
-            let en_dedup = disabled_accessibility_description(
+            let en_inline = disabled_accessibility_description(
                 true,
-                Some("Disabled while syncing".into()),
+                Some("Action is disabled by policy".into()),
+                None,
+            )
+            .unwrap_or_default();
+            let en_prefixed = disabled_accessibility_description(
+                true,
+                Some("Disabled. Already formatted".into()),
                 None,
             )
             .unwrap_or_default();
@@ -591,7 +506,8 @@ mod tests {
             view()
                 .child(text(move || format!("plain={en_plain}")))
                 .child(text(move || format!("reason={en_reason}")))
-                .child(text(move || format!("dedup={en_dedup}")))
+                .child(text(move || format!("inline={en_inline}")))
+                .child(text(move || format!("prefixed={en_prefixed}")))
                 .child(text(move || format!("enabled={enabled_hint}")))
                 .child(
                     internationalization_provider()
@@ -606,7 +522,8 @@ mod tests {
         let mut app = Headless::start(config).map_err(|e| e.to_string())?;
         app.wait_for("plain=Disabled")?;
         app.wait_for("reason=Required. Disabled. Managed by admin")?;
-        app.wait_for("dedup=Disabled while syncing")?;
+        app.wait_for("inline=Disabled. Action is disabled by policy")?;
+        app.wait_for("prefixed=Disabled. Already formatted")?;
         app.wait_for("enabled=Hint")?;
 
         let zh_desc = app
@@ -614,6 +531,12 @@ mod tests {
             .accessibility(Some("id:zh-btn"))?
             .and_then(|a| a.description);
         assert_eq!(zh_desc.as_deref(), Some("必填. 已禁用. 需要管理员权限"));
+
+        let zh_inline = app
+            .screen()
+            .accessibility(Some("id:zh-inline"))?
+            .and_then(|a| a.description);
+        assert_eq!(zh_inline.as_deref(), Some("已禁用. 管理员禁用了此操作"));
 
         let zh_plain = app
             .screen()
@@ -624,25 +547,44 @@ mod tests {
     }
 
     #[test]
-    fn focusable_disabled_preserves_focus_visible_ring_tab_order_and_key_capture()
-    -> Result<(), String> {
+    fn focusable_disabled_preserves_focus_ring_enabled_keys_and_blocks_bubble() -> Result<(), String>
+    {
         #[component]
         fn FocusableDisabledScene() -> impl IntoElement {
             let focused_name = signal("none");
             let activations = signal(0_i32);
             let other_keys = signal(0_i32);
+            let enabled_space_captured = signal(false);
+            let disabled_no_handler_space_captured = signal(false);
+            let outer_card_clicks = signal(0_i32);
 
+            let custom_keys = || {
+                KeyCapture::keys(
+                    ["space", "down"].map(|k| Keystroke::parse_with(k, false).expect("valid key")),
+                )
+            };
+
+            // Enabled control with custom keys via single-owner contract + guarded_key_down
             let first = interactive_chrome(
-                apply_disabled_contract(
-                    view()
-                        .test_id("btn-first")
-                        .role(AccessibilityRole::Button)
-                        .label("First")
-                        .w(px(120.0))
-                        .h(px(32.0))
-                        .on_focus(move || focused_name.set("first")),
+                guarded_key_down(
+                    apply_disabled_contract_with_keys(
+                        view()
+                            .test_id("btn-first")
+                            .role(AccessibilityRole::Checkbox)
+                            .label("First")
+                            .w(px(120.0))
+                            .h(px(32.0))
+                            .on_focus(move || focused_name.set("first")),
+                        || false,
+                        DisabledTabStop::Focusable,
+                        custom_keys,
+                    ),
                     || false,
-                    DisabledTabStop::Focusable,
+                    move |ev: &KeyEvent| {
+                        if ev.key == " " {
+                            enabled_space_captured.set(ev.default_prevented);
+                        }
+                    },
                 ),
                 || true,
                 theme::neutral,
@@ -650,59 +592,80 @@ mod tests {
             );
             let first = guarded_press(first, || false, move |_| activations.update(|n| *n += 1));
 
+            // Focusable disabled control with guarded press/key handlers
             let disabled_focusable = interactive_chrome(
-                apply_disabled_contract(
-                    view()
-                        .test_id("btn-locked")
-                        .role(AccessibilityRole::Button)
-                        .label("Locked Action")
-                        .optional_accessibility_description(|| {
-                            disabled_accessibility_description(
-                                true,
-                                Some("Requires admin".into()),
-                                None,
-                            )
-                        })
-                        .w(px(120.0))
-                        .h(px(32.0))
-                        .style_when(|| true, |s| s.opacity(0.5))
-                        .on_focus(move || focused_name.set("locked")),
+                guarded_key_down(
+                    guarded_press(
+                        apply_disabled_contract(
+                            view()
+                                .test_id("btn-locked")
+                                .role(AccessibilityRole::Button)
+                                .label("Locked Action")
+                                .optional_accessibility_description(|| {
+                                    disabled_accessibility_description(
+                                        true,
+                                        Some("Requires admin".into()),
+                                        None,
+                                    )
+                                })
+                                .w(px(120.0))
+                                .h(px(32.0))
+                                .style_when(|| true, |s| s.opacity(0.5))
+                                .on_focus(move || focused_name.set("locked")),
+                            || true,
+                            DisabledTabStop::Focusable,
+                        ),
+                        || true,
+                        move |_| activations.update(|n| *n += 1),
+                    ),
                     || true,
-                    DisabledTabStop::Focusable,
+                    move |ev| {
+                        if ev.key == "Escape" {
+                            other_keys.update(|n| *n += 1);
+                        }
+                    },
                 ),
                 || false,
                 theme::neutral,
                 InteractiveChromeOptions::default(),
             );
-            let disabled_focusable = guarded_press(
-                disabled_focusable,
-                || true,
-                move |_| {
-                    activations.update(|n| *n += 1);
-                },
-            );
-            let disabled_focusable = guarded_key_down(
-                disabled_focusable,
-                || true,
-                move |ev| {
-                    if ev.key == "Escape" {
-                        other_keys.update(|n| *n += 1);
-                    }
-                },
-            );
 
-            let native_disabled = apply_disabled_contract(
+            // Focusable disabled control WITHOUT guarded_press / guarded_key_down inside a
+            // clickable card: apply_disabled_contract alone must capture Space AND block click bubbling.
+            let disabled_bare_child = apply_disabled_contract(
                 view()
+                    .test_id("btn-bare-locked")
                     .role(AccessibilityRole::Button)
-                    .label("Native Disabled")
-                    .w(px(120.0))
-                    .h(px(32.0))
-                    .on_focus(move || focused_name.set("native")),
+                    .label("Bare Locked Child")
+                    .w(px(140.0))
+                    .h(px(28.0))
+                    .on_focus(move || focused_name.set("bare-locked")),
                 || true,
-                DisabledTabStop::SkipTabOrder,
+                DisabledTabStop::Focusable,
             );
+            let outer_card = view()
+                .w(px(200.0))
+                .h(px(44.0))
+                .focusable(false)
+                .on_press(move || outer_card_clicks.update(|n| *n += 1))
+                .on_key_down(move |ev: &KeyEvent| {
+                    if ev.key == " " {
+                        disabled_no_handler_space_captured.set(ev.default_prevented);
+                    }
+                })
+                .child(disabled_bare_child);
+
             let native_disabled = guarded_press(
-                native_disabled,
+                apply_disabled_contract(
+                    view()
+                        .role(AccessibilityRole::Button)
+                        .label("Native Disabled")
+                        .w(px(120.0))
+                        .h(px(32.0))
+                        .on_focus(move || focused_name.set("native")),
+                    || true,
+                    DisabledTabStop::SkipTabOrder,
+                ),
                 || true,
                 move |_| activations.update(|n| *n += 1),
             );
@@ -723,14 +686,18 @@ mod tests {
                 .gap(px(8.0))
                 .child(first)
                 .child(disabled_focusable)
+                .child(outer_card)
                 .child(native_disabled)
                 .child(last)
                 .child(text(move || {
                     format!(
-                        "focus={} act={} esc={}",
+                        "focus={} act={} esc={} en_cap={} bare_cap={} card={}",
                         focused_name.get(),
                         activations.get(),
-                        other_keys.get()
+                        other_keys.get(),
+                        enabled_space_captured.get(),
+                        disabled_no_handler_space_captured.get(),
+                        outer_card_clicks.get(),
                     )
                 }))
         }
@@ -749,37 +716,44 @@ mod tests {
                 }
             }
         });
-        app.wait_for("role:button[First]")?;
+        app.wait_for("role:checkbox[First]")?;
         let first_id = app.screen().id("id:btn-first")?;
         let locked_id = app.screen().id("id:btn-locked")?;
 
-        // Tab 1 -> First (enabled) gets the 2pt/3pt :focus-visible outline
+        // Tab 1 -> First (enabled): preserves 2pt/3pt :focus-visible outline AND enabled KeyCapture
         app.press_key("tab")?;
-        app.wait_for("focus=first act=0 esc=0")?;
+        app.press_key("space")?;
+        app.wait_for("focus=first act=0 esc=0 en_cap=true bare_cap=false card=0")?;
         let first_outline = styles.lock().unwrap().get(&first_id).map(|s| s.outline);
         assert_eq!(first_outline.unwrap().width, px(FOCUS_RING_WIDTH));
         assert_eq!(first_outline.unwrap().offset, px(FOCUS_RING_OFFSET));
 
-        // Tab 2 -> Locked Action (Focusable disabled stays reachable AND keeps its :focus-visible ring!)
+        // Tab 2 -> Locked Action: stays reachable AND keeps :focus-visible ring
         app.press_key("tab")?;
-        app.wait_for("focus=locked act=0 esc=0")?;
+        app.wait_for("focus=locked act=0 esc=0 en_cap=true bare_cap=false card=0")?;
         let locked_outline = styles.lock().unwrap().get(&locked_id).map(|s| s.outline);
-        assert_eq!(
-            locked_outline.unwrap().width,
-            px(FOCUS_RING_WIDTH),
-            "DisabledTabStop::Focusable must preserve :focus-visible outline"
-        );
+        assert_eq!(locked_outline.unwrap().width, px(FOCUS_RING_WIDTH));
         assert_eq!(locked_outline.unwrap().offset, px(FOCUS_RING_OFFSET));
 
         // Enter, Space, and pointer press are suppressed on Locked Action
         app.press_key("enter")?;
         app.press_key("space")?;
         app.press("role:button[Locked Action]")?;
-        assert!(app.screen().shows("focus=locked act=0 esc=0"));
+        assert!(
+            app.screen()
+                .shows("focus=locked act=0 esc=0 en_cap=true bare_cap=false card=0")
+        );
 
-        // Non-activation keys (Escape) still pass through guarded_key_down
+        // Non-activation key (Escape) still passes through guarded_key_down
         app.press_key("escape")?;
-        app.wait_for("focus=locked act=0 esc=1")?;
+        app.wait_for("focus=locked act=0 esc=1 en_cap=true bare_cap=false card=0")?;
+
+        // Tab 3 -> Bare Locked Child (no guarded_press / guarded_key_down):
+        // Space is captured AND clicking it does NOT bubble to outer_card!
+        app.press_key("tab")?;
+        app.press_key("space")?;
+        app.press("role:button[Bare Locked Child]")?;
+        app.wait_for("focus=bare-locked act=0 esc=1 en_cap=true bare_cap=true card=0")?;
 
         // Description carries disabled reason
         let locked_a11y = app
@@ -801,9 +775,9 @@ mod tests {
             .expect("native disabled a11y");
         assert!(native_a11y.disabled);
 
-        // Tab 3 skips Native Disabled and lands directly on Last
+        // Tab 4 skips Native Disabled and lands directly on Last
         app.press_key("tab")?;
-        app.wait_for("focus=last act=0 esc=1")?;
+        app.wait_for("focus=last act=0 esc=1 en_cap=true bare_cap=true card=0")?;
         Ok(())
     }
 
@@ -942,30 +916,23 @@ mod tests {
                 .shows("focus=inner opt=1 dis_opt=0 wrap=0 inner=0")
         );
 
-        // Non-button wrapper keeps AccessibilityRole::None (no accidental button role!)
+        // Non-button wrapper uses AccessibilityRole::Group (never role="button"!)
         let wrapper_a11y = app
             .screen()
             .accessibility(Some("id:wrapper-surface"))?
             .expect("wrapper a11y");
-        assert_ne!(wrapper_a11y.role, Some(AccessibilityRole::Button));
-        assert!(matches!(
-            wrapper_a11y.role,
-            None | Some(AccessibilityRole::None)
-        ));
+        assert_eq!(wrapper_a11y.role, Some(AccessibilityRole::Group));
+        assert!(!AccessibilityRole::Group.is_control());
 
-        // Clicking empty wrapper text (real pointer down+up) activates wrapper without firing inner button
-        app.drag(
-            "Wrapper Area",
-            Point::new(px(0.0), px(0.0)),
-            nsh_testing::DragOptions::default(),
-        )?;
+        // Clicking empty wrapper text activates wrapper without firing inner button
+        app.press("Wrapper Area")?;
         app.wait_for("focus=inner opt=1 dis_opt=0 wrap=1 inner=0")?;
 
         // Dragging past the 10px slop cancels activation on the non-button wrapper
         app.drag(
             "Wrapper Area",
             Point::new(px(30.0), px(0.0)),
-            nsh_testing::DragOptions::default(),
+            DragOptions::default(),
         )?;
         assert!(
             app.screen()
@@ -973,11 +940,7 @@ mod tests {
         );
 
         // Disabled non-button wrapper ignores pointer tap
-        app.drag(
-            "Locked Wrapper",
-            Point::new(px(0.0), px(0.0)),
-            nsh_testing::DragOptions::default(),
-        )?;
+        app.press("Locked Wrapper")?;
         assert!(
             app.screen()
                 .shows("focus=inner opt=1 dis_opt=0 wrap=1 inner=0")
@@ -990,158 +953,248 @@ mod tests {
     }
 
     #[test]
-    fn non_button_pointer_activate_cancels_on_pan_long_press_selection_and_bounds()
+    fn non_button_pointer_activate_matches_native_press_across_all_gesture_edges()
     -> Result<(), String> {
         #[component]
-        fn CancelledPressScene() -> impl IntoElement {
-            let wrap_hits = signal(0_i32);
-            let long_hits = signal(0_i32);
-            let tiny_nb_hits = signal(0_i32);
-            let tiny_nat_hits = signal(0_i32);
-            let pan_nb_hits = signal(0_i32);
-            let pan_nat_hits = signal(0_i32);
+        fn GestureParityScene() -> impl IntoElement {
+            let plain_nat = signal(0_i32);
+            let plain_nb = signal(0_i32);
+            let custom_nat_outer = signal(0_i32);
+            let custom_nat_long = signal(0_i32);
+            let custom_nb_outer = signal(0_i32);
+            let custom_nb_long = signal(0_i32);
+            let tiny_nat = signal(0_i32);
+            let tiny_nb = signal(0_i32);
+            let pan_nat = signal(0_i32);
+            let pan_nb = signal(0_i32);
             let pan_starts = signal(0_i32);
-            let sel_nb_hits = signal(0_i32);
-
-            let wrap = non_button_pointer_activate(
-                view().test_id("nb-wrap").w(px(100.0)).h(px(40.0)).child(
-                    view()
-                        .test_id("nb-long")
-                        .w(px(40.0))
-                        .h(px(40.0))
-                        .on_long_press(move || long_hits.update(|n| *n += 1)),
-                ),
-                || false,
-                move |_| wrap_hits.update(|n| *n += 1),
-            );
-            let tiny_nb = non_button_pointer_activate(
-                view().test_id("tiny-nb").w(px(2.0)).h(px(2.0)),
-                || false,
-                move |_| tiny_nb_hits.update(|n| *n += 1),
-            );
-            let tiny_nat = view()
-                .test_id("tiny-nat")
-                .w(px(2.0))
-                .h(px(2.0))
-                .on_press(move || tiny_nat_hits.update(|n| *n += 1));
-            let pan_nb = view()
-                .w(px(120.0))
-                .h(px(40.0))
-                .pan_activation(PanActivation::default().active_offset_x(px(4.0)))
-                .on_pan_start(move |_: &PanEvent| pan_starts.update(|n| *n += 1))
-                .child(non_button_pointer_activate(
-                    view().test_id("nb-in-pan").w(px(100.0)).h(px(40.0)),
-                    || false,
-                    move |_| pan_nb_hits.update(|n| *n += 1),
-                ));
-            let pan_nat = view()
-                .w(px(120.0))
-                .h(px(40.0))
-                .pan_activation(PanActivation::default().active_offset_x(px(4.0)))
-                .on_pan_start(move |_: &PanEvent| pan_starts.update(|n| *n += 1))
-                .child(
-                    view()
-                        .test_id("nat-in-pan")
-                        .w(px(100.0))
-                        .h(px(40.0))
-                        .on_press(move || pan_nat_hits.update(|n| *n += 1)),
-                );
-            let sel_nat_hits = signal(0_i32);
-            let sel_nat = view().selectable(true).w(px(260.0)).h(px(40.0)).child(
-                view()
-                    .w(px(240.0))
-                    .h(px(32.0))
-                    .on_press(move || sel_nat_hits.update(|n| *n += 1))
-                    .child(text("Selectable native row text")),
-            );
-            let sel_nb = view().selectable(true).w(px(260.0)).h(px(40.0)).child(
-                non_button_pointer_activate(
-                    view()
-                        .test_id("nb-sel")
-                        .w(px(240.0))
-                        .h(px(32.0))
-                        .child(text("Selectable helper row text")),
-                    || false,
-                    move |_| sel_nb_hits.update(|n| *n += 1),
-                ),
-            );
+            let sel_nat = signal(0_i32);
+            let sel_nb = signal(0_i32);
 
             view()
                 .w(px(300.0))
-                .h(px(420.0))
-                .p(px(20.0))
-                .gap(px(10.0))
-                .child(wrap)
-                .child(tiny_nb)
-                .child(tiny_nat)
-                .child(pan_nb)
-                .child(pan_nat)
-                .child(sel_nat)
-                .child(sel_nb)
+                .h(px(460.0))
+                .p(px(16.0))
+                .gap(px(8.0))
+                // 1) Plain surface with NO on_long_press: 600ms slow click must still fire!
+                .child(
+                    view()
+                        .test_id("plain-nat")
+                        .w(px(120.0))
+                        .h(px(28.0))
+                        .on_press(move || plain_nat.update(|n| *n += 1)),
+                )
+                .child(non_button_pointer_activate(
+                    view().test_id("plain-nb").w(px(120.0)).h(px(28.0)),
+                    || false,
+                    move |_| plain_nb.update(|n| *n += 1),
+                ))
+                // 2) Child with custom .long_press_delay(250.0) held 300ms: outer must NOT fire!
+                .child(
+                    view()
+                        .w(px(120.0))
+                        .h(px(28.0))
+                        .on_press(move || custom_nat_outer.update(|n| *n += 1))
+                        .child(
+                            view()
+                                .test_id("nat-short-long")
+                                .w(px(48.0))
+                                .h(px(28.0))
+                                .long_press_delay(250.0)
+                                .on_long_press(move || custom_nat_long.update(|n| *n += 1)),
+                        ),
+                )
+                .child(non_button_pointer_activate(
+                    view().w(px(120.0)).h(px(28.0)).child(
+                        view()
+                            .test_id("nb-short-long")
+                            .w(px(48.0))
+                            .h(px(28.0))
+                            .long_press_delay(250.0)
+                            .on_long_press(move || custom_nb_long.update(|n| *n += 1)),
+                    ),
+                    || false,
+                    move |_| custom_nb_outer.update(|n| *n += 1),
+                ))
+                // 3) Out-of-bounds release > 8px PRESS_RETENTION while <= 10px slop
+                .child(
+                    view()
+                        .test_id("tiny-nat")
+                        .w(px(2.0))
+                        .h(px(2.0))
+                        .on_press(move || tiny_nat.update(|n| *n += 1)),
+                )
+                .child(non_button_pointer_activate(
+                    view().test_id("tiny-nb").w(px(2.0)).h(px(2.0)),
+                    || false,
+                    move |_| tiny_nb.update(|n| *n += 1),
+                ))
+                // 4) 7px pan takeover while <= 10px slop (no on_touch delay!)
+                .child(
+                    view()
+                        .w(px(120.0))
+                        .h(px(28.0))
+                        .pan_activation(PanActivation::default().active_offset_x(px(4.0)))
+                        .on_pan_start(move |_: &PanEvent| pan_starts.update(|n| *n += 1))
+                        .child(
+                            view()
+                                .test_id("nat-in-pan")
+                                .w(px(100.0))
+                                .h(px(28.0))
+                                .on_press(move || pan_nat.update(|n| *n += 1)),
+                        ),
+                )
+                .child(
+                    view()
+                        .w(px(120.0))
+                        .h(px(28.0))
+                        .pan_activation(PanActivation::default().active_offset_x(px(4.0)))
+                        .on_pan_start(move |_: &PanEvent| pan_starts.update(|n| *n += 1))
+                        .child(non_button_pointer_activate(
+                            view().test_id("nb-in-pan").w(px(100.0)).h(px(28.0)),
+                            || false,
+                            move |_| pan_nb.update(|n| *n += 1),
+                        )),
+                )
+                // 5) Text selection drag inside selectable wrapper
+                .child(
+                    view().selectable(true).w(px(260.0)).h(px(32.0)).child(
+                        view()
+                            .w(px(240.0))
+                            .h(px(28.0))
+                            .on_press(move || sel_nat.update(|n| *n += 1))
+                            .child(text("Selectable native row text")),
+                    ),
+                )
+                .child(
+                    view().selectable(true).w(px(260.0)).h(px(32.0)).child(
+                        non_button_pointer_activate(
+                            view()
+                                .w(px(240.0))
+                                .h(px(28.0))
+                                .child(text("Selectable helper row text")),
+                            || false,
+                            move |_| sel_nb.update(|n| *n += 1),
+                        ),
+                    ),
+                )
                 .child(text(move || {
                     format!(
-                        "wrap={} long={} tiny_nb={} tiny_nat={} pan_nb={} pan_nat={} pan={} sel=({},{})",
-                        wrap_hits.get(),
-                        long_hits.get(),
-                        tiny_nb_hits.get(),
-                        tiny_nat_hits.get(),
-                        pan_nb_hits.get(),
-                        pan_nat_hits.get(),
+                        "slow=({},{}) short=({},{},{},{}) tiny=({},{}) pan=({},{},{}) sel=({},{})",
+                        plain_nat.get(),
+                        plain_nb.get(),
+                        custom_nat_long.get(),
+                        custom_nat_outer.get(),
+                        custom_nb_long.get(),
+                        custom_nb_outer.get(),
+                        tiny_nat.get(),
+                        tiny_nb.get(),
+                        pan_nat.get(),
+                        pan_nb.get(),
                         pan_starts.get(),
-                        sel_nat_hits.get(),
-                        sel_nb_hits.get(),
+                        sel_nat.get(),
+                        sel_nb.get(),
                     )
                 }))
         }
 
-        let mut cfg = EngineConfig::new(windowed_root::<CancelledPressScene>());
+        let mut cfg = EngineConfig::new(windowed_root::<GestureParityScene>());
         cfg.environment.os = Os::Linux;
         cfg.environment.idiom = Idiom::Desktop;
         let mut app = Headless::start(cfg).map_err(|e| e.to_string())?;
-        app.wait_for("wrap=0 long=0 tiny_nb=0 tiny_nat=0 pan_nb=0 pan_nat=0 pan=0 sel=(0,0)")?;
+        app.wait_for("slow=(0,0) short=(0,0,0,0) tiny=(0,0) pan=(0,0,0) sel=(0,0)")?;
 
-        // 1) Release outside bounds + 8px PRESS_RETENTION while within 10px slop
-        app.drag(
-            "id:tiny-nb",
-            Point::new(px(9.5), px(0.0)),
-            nsh_testing::DragOptions::default(),
-        )?;
+        let mut hold_600 = DragOptions::default();
+        hold_600.hold = Some(Duration::from_millis(600));
+        app.drag("id:plain-nat", Point::default(), hold_600)?;
+        let mut hold_600_nb = DragOptions::default();
+        hold_600_nb.hold = Some(Duration::from_millis(600));
+        app.drag("id:plain-nb", Point::default(), hold_600_nb)?;
+
+        let mut hold_300 = DragOptions::default();
+        hold_300.hold = Some(Duration::from_millis(300));
+        app.drag("id:nat-short-long", Point::default(), hold_300)?;
+        let mut hold_300_nb = DragOptions::default();
+        hold_300_nb.hold = Some(Duration::from_millis(300));
+        app.drag("id:nb-short-long", Point::default(), hold_300_nb)?;
+
         app.drag(
             "id:tiny-nat",
             Point::new(px(9.5), px(0.0)),
-            nsh_testing::DragOptions::default(),
+            DragOptions::default(),
         )?;
-
-        // 2) Long-press on inner child then lift
-        let mut hold_opts = nsh_testing::DragOptions::default();
-        hold_opts.hold = Some(std::time::Duration::from_millis(600));
-        app.drag("id:nb-long", Point::new(px(0.0), px(0.0)), hold_opts)?;
-
-        // 3) Pan takeover cancelling press (multi-frame drag starts pan and cancels press before TouchPhase::End)
         app.drag(
-            "id:nb-in-pan",
-            Point::new(px(12.0), px(0.0)),
-            nsh_testing::DragOptions::default(),
+            "id:tiny-nb",
+            Point::new(px(9.5), px(0.0)),
+            DragOptions::default(),
         )?;
+
         app.drag(
             "id:nat-in-pan",
-            Point::new(px(12.0), px(0.0)),
-            nsh_testing::DragOptions::default(),
+            Point::new(px(7.0), px(0.0)),
+            DragOptions::default(),
+        )?;
+        app.drag(
+            "id:nb-in-pan",
+            Point::new(px(7.0), px(0.0)),
+            DragOptions::default(),
         )?;
 
-        // 4) Text selection drag inside selectable non-button wrapper
         app.drag(
             "Selectable native row text",
             Point::new(px(40.0), px(0.0)),
-            nsh_testing::DragOptions::default(),
+            DragOptions::default(),
         )?;
         app.drag(
             "Selectable helper row text",
             Point::new(px(40.0), px(0.0)),
-            nsh_testing::DragOptions::default(),
+            DragOptions::default(),
         )?;
 
-        app.wait_for("wrap=0 long=1 tiny_nb=0 tiny_nat=0 pan_nb=0 pan_nat=0 pan=2 sel=(0,0)")?;
+        app.wait_for("slow=(1,1) short=(1,0,1,0) tiny=(0,0) pan=(0,0,2) sel=(0,0)")?;
+
+        // 6) Touch inside scroll(): quick (<130ms) 9.5px out-of-bounds release must NOT fire!
+        #[component]
+        fn TouchScrollScene() -> impl IntoElement {
+            let tiny_nat = signal(0_i32);
+            let tiny_nb = signal(0_i32);
+            scroll().w(px(260.0)).h(px(200.0)).child(
+                view()
+                    .p(px(20.0))
+                    .gap(px(20.0))
+                    .child(
+                        view()
+                            .test_id("scroll-tiny-nat")
+                            .w(px(2.0))
+                            .h(px(2.0))
+                            .on_press(move || tiny_nat.update(|n| *n += 1)),
+                    )
+                    .child(non_button_pointer_activate(
+                        view().test_id("scroll-tiny-nb").w(px(2.0)).h(px(2.0)),
+                        || false,
+                        move |_| tiny_nb.update(|n| *n += 1),
+                    ))
+                    .child(text(move || {
+                        format!("touch_scroll=({},{})", tiny_nat.get(), tiny_nb.get())
+                    })),
+            )
+        }
+        let mut touch_cfg = EngineConfig::new(windowed_root::<TouchScrollScene>());
+        touch_cfg.environment.os = Os::Ios;
+        touch_cfg.environment.idiom = Idiom::Phone;
+        let mut touch_app = Headless::start(touch_cfg).map_err(|e| e.to_string())?;
+        touch_app.wait_for("touch_scroll=(0,0)")?;
+        touch_app.drag(
+            "id:scroll-tiny-nat",
+            Point::new(px(9.5), px(0.0)),
+            DragOptions::default(),
+        )?;
+        touch_app.drag(
+            "id:scroll-tiny-nb",
+            Point::new(px(9.5), px(0.0)),
+            DragOptions::default(),
+        )?;
+        assert!(touch_app.screen().shows("touch_scroll=(0,0)"));
         Ok(())
     }
 }

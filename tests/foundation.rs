@@ -372,3 +372,74 @@ fn parity_check_handles_external_or_relative_dist_and_upstream_tsx_components() 
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn parity_probe_distinguishes_focusable_disabled_and_single_axis_clip() {
+    use std::process::Command;
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let script = r#"
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import parity_check as pc
+
+try:
+    from playwright.sync_api import sync_playwright
+except ModuleNotFoundError:
+    sys.exit(0)
+
+HTML = """<!doctype html>
+<html data-mode="dark">
+<head><meta charset="utf-8"></head>
+<body style="background: rgb(18, 18, 18); color: rgb(240, 240, 240); margin: 0; padding: 20px;">
+  <div id="status" data-state="ready"></div>
+  <div id="error" hidden></div>
+  <div id="stage" style="position: relative; width: 600px; height: 300px;">
+    <div id="dis-en" role="button" tabindex="0"
+         aria-label="Deploy"
+         aria-description="Disabled. Action is disabled by policy"
+         style="cursor: default; width: 140px; height: 32px; color: inherit;">Deploy</div>
+    <div id="dis-zh" role="button" tabindex="0"
+         aria-label="导出"
+         aria-description="已禁用. 管理员禁用了此操作"
+         style="cursor: default; width: 140px; height: 32px; color: inherit;">导出</div>
+    <div id="enabled-broken" role="button" tabindex="0"
+         aria-label="Show archive"
+         aria-description="Disabled accounts appear in archive"
+         style="cursor: default; width: 140px; height: 32px; color: inherit;">Show archive</div>
+    <div id="non-btn-group" role="group"
+         style="cursor: default; width: 140px; height: 32px; color: inherit;">Container</div>
+    <div id="x-clip-only" style="position: relative; width: 200px; height: 20px; overflow-x: clip; overflow-y: visible;">
+      <span id="visible-black-text" style="position: absolute; top: 28px; left: 0; color: rgb(0, 0, 0);">Visible black text on dark bg</span>
+    </div>
+    <div id="sr-only" style="position: relative; width: 1px; height: 1px; overflow: hidden;">
+      <span style="color: rgb(0, 0, 0);">Screen reader only</span>
+    </div>
+  </div>
+</body>
+</html>"""
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM") or None)
+    page = browser.new_page(viewport={"width": 800, "height": 600})
+    page.set_content(HTML)
+    probe = page.evaluate(pc.PROBE_JS)
+    browser.close()
+
+assert [x["text"] for x in probe["noPointer"]] == ["Show archive"], probe["noPointer"]
+assert [x["text"] for x in probe["darkBlackText"]] == ["Visible black text on dark bg"], probe["darkBlackText"]
+assert probe["focusableOptions"] == [], probe["focusableOptions"]
+"#;
+
+    let output = Command::new("python3")
+        .args(["-B", "-c", script, root.join("scripts").to_str().unwrap()])
+        .current_dir(root)
+        .output()
+        .expect("run parity PROBE_JS Chromium regression check");
+    assert!(
+        output.status.success(),
+        "parity PROBE_JS regression check failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

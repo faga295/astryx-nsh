@@ -70,12 +70,16 @@ PROBE_JS = r"""() => {
   for (const el of interactive) {
     const cs = getComputedStyle(el);
     const desc = (el.getAttribute('aria-description') || '').trim();
+    // Matches the exact standalone state token emitted by
+    // `interaction::disabled_accessibility_description` for NSH 0.9.0
+    // `DisabledTabStop::Focusable` controls (where `nsh-platform-web` cannot
+    // emit `aria-disabled="true"` alongside `tabIndex="0"`).
     const focusableDisabled =
+      el.tagName !== 'BUTTON' &&
       cs.cursor === 'default' &&
-      (el.hasAttribute('data-disabled') ||
-        desc
-          .split(/\.\s+/)
-          .some((seg) => /^disabled\b/i.test(seg.trim()) || seg.includes('已禁用')));
+      desc
+        .split(/\.\s+/)
+        .some((seg) => /^(?:disabled(?:[.:;]|$)|已禁用(?:[.:：。]|$))/i.test(seg.trim()));
     const disabled =
       el.getAttribute('aria-disabled') === 'true' ||
       Boolean(el.disabled) ||
@@ -103,23 +107,15 @@ PROBE_JS = r"""() => {
       let anc = el;
       while (anc && anc !== stage) {
         const acs = getComputedStyle(anc);
-        const clips =
-          acs.overflow === 'hidden' ||
-          acs.overflow === 'clip' ||
-          acs.overflowX === 'hidden' ||
-          acs.overflowX === 'clip' ||
-          acs.overflowY === 'hidden' ||
-          acs.overflowY === 'clip';
-        if (clips) {
+        const clipsX = acs.overflowX === 'hidden' || acs.overflowX === 'clip';
+        const clipsY = acs.overflowY === 'hidden' || acs.overflowY === 'clip';
+        if (clipsX || clipsY) {
           const ar = anc.getBoundingClientRect();
-          if (
-            ar.width <= 1 ||
-            ar.height <= 1 ||
-            r.right <= ar.left ||
-            r.left >= ar.right ||
-            r.bottom <= ar.top ||
-            r.top >= ar.bottom
-          ) {
+          const hiddenX =
+            clipsX && (ar.width <= 1 || r.right <= ar.left || r.left >= ar.right);
+          const hiddenY =
+            clipsY && (ar.height <= 1 || r.bottom <= ar.top || r.top >= ar.bottom);
+          if (hiddenX || hiddenY) {
             clippedHidden = true;
             break;
           }
