@@ -72,6 +72,25 @@ export type IndicatorRegistrySource =
 
 const indicatorContext = context<IndicatorRegistry | null>(null);
 
+export interface IndicatorProviderProps {
+  /** Custom indicator overrides merged onto the default indicator registry for this subtree. */
+  indicators?: IndicatorRegistrySource;
+  children?: JSX.Element;
+}
+
+/** Provide custom indicator overrides consumed by `useIndicator` within this subtree. */
+export function IndicatorProvider(props: IndicatorProviderProps): JSX.Element {
+  const parent = indicatorContext();
+  const resolved = resolveRegistry(props.indicators);
+  const merged =
+    parent || resolved ? { ...(parent ?? {}), ...(resolved ?? {}) } : null;
+  return (
+    <indicatorContext.Provider value={merged}>
+      {props.children}
+    </indicatorContext.Provider>
+  );
+}
+
 function resolveRegistry(
   source: IndicatorRegistrySource,
 ): IndicatorRegistry | null {

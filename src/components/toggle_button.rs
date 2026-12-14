@@ -1,7 +1,4 @@
-use super::{
-    action_group::provide_actions,
-    button::{ButtonEvent, ButtonProps, render_button_with_toggle},
-};
+use super::button::{ButtonEvent, ButtonProps, render_button_with_toggle};
 use crate::{
     ButtonClickEvent, ButtonClickHandler, ButtonElevation, ButtonSize, ButtonVariant, CallbackProp,
     CollapsibleGroupType, CollapsibleValue, NodeContent, SyncCallbackProp,
@@ -63,18 +60,16 @@ pub fn ToggleButtonGroup(
     props: ToggleButtonGroupProps,
     cx: Scope<ToggleButtonGroupEvent>,
 ) -> impl IntoElement {
-    provide_actions(props.size, props.is_disabled, props.orientation, false);
     provide_context(ToggleGroup { props, cx });
     view()
         .role(AccessibilityRole::Group)
         .label(props.label)
-        .accessibility_orientation(move || Some(props.orientation.get()))
         .gap(px(4.))
         .style_with(move |s| {
             if props.orientation.get() == Axis::Horizontal {
-                s.flex_row()
+                s.flex_row().flex_wrap().items_center().max_w(relative(1.))
             } else {
-                s.flex_col()
+                s.flex_col().items_stretch()
             }
         })
         .child(props.children)
@@ -179,7 +174,12 @@ pub fn ToggleButton(props: ToggleButtonProps, cx: Scope<ButtonEvent>) -> impl In
     render_button_with_toggle(
         ButtonProps {
             label: props.label,
-            size: props.size,
+            size: Prop::bind(move || {
+                props
+                    .size
+                    .get()
+                    .or_else(|| group.and_then(|g| g.props.size.get()))
+            }),
             elevation: props.elevation,
             variant: Prop::bind(move || {
                 if pressed.get() {
@@ -188,7 +188,9 @@ pub fn ToggleButton(props: ToggleButtonProps, cx: Scope<ButtonEvent>) -> impl In
                     ButtonVariant::Ghost
                 }
             }),
-            is_disabled: props.is_disabled,
+            is_disabled: Prop::bind(move || {
+                props.is_disabled.get() || group.is_some_and(|g| g.props.is_disabled.get())
+            }),
             is_loading: Prop::bind(move || props.is_loading.get() || lifecycle.is_pending()),
             is_interruptible: true.into(),
             is_icon_only: props.is_icon_only,

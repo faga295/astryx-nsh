@@ -144,10 +144,13 @@ pub(super) fn track(
     disabled: Prop<bool>,
     checked: impl Fn() -> bool + Copy + 'static,
     busy: impl Fn() -> bool + Copy + 'static,
+    hovered: impl Fn() -> bool + Copy + 'static,
+    pressed: impl Fn() -> bool + Copy + 'static,
     focused: Signal<bool>,
     commit: impl Fn() + Copy + 'static,
 ) -> View {
     let small = move || size.get() == CheckboxInputSize::Sm;
+    use super::interaction::{self, FocusRingTone};
     use nsh_core::{
         PanActivation, TouchEvent, TouchPhase,
         element::{PanEvent, layout_rtl},
@@ -237,56 +240,71 @@ pub(super) fn track(
         })
         .flex_row()
         .items_center()
+        .justify_start()
         .flex_shrink_0()
         .rounded_full()
         .w(move || px(if small() { 32. } else { 40. }))
         .h(move || px(if small() { 20. } else { 24. }))
-        .style_with(move |s| {
-            let inset = px(match (small(), origin_on()) {
-                (true, true) => 2.,
-                (true, false) => 3.,
-                (false, true) => 2.,
-                (false, false) => 4.,
-            });
-            let s = s.px(inset);
-            if origin_on() {
-                s.justify_end()
-            } else {
-                s.justify_start()
-            }
-        })
+        .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
         .bg(move || {
-            if shown_on() {
+            let base = if shown_on() {
                 theme::accent()
             } else {
                 theme::border()
+            };
+            if disabled.get() {
+                base
+            } else if pressed() {
+                theme::button_pressed(base)
+            } else if hovered() {
+                theme::button_overlay(
+                    base,
+                    "astryx-switch-hover",
+                    if shown_on() { 0.15 } else { 0.05 },
+                )
+            } else {
+                base
             }
         })
         .opacity(move || if disabled.get() { 0.5_f32 } else { 1. })
         .project_focused(focused)
-        .focus_visible(|s| {
-            s.outline(px(2.))
-                .outline_offset(px(2.))
-                .outline_color(theme::focus)
-        })
+        .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
         .accessibility_elements_hidden(true)
         .child(
             view()
                 .items_center()
                 .justify_center()
+                .flex_shrink_0()
                 .rounded_full()
-                .bg(theme::surface)
+                .style_with(move |s| {
+                    if panning.get() {
+                        s.transition_none()
+                    } else {
+                        theme::transition_surface(s, theme::MotionSpec::FAST)
+                    }
+                })
+                .bg(move || {
+                    let base = theme::surface();
+                    if !disabled.get() && pressed() {
+                        theme::button_pressed(base)
+                    } else {
+                        base
+                    }
+                })
                 .translate_x(move || {
-                    let offset = gesture.get().filter(|_| panning.get()).map_or(0., |g| {
-                        let (width, thumb, inset) = geometry(g.started_on);
-                        let travel = width - thumb - 2. * inset;
+                    let on = origin_on();
+                    let (width, thumb, inset) = geometry(on);
+                    let rest = if on { width - thumb - inset } else { inset };
+                    let drag_offset = gesture.get().filter(|_| panning.get()).map_or(0., |g| {
+                        let (gw, gt, gi) = geometry(g.started_on);
+                        let travel = gw - gt - 2. * gi;
                         if g.started_on {
                             g.translation.clamp(-travel, 0.)
                         } else {
                             g.translation.clamp(0., travel)
                         }
                     });
-                    DefiniteLength::from(px(direction() * offset))
+                    DefiniteLength::from(px(direction() * (rest + drag_offset)))
                 })
                 .size(move || {
                     px(match (small(), origin_on()) {

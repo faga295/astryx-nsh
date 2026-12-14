@@ -1,5 +1,6 @@
 use super::action_lifecycle::{Cancellation, OptimisticAction};
 use super::callback::{CallbackProp, SyncCallbackProp};
+use super::interaction::{self, FocusRingTone};
 use super::node_content::NodeContent;
 use crate::theme;
 use nsh_base::{OpenChangeReason, TooltipEvent, tooltip};
@@ -361,10 +362,11 @@ pub(super) fn render_button_with_toggle(
     effect(move || {
         let delayed = lifecycle.is_pending() || props.is_interruptible.get();
         if loading.get() && delayed && !reduce_motion() {
-            drop(nsh_core::element::set_timeout(
-                std::time::Duration::from_millis(310),
+            let task = nsh_core::element::set_timeout(
+                std::time::Duration::from_millis(theme::DURATION_MEDIUM_MIN as u64),
                 move || show_spinner.set(true),
-            ));
+            );
+            cleanup(move || task.cancel());
         } else {
             show_spinner.set(loading.get());
         }
@@ -401,8 +403,15 @@ pub(super) fn render_button_with_toggle(
     }
 
     let stop = bar.as_ref().map(|g| g.focus.tab_stop());
-    let handle = bar.as_ref().map_or_else(element_ref, |g| {
-        g.focus.register(computed(|| false), disabled)
+    let handle = bar
+        .as_ref()
+        .map_or_else(element_ref, |g| g.register(disabled));
+    let bar_for_disabled_stop = bar.clone();
+    let is_disabled_group_stop = computed(move || {
+        disabled.get()
+            && bar_for_disabled_stop
+                .as_ref()
+                .is_some_and(|g| g.disabled_fallback_stop() == Some(handle))
     });
     let member = bar.as_ref().map(|g| g.focus.clone());
     let connected = bar.as_ref().and_then(|g| g.connected);
@@ -522,16 +531,23 @@ pub(super) fn render_button_with_toggle(
             handler: props.click_handler.get(),
         }
     };
+    let toggle_pressed = move || toggle.is_some_and(|state| state.is_pressed());
+    let popover_open = popover_trigger.as_ref().map(|context| context.open);
+    let popup_open = move || {
+        popover_open.is_some_and(|open| open.get())
+            || button_expanded.is_some_and(|state| state.0.get())
+    };
     let label_width = signal(None::<Points>);
     let cut_label = move || {
         !icon_only.get()
             && props.children.get().is_none()
             && label_width.get().is_some_and(|width| {
-                let weight = if breadcrumb.is_some_and(|bc| bc.0.is_current.get()) {
-                    600
-                } else {
-                    500
-                };
+                let weight =
+                    if breadcrumb.is_some_and(|bc| bc.0.is_current.get()) || toggle_pressed() {
+                        600
+                    } else {
+                        500
+                    };
                 let font_size = if breadcrumb.is_some_and(|bc| bc.0.supporting.get()) {
                     12
                 } else {
@@ -559,7 +575,11 @@ pub(super) fn render_button_with_toggle(
             .min_w(px(0.0))
             .max_w(relative(1.0))
             .gap(content_gap)
-            .opacity(move || if show_spinner.get() { 0.0_f32 } else { 1.0 })
+            .style_with(move |s| {
+                theme::transition_opacity(s, theme::MotionSpec::FAST).opacity(
+                    if show_spinner.get() { 0.0_f32 } else { 1.0 },
+                )
+            })
             .pointer_events(PointerEvents::None)
             .accessibility_elements_hidden(true)
             .child(when(
@@ -585,20 +605,45 @@ pub(super) fn render_button_with_toggle(
                         .child(when(
                             move || props.children.get().is_none(),
                             move || {
-                                text(props.label)
+                                let visible_label = text(props.label)
                                     .min_w(px(0.0))
+                                    .max_w(relative(1.0))
                                     .flex_shrink(1.0_f32)
                                     .truncate()
                                     .on_layout(move |bounds: &Bounds<Points>| {
                                         label_width.set(Some(bounds.size.width));
-                                    })
+                                    });
+                                if toggle.is_some() {
+                                    view()
+                                        .flex_col()
+                                        .items_center()
+                                        .justify_center()
+                                        .min_w(px(0.0))
+                                        .max_w(relative(1.0))
+                                        .flex_shrink(1.0_f32)
+                                        .child(visible_label)
+                                        .child(
+                                            text(props.label)
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .h(px(0.0))
+                                                .max_w(relative(1.0))
+                                                .overflow_hidden()
+                                                .opacity(0.0_f32)
+                                                .pointer_events(PointerEvents::None)
+                                                .accessibility_elements_hidden(true),
+                                        )
+                                        .into_element()
+                                } else {
+                                    visible_label.into_element()
+                                }
                             },
                         ))
                         .child(when(
                             move || props.children.get().is_some(),
                             move || {
-                                view()
+                                let content_view = view()
                                     .min_w(px(0.0))
+                                    .max_w(relative(1.0))
                                     .flex_shrink(1.0_f32)
                                     .overflow_hidden()
                                     .when(breadcrumb.is_some(), |v| v.whitespace_nowrap())
@@ -607,7 +652,44 @@ pub(super) fn render_button_with_toggle(
                                             .children
                                             .get()
                                             .map(|content| content.render(cx.__host(), "children"))
-                                    }))
+                                    }));
+                                if toggle.is_some() {
+                                    view()
+                                        .flex_col()
+                                        .items_center()
+                                        .justify_center()
+                                        .min_w(px(0.0))
+                                        .max_w(relative(1.0))
+                                        .flex_shrink(1.0_f32)
+                                        .child(content_view)
+                                        .child(when(
+                                            move || {
+                                                props
+                                                    .children
+                                                    .get()
+                                                    .is_some_and(|c| !c.plain_text().is_empty())
+                                            },
+                                            move || {
+                                                text(move || {
+                                                    props
+                                                        .children
+                                                        .get()
+                                                        .map(|c| SharedString::from(c.plain_text()))
+                                                        .unwrap_or_default()
+                                                })
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .h(px(0.0))
+                                                .max_w(relative(1.0))
+                                                .overflow_hidden()
+                                                .opacity(0.0_f32)
+                                                .pointer_events(PointerEvents::None)
+                                                .accessibility_elements_hidden(true)
+                                            },
+                                        ))
+                                        .into_element()
+                                } else {
+                                    content_view.into_element()
+                                }
                             },
                         ))
                         .child(when(
@@ -639,7 +721,12 @@ pub(super) fn render_button_with_toggle(
         })
         .optional_label(move || router.get().is_none().then(|| props.label.get()))
         .optional_accessibility_description(move || {
-            explicit_tooltip().filter(|tip| tip.trim() != props.label.get().trim())
+            let base = explicit_tooltip().filter(|tip| tip.trim() != props.label.get().trim());
+            if is_disabled_group_stop.get() {
+                interaction::disabled_accessibility_description(true, None, base)
+            } else {
+                base
+            }
         })
         .accessibility_state(move || AccessibilityState {
             busy: loading.get(),
@@ -667,8 +754,19 @@ pub(super) fn render_button_with_toggle(
                 None
             }
         })
-        .focusable(move || router.get().is_none() && stop.is_none_or(|s| s.get() == Some(handle)))
-        .disabled(disabled)
+        .focusable(move || {
+            router.get().is_none()
+                && (is_disabled_group_stop.get() || stop.is_none_or(|s| s.get() == Some(handle)))
+        })
+        .disabled(move || disabled.get() && !is_disabled_group_stop.get())
+        .project_data("disabled", move || is_disabled_group_stop.get())
+        .capture_keys(move || {
+            if is_disabled_group_stop.get() {
+                interaction::disabled_activation_key_capture()
+            } else {
+                KeyCapture::None
+            }
+        })
         .relative()
         .items_center()
         .justify_center()
@@ -692,9 +790,17 @@ pub(super) fn render_button_with_toggle(
             } else {
                 size().height()
             };
-            s.h(height).min_h(height)
+            theme::transition_surface(s, theme::MotionSpec::FAST)
+                .h(height)
+                .min_h(height)
         })
-        .rounded(px(if breadcrumb.is_some() { 6.0 } else { 10.0 }))
+        .rounded(move || {
+            if breadcrumb.is_some() {
+                theme::radius_inner()
+            } else {
+                theme::radius_element()
+            }
+        })
         .app_class(move || {
             if let Some(axis) = connected {
                 Some(if axis.get() == nsh_core::geometry::Axis::Horizontal {
@@ -730,7 +836,11 @@ pub(super) fn render_button_with_toggle(
                     Some(color) => s.text_color(color),
                     None => s,
                 };
-                s.font_weight(FontWeight::MEDIUM)
+                s.font_weight(if toggle_pressed() {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
             };
             s
         })
@@ -764,7 +874,11 @@ pub(super) fn render_button_with_toggle(
                     s.flex_shrink(1.0_f32)
                 }
             };
-            props.elevation.get().style(s)
+            if connected.is_none() {
+                props.elevation.get().style(s)
+            } else {
+                s
+            }
         })
         .style_when(enabled, |s| s.cursor_pointer())
         .hover(move |s| {
@@ -787,7 +901,7 @@ pub(super) fn render_button_with_toggle(
                 s
             }
         })
-        .active(|s| {
+        .active(move |s| {
             s.bg(move || {
                 if enabled() {
                     theme::button_pressed(fill())
@@ -796,22 +910,24 @@ pub(super) fn render_button_with_toggle(
                 }
             })
             .scale(move || {
-                if enabled() && !reduce_motion() {
-                    0.98_f32
+                if enabled() && connected.is_none() && !popup_open() && !reduce_motion() {
+                    interaction::PRESS_SCALE_FACTOR
                 } else {
                     1.0
                 }
             })
         })
-        .focus_visible(|s| {
-            s.outline(px(2.0))
-                .outline_offset(px(3.0))
-                .outline_color(move || match props.variant.get() {
-                    ButtonVariant::Destructive => theme::danger(),
-                    _ => theme::focus(),
-                })
+        .focus_visible(move |s| {
+            interaction::focus_ring_style(
+                s,
+                match props.variant.get() {
+                    ButtonVariant::Destructive => FocusRingTone::Danger,
+                    _ => FocusRingTone::Accent,
+                },
+            )
         })
         .disabled_style(|s| s.opacity(0.5))
+        .style_when(move || is_disabled_group_stop.get(), |s| s.opacity(0.5))
         .on_focus(move || {
             focused.set(true);
             super::search_handles::note_focused_opener(handle);
@@ -925,7 +1041,7 @@ pub(super) fn render_button_with_toggle(
                     ))
             })
         }))
-        .child(when(show_spinner, || {
+        .child(when(loading, move || {
             view()
                 .absolute()
                 .inset_0()
@@ -933,6 +1049,7 @@ pub(super) fn render_button_with_toggle(
                 .justify_center()
                 .pointer_events(PointerEvents::None)
                 .accessibility_elements_hidden(true)
+                .style_with(move |s| theme::fade_enter_style(s, show_spinner.get()))
                 .child(
                     super::spinner::spinner()
                         .size(super::spinner::SpinnerSize::Sm)

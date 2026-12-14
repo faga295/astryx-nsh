@@ -1,7 +1,11 @@
 //! Decorative state visuals for checkboxes, radios, and selection marks.
-use super::chat::visible;
+use super::{
+    chat::visible,
+    interaction::{self, FocusRingTone},
+};
 use crate::{IconColor, IconSize, NodeContent, theme};
 use nsh_core::prelude::*;
+use std::rc::Rc;
 
 /// Indicator size scale matching the owning control sizes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
@@ -12,28 +16,28 @@ pub enum IndicatorSize {
 }
 
 impl IndicatorSize {
-    fn box_points(self) -> Points {
+    pub(crate) fn box_points(self) -> Points {
         px(match self {
             Self::Sm => 20.,
             Self::Md => 24.,
         })
     }
 
-    fn checkmark_points(self) -> Points {
+    pub(crate) fn checkmark_points(self) -> Points {
         px(match self {
             Self::Sm => 12.,
             Self::Md => 14.,
         })
     }
 
-    fn dash_width(self) -> Points {
+    pub(crate) fn dash_width(self) -> Points {
         px(match self {
             Self::Sm => 10.,
             Self::Md => 12.,
         })
     }
 
-    fn dot_points(self) -> Points {
+    pub(crate) fn dot_points(self) -> Points {
         px(match self {
             Self::Sm => 8.,
             Self::Md => 10.,
@@ -66,6 +70,19 @@ pub enum MultiSelectionIndicatorState {
     Indeterminate,
 }
 
+/// Rust-side theme/context overrides for selection indicators consumed by host controls
+/// (`CheckboxInput`, `RadioListItem`) as well as standalone indicators.
+#[derive(Clone, Default)]
+pub(crate) struct IndicatorOverrides {
+    pub checkbox: Option<Rc<dyn Fn(MultiSelectionIndicatorState, IndicatorSize, bool) -> AnyElement>>,
+    pub radio: Option<Rc<dyn Fn(SingleSelectionIndicatorState, IndicatorSize, bool) -> AnyElement>>,
+}
+
+#[allow(dead_code)]
+pub(crate) fn provide_indicator_overrides(overrides: IndicatorOverrides) {
+    provide_context(overrides);
+}
+
 fn muted_fill() -> AdaptiveColor {
     theme::adaptive(
         "astryx-background-muted",
@@ -80,8 +97,216 @@ fn emphasized_border() -> AdaptiveColor {
     )
 }
 
+fn disabled_control_border() -> AdaptiveColor {
+    theme::adaptive(
+        "astryx-checkbox-disabled-border",
+        AdaptiveColor::new(
+            rgb(0).opacity(20. / 255.),
+            rgb(0xffffff).opacity(26. / 255.),
+        ),
+    )
+}
+
 fn has_children(children: Prop<Option<NodeContent>>) -> bool {
     children.get().as_ref().is_some_and(visible)
+}
+
+/// Shared checkbox indicator visual used by `CheckboxInput` (with ancestor hover/press/focus
+/// projection, optional busy spinner, and `IndicatorOverrides` lookup).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn checkbox_indicator_interactive(
+    state: impl Fn() -> MultiSelectionIndicatorState + Copy + 'static,
+    size: impl Fn() -> IndicatorSize + Copy + 'static,
+    disabled: impl Fn() -> bool + Copy + 'static,
+    busy: impl Fn() -> bool + Copy + 'static,
+    hovered: impl Fn() -> bool + Copy + 'static,
+    pressed: impl Fn() -> bool + Copy + 'static,
+    focused: Signal<bool>,
+) -> View {
+    if let Some(custom) = use_context::<IndicatorOverrides>().and_then(|ov| ov.checkbox) {
+        return view()
+            .flex_shrink_0()
+            .project_focused(focused)
+            .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+            .accessibility_elements_hidden(true)
+            .child(dynamic(move || custom(state(), size(), disabled())));
+    }
+    let marked = move || state() != MultiSelectionIndicatorState::Unchecked;
+    let fill = move || {
+        if marked() {
+            theme::accent()
+        } else if disabled() {
+            muted_fill()
+        } else {
+            theme::surface()
+        }
+    };
+    view()
+        .relative()
+        .size(move || size().box_points())
+        .flex_shrink_0()
+        .rounded(theme::radius_inner)
+        .items_center()
+        .justify_center()
+        .border_1()
+        .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
+        .bg(move || {
+            let base = fill();
+            if disabled() {
+                base
+            } else if pressed() {
+                theme::button_pressed(base)
+            } else if hovered() {
+                theme::button_overlay(
+                    base,
+                    "astryx-checkbox-hover",
+                    if marked() { 0.15 } else { 0.05 },
+                )
+            } else {
+                base
+            }
+        })
+        .border_color(move || {
+            if disabled() {
+                disabled_control_border()
+            } else {
+                let border = if marked() {
+                    theme::accent()
+                } else {
+                    emphasized_border()
+                };
+                if hovered() {
+                    theme::button_overlay(
+                        border,
+                        "astryx-checkbox-border-hover",
+                        if marked() { 0.15 } else { 0.20 },
+                    )
+                } else {
+                    border
+                }
+            }
+        })
+        .opacity(move || if disabled() { 0.5_f32 } else { 1. })
+        .project_focused(focused)
+        .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+        .accessibility_elements_hidden(true)
+        .child(when(busy, move || {
+            super::button::spinner_sized(px(10.), move || {
+                if marked() {
+                    theme::on_accent()
+                } else {
+                    theme::accent()
+                }
+            })
+        }))
+        .child(when(
+            move || !busy() && state() == MultiSelectionIndicatorState::Indeterminate,
+            move || {
+                view()
+                    .w(move || size().dash_width())
+                    .h(px(2.))
+                    .rounded_full()
+                    .bg(theme::on_accent)
+            },
+        ))
+        .child(when(
+            move || !busy() && state() == MultiSelectionIndicatorState::Checked,
+            move || super::checkbox::checkmark(move || size().checkmark_points()),
+        ))
+}
+
+/// Shared radio indicator visual used by `RadioListItem` (solid accent circle with
+/// on-accent inner dot, hover tint, pressed overlay, circle-bound focus ring, and
+/// `IndicatorOverrides` lookup).
+pub(crate) fn radio_indicator_interactive(
+    state: impl Fn() -> SingleSelectionIndicatorState + Copy + 'static,
+    size: impl Fn() -> IndicatorSize + Copy + 'static,
+    disabled: impl Fn() -> bool + Copy + 'static,
+    hovered: impl Fn() -> bool + Copy + 'static,
+    pressed: impl Fn() -> bool + Copy + 'static,
+    focused: Signal<bool>,
+) -> View {
+    if let Some(custom) = use_context::<IndicatorOverrides>().and_then(|ov| ov.radio) {
+        return view()
+            .flex_shrink_0()
+            .rounded_full()
+            .project_focused(focused)
+            .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+            .accessibility_elements_hidden(true)
+            .child(dynamic(move || custom(state(), size(), disabled())));
+    }
+    let checked = move || state() == SingleSelectionIndicatorState::Checked;
+    let fill = move || {
+        if checked() {
+            theme::accent()
+        } else if disabled() {
+            muted_fill()
+        } else {
+            theme::surface()
+        }
+    };
+    view()
+        .relative()
+        .size(move || size().box_points())
+        .flex_shrink_0()
+        .rounded_full()
+        .border_1()
+        .items_center()
+        .justify_center()
+        .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
+        .bg(move || {
+            let base = fill();
+            if disabled() {
+                base
+            } else if pressed() {
+                theme::button_pressed(base)
+            } else if hovered() {
+                theme::button_overlay(
+                    base,
+                    "astryx-radio-hover",
+                    if checked() { 0.15 } else { 0.05 },
+                )
+            } else {
+                base
+            }
+        })
+        .border_color(move || {
+            if disabled() {
+                theme::border()
+            } else {
+                let border = if checked() {
+                    theme::accent()
+                } else {
+                    emphasized_border()
+                };
+                if hovered() {
+                    theme::button_overlay(
+                        border,
+                        "astryx-radio-border-hover",
+                        if checked() { 0.15 } else { 0.20 },
+                    )
+                } else {
+                    border
+                }
+            }
+        })
+        .text_color(move || {
+            if checked() {
+                theme::on_accent()
+            } else {
+                theme::accent()
+            }
+        })
+        .opacity(move || if disabled() { 0.5_f32 } else { 1. })
+        .project_focused(focused)
+        .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+        .accessibility_elements_hidden(true)
+        .child(when(checked, move || {
+            view()
+                .size(move || size().dot_points())
+                .rounded_full()
+                .bg(theme::on_accent)
+        }))
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -108,10 +333,11 @@ pub fn CheckboxIndicator(props: CheckboxIndicatorProps, cx: Scope<NoEvent>) -> i
     view()
         .size(move || props.size.get().box_points())
         .flex_shrink_0()
-        .rounded(px(4.))
+        .rounded(theme::radius_inner)
         .border_1()
         .items_center()
         .justify_center()
+        .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
         .bg(move || {
             if marked() {
                 theme::accent()
@@ -193,6 +419,7 @@ pub fn RadioIndicator(props: RadioIndicatorProps, cx: Scope<NoEvent>) -> impl In
         .border_1()
         .items_center()
         .justify_center()
+        .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
         .bg(move || {
             if checked() {
                 theme::accent()

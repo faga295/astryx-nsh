@@ -1,9 +1,15 @@
-use super::{collection_focus, field::local};
-use crate::{FieldStatusInput, FieldStatusPlacement, InputStatus, SyncCallbackProp, theme};
+use super::{
+    checkbox_list::wrap_group_field,
+    collection_focus,
+    field::{FieldParts, local, tip},
+    interaction::{self, DisabledTabStop, FocusRingTone},
+};
+use crate::{FieldStatusPlacement, InputStatus, InputStatusType, SyncCallbackProp, theme};
 use nsh_core::{
-    AccessibilityActionDef, AccessibilityValue,
-    element::{JsHost, JsIn, JsOwned, PropError, TsTypes, layout_rtl},
+    AccessibilityActionDef, AccessibilityState, AccessibilityValue, KeyCapture, LineHeight,
+    element::{JsHost, JsIn, JsOwned, PropError, TsTypes, layout_rtl, measure_text},
     geometry::Axis,
+    keymap::Keystroke,
     prelude::*,
 };
 use std::sync::Arc;
@@ -151,9 +157,28 @@ fn default_format(v: f64) -> SharedString {
 pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
     let track_bounds = signal(Bounds::<Points>::default());
     let active_thumb = signal(None::<usize>);
+    let drag_start_local = stored(Point::<Points>::default());
     let last_drag_value = stored(None::<SliderValue>);
     let formatted_a = signal(SharedString::default());
     let formatted_b = signal(SharedString::default());
+    let formatted_min = signal(SharedString::default());
+    let formatted_max = signal(SharedString::default());
+
+    let field = FieldParts {
+        form: super::form_layout::defaults(),
+        label: props.label,
+        description: props.description,
+        hidden: props.is_label_hidden,
+        optional: props.is_optional,
+        required: props.is_required,
+        disabled: props.is_disabled,
+        help: props.label_tooltip,
+        width: props.width,
+        container_class: Prop::default(),
+        container_style: Prop::default(),
+        status: props.status,
+        placement: Prop::from(FieldStatusPlacement::Detached),
+    };
 
     let bounds = move || {
         let min = props.min.get_untracked();
@@ -168,8 +193,24 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
     };
 
     effect(move || {
+        let min = props.min.get();
+        let max = props.max.get().max(min);
         let val = props.value.get();
         let fmt = props.format_value.get();
+        formatted_min.set(default_format(min));
+        formatted_max.set(default_format(max));
+        if let Some(ref f) = fmt {
+            let fmin = f.call(min);
+            let fmax = f.call(max);
+            spawn(async move {
+                if let Ok(s) = fmin.await {
+                    formatted_min.set(s);
+                }
+                if let Ok(s) = fmax.await {
+                    formatted_max.set(s);
+                }
+            });
+        }
         match val {
             SliderValue::Single(v) => {
                 formatted_a.set(default_format(v));
@@ -232,18 +273,21 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
         }
     };
 
-    let value_from_point = move |pos: Point<Points>| -> f64 {
+    // ResponderEvent.location is already in the track view's local coordinate space (0..size),
+    // matching `nsh-base`'s Slider. Computing from `e.location` + `e.gesture.delta` avoids
+    // viewport-vs-parent origin mismatch on Web WASM (#105).
+    let value_from_local = move |local_pos: Point<Points>| -> f64 {
         let b = track_bounds.get_untracked();
         let (min, max, _step) = bounds();
         let horizontal = props.orientation.get_untracked() == SliderOrientation::Horizontal;
         let frac = if horizontal {
             let travel = (b.size.width.0 - THUMB_SIZE).max(1.);
-            let local_x = pos.x.0 - b.origin.x.0 - THUMB_SIZE / 2.;
+            let local_x = local_pos.x.0 - THUMB_SIZE / 2.;
             let f = (local_x / travel).clamp(0., 1.);
             if layout_rtl() { 1. - f } else { f }
         } else {
             let travel = (b.size.height.0 - THUMB_SIZE).max(1.);
-            let local_y = pos.y.0 - b.origin.y.0 - THUMB_SIZE / 2.;
+            let local_y = local_pos.y.0 - THUMB_SIZE / 2.;
             1. - (local_y / travel).clamp(0., 1.)
         };
         min + (frac as f64) * (max - min)
@@ -262,8 +306,26 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
         }
     };
 
+    let is_invalid = move || {
+        props
+            .status
+            .get()
+            .is_some_and(|s| s.r#type == InputStatusType::Error)
+    };
+
+    let thumb_description = move || {
+        let base = field.description(None, false);
+        interaction::disabled_accessibility_description(
+            props.is_disabled.get(),
+            props.disabled_message.get(),
+            base,
+        )
+    };
+
     let make_thumb = move |index: usize| {
         let focused = signal(false);
+        let hovered = signal(false);
+        let is_dragging = move || active_thumb.get() == Some(index);
         effect(move || {
             if !focused.get() || props.is_disabled.get() {
                 return;
@@ -353,22 +415,60 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                 SharedString::default()
             }
         };
+        let tip_open = signal(false);
+        let tip_visible = move || {
+            !tip_text().is_empty() && (is_dragging() || tip_open.get())
+        };
 
-        view()
+        let enabled_keys = || {
+            KeyCapture::keys(
+                [
+                    "left", "right", "up", "down", "pageup", "pagedown", "home", "end",
+                ]
+                .map(|k| Keystroke::parse_with(k, false).expect("valid slider key")),
+            )
+        };
+        let is_disabled = move || props.is_disabled.get();
+
+        let thumb = interaction::apply_disabled_contract_with_keys(
+            view(),
+            is_disabled,
+            DisabledTabStop::Focusable,
+            enabled_keys,
+        );
+
+        thumb
             .absolute()
             .size(px(THUMB_SIZE))
             .rounded_full()
+            .cursor(move || {
+                if props.is_disabled.get() {
+                    Cursor::Default
+                } else if is_dragging() {
+                    Cursor::Grabbing
+                } else {
+                    Cursor::Grab
+                }
+            })
             .style_with(move |s| {
                 let min = props.min.get();
                 let max = props.max.get().max(min);
                 let p = progress_of(current_val(), min, max);
                 let b = track_bounds.get();
                 let horizontal = props.orientation.get() == SliderOrientation::Horizontal;
-                let s = s.bg(if props.is_disabled.get() {
-                    theme::neutral()
+                let bg = if props.is_disabled.get() {
+                    theme::adaptive(
+                        "astryx-background-muted",
+                        AdaptiveColor::rgb(0xf1f1f1, 0x1b1b1b),
+                    )
+                } else if is_dragging() {
+                    theme::button_pressed(theme::accent())
+                } else if hovered.get() {
+                    theme::button_overlay(theme::accent(), "astryx-slider-thumb-hover", 0.15)
                 } else {
                     theme::accent()
-                });
+                };
+                let s = theme::transition_surface(s, theme::MotionSpec::FAST).bg(bg);
                 if horizontal {
                     let travel = (b.size.width.0 - THUMB_SIZE).max(0.);
                     let pos = if layout_rtl() {
@@ -383,18 +483,19 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                     s.left(px(0.)).top(px(pos))
                 }
             })
-            .disabled(props.is_disabled)
-            .focusable(move || !props.is_disabled.get())
-            .focus_visible(|s| {
-                s.outline(px(2.))
-                    .outline_offset(px(2.))
-                    .outline_color(theme::focus)
-            })
+            .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+            .on_mouse_enter(move |_: &nsh_core::MouseEvent| hovered.set(true))
+            .on_mouse_leave(move |_: &nsh_core::MouseEvent| hovered.set(false))
             .on_focus(move || focused.set(true))
             .on_blur(move || focused.set(false))
             .accessible(true)
             .role(AccessibilityRole::Adjustable)
             .label(thumb_label)
+            .optional_accessibility_description(thumb_description)
+            .accessibility_state(move || AccessibilityState {
+                invalid: is_invalid(),
+                ..AccessibilityState::default()
+            })
             .accessibility_orientation(move || {
                 Some(match props.orientation.get() {
                     SliderOrientation::Horizontal => Axis::Horizontal,
@@ -441,12 +542,323 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                     _ => {}
                 }
             })
-            .tooltip(super::field::tip(tip_text))
+            .tooltip(
+                tip(tip_text)
+                    .open(move || Some(tip_visible()))
+                    .on_open_change(move |event: &nsh_base::TooltipEvent| {
+                        if let nsh_base::TooltipEvent::OpenChange(open, _) = event {
+                            tip_open.set(*open);
+                        }
+                    }),
+            )
+    };
+
+    let mark_filled = move |mark_val: f64| -> bool {
+        match props.value.get() {
+            SliderValue::Single(v) => mark_val <= v + f64::EPSILON,
+            SliderValue::Range([a, b]) => {
+                mark_val >= a - f64::EPSILON && mark_val <= b + f64::EPSILON
+            }
+        }
+    };
+
+    let make_track_ticks = move || {
+        when(
+            move || !props.marks.get().is_empty(),
+            move || {
+                dynamic(move || {
+                    let marks = props.marks.get();
+                    let min = props.min.get();
+                    let max = props.max.get().max(min);
+                    let horizontal = props.orientation.get() == SliderOrientation::Horizontal;
+                    let b = track_bounds.get();
+                    let mut layer = view()
+                        .absolute()
+                        .inset_0()
+                        .pointer_events(PointerEvents::None)
+                        .accessibility_elements_hidden(true);
+                    for mark in marks {
+                        let p = progress_of(mark.value, min, max);
+                        let filled = mark_filled(mark.value);
+                        let tick = view()
+                            .absolute()
+                            .rounded_full()
+                            .bg(if filled {
+                                theme::accent()
+                            } else {
+                                theme::border()
+                            })
+                            .style_with(move |s| {
+                                if horizontal {
+                                    let travel = (b.size.width.0 - THUMB_SIZE).max(0.);
+                                    let pos = if layout_rtl() {
+                                        (1. - p) * travel
+                                    } else {
+                                        p * travel
+                                    };
+                                    s.w(px(2.))
+                                        .h(px(8.))
+                                        .left(px(THUMB_SIZE / 2. + pos - 1.))
+                                        .top(px((THUMB_SIZE - 8.) / 2.))
+                                } else {
+                                    let travel = (b.size.height.0 - THUMB_SIZE).max(0.);
+                                    let pos = (1. - p) * travel;
+                                    s.w(px(8.))
+                                        .h(px(2.))
+                                        .top(px(THUMB_SIZE / 2. + pos - 1.))
+                                        .left(px((THUMB_SIZE - 8.) / 2.))
+                                }
+                            });
+                        layer = layer.child(tick);
+                    }
+                    layer
+                })
+            },
+        )
+    };
+
+    let make_mark_labels = move |horizontal_mode: bool| {
+        when(
+            move || {
+                !props.marks.get().is_empty()
+                    && (props.orientation.get() == SliderOrientation::Horizontal) == horizontal_mode
+            },
+            move || {
+                dynamic(move || {
+                    let marks = props.marks.get();
+                    let min = props.min.get();
+                    let max = props.max.get().max(min);
+                    let b = track_bounds.get();
+                    let mut container = if horizontal_mode {
+                        view().relative().w_full().h(px(20.)).mt(px(4.))
+                    } else {
+                        view()
+                            .relative()
+                            .h(px(VERTICAL_TRACK_HEIGHT))
+                            .min_w(px(36.))
+                    };
+                    for mark in marks {
+                        let val = mark.value;
+                        let p = progress_of(val, min, max);
+                        let lbl = mark.label.unwrap_or_else(|| default_format(val));
+                        let label_node = interaction::non_button_pointer_activate(
+                            view(),
+                            move || props.is_disabled.get(),
+                            move |_| {
+                                let thumb = pick_thumb(val);
+                                emit_step(thumb, val, true);
+                            },
+                        );
+                        let label_node =
+                            interaction::interactive_cursor(label_node, move || {
+                                !props.is_disabled.get()
+                            })
+                            .absolute()
+                            .style_with(move |s| {
+                                if horizontal_mode {
+                                    let travel = (b.size.width.0 - THUMB_SIZE).max(0.);
+                                    let pos = if layout_rtl() {
+                                        (1. - p) * travel
+                                    } else {
+                                        p * travel
+                                    };
+                                    s.top(px(0.))
+                                        .left(px(THUMB_SIZE / 2. + pos))
+                                        .translate_x(relative(-0.5))
+                                } else {
+                                    let travel = (b.size.height.0 - THUMB_SIZE).max(0.);
+                                    let pos = (1. - p) * travel;
+                                    s.left(px(4.))
+                                        .top(px(THUMB_SIZE / 2. + pos))
+                                        .translate_y(relative(-0.5))
+                                }
+                            })
+                            .child(
+                                text(lbl)
+                                    .whitespace_nowrap()
+                                    .text_size(px(12.))
+                                    .line_height(LineHeight::Points(px(20.)))
+                                    .text_color(theme::secondary_foreground),
+                            );
+                        container = container.child(label_node);
+                    }
+                    container
+                })
+            },
+        )
+    };
+
+    let reserved_text_width = move || {
+        let min_s = formatted_min.get();
+        let max_s = formatted_max.get();
+        let cur_a = formatted_a.get();
+        let cur_b = formatted_b.get();
+        let sample = match props.value.get() {
+            SliderValue::Single(_) => {
+                let w_min = measure_text("400 14px system-ui", &min_s).0;
+                let w_max = measure_text("400 14px system-ui", &max_s).0;
+                let w_cur = measure_text("400 14px system-ui", &cur_a).0;
+                w_min.max(w_max).max(w_cur)
+            }
+            SliderValue::Range(_) => {
+                let r1 = format!("{min_s} – {max_s}");
+                let r2 = format!("{max_s} – {max_s}");
+                let r3 = format!("{cur_a} – {cur_b}");
+                measure_text("400 14px system-ui", &r1)
+                    .0
+                    .max(measure_text("400 14px system-ui", &r2).0)
+                    .max(measure_text("400 14px system-ui", &r3).0)
+            }
+        };
+        px(sample.ceil().max(20.0) + 4.0)
+    };
+
+    let make_track = move || {
+        let track = interaction::interactive_cursor(view(), move || !props.is_disabled.get());
+        track
+            .relative()
+            .style_with(move |s| {
+                let s = if props.is_disabled.get() {
+                    s.opacity(0.5)
+                } else {
+                    s
+                };
+                if props.orientation.get() == SliderOrientation::Horizontal {
+                    s.flex_1().w_full().h(px(THUMB_SIZE))
+                } else {
+                    s.w(px(THUMB_SIZE)).h(px(VERTICAL_TRACK_HEIGHT))
+                }
+            })
+            .on_layout(move |b: &Bounds<Points>| track_bounds.set(*b))
+            .claim_touches(TouchClaim::on_start().ask(move |claim: &ClaimRequest| {
+                if !props.is_disabled.get_untracked() {
+                    claim.claim();
+                }
+            }))
+            .keep_touches(true)
+            .on_responder_grant(move |e: &ResponderEvent| {
+                if props.is_disabled.get_untracked() {
+                    return;
+                }
+                drag_start_local.replace(e.location);
+                let raw = value_from_local(e.location);
+                let thumb = pick_thumb(raw);
+                active_thumb.set(Some(thumb));
+                let next = compute_updated(thumb, raw);
+                last_drag_value.replace(Some(next));
+                if next != props.value.get_untracked() {
+                    cx.emit(SliderEvent::Change(next));
+                }
+            })
+            .on_responder_move(move |e: &ResponderEvent| {
+                let Some(thumb) = active_thumb.get_untracked() else {
+                    return;
+                };
+                let start = drag_start_local.get();
+                let current_local = Point::new(
+                    px(start.x.0 + e.gesture.delta.x.0),
+                    px(start.y.0 + e.gesture.delta.y.0),
+                );
+                let raw = value_from_local(current_local);
+                let next = compute_updated(thumb, raw);
+                if last_drag_value.get() != Some(next) {
+                    last_drag_value.replace(Some(next));
+                    cx.emit(SliderEvent::Change(next));
+                }
+            })
+            .on_responder_release(move |_: &ResponderEvent| {
+                active_thumb.set(None);
+                if let Some(final_val) = last_drag_value.replace(None) {
+                    cx.emit(SliderEvent::ChangeEnd(final_val));
+                }
+            })
+            .on_responder_terminate(move |_: &ResponderEvent| {
+                active_thumb.set(None);
+                last_drag_value.replace(None);
+            })
+            .child(
+                view()
+                    .absolute()
+                    .rounded_full()
+                    .pointer_events(PointerEvents::None)
+                    .bg(theme::border)
+                    .style_with(move |s| {
+                        if props.orientation.get() == SliderOrientation::Horizontal {
+                            s.left(px(THUMB_SIZE / 2.))
+                                .right(px(THUMB_SIZE / 2.))
+                                .top(px((THUMB_SIZE - TRACK_SIZE) / 2.))
+                                .h(px(TRACK_SIZE))
+                        } else {
+                            s.top(px(THUMB_SIZE / 2.))
+                                .bottom(px(THUMB_SIZE / 2.))
+                                .left(px((THUMB_SIZE - TRACK_SIZE) / 2.))
+                                .w(px(TRACK_SIZE))
+                        }
+                    }),
+            )
+            .child(
+                view()
+                    .absolute()
+                    .rounded_full()
+                    .pointer_events(PointerEvents::None)
+                    .bg(theme::accent)
+                    .style_with(move |s| {
+                        let min = props.min.get();
+                        let max = props.max.get().max(min);
+                        let (p_start, p_end) = match props.value.get() {
+                            SliderValue::Single(v) => (0., progress_of(v, min, max)),
+                            SliderValue::Range([a, b]) => {
+                                (progress_of(a, min, max), progress_of(b, min, max))
+                            }
+                        };
+                        let b = track_bounds.get();
+                        if props.orientation.get() == SliderOrientation::Horizontal {
+                            let travel = (b.size.width.0 - THUMB_SIZE).max(0.);
+                            let (left, width) = if layout_rtl() {
+                                let start_x = THUMB_SIZE / 2. + (1. - p_end) * travel;
+                                let width = ((p_end - p_start) * travel).max(0.);
+                                (start_x, width)
+                            } else {
+                                let start_x = THUMB_SIZE / 2. + p_start * travel;
+                                let width = ((p_end - p_start) * travel).max(0.);
+                                (start_x, width)
+                            };
+                            s.top(px((THUMB_SIZE - TRACK_SIZE) / 2.))
+                                .left(px(left))
+                                .w(px(width))
+                                .h(px(TRACK_SIZE))
+                        } else {
+                            let travel = (b.size.height.0 - THUMB_SIZE).max(0.);
+                            let top = THUMB_SIZE / 2. + (1. - p_end) * travel;
+                            let height = ((p_end - p_start) * travel).max(0.);
+                            s.left(px((THUMB_SIZE - TRACK_SIZE) / 2.))
+                                .top(px(top))
+                                .w(px(TRACK_SIZE))
+                                .h(px(height))
+                        }
+                    }),
+            )
+            .child(make_track_ticks())
+            .child(make_thumb(0))
+            .child(when(
+                move || matches!(props.value.get(), SliderValue::Range(_)),
+                move || make_thumb(1),
+            ))
     };
 
     let make_control = move || {
         view()
             .w_full()
+            .role(move || {
+                if matches!(props.value.get(), SliderValue::Range(_)) {
+                    AccessibilityRole::Group
+                } else {
+                    AccessibilityRole::None
+                }
+            })
+            .optional_label(move || {
+                matches!(props.value.get(), SliderValue::Range(_)).then(|| props.label.get())
+            })
             .style_with(move |s| {
                 if props.orientation.get() == SliderOrientation::Horizontal {
                     s.flex_row().items_center().gap(px(8.))
@@ -456,178 +868,45 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
             })
             .child(
                 view()
-                    .relative()
-                    .flex_1()
                     .style_with(move |s| {
-                        let s = if props.is_disabled.get() {
-                            s.opacity(0.5)
-                        } else {
-                            s
-                        };
                         if props.orientation.get() == SliderOrientation::Horizontal {
-                            s.w_full().h(px(THUMB_SIZE))
+                            s.flex_1().w_full().flex_col()
                         } else {
-                            s.w(px(THUMB_SIZE)).h(px(VERTICAL_TRACK_HEIGHT))
+                            s.flex_row().items_start()
                         }
                     })
-                    .on_layout(move |b: &Bounds<Points>| track_bounds.set(*b))
-                    .claim_touches(TouchClaim::on_start().ask(move |claim: &ClaimRequest| {
-                        if !props.is_disabled.get_untracked() {
-                            claim.claim();
-                        }
-                    }))
-                    .keep_touches(true)
-                    .on_responder_grant(move |e: &ResponderEvent| {
-                        if props.is_disabled.get_untracked() {
-                            return;
-                        }
-                        let raw = value_from_point(e.gesture.position);
-                        let thumb = pick_thumb(raw);
-                        active_thumb.set(Some(thumb));
-                        let next = compute_updated(thumb, raw);
-                        last_drag_value.replace(Some(next));
-                        if next != props.value.get_untracked() {
-                            cx.emit(SliderEvent::Change(next));
-                        }
-                    })
-                    .on_responder_move(move |e: &ResponderEvent| {
-                        let Some(thumb) = active_thumb.get_untracked() else {
-                            return;
-                        };
-                        let raw = value_from_point(e.gesture.position);
-                        let next = compute_updated(thumb, raw);
-                        if last_drag_value.get() != Some(next) {
-                            last_drag_value.replace(Some(next));
-                            cx.emit(SliderEvent::Change(next));
-                        }
-                    })
-                    .on_responder_release(move |_: &ResponderEvent| {
-                        active_thumb.set(None);
-                        if let Some(final_val) = last_drag_value.replace(None) {
-                            cx.emit(SliderEvent::ChangeEnd(final_val));
-                        }
-                    })
-                    .on_responder_terminate(move |_: &ResponderEvent| {
-                        active_thumb.set(None);
-                        last_drag_value.replace(None);
-                    })
-                    .child(
-                        view()
-                            .absolute()
-                            .rounded_full()
-                            .bg(theme::border)
-                            .style_with(move |s| {
-                                if props.orientation.get() == SliderOrientation::Horizontal {
-                                    s.left(px(THUMB_SIZE / 2.))
-                                        .right(px(THUMB_SIZE / 2.))
-                                        .top(px((THUMB_SIZE - TRACK_SIZE) / 2.))
-                                        .h(px(TRACK_SIZE))
-                                } else {
-                                    s.top(px(THUMB_SIZE / 2.))
-                                        .bottom(px(THUMB_SIZE / 2.))
-                                        .left(px((THUMB_SIZE - TRACK_SIZE) / 2.))
-                                        .w(px(TRACK_SIZE))
-                                }
-                            }),
-                    )
-                    .child(
-                        view()
-                            .absolute()
-                            .rounded_full()
-                            .bg(theme::accent)
-                            .style_with(move |s| {
-                                let min = props.min.get();
-                                let max = props.max.get().max(min);
-                                let (p_start, p_end) = match props.value.get() {
-                                    SliderValue::Single(v) => (0., progress_of(v, min, max)),
-                                    SliderValue::Range([a, b]) => {
-                                        (progress_of(a, min, max), progress_of(b, min, max))
-                                    }
-                                };
-                                let b = track_bounds.get();
-                                if props.orientation.get() == SliderOrientation::Horizontal {
-                                    let travel = (b.size.width.0 - THUMB_SIZE).max(0.);
-                                    let left = THUMB_SIZE / 2. + p_start * travel;
-                                    let width = ((p_end - p_start) * travel).max(0.);
-                                    s.top(px((THUMB_SIZE - TRACK_SIZE) / 2.))
-                                        .left(px(left))
-                                        .w(px(width))
-                                        .h(px(TRACK_SIZE))
-                                } else {
-                                    let travel = (b.size.height.0 - THUMB_SIZE).max(0.);
-                                    let top = THUMB_SIZE / 2. + (1. - p_end) * travel;
-                                    let height = ((p_end - p_start) * travel).max(0.);
-                                    s.left(px((THUMB_SIZE - TRACK_SIZE) / 2.))
-                                        .top(px(top))
-                                        .w(px(TRACK_SIZE))
-                                        .h(px(height))
-                                }
-                            }),
-                    )
-                    .child(make_thumb(0))
-                    .child(when(
-                        move || matches!(props.value.get(), SliderValue::Range(_)),
-                        move || make_thumb(1),
-                    )),
+                    .child(make_track())
+                    .child(make_mark_labels(false)),
             )
             .child(when(
                 move || props.value_display.get() == SliderValueDisplay::Text,
                 move || {
-                    text(move || match props.value.get() {
-                        SliderValue::Single(_) => formatted_a.get(),
-                        SliderValue::Range(_) => {
-                            format!("{} – {}", formatted_a.get(), formatted_b.get()).into()
-                        }
-                    })
-                    .text_size(px(14.))
-                    .text_color(theme::foreground)
+                    view()
+                        .min_w(reserved_text_width)
+                        .flex_shrink_0()
+                        .items_end()
+                        .child(
+                            text(move || match props.value.get() {
+                                SliderValue::Single(_) => formatted_a.get(),
+                                SliderValue::Range(_) => {
+                                    format!("{} – {}", formatted_a.get(), formatted_b.get()).into()
+                                }
+                            })
+                            .whitespace_nowrap()
+                            .text_size(px(14.))
+                            .line_height(LineHeight::Points(px(20.)))
+                            .text_color(theme::foreground),
+                        )
                 },
             ))
     };
 
-    let make_marks = move || {
-        when(
-            move || {
-                !props.marks.get().is_empty()
-                    && props.orientation.get() == SliderOrientation::Horizontal
-            },
-            move || {
-                dynamic(move || {
-                    let marks = props.marks.get();
-                    let mut row = view().flex_row().justify_between().w_full().pt(px(4.));
-                    for mark in marks {
-                        let lbl = mark
-                            .label
-                            .unwrap_or_else(|| default_format(mark.value));
-                        row = row.child(
-                            text(lbl)
-                                .text_size(px(12.))
-                                .text_color(theme::secondary_foreground),
-                        );
-                    }
-                    row
-                })
-            },
-        )
-    };
-
-    crate::field(props.label)
-        .description(props.description)
-        .is_label_hidden(props.is_label_hidden)
-        .is_optional(props.is_optional)
-        .is_required(props.is_required)
-        .is_disabled(props.is_disabled)
-        .label_tooltip(props.label_tooltip)
-        .width(props.width)
-        .status(move || {
-            props.status.get().map(|s| FieldStatusInput {
-                r#type: s.r#type,
-                message: s.message,
-                message_id: None,
-            })
-        })
-        .status_variant(FieldStatusPlacement::Detached)
-        .children(crate::NodeContent::new(move || {
-            view().w_full().child(make_control()).child(make_marks())
-        }))
+    wrap_group_field(
+        field,
+        view()
+            .w_full()
+            .child(make_control())
+            .child(make_mark_labels(true)),
+        cx.__host(),
+    )
 }

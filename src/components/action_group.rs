@@ -1,9 +1,19 @@
 use super::{
     chat::{slot, visible},
     collection_focus::{CollectionFocus, bind},
+    field::local,
 };
-use crate::{ButtonElevation, ButtonSize, NodeContent, SectionEdge, SectionVariant, SpacingStep};
+use crate::{
+    ButtonElevation, ButtonSize, FieldSize, NodeContent, SectionEdge, SectionVariant, SpacingStep,
+    theme,
+};
 use nsh_core::{element::layout_rtl, geometry::Axis, prelude::*};
+use std::{cell::RefCell, rc::Rc};
+
+/// Cascaded element size provided by Toolbar and ButtonGroup for descendant controls.
+#[derive(Clone, Copy)]
+#[allow(dead_code)]
+pub(crate) struct ElementSizeContext(pub Memo<FieldSize>);
 
 #[derive(Clone)]
 pub(super) struct ActionGroup {
@@ -11,25 +21,65 @@ pub(super) struct ActionGroup {
     pub disabled: Memo<bool>,
     pub focus: CollectionFocus,
     pub connected: Option<Prop<Axis>>,
+    keep_disabled_stop: bool,
+    members: Rc<RefCell<Vec<ElementRef>>>,
+    members_changed: Signal<u64>,
 }
+
+impl ActionGroup {
+    pub fn register(&self, disabled: Memo<bool>) -> ElementRef {
+        let node = self.focus.register(computed(|| false), disabled);
+        self.members.borrow_mut().push(node);
+        self.members_changed.update(|n| *n += 1);
+        let members = self.members.clone();
+        let members_changed = self.members_changed;
+        cleanup(move || {
+            members.borrow_mut().retain(|item| *item != node);
+            if let Some(n) = members_changed.try_get() {
+                members_changed.try_set(n + 1);
+            }
+        });
+        node
+    }
+
+    /// Single keyboard Tab stop kept when every member in the group is disabled.
+    pub fn disabled_fallback_stop(&self) -> Option<ElementRef> {
+        if !self.keep_disabled_stop || self.focus.tab_stop().get().is_some() {
+            return None;
+        }
+        self.members_changed.get();
+        self.members.borrow().first().copied()
+    }
+}
+
 pub(super) fn provide_actions(
     size: Prop<Option<ButtonSize>>,
     disabled: Prop<bool>,
     axis: Prop<Axis>,
     connected: bool,
+    keep_disabled_stop: bool,
 ) {
     let parent = use_context::<ActionGroup>();
     let inherited = parent.as_ref().map(|g| g.size);
     let inactive = parent.map(|g| g.disabled);
+    let resolved_size = computed(move || {
+        size.get()
+            .or_else(|| inherited.map(|s| s.get()))
+            .unwrap_or_default()
+    });
+    provide_context(ElementSizeContext(computed(move || match resolved_size.get() {
+        ButtonSize::Sm => FieldSize::Sm,
+        ButtonSize::Md => FieldSize::Md,
+        ButtonSize::Lg => FieldSize::Lg,
+    })));
     let group = ActionGroup {
-        size: computed(move || {
-            size.get()
-                .or_else(|| inherited.map(|s| s.get()))
-                .unwrap_or_default()
-        }),
+        size: resolved_size,
         disabled: computed(move || disabled.get() || inactive.is_some_and(|p| p.get())),
         focus: CollectionFocus::new(),
         connected: connected.then_some(axis),
+        keep_disabled_stop,
+        members: Rc::new(RefCell::new(Vec::new())),
+        members_changed: signal(0),
     };
     let focus = group.focus.clone();
     effect(move || {
@@ -69,12 +119,12 @@ pub struct ButtonGroupProps {
 /// Connect adjacent buttons into a single keyboard stop.
 #[component]
 pub fn ButtonGroup(props: ButtonGroupProps) -> impl IntoElement {
-    provide_actions(props.size, props.is_disabled, props.orientation, true);
+    provide_actions(props.size, props.is_disabled, props.orientation, true, true);
     view()
         .role(AccessibilityRole::Group)
         .label(props.label)
-        .self_start()
-        .rounded(px(10.))
+        .items_stretch()
+        .rounded(theme::radius_element)
         .accessibility_orientation(move || Some(props.orientation.get()))
         .style_with(move |s| {
             let s = props.elevation.get().style(s);
@@ -106,17 +156,25 @@ pub struct ToolbarProps {
 /// A named action bar with start, center and end content.
 #[component]
 pub fn Toolbar(props: ToolbarProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    provide_actions(props.size, Prop::default(), props.orientation, false);
-    let center = move || props.center_content.get().as_ref().is_some_and(visible);
+    provide_actions(props.size, Prop::default(), props.orientation, false, true);
+    let has_start = move || props.start_content.get().as_ref().is_some_and(visible);
+    let has_center = move || props.center_content.get().as_ref().is_some_and(visible);
+    let has_end = move || props.end_content.get().as_ref().is_some_and(visible);
+    let is_vertical = move || props.orientation.get() == Axis::Vertical;
     let lane = move |content, key, align: Align| {
         view()
-            .flex_row()
-            .flex_wrap()
             .min_w(px(0.))
-            .items_center()
             .gap(move || props.gap.get().points())
             .style_with(move |s| {
-                let s = if center() && align != Align::Center {
+                if is_vertical() {
+                    return s.flex_col().items_stretch();
+                }
+                let s = s.flex_row().flex_wrap().items_center();
+                let s = if has_center() && align != Align::Center {
+                    s.flex_1()
+                } else if !has_center() && align == Align::Start && !has_end() {
+                    s.flex_1()
+                } else if !has_center() && align == Align::End {
                     s.flex_1()
                 } else {
                     s
@@ -133,24 +191,45 @@ pub fn Toolbar(props: ToolbarProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .variant(props.variant)
         .dividers(props.dividers)
         .padding_block(2.)
-        .padding_inline(6.)
         .children(Some(NodeContent::new(move || {
             view()
                 .role(AccessibilityRole::Toolbar)
                 .label(props.label)
                 .accessibility_orientation(move || Some(props.orientation.get()))
+                .min_h(px(28.))
                 .gap(move || props.gap.get().points())
                 .style_with(move |s| {
-                    if props.orientation.get() == Axis::Horizontal {
-                        s.flex_row().flex_wrap().items_center().justify_between()
+                    if is_vertical() {
+                        s.flex_col().items_stretch()
+                    } else if has_center() {
+                        s.flex_row().flex_wrap().items_center()
                     } else {
-                        s.flex_col()
+                        s.flex_row().flex_wrap().items_center().justify_between()
                     }
                 })
-                .child(lane(props.start_content, "startContent", Align::Start))
-                .child(when(center, move || {
+                .child(when(
+                    move || has_center() || has_start(),
+                    move || lane(props.start_content, "startContent", Align::Start),
+                ))
+                .child(when(has_center, move || {
                     lane(props.center_content, "centerContent", Align::Center)
                 }))
-                .child(lane(props.end_content, "endContent", Align::End))
+                .child(when(
+                    move || has_center() || has_end(),
+                    move || lane(props.end_content, "endContent", Align::End),
+                ))
+                .child(crate::visually_hidden(move || {
+                    if is_vertical() {
+                        local(
+                            "Use Up and Down arrow keys to navigate",
+                            "使用上下方向键导航",
+                        )
+                    } else {
+                        local(
+                            "Use Left and Right arrow keys to navigate",
+                            "使用左右方向键导航",
+                        )
+                    }
+                }))
         })))
 }
