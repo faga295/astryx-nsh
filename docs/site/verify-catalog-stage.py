@@ -1,14 +1,18 @@
 """Behavioral regression suite for #140 (stage background) and #150/#151/#152 (35 catalog pages).
 
 Verifies:
-1. Static guard: no mixed static text + reactive call children inside <Text>/<Heading>
-   in docs/examples/*/App.tsx (NSH TSX drops reactive getters inside mixed child arrays).
-2. #140 light/dark --docs-stage-bg canvas colors (#f1f1f1 light, #111111 dark) and zero
-   1:1 borderless backdrop blending on grid-span, table-selection-toolbar, resize-handle,
-   visually-hidden, and section in both light and dark modes.
-3. Finding 1 interactive regression: all 5 navigation/breadcrumb demos render initial
+1. Static guard: no mixed static text + reactive call children (or multi-expression children
+   like `{a()} / {b()}`) inside <Text>/<Heading> in docs/examples/*/App.tsx.
+2. #140 light/dark --docs-stage-bg canvas colors (#f1f1f1 light, #111111 dark), genuinely
+   notifying the WASM playground via `astryx-appearance-change` and verifying dark-mode
+   surface tokens render inside `#stage`.
+3. Backdrop contrast regression: zero unbordered 1:1 surface blending (skipping 100%-occluded
+   unbordered parents and recognizing NSH Web `.nsh-border` child borders) across grid-span,
+   table-selection-toolbar, resize-handle, visually-hidden, section, and layout-content in
+   both light and dark modes, plus zero empty ghost surface after Unselect All.
+4. Finding 1 interactive regression: all 5 navigation/breadcrumb demos render initial
    reactive state text and update visibly after pointer interaction.
-4. All 35 new catalog routes load cleanly in EN & ZH with zero console/page/WASM/HTTP
+5. All 35 new catalog routes load cleanly in EN & ZH with zero console/page/WASM/HTTP
    errors and accurate *Props API tables.
 """
 
@@ -88,6 +92,7 @@ CONTRAST_CHECK_SLUGS = [
     "resize-handle",
     "visually-hidden",
     "section",
+    "layout-content",
 ]
 
 
@@ -108,21 +113,111 @@ def start_server(directory: Path) -> tuple[ThreadingHTTPServer, str]:
     return httpd, f"http://127.0.0.1:{port}/"
 
 
-def check_no_mixed_reactive_text() -> list[str]:
-    """Fail if any example passes mixed static text + reactive call children to Text/Heading."""
-    failures: list[str] = []
-    tag_pat = re.compile(r"<(Text|Heading)\b[^>]*>(.*?)</\1>", re.S)
-    call_pat = re.compile(r"\{[^{}]*\([^{}]*\)[^{}]*\}")
-    for app_tsx in sorted((REPO_ROOT / "docs/examples").glob("*/App.tsx")):
-        src = app_tsx.read_text(encoding="utf-8")
-        for m in tag_pat.finditer(src):
-            body = m.group(2).strip()
-            if not call_pat.search(body):
+def _is_single_jsx_expr_container(body: str) -> bool:
+    """Return True iff `body` is a single balanced `{...}` expression container."""
+    s = body.strip()
+    if not (s.startswith("{") and s.endswith("}")):
+        return False
+    depth = 0
+    in_str: str | None = None
+    escaped = False
+    for idx, ch in enumerate(s):
+        if escaped:
+            escaped = False
+            continue
+        if in_str is not None:
+            if ch == "\\":
+                escaped = True
+            elif ch == in_str:
+                in_str = None
+            continue
+        if ch in ("'", '"', "`"):
+            in_str = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return idx == len(s) - 1
+            if depth < 0:
+                return False
+    return False
+
+
+def _iter_tag_bodies(src: str, tag_names: tuple[str, ...]) -> list[tuple[str, str]]:
+    """Scan `<Tag ...>body</Tag>` handling `=>` / `{...}` expressions inside opening tags."""
+    results: list[tuple[str, str]] = []
+    open_re = re.compile(r"<(" + "|".join(tag_names) + r")\b")
+    pos = 0
+    n = len(src)
+    while pos < n:
+        m = open_re.search(src, pos)
+        if not m:
+            break
+        tag = m.group(1)
+        i = m.end()
+        brace_depth = 0
+        in_str: str | None = None
+        escaped = False
+        self_closing = False
+        while i < n:
+            ch = src[i]
+            if escaped:
+                escaped = False
+                i += 1
                 continue
-            # Single JSX expression container `{...}` is valid; mixed literal + `{call()}` is not.
-            if not (body.startswith("{") and body.endswith("}")):
-                rel = app_tsx.relative_to(REPO_ROOT)
-                failures.append(f"Mixed static + reactive call inside <{m.group(1)}> in {rel}: {body!r}")
+            if in_str is not None:
+                if ch == "\\":
+                    escaped = True
+                elif ch == in_str:
+                    in_str = None
+                i += 1
+                continue
+            if ch in ("'", '"', "`"):
+                in_str = ch
+            elif ch == "{":
+                brace_depth += 1
+            elif ch == "}":
+                brace_depth = max(0, brace_depth - 1)
+            elif brace_depth == 0 and ch == ">":
+                self_closing = src[i - 1] == "/"
+                i += 1
+                break
+            i += 1
+        if self_closing:
+            pos = i
+            continue
+        close_token = f"</{tag}>"
+        close_idx = src.find(close_token, i)
+        if close_idx == -1:
+            break
+        results.append((tag, src[i:close_idx]))
+        pos = close_idx + len(close_token)
+    return results
+
+
+def find_mixed_reactive_text_in_source(src: str, label: str = "<snippet>") -> list[str]:
+    """Return violations where `<Text>`/`<Heading>` mixes static text or multiple `{...}` with calls."""
+    call_pat = re.compile(r"\{[^{}]*\([^{}]*\)[^{}]*\}")
+    failures: list[str] = []
+    for tag, raw_body in _iter_tag_bodies(src, ("Text", "Heading")):
+        body = raw_body.strip()
+        if not call_pat.search(body):
+            continue
+        if not _is_single_jsx_expr_container(body):
+            failures.append(f"Mixed static/multi-expr + reactive call inside <{tag}> in {label}: {body!r}")
+    return failures
+
+
+def check_no_mixed_reactive_text() -> list[str]:
+    failures: list[str] = []
+    for app_tsx in sorted((REPO_ROOT / "docs/examples").glob("*/App.tsx")):
+        rel = str(app_tsx.relative_to(REPO_ROOT))
+        failures.extend(find_mixed_reactive_text_in_source(app_tsx.read_text(encoding="utf-8"), rel))
+    # Self-test guard against multi-expression regression `{a()} / {b()}`
+    probe = find_mixed_reactive_text_in_source("<Text>{a()} / {b()}</Text>", "self-test")
+    if len(probe) != 1:
+        failures.append(f"Static guard self-test failed: expected 1 hit on '{{a()}} / {{b()}}', got {len(probe)}")
     return failures
 
 
@@ -131,6 +226,25 @@ def wait_stage_ready(page) -> None:
         "() => document.querySelector('#status')?.dataset.state === 'ready'",
         timeout=25000,
     )
+
+
+def set_color_mode(page, mode: str) -> None:
+    """Switch docs appearance AND notify the WASM playground runtime."""
+    if mode == "dark":
+        page.evaluate(
+            """() => {
+                document.documentElement.setAttribute('data-mode', 'dark');
+                window.dispatchEvent(new Event('astryx-appearance-change'));
+            }"""
+        )
+    else:
+        page.evaluate(
+            """() => {
+                document.documentElement.removeAttribute('data-mode');
+                window.dispatchEvent(new Event('astryx-appearance-change'));
+            }"""
+        )
+    page.wait_for_timeout(160)
 
 
 def find_blended_surfaces(page) -> list[dict[str, object]]:
@@ -143,29 +257,87 @@ def find_blended_surfaces(page) -> list[dict[str, object]]:
                 const m = bg.match(/rgba\\([^,]+,[^,]+,[^,]+,\\s*([0-9.]+)\\)/);
                 return !m || parseFloat(m[1]) > 0.01;
             };
-            const nearestBackdrop = (el) => {
+            const borderEdges = (el) => {
+                const countEdges = (node) => {
+                    const cs = getComputedStyle(node);
+                    const edges = { top: false, right: false, bottom: false, left: false };
+                    if (parseFloat(cs.borderTopWidth) > 0 && isOpaque(cs.borderTopColor)) edges.top = true;
+                    if (parseFloat(cs.borderRightWidth) > 0 && isOpaque(cs.borderRightColor)) edges.right = true;
+                    if (parseFloat(cs.borderBottomWidth) > 0 && isOpaque(cs.borderBottomColor)) edges.bottom = true;
+                    if (parseFloat(cs.borderLeftWidth) > 0 && isOpaque(cs.borderLeftColor)) edges.left = true;
+                    return edges;
+                };
+                const own = countEdges(el);
+                for (const child of el.children) {
+                    if (child.classList && child.classList.contains('nsh-border')) {
+                        const c = countEdges(child);
+                        own.top = own.top || c.top;
+                        own.right = own.right || c.right;
+                        own.bottom = own.bottom || c.bottom;
+                        own.left = own.left || c.left;
+                    }
+                }
+                return own;
+            };
+            const hasAnyBorder = (el) => {
+                const e = borderEdges(el);
+                return e.top || e.right || e.bottom || e.left;
+            };
+            const isOccludedBy = (ancestor, childRect) => {
+                const ar = ancestor.getBoundingClientRect();
+                return (
+                    Math.abs(ar.left - childRect.left) <= 1.5 &&
+                    Math.abs(ar.right - childRect.right) <= 1.5 &&
+                    Math.abs(ar.top - childRect.top) <= 1.5 &&
+                    Math.abs(ar.bottom - childRect.bottom) <= 1.5
+                );
+            };
+            const isFramedByAncestorBorder = (el, childRect) => {
+                let cur = el.parentElement;
+                while (cur && cur !== preview) {
+                    const e = borderEdges(cur);
+                    if (e.top && e.right && e.bottom && e.left) {
+                        const ar = cur.getBoundingClientRect();
+                        if (
+                            childRect.left >= ar.left - 1.5 &&
+                            childRect.right <= ar.right + 1.5 &&
+                            childRect.top >= ar.top - 1.5 &&
+                            childRect.bottom <= ar.bottom + 1.5
+                        ) {
+                            return true;
+                        }
+                    }
+                    cur = cur.parentElement;
+                }
+                return false;
+            };
+            const nearestVisibleBackdrop = (el, childRect) => {
                 let cur = el.parentElement;
                 while (cur && cur !== preview) {
                     const bg = getComputedStyle(cur).backgroundColor;
-                    if (isOpaque(bg)) return bg;
+                    if (isOpaque(bg)) {
+                        // Skip an unbordered ancestor that is 100% geometrically occluded by `el`.
+                        if (!hasAnyBorder(cur) && isOccludedBy(cur, childRect)) {
+                            cur = cur.parentElement;
+                            continue;
+                        }
+                        return bg;
+                    }
                     cur = cur.parentElement;
                 }
                 return stageBg;
             };
             const hits = [];
             for (const el of document.querySelectorAll('#stage *')) {
+                if (el.classList && el.classList.contains('nsh-border')) continue;
                 const cs = getComputedStyle(el);
                 const r = el.getBoundingClientRect();
                 if (r.width < 80 || r.height < 36) continue;
                 if (!isOpaque(cs.backgroundColor)) continue;
-                const borderPx = Math.max(
-                    parseFloat(cs.borderTopWidth) || 0,
-                    parseFloat(cs.borderRightWidth) || 0,
-                    parseFloat(cs.borderBottomWidth) || 0,
-                    parseFloat(cs.borderLeftWidth) || 0,
-                );
-                if (borderPx > 0 || cs.boxShadow !== 'none') continue;
-                const backdrop = nearestBackdrop(el);
+                if (cs.boxShadow !== 'none') continue;
+                if (hasAnyBorder(el)) continue;
+                if (isFramedByAncestorBorder(el, r)) continue;
+                const backdrop = nearestVisibleBackdrop(el, r);
                 if (cs.backgroundColor === backdrop) {
                     hits.push({
                         bg: cs.backgroundColor,
@@ -195,8 +367,9 @@ def main() -> int:
             context = browser.new_context(viewport={"width": 1380, "height": 900})
             page = context.new_page()
 
-            # 2. #140 light/dark stage background & sidebar groups
+            # 2. #140 light/dark stage background & verify WASM actually responds to dark toggle
             page.goto(urljoin(base_url, "en/card/"), wait_until="load")
+            wait_stage_ready(page)
             light_var = page.evaluate(
                 "() => getComputedStyle(document.documentElement).getPropertyValue('--docs-stage-bg').trim()"
             )
@@ -207,17 +380,25 @@ def main() -> int:
             if light_var != "#f1f1f1" or light_bg != "rgb(241, 241, 241)":
                 failures.append(f"#140 light mismatch: var={light_var!r}, bg={light_bg!r}")
 
-            page.evaluate("() => document.documentElement.setAttribute('data-mode', 'dark')")
+            set_color_mode(page, "dark")
             dark_var = page.evaluate(
                 "() => getComputedStyle(document.documentElement).getPropertyValue('--docs-stage-bg').trim()"
             )
             dark_bg = page.evaluate(
                 "() => getComputedStyle(document.querySelector('.preview')).backgroundColor"
             )
-            print(f"[#140 dark]  --docs-stage-bg={dark_var!r}, .preview={dark_bg!r}")
+            dark_stage_bgs = page.evaluate(
+                """() => Array.from(document.querySelectorAll('#stage *'))
+                    .filter(e => !e.classList.contains('nsh-border'))
+                    .map(e => getComputedStyle(e).backgroundColor)
+                    .filter(bg => bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent')"""
+            )
+            print(f"[#140 dark]  --docs-stage-bg={dark_var!r}, .preview={dark_bg!r}, stage_bgs={dark_stage_bgs}")
             if dark_var not in ("#111111", "#111") or dark_bg != "rgb(17, 17, 17)":
                 failures.append(f"#140 dark mismatch: var={dark_var!r}, bg={dark_bg!r}")
-            page.evaluate("() => document.documentElement.removeAttribute('data-mode')")
+            if "rgb(255, 255, 255)" in dark_stage_bgs or "rgb(27, 27, 27)" not in dark_stage_bgs:
+                failures.append(f"#140 dark WASM card did not switch to dark token: {dark_stage_bgs}")
+            set_color_mode(page, "light")
 
             group_labels = page.evaluate(
                 "() => Array.from(document.querySelectorAll('#nav summary.nav-group-toggle > span')).map(el => el.textContent.trim())"
@@ -227,23 +408,57 @@ def main() -> int:
                     failures.append(f"Missing sidebar group: {grp}")
             print(f"[sidebar] {len(group_labels)} groups; {len(EXPECTED_GROUPS)}/{len(EXPECTED_GROUPS)} expected groups present.")
 
-            # 3. Finding 2 regression: zero 1:1 borderless backdrop blending in light & dark modes
+            # 3. Backdrop contrast regression in REAL light & dark modes (with astryx-appearance-change)
             for slug in CONTRAST_CHECK_SLUGS:
                 page.goto(urljoin(base_url, f"en/{slug}/"), wait_until="load")
                 wait_stage_ready(page)
                 for mode in ("light", "dark"):
-                    if mode == "dark":
-                        page.evaluate("() => document.documentElement.setAttribute('data-mode', 'dark')")
-                    else:
-                        page.evaluate("() => document.documentElement.removeAttribute('data-mode')")
-                    page.wait_for_timeout(120)
+                    set_color_mode(page, mode)
                     hits = find_blended_surfaces(page)
                     if hits:
                         failures.append(f"[contrast:{mode}] en/{slug}/ blended surfaces: {hits}")
                         print(f"FAIL [contrast:{mode}] en/{slug}/ -> {hits}")
                     else:
                         print(f"PASS [contrast:{mode}] en/{slug}/ (0 blended surfaces)")
-            page.evaluate("() => document.documentElement.removeAttribute('data-mode')")
+            set_color_mode(page, "light")
+
+            # 3b. Stage 3 Finding 1 regression: section Wash visible inside bordered Section,
+            #     and table-selection-toolbar leaves zero blank ghost bar after Unselect All.
+            page.goto(urljoin(base_url, "en/section/"), wait_until="load")
+            wait_stage_ready(page)
+            section_geom = page.evaluate(
+                """() => {
+                    const surfaces = Array.from(document.querySelectorAll('#stage *'))
+                        .filter(e => !e.classList.contains('nsh-border'))
+                        .map(e => ({ bg: getComputedStyle(e).backgroundColor, r: e.getBoundingClientRect(), text: (e.innerText || '').replace(/\\s+/g, ' ').trim() }))
+                        .filter(x => x.bg === 'rgb(255, 255, 255)' || x.bg === 'rgb(241, 241, 241)');
+                    return surfaces.map(s => ({ bg: s.bg, h: Math.round(s.r.height), text: s.text.slice(0, 40) }));
+                }"""
+            )
+            white_s = [s for s in section_geom if s["bg"] == "rgb(255, 255, 255)"]
+            muted_s = [s for s in section_geom if s["bg"] == "rgb(241, 241, 241)"]
+            if not white_s or not muted_s or white_s[0]["h"] <= muted_s[0]["h"] + 20:
+                failures.append(f"section outer white surface occluded by Wash: {section_geom}")
+                print(f"FAIL [section-geom] {section_geom}")
+            else:
+                print(f"PASS [section-geom] outer white h={white_s[0]['h']}px > Wash h={muted_s[0]['h']}px")
+
+            page.goto(urljoin(base_url, "en/table-selection-toolbar/"), wait_until="load")
+            wait_stage_ready(page)
+            page.locator("#stage").get_by_role("button", name="Unselect All").click()
+            page.wait_for_timeout(200)
+            ghosts = page.evaluate(
+                """() => Array.from(document.querySelectorAll('#stage *'))
+                    .filter(e => !e.classList.contains('nsh-border'))
+                    .map(e => ({ bg: getComputedStyle(e).backgroundColor, r: e.getBoundingClientRect(), text: (e.innerText || '').trim() }))
+                    .filter(x => x.bg === 'rgb(255, 255, 255)' && x.r.height >= 16 && x.text === '')"""
+            )
+            stage_text_after = page.locator("#stage").inner_text()
+            if ghosts or "No rows selected." not in stage_text_after or "Select 3 rows" not in stage_text_after:
+                failures.append(f"table-selection-toolbar after Unselect All: ghosts={ghosts}, text={stage_text_after!r}")
+                print(f"FAIL [table-selection-toolbar-clear] ghosts={ghosts}")
+            else:
+                print("PASS [table-selection-toolbar-clear] 0 empty ghost bars; 'No rows selected.' + 'Select 3 rows' rendered")
 
             # 4. Finding 1 regression: reactive status text before & after interaction on all 5 nav demos
             nav_interactive_cases = [

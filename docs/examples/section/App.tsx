@@ -5,27 +5,31 @@ function App() {
   return (
     <View class="p-6">
       <VStack gap={4}>
-        <Section variant="section" padding={4}>
-          <VStack gap={1}>
-            <Text type="body" weight="bold">
-              Section
-            </Text>
-            <Text type="supporting" color="secondary">
-              White background.
-            </Text>
-          </VStack>
-        </Section>
-        <Section variant="section" padding={3}>
-          <Section variant="muted" padding={4}>
+        <Section
+          variant="section"
+          padding={4}
+          dividers={["top", "bottom", "start", "end"]}
+        >
+          <VStack gap={4}>
             <VStack gap={1}>
               <Text type="body" weight="bold">
-                Wash
+                Section
               </Text>
               <Text type="supporting" color="secondary">
-                Gray background.
+                White background.
               </Text>
             </VStack>
-          </Section>
+            <Section variant="muted" padding={4} dividers={["top"]}>
+              <VStack gap={1}>
+                <Text type="body" weight="bold">
+                  Wash
+                </Text>
+                <Text type="supporting" color="secondary">
+                  Gray background.
+                </Text>
+              </VStack>
+            </Section>
+          </VStack>
         </Section>
         <Section variant="transparent" padding={4}>
           <VStack gap={1}>
