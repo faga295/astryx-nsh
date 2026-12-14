@@ -1,0 +1,26 @@
+{
+  "id": "MetadataListItem",
+  "slug": "metadata-list-item/",
+  "rustExample": "examples/metadata-list-item/rust/example.rs",
+  "tsxExample": "examples/metadata-list-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Display a single label-and-value pair inside a MetadataList, with an optional leading icon and automatic side-by-side or stacked layout inherited from the parent list.",
+      "keyboard": "MetadataListItem is non-interactive and adds no Tab stop. Interactive elements placed inside its children value remain focusable in normal reading order.",
+      "notes": [
+        "label is always rendered in secondary foreground text; children accepts plain text or rich components such as Badge or Link.",
+        "Layout automatically switches between side-by-side (start) and stacked (top) based on the enclosing MetadataList columns, orientation, and label settings.",
+        "When stacked is false, MetadataList's label.width constrains the label column across sibling MetadataListItem entries."
+      ]
+    },
+    "zh": {
+      "description": "在 MetadataList 中呈现单个“标签—值”条目，支持可选前置图标，并自动继承父列表的并排或上下堆叠布局。",
+      "keyboard": "MetadataListItem 本身不占用 Tab 焦点；放入 children 值区域中的交互控件仍按正常阅读顺序参与键盘聚焦。",
+      "notes": [
+        "label 始终以次要文本颜色展示；children 支持纯文本以及 Badge、Link 等富组件。",
+        "条目会根据外层 MetadataList 的 columns、orientation 与 label 配置自动切换并排（start）或堆叠（top）排布。",
+        "并排显示时，MetadataList 的 label.width 会统一控制各同级 MetadataListItem 的标签列宽。"
+      ]
+    }
+  }
+}

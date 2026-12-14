@@ -1,0 +1,6 @@
+{
+  "name": "Astryx TableCell",
+  "id": "dev.astryx.nsh.tablecell",
+  "rust": "../../settings",
+  "root": "TableCellExample"
+}

@@ -1,0 +1,26 @@
+{
+  "id": "AvatarStatusDot",
+  "slug": "avatar-status-dot/",
+  "rustExample": "examples/avatar-status-dot/rust/example.rs",
+  "tsxExample": "examples/avatar-status-dot/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Display a status indicator dot inside Avatar's status slot. Supports semantic variants, an optional icon, and an accessible label composed into the enclosing Avatar's accessible name.",
+      "keyboard": "AvatarStatusDot adds no Tab stop. Inside an Avatar, its label is appended to the avatar's accessible name (such as \"Ana Thomas, Online\"); standalone dots expose their label directly as an image.",
+      "notes": [
+        "variant accepts success (default), warning, error, accent, and neutral.",
+        "Pass icon to render contrasting artwork inside the dot when statuses should not rely on color alone.",
+        "Always supply label so screen readers announce the user's status alongside their name."
+      ]
+    },
+    "zh": {
+      "description": "用于 Avatar 的 status 插槽的状态指示点，支持语义变体、可选图标以及会合并到外层 Avatar 无障碍名称中的状态标签。",
+      "keyboard": "AvatarStatusDot 不占用 Tab 焦点。位于 Avatar 内时，其 label 会自动拼接到头像的无障碍名称（如“Ana Thomas, Online”）；独立使用时以图像角色直接暴露该标签。",
+      "notes": [
+        "variant 支持 success（默认）、warning、error、accent 与 neutral。",
+        "需要避免仅靠颜色区分状态时，可通过 icon 在状态点内呈现高对比度图标。",
+        "始终提供 label，使屏幕阅读器能将状态与用户姓名一同播报。"
+      ]
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "id": "ChatLayoutScrollButton",
+  "slug": "chat-layout-scroll-button/",
+  "rustExample": "examples/chat-layout-scroll-button/rust/example.rs",
+  "tsxExample": "examples/chat-layout-scroll-button/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Floating scroll-to-bottom button shown when the reader scrolls away from the latest messages. Renders as a compact icon button by default and expands to display a label when unread messages arrive.",
+      "keyboard": "When isVisible is true, focus the button with Tab and press Enter or Space to trigger onClick. When hidden, the button is removed from the tab order. Without a visible label, screen readers announce Scroll to bottom.",
+      "notes": [
+        "ChatLayout renders ChatLayoutScrollButton automatically unless scrollButton is overridden or set to null.",
+        "Bind isVisible to scroll position, supply label only when announcing unread content (such as New messages), and reset unread state inside onClick."
+      ]
+    },
+    "zh": {
+      "description": "用户向上滚动离开最新消息时显示的悬浮回底按钮。默认呈现为紧凑图标按钮，传入 label 时展开显示未读提示文本。",
+      "keyboard": "isVisible 为 true 时可通过 Tab 聚焦并按回车或空格触发 onClick；隐藏时自动移出 Tab 顺序。省略 label 时屏幕阅读器默认播报“滚动到底部”。",
+      "notes": [
+        "ChatLayout 默认内置渲染 ChatLayoutScrollButton；可通过 scrollButton 插槽自定义替换，或传入 null 将其隐藏。",
+        "将 isVisible 绑定到滚动位置判断，仅在需要提示新消息（如“新消息”）时传入 label，并在 onClick 中滚动到底部及清除未读计数。"
+      ]
+    }
+  }
+}

@@ -13,6 +13,7 @@ export interface PropDoc {
 
 export interface ApiInterfaceDoc {
   name: string;
+  kind?: "interface" | "props";
   description?: string;
   extendsText?: string;
   props: PropDoc[];
@@ -81,9 +82,7 @@ const relatedProps = new Map<string, string[]>([
   ],
   ["Field", ["FieldLabel"]],
   ["Grid", ["GridSpan"]],
-  ["Indicator", ["CheckIndicator", "CheckboxIndicator", "RadioIndicator"]],
   ["InputGroup", ["InputGroupText"]],
-  ["Layer", ["LayerProvider"]],
   ["Layout", ["LayoutHeader", "LayoutFooter", "LayoutPanel", "LayoutContent"]],
   ["Lightbox", ["LightboxTrigger"]],
   ["Link", ["LinkProvider"]],
@@ -145,9 +144,12 @@ const rootHelperExports = new Map<string, string[]>([
 const relatedTypes = new Map<string, string[]>([
   ["AlertDialog", ["AlertDialogOptions", "ImperativeAlertDialogReturn"]],
   ["AppShell", ["MobileNavConfig", "AppShellMobileContextValue"]],
+  ["BaseTypeahead", ["SearchableItem", "SearchSource", "BaseTypeaheadMenu"]],
   ["Button", ["ButtonClickEvent"]],
   ["Calendar", ["CalendarHandle", "CalendarValue", "DateRange"]],
   ["Carousel", ["CarouselHandle"]],
+  ["CheckIndicator", ["IndicatorProps", "IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
+  ["CheckboxIndicator", ["IndicatorProps", "IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
   ["CheckboxInput", ["CheckboxChangeEvent", "CheckboxFocusEvent", "CheckboxValue"]],
   [
     "CodeBlock",
@@ -161,19 +163,32 @@ const relatedTypes = new Map<string, string[]>([
     ],
   ],
   ["CommandPalette", ["CommandPaletteContextValue", "CommandPaletteOption"]],
-  ["Indicator", ["IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
   ["InternationalizationProvider", ["InternationalizationContextValue"]],
-  ["Layer", ["LayerContextValue", "LayerInset", "LayerEscapeBehavior", "UseLayerDismissalOptions"]],
+  ["LayerDepthProvider", ["LayerEscapeBehavior", "UseLayerDismissalOptions", "UseLayerDismissalReturn"]],
+  [
+    "LayerProvider",
+    [
+      "LayerContextValue",
+      "LayerInset",
+      "LayerToastConfig",
+      "LayerEscapeBehavior",
+      "UseLayerDismissalOptions",
+      "UseLayerDismissalReturn",
+    ],
+  ],
   ["Lightbox", ["LightboxMedia", "UseLightboxOptions", "UseLightboxReturn"]],
   ["Link", ["LinkifyPattern", "UseLinkifyOptions"]],
+  ["LinkProvider", ["LinkComponentType"]],
   ["List", ["Swipe", "CreateSwipeOptions"]],
   ["MediaTheme", ["MediaThemeMode", "MediaThemeFallback"]],
   ["Outline", ["OutlineItem", "ParseOutlineFromMarkdownOptions"]],
   ["Pagination", ["PageRangeItem"]],
   ["PowerSearch", ["FieldDefinition", "InferData", "PowerSearchConfig", "PowerSearchFilter"]],
+  ["RadioIndicator", ["IndicatorProps", "IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
   ["RichTextEditor", ["RichTextEditorHandle"]],
   ["SyntaxTheme", ["SyntaxThemeInput", "SyntaxThemeDefinition"]],
   ["TabList", ["TabMenuOption", "TabListState"]],
+  ["TabMenu", ["TabMenuOption"]],
   ["Table", ["TableColumn", "TablePlugin"]],
   ["Tokenizer", ["TokenizerChange", "TokenizerHandle", "SearchSource", "SearchableItem"]],
   ["TreeList", ["TreeListItemData"]],
@@ -187,10 +202,10 @@ const subpathOwners: Record<string, string> = {
   "astryx-nsh/CommandPalette": "CommandPalette",
   "astryx-nsh/ComplexSelector": "ComplexSelector",
   "astryx-nsh/DateRangeInput": "DateRangeInput",
-  "astryx-nsh/Indicator": "Indicator",
+  "astryx-nsh/Indicator": "CheckboxIndicator",
   "astryx-nsh/InputGroup": "InputGroup",
   "astryx-nsh/i18n": "InternationalizationProvider",
-  "astryx-nsh/Layer": "Layer",
+  "astryx-nsh/Layer": "LayerProvider",
   "astryx-nsh/Lightbox": "Lightbox",
   "astryx-nsh/Link": "Link",
   "astryx-nsh/NavMenu": "NavHeadingMenu",
@@ -204,6 +219,8 @@ const subpathOwners: Record<string, string> = {
 const subpathOverrides: Record<string, string> = {
   AlertDialog: "astryx-nsh/AlertDialog",
   ChatDictationButton: "astryx-nsh/ChatDictation",
+  CheckIndicator: "astryx-nsh/Indicator",
+  CheckboxIndicator: "astryx-nsh/Indicator",
   CommandPalette: "astryx-nsh/CommandPalette",
   CommandPaletteEmpty: "astryx-nsh/CommandPalette",
   CommandPaletteFooter: "astryx-nsh/CommandPalette",
@@ -213,17 +230,26 @@ const subpathOverrides: Record<string, string> = {
   CommandPaletteList: "astryx-nsh/CommandPalette",
   ComplexSelector: "astryx-nsh/ComplexSelector",
   DateRangeInput: "astryx-nsh/DateRangeInput",
-  Indicator: "astryx-nsh/Indicator",
   InputGroup: "astryx-nsh/InputGroup",
+  InputGroupText: "astryx-nsh/InputGroup",
   InternationalizationProvider: "astryx-nsh/i18n",
-  Layer: "astryx-nsh/Layer",
+  LayerDepthProvider: "astryx-nsh/Layer",
+  LayerProvider: "astryx-nsh/Layer",
   Lightbox: "astryx-nsh/Lightbox",
   Link: "astryx-nsh/Link",
+  LinkProvider: "astryx-nsh/Link",
   NavHeadingMenu: "astryx-nsh/NavMenu",
   NavHeadingMenuItem: "astryx-nsh/NavMenu",
   PowerSearch: "astryx-nsh/PowerSearch",
+  RadioIndicator: "astryx-nsh/Indicator",
   SyntaxTheme: "astryx-nsh/SyntaxTheme",
   Table: "astryx-nsh/Table",
+  TableBody: "astryx-nsh/Table",
+  TableCell: "astryx-nsh/Table",
+  TableFooter: "astryx-nsh/Table",
+  TableHeader: "astryx-nsh/Table",
+  TableHeaderCell: "astryx-nsh/Table",
+  TableRow: "astryx-nsh/Table",
   TableSelectionToolbar: "astryx-nsh/Table",
   Tokenizer: "astryx-nsh/Tokenizer",
   Typeahead: "astryx-nsh/Typeahead",
@@ -233,11 +259,12 @@ const subpathOverrides: Record<string, string> = {
 const tsxSymbolOverrides: Record<string, string[]> = {
   AlertDialog: ["AlertDialog", "useImperativeAlertDialog"],
   ChatDictationButton: ["ChatDictationButton", "useChatDictation"],
-  Indicator: ["CheckIndicator", "CheckboxIndicator", "RadioIndicator"],
   InputGroup: ["InputGroup", "InputGroupText"],
   InternationalizationProvider: ["InternationalizationProvider", "useLocale"],
-  Layer: ["LayerProvider", "useLayer"],
+  LayerDepthProvider: ["LayerDepthProvider", "useLayerDismissal"],
+  LayerProvider: ["LayerProvider", "useLayer"],
   Lightbox: ["Lightbox", "useLightbox"],
+  LinkProvider: ["LinkProvider", "useLinkComponent"],
   NavHeadingMenu: ["NavHeadingMenu", "NavHeadingMenuItem"],
   PowerSearch: ["PowerSearch", "createPowerSearchConfig"],
   SyntaxTheme: ["SyntaxTheme", "defineSyntaxTheme"],
@@ -245,8 +272,7 @@ const tsxSymbolOverrides: Record<string, string[]> = {
 };
 
 const rustSymbolOverrides: Record<string, string[]> = {
-  Indicator: ["check_indicator", "checkbox_indicator", "radio_indicator"],
-  Layer: ["layer_provider"],
+  LayerDepthProvider: ["layer_provider"],
   Stack: ["h_stack", "v_stack"],
 };
 
@@ -260,6 +286,16 @@ interface ParsedApiIndex {
 let cachedIndex: ParsedApiIndex | null = null;
 let cachedManifestExports: Record<string, string> | null = null;
 let cachedSubpathSymbols: Map<string, string[]> | null = null;
+const cachedModuleExportSets = new Map<string, Set<string>>();
+
+function loadModuleExportedNameSet(specifier: string): Set<string> {
+  const cached = cachedModuleExportSets.get(specifier);
+  if (cached) return cached;
+  const relPath = loadManifestExports()[specifier];
+  const names = relPath ? new Set(collectModuleExportedNames(relPath)) : new Set<string>();
+  cachedModuleExportSets.set(specifier, names);
+  return names;
+}
 
 function loadManifestExports(): Record<string, string> {
   if (cachedManifestExports) return cachedManifestExports;
@@ -660,7 +696,11 @@ function isComponentRenderSymbol(
   if (name === componentId || ownedComponentNames.has(name)) return true;
   if (/^[A-Z]/.test(name)) {
     const propsName = `${name}Props`;
-    if (index.interfacesByName.has(propsName) || index.typeAliasesByName.has(propsName)) {
+    if (
+      index.interfacesByName.has(propsName) ||
+      index.typeAliasesByName.has(propsName) ||
+      name.endsWith("Provider")
+    ) {
       return true;
     }
   }
@@ -696,6 +736,8 @@ function buildRustImport(componentId: string): string {
 
 export function getComponentApiModel(componentId: string): ComponentApiModel {
   const index = loadApiIndex();
+  const subpath = resolveSubpath(componentId);
+  const advertisedExports = loadModuleExportedNameSet(subpath ?? "astryx-nsh");
   const ownedComponents = [componentId, ...(relatedProps.get(componentId) ?? [])];
   const ownedComponentSet = new Set(ownedComponents);
   const propsNames = ownedComponents.map((name) => `${name}Props`);
@@ -705,19 +747,31 @@ export function getComponentApiModel(componentId: string): ComponentApiModel {
   const types: ApiDeclarationDoc[] = [];
   const seen = new Set<string>();
 
-  for (const name of propsNames) {
+  for (let i = 0; i < propsNames.length; i += 1) {
+    const name = propsNames[i];
+    const ownerName = ownedComponents[i];
     if (seen.has(name)) continue;
     const stmts = index.statementsByName.get(name);
     if (!stmts?.length) continue;
     seen.add(name);
+    const isExportedName = advertisedExports.has(name);
     for (const stmt of stmts) {
       if (ts.isInterfaceDeclaration(stmt)) {
-        interfaces.push(parseInterfaceDoc(stmt, index));
+        const parsed = parseInterfaceDoc(stmt, index);
+        interfaces.push(
+          isExportedName
+            ? parsed
+            : { ...parsed, name: ownerName, kind: "props", extendsText: undefined },
+        );
       } else if (ts.isTypeAliasDeclaration(stmt)) {
         const parsed = parseTypeAliasInterfaceDoc(stmt, index);
         if (parsed) {
-          interfaces.push(parsed);
-        } else {
+          interfaces.push(
+            isExportedName
+              ? parsed
+              : { ...parsed, name: ownerName, kind: "props", extendsText: undefined },
+          );
+        } else if (isExportedName) {
           types.push({
             name,
             kind: statementKindLabel(stmt),
@@ -725,13 +779,34 @@ export function getComponentApiModel(componentId: string): ComponentApiModel {
             description: extractLeadingJsDoc(index.source, stmt) || undefined,
           });
         }
-      } else {
+      } else if (isExportedName) {
         types.push({
           name,
           kind: statementKindLabel(stmt),
           code: sliceWithJsDoc(index.source, stmt),
           description: extractLeadingJsDoc(index.source, stmt) || undefined,
         });
+      }
+    }
+  }
+
+  if (interfaces.length === 0) {
+    const componentStmts = index.statementsByName.get(componentId) ?? [];
+    for (const stmt of componentStmts) {
+      if (ts.isFunctionDeclaration(stmt) && stmt.parameters.length > 0) {
+        const paramType = stmt.parameters[0].type;
+        if (paramType && ts.isTypeLiteralNode(paramType)) {
+          const props = parseMemberList(paramType.members, index);
+          if (props.length > 0) {
+            interfaces.push({
+              name: componentId,
+              kind: "props",
+              description: extractLeadingJsDoc(index.source, stmt) || undefined,
+              props,
+            });
+            break;
+          }
+        }
       }
     }
   }
@@ -784,7 +859,6 @@ export function getComponentApiModel(componentId: string): ComponentApiModel {
 
   helpers.push(...fnHelpers, ...constHelpers);
 
-  const subpath = resolveSubpath(componentId);
   return {
     tsxImport: buildTsxImport(componentId, subpath),
     rustImport: buildRustImport(componentId),

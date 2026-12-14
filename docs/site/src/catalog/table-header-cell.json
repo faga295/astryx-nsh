@@ -1,0 +1,26 @@
+{
+  "id": "TableHeaderCell",
+  "slug": "table-header-cell/",
+  "rustExample": "examples/table-header-cell/rust/example.rs",
+  "tsxExample": "examples/table-header-cell/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Column-header cell for compositional Table headers. Renders with the columnheader accessibility role, semibold text weight, and padding, vertical alignment, and divider borders read from TableContext.",
+      "keyboard": "Static header cells add no Tab stop. Interactive controls placed in children—such as a sort toggle Button—participate in normal Tab order and activate with Enter or Space.",
+      "notes": [
+        "Place TableHeaderCell inside a TableRow within TableHeader.",
+        "TableHeaderCell accepts any node in children, making it straightforward to pair column titles with icons or custom sort controls.",
+        "For built-in single or multi-column sorting on record arrays, use data-driven Table with useTableSortable instead."
+      ]
+    },
+    "zh": {
+      "description": "组合式表头中的列标题单元格，具有 columnheader 无障碍角色与半粗字重，并自动从 TableContext 继承内边距、垂直对齐与列分隔线边框。",
+      "keyboard": "静态表头单元格不占用 Tab 焦点；放入 children 中的交互控件（例如排序按钮）按正常顺序参与 Tab 导航，并可通过 Enter 或 Space 激活。",
+      "notes": [
+        "将 TableHeaderCell 放置在 TableHeader 内部的 TableRow 中。",
+        "TableHeaderCell 的 children 支持任意节点，便于将列标题与图标或自定义排序控件组合。",
+        "如需在数据数组上使用内置单列或多列排序，建议使用数据驱动模式 Table 搭配 useTableSortable 插件。"
+      ]
+    }
+  }
+}

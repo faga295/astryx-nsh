@@ -1,0 +1,6 @@
+{
+  "name": "Astryx CheckIndicator",
+  "id": "dev.astryx.nsh.checkindicator",
+  "rust": "../../settings",
+  "root": "CheckIndicatorExample"
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx TableHeaderCell",
+  "id": "dev.astryx.nsh.tableheadercell",
+  "rust": "../../settings",
+  "root": "TableHeaderCellExample"
+}

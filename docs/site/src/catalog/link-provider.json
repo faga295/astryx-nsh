@@ -1,0 +1,26 @@
+{
+  "id": "LinkProvider",
+  "slug": "link-provider/",
+  "rustExample": "examples/link-provider/rust/example.rs",
+  "tsxExample": "examples/link-provider/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Supplies a default navigation link renderer to all descendant Link elements and linked controls (such as Button with href or SideNavHeading) for client-side routing.",
+      "keyboard": "LinkProvider itself is not focusable. Descendant links preserve Enter activation (and Space for action links) according to the component rendered by the provider.",
+      "notes": [
+        "Pass a custom renderer to component to receive LinkRenderProps (href, to, children, onClick, target, rel, and typography props). Inside the custom renderer, pass as=\"a\" on a nested Link to render the native anchor without recursing into LinkProvider.",
+        "Individual Link controls can override a surrounding LinkProvider with as=\"a\" or another custom renderer. Disabled links and links whose href or to fail URL validation do not invoke the provider renderer.",
+        "Use useLinkComponent from \"astryx-nsh/Link\" (or use_link_component in Rust) when building custom navigation components that should honor the nearest LinkProvider."
+      ]
+    },
+    "zh": {
+      "description": "为子树内的所有 Link 以及带链接的控件（如带 href 的 Button 或 SideNavHeading）提供默认导航链接渲染器，用于接入客户端路由。",
+      "keyboard": "LinkProvider 本身不参与焦点遍历；后代链接按照提供者渲染出的组件保留回车激活等键盘交互。",
+      "notes": [
+        "向 component 传入自定义渲染函数后，会收到 LinkRenderProps（包含 href、to、children、onClick、target、rel 与排版属性）。在自定义渲染器内部复用 Link 时传入 as=\"a\" 可直接使用原生锚点，避免递归触发 LinkProvider。",
+        "单个 Link 可通过 as=\"a\" 或自定义渲染器覆盖外层 LinkProvider；禁用状态或 href/to 校验不通过的链接不会调用路由渲染器。",
+        "构建需要遵循最近 LinkProvider 的自定义导航组件时，TSX 可从 \"astryx-nsh/Link\" 导入 useLinkComponent，Rust 可使用 use_link_component。"
+      ]
+    }
+  }
+}

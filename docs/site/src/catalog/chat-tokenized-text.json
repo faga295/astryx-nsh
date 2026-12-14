@@ -1,0 +1,24 @@
+{
+  "id": "ChatTokenizedText",
+  "slug": "chat-tokenized-text/",
+  "rustExample": "examples/chat-tokenized-text/rust/example.rs",
+  "tsxExample": "examples/chat-tokenized-text/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Replace literal serialized token values inside a plain message string with inline badge pills or custom token elements. Unmatched text renders unchanged, so it can safely wrap any chat message body.",
+      "keyboard": "Tokenized text is static reading content and adds no tab stops. Custom token renderers remain responsible for keyboard interaction if they include interactive elements.",
+      "notes": [
+        "Reuse the same ChatComposerToken definitions between ChatComposerInput and ChatTokenizedText so serialized values and rendered labels stay aligned.",
+        "Tokens match literal non-empty values in order of earliest occurrence; empty token values are ignored. Duplicate values resolve to the last matching definition."
+      ]
+    },
+    "zh": {
+      "description": "将纯文本消息中匹配的序列化令牌字面值替换为内联徽标胶囊或自定义令牌元素。未匹配的文本保持原样渲染，可安全包裹任意聊天消息正文。",
+      "keyboard": "令牌化文本属于静态阅读内容，不会新增 Tab 停靠点。若自定义令牌渲染器包含交互元素，其键盘行为由调用方自行管理。",
+      "notes": [
+        "在 ChatComposerInput 与 ChatTokenizedText 之间复用同一份 ChatComposerToken 定义，可确保序列化值与渲染标签一致。",
+        "按最早出现位置字面匹配非空令牌值，空值会被忽略；若存在重复值定义，取最后一项定义。"
+      ]
+    }
+  }
+}

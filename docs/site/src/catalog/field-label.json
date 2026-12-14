@@ -1,0 +1,26 @@
+{
+  "id": "FieldLabel",
+  "slug": "field-label/",
+  "rustExample": "examples/field-label/rust/example.rs",
+  "tsxExample": "examples/field-label/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Standalone label block for a single custom control or a labeled group, with optional leading icon, info tooltip, optionality indicator, and supporting description.",
+      "keyboard": "Pressing the label or description emits onLabelPress with inputID so the owner can focus its control. When labelTooltip is set, Tab reaches the info button and Enter or Space toggles the help tooltip without focusing the input.",
+      "notes": [
+        "Set inputID to identify the target control and forward focus in onLabelPress using the control's native ref. Set isGroupLabel to name a collection without forwarding focus presses.",
+        "isOptional takes precedence over isRequired, and both respect an enclosing FormLayout's default optionality. isLabelHidden keeps the label and description available to assistive technology while hiding them visually.",
+        "labelIcon accepts a built-in Astryx icon name (such as \"search\") or custom native content. labelID and descriptionID assign native IDs to the label and description text nodes."
+      ]
+    },
+    "zh": {
+      "description": "面向单个自定义控件或控件组的独立标签区块，支持前置图标、帮助提示按钮、可选/必填标记与辅助说明文本。",
+      "keyboard": "点击标签或说明会携带 inputID 触发 onLabelPress，便于调用方聚焦目标控件；设置 labelTooltip 后，Tab 可聚焦信息按钮，按回车或空格切换提示而不会聚焦输入框。",
+      "notes": [
+        "通过 inputID 关联目标控件，并在 onLabelPress 中调用原生 ref 的 focus()；将 isGroupLabel 设为 true 时仅用于命名控件组，不转发点击聚焦。",
+        "isOptional 优先于 isRequired，二者都会遵循外层 FormLayout 的默认可选性设置；isLabelHidden 仅在视觉上隐藏标签和说明，仍保留无障碍语义。",
+        "labelIcon 可传内置 Astryx 图标名（如 \"search\"）或自定义节点；labelID 与 descriptionID 为标签和说明节点设置原生 ID。"
+      ]
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx LayerDepthProvider",
+  "id": "dev.astryx.nsh.layerdepthprovider",
+  "rust": "../../settings",
+  "root": "LayerDepthProviderExample"
+}

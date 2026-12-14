@@ -1,0 +1,34 @@
+{
+  "id": "LayerDepthProvider",
+  "slug": "layer-depth-provider/",
+  "rustExample": "examples/layer-depth-provider/rust/example.rs",
+  "tsxExample": "examples/layer-depth-provider/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Increments ambient overlay nesting depth for custom layers so nested overlays registered with useLayerDismissal dismiss from innermost to outermost.",
+      "keyboard": "Pressing Escape dismisses only the highest-depth active layer registered in the shared dismissal stack. Once the inner layer closes, the next Escape dismisses the outer layer.",
+      "notes": [
+        "LayerDepthProvider renders no visual wrapper of its own; it increments the ambient depth counter read by descendant useLayerDismissal hooks.",
+        "Layers rendered through useLayer automatically wrap their rendered content in LayerDepthProvider. Wrap custom layer bodies explicitly when building your own dismissal-managed overlays.",
+        "Call useLayerDismissal({ isActive, onDismiss, escapeBehavior }) inside each custom layer to participate in depth-ordered Escape handling."
+      ],
+      "caveats": [
+        "LayerDepthProvider is currently a TSX-only helper exported from \"astryx-nsh\" and \"astryx-nsh/Layer\". Pure Rust scenes rely on native overlay nesting under layer_provider (for example, opening a popover inside a dialog), where Native Shell manages Escape dismissal order natively.",
+        "In NSH's isolated Web runner and native QuickJS host, globalThis.document does not receive host window keydown events directly. Gate custom close requests with useLayerDismissal().shouldDismissOnCloseRequest(), or use useLayer, Dialog, or Popover for host-level Escape dismissal."
+      ]
+    },
+    "zh": {
+      "description": "为自定义浮层递增环境嵌套深度，使通过 useLayerDismissal 注册的多层嵌套浮层按由内到外的顺序依次关闭。",
+      "keyboard": "按下 Escape 时仅关闭共享关闭栈中深度最高的活跃浮层；内层关闭后，再次按 Escape 才会关闭外层浮层。",
+      "notes": [
+        "LayerDepthProvider 本身不渲染额外视图节点，仅将供后代 useLayerDismissal 读取的深度计数加一。",
+        "通过 useLayer 渲染的浮层已自动用 LayerDepthProvider 包裹内容；在编写自定义受控浮层时需显式包裹其内部区域。",
+        "在每层自定义浮层内调用 useLayerDismissal({ isActive, onDismiss, escapeBehavior }) 即可接入按深度排序的 Escape 关闭栈。"
+      ],
+      "caveats": [
+        "LayerDepthProvider 目前仅作为 TSX 辅助组件在 \"astryx-nsh\" 与 \"astryx-nsh/Layer\" 中提供；纯 Rust 场景通过 layer_provider 下的原生浮层嵌套（如 dialog 内嵌套 popover）由 Native Shell 原生管理关闭顺序。",
+        "在 NSH 的隔离 Web 运行时与原生 QuickJS 宿主中，globalThis.document 不会直接接收宿主窗口的 keydown 事件；自定义浮层请通过 useLayerDismissal().shouldDismissOnCloseRequest() 判定关闭顺序，或使用 useLayer、Dialog、Popover 获得宿主原生 Escape 关闭能力。"
+      ]
+    }
+  }
+}

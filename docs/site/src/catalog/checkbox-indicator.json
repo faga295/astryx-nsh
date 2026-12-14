@@ -1,0 +1,26 @@
+{
+  "id": "CheckboxIndicator",
+  "slug": "checkbox-indicator/",
+  "rustExample": "examples/checkbox-indicator/rust/example.rs",
+  "tsxExample": "examples/checkbox-indicator/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Decorative multi-selection checkbox visual rendering a rounded square box with an empty frame, checkmark, or indeterminate dash.",
+      "keyboard": "CheckboxIndicator is non-focusable and hidden from assistive technology. The enclosing interactive control owns focus, keyboard toggling, and checked/mixed accessibility state.",
+      "notes": [
+        "state accepts \"unchecked\", \"checked\", or \"indeterminate\". The indicator renders its rounded square frame in every state.",
+        "size selects 20pt (\"sm\") or 24pt (\"md\", default). isDisabled applies muted unchecked fill and reduced opacity purely visually.",
+        "Supplying renderable children replaces the inner checkmark or dash (for example, to show a loading Spinner while an async changeAction is pending)."
+      ]
+    },
+    "zh": {
+      "description": "用于多选控件的装饰性复选框图形，以圆角方框呈现未选中空框、勾选标记或半选横线状态。",
+      "keyboard": "CheckboxIndicator 本身不可聚焦且对辅助技术隐藏，键盘聚焦、切换与选中/半选无障碍状态由外层交互控件负责。",
+      "notes": [
+        "state 支持 \"unchecked\"、\"checked\" 与 \"indeterminate\" 三种状态，所有状态下都会绘制圆角方框外框。",
+        "size 可选 \"sm\"（20pt）或 \"md\"（默认 24pt）；isDisabled 仅提供视觉禁用样式（柔和底色与降低不透明度）。",
+        "传入可渲染的 children 时会替换框内的勾选或横线标记（例如在异步操作期间显示加载旋转器）。"
+      ]
+    }
+  }
+}

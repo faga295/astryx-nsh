@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ChatMessageBubble",
+  "id": "dev.astryx.nsh.chatmessagebubble",
+  "rust": "../../settings",
+  "root": "ChatMessageBubbleExample"
+}

@@ -33,12 +33,12 @@ with sync_playwright() as pw:
     stage.get_by_role("button", name="ar", exact=True).click()
     expect(stage.get_by_text("Locale: ar (RTL)")).to_be_visible()
 
-    page.goto(urljoin(site, "en/layer/"))
-    expect(stage.get_by_text("Layer: Closed · Toast: topEnd")).to_be_visible(timeout=30000)
-    stage.get_by_role("button", name="Open layer").click()
-    expect(stage.get_by_text("Anchored context layer")).to_be_visible()
-    stage.get_by_role("button", name="Close", exact=True).click()
-    expect(stage.get_by_text("Anchored context layer")).to_be_hidden()
+    page.goto(urljoin(site, "en/layer-provider/"))
+    expect(stage.get_by_text("Root LayerProvider")).to_be_visible(timeout=30000)
+    stage.get_by_role("button", name="Show anchored layer").first.click()
+    expect(stage.get_by_text("Layer content")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(stage.get_by_text("Layer content")).to_be_hidden()
 
     page.goto(urljoin(site, "en/media-theme/"))
     expect(stage.get_by_text("Overlay controls (dark mode)")).to_be_visible(timeout=30000)
@@ -67,7 +67,9 @@ with sync_playwright() as pw:
     all_slugs = [
         "center",
         "field-status",
-        "indicator",
+        "check-indicator",
+        "checkbox-indicator",
+        "radio-indicator",
         "input-group",
         "checkbox-list",
         "item",
@@ -78,7 +80,8 @@ with sync_playwright() as pw:
         "mobile-nav",
         "alert-dialog",
         "internationalization-provider",
-        "layer",
+        "layer-provider",
+        "layer-depth-provider",
         "media-theme",
         "syntax-theme",
     ]

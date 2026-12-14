@@ -1,0 +1,26 @@
+{
+  "id": "ChatMessageBubble",
+  "slug": "chat-message-bubble/",
+  "rustExample": "examples/chat-message-bubble/rust/example.rs",
+  "tsxExample": "examples/chat-message-bubble/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Styled message container that reads sender and density from its parent ChatMessage. Supports filled and ghost surfaces, multi-bubble grouping, aligned name and metadata slots, and explicit width overrides.",
+      "keyboard": "Bubbles are static containers and add no tab stops. Interactive controls inside bubble content or metadata retain their own keyboard behavior.",
+      "notes": [
+        "variant defaults to filled. Use ghost to remove the background fill while preserving horizontal inset alignment.",
+        "Set group to first, middle or last on consecutive bubbles from the same sender to tighten the corner radii on the sender edge. Place name on the first bubble and metadata on the last bubble.",
+        "By default bubbles cap width to the larger of 80% or 280 points within the message column. Pass width (such as 100%) to override the cap for cards or rich attachments."
+      ]
+    },
+    "zh": {
+      "description": "从父级 ChatMessage 读取发送者与密度上下文的样式化消息气泡容器。支持填充和透明样式、多气泡分组圆角、对齐的名称和元数据插槽以及自定义宽度。",
+      "keyboard": "气泡为静态容器，不会新增 Tab 停靠点。气泡正文或元数据中的可交互控件保留自身键盘行为。",
+      "notes": [
+        "variant 默认为 filled；使用 ghost 可隐藏背景填充同时保持水平对齐内边距。",
+        "同一发送者的连续多条气泡可设置 group 为 first、middle 或 last，以收紧发送者一侧的圆角；通常将 name 放在首气泡、metadata 放在末气泡。",
+        "默认气泡宽度上限为消息列宽的 80% 与 280 点中的较大值；传入 width（如 100%）可覆盖上限以展示卡片或宽幅附件。"
+      ]
+    }
+  }
+}

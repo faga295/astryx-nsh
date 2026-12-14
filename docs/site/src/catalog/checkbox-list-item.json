@@ -1,0 +1,26 @@
+{
+  "id": "CheckboxListItem",
+  "slug": "checkbox-list-item/",
+  "rustExample": "examples/checkbox-list-item/rust/example.rs",
+  "tsxExample": "examples/checkbox-list-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Individual checkbox row with label, optional description, and trailing endContent slot. Operates in collection mode inside a controlled CheckboxList or standalone mode with tri-state isChecked and onCheck.",
+      "keyboard": "Tab and Shift+Tab move focus to each enabled checkbox control. Space toggles the focused item, and clicking the row label or description toggles it unless disabled, read-only, or loading.",
+      "notes": [
+        "In collection mode (inside a CheckboxList with a value array), each CheckboxListItem requires a unique value prop; isChecked and onCheck are ignored and toggling delegates to CheckboxList.onChange.",
+        "In standalone mode (inside a List, or inside a CheckboxList without value), pass isChecked (boolean or \"indeterminate\") and onCheck to manage individual or select-all rows.",
+        "Use accessibilityLabel when a rich label has no plain visible text, isLoading to show an inline spinner and block toggling, and align (\"center\", \"start\", or \"first-line\") to align the checkbox and endContent with wrapped labels."
+      ]
+    },
+    "zh": {
+      "description": "包含标签、可选描述与尾部 endContent 插槽的单个复选框行，可在受控 CheckboxList 的集合模式或带三态 isChecked 与 onCheck 的独立模式下运行。",
+      "keyboard": "Tab 和 Shift+Tab 在各可用复选框间移动焦点，空格键切换当前聚焦项；除非禁用、只读或加载中，点击行标签或描述同样会切换选中状态。",
+      "notes": [
+        "在集合模式（位于带 value 数组的 CheckboxList 内）中，每项必须提供唯一 value；此时 isChecked 与 onCheck 会被忽略，切换动作交由 CheckboxList.onChange 处理。",
+        "在独立模式（位于 List 内，或不带 value 的 CheckboxList 内）中，可通过 isChecked（布尔值或 \"indeterminate\"）与 onCheck 管理单项或“全选”行。",
+        "当富文本标签缺少可见文字时可传入 accessibilityLabel；isLoading 在复选框内显示加载旋转器并阻止交互；align（\"center\"、\"start\" 或 \"first-line\"）控制复选框及尾部内容与换行标签的对齐方式。"
+      ]
+    }
+  }
+}

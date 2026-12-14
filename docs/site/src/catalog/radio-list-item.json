@@ -1,0 +1,26 @@
+{
+  "id": "RadioListItem",
+  "slug": "radio-list-item/",
+  "rustExample": "examples/radio-list-item/rust/example.rs",
+  "tsxExample": "examples/radio-list-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Individual radio option rendered inside a RadioList, supporting a primary label, secondary description, leading startContent, trailing endContent, and per-item disabled state.",
+      "keyboard": "Tab focuses the selected radio option inside its parent RadioList. Arrow keys move selection to the next enabled RadioListItem, skipping disabled items.",
+      "notes": [
+        "RadioListItem must be rendered inside a RadioList, which provides the controlled value, shared size, and group disabled state.",
+        "Use startContent to place an icon or visual between the radio indicator and label, endContent for trailing metadata or badges, and align (\"center\", \"start\", or \"first-line\") to align slots with multi-line labels.",
+        "Pass accessibilityLabel when a rich label has no plain visible text; otherwise the label text names the radio automatically."
+      ]
+    },
+    "zh": {
+      "description": "在 RadioList 中渲染的单个单选选项，支持主标签、次要描述、前置 startContent、尾部 endContent 与单项禁用状态。",
+      "keyboard": "Tab 聚焦父级 RadioList 中的已选单选项，方向键在可用的 RadioListItem 之间移动选择并跳过禁用项。",
+      "notes": [
+        "RadioListItem 必须位于 RadioList 内部，由父组件提供受控 value、统一尺寸与整组禁用状态。",
+        "startContent 用于在单选圆点与标签之间放置图标或装饰元素，endContent 用于尾部徽章或附加信息，align（\"center\"、\"start\" 或 \"first-line\"）控制插槽与多行标签的垂直对齐。",
+        "当富文本标签缺少可见文字时传入 accessibilityLabel；否则会自动根据标签文本生成无障碍名称。"
+      ]
+    }
+  }
+}

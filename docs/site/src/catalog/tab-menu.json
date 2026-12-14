@@ -1,0 +1,28 @@
+{
+  "id": "TabMenu",
+  "slug": "tab-menu/",
+  "rustExample": "examples/tab-menu/rust/example.rs",
+  "tsxExample": "examples/tab-menu/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Overflow dropdown trigger inside a TabList that presents additional mutually exclusive choices in a radio menu and updates its trigger label when one of its options is selected.",
+      "keyboard": "TabMenu shares the parent TabList's roving Tab stop and arrow-key navigation. Press Enter or Space to open the radio menu, use Up and Down arrows to choose an option, and press Escape to dismiss.",
+      "notes": [
+        "TabMenu must be rendered inside a TabList and reads the controlled value and onChange callback from TabList context.",
+        "When no option matches TabList.value, label is shown on the trigger button and as the dropdown header; when an option matches, the trigger displays that option's label and the selected indicator.",
+        "Each entry in options accepts value, label, and an optional icon node.",
+        "Use TabMenu with TabList's default navigation pattern rather than role=\"tablist\"."
+      ]
+    },
+    "zh": {
+      "description": "位于 TabList 内的溢出下拉菜单触发器，以单选菜单呈现更多互斥选项；当其中某项被选中时，触发器文本会自动更新为该选项的标签。",
+      "keyboard": "TabMenu 参与外层 TabList 的共享 Tab 焦点与方向键导航。按 Enter 或 Space 打开单选菜单，用上下方向键选择选项，按 Escape 关闭菜单。",
+      "notes": [
+        "TabMenu 必须放在 TabList 内部，自动从上下文读取受控的 value 与 onChange 回调。",
+        "当没有任何选项匹配 TabList.value 时，触发器显示 label 并将其作为菜单标题；匹配时显示选中项标签并呈现选中下划线。",
+        "options 数组中的每一项包含 value、label 以及可选的 icon 节点。",
+        "TabMenu 适用于 TabList 的默认导航模式，而不是 role=\"tablist\" 面板模式。"
+      ]
+    }
+  }
+}

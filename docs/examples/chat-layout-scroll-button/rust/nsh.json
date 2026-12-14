@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ChatLayoutScrollButton",
+  "id": "dev.astryx.nsh.chatlayoutscrollbutton",
+  "rust": "../../settings",
+  "root": "ChatLayoutScrollButtonExample"
+}

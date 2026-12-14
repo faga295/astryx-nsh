@@ -1,0 +1,6 @@
+{
+  "name": "Astryx TabMenu",
+  "id": "dev.astryx.nsh.tabmenu",
+  "rust": "../../settings",
+  "root": "TabMenuExample"
+}

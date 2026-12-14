@@ -1,0 +1,24 @@
+{
+  "id": "ChatComposerDrawer",
+  "slug": "chat-composer-drawer/",
+  "rustExample": "examples/chat-composer-drawer/rust/example.rs",
+  "tsxExample": "examples/chat-composer-drawer/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Collapsible drawer panel above the chat editor for attachments, context chips or previews. Supply count to enable the expand and collapse toggle.",
+      "keyboard": "Tab to the drawer disclosure button and press Enter or Space to collapse or expand the panel. Collapsed contents leave the tab order while staying mounted.",
+      "notes": [
+        "Pass ChatComposerDrawer to the drawer slot of ChatComposer. Provide a plural label such as Attachments so the disclosure button has a clear accessible name.",
+        "Use isCollapsed with onCollapsedChange for controlled state, or defaultIsCollapsed for uncontrolled usage. Provide collapsedSummary to replace the default count and label when collapsed."
+      ]
+    },
+    "zh": {
+      "description": "位于聊天输入框上方的可折叠抽屉面板，用于展示附件、上下文标签或预览内容。传入 count 后自动启用展开与收起开关。",
+      "keyboard": "用 Tab 移动到抽屉开关按钮，按回车或空格折叠或展开面板。折叠后内部元素移出 Tab 顺序但仍保持挂载状态。",
+      "notes": [
+        "可将 ChatComposerDrawer 传入 ChatComposer 的 drawer 插槽。建议提供具象的 label（如“附件”），让展开与收起操作具备清晰的无障碍名称。",
+        "传入 isCollapsed 与 onCollapsedChange 实现受控折叠，或使用 defaultIsCollapsed 设置初始状态。传入 collapsedSummary 可替换折叠时默认的数量与标签展示。"
+      ]
+    }
+  }
+}

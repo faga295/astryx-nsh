@@ -1,0 +1,6 @@
+{
+  "name": "Astryx RadioListItem",
+  "id": "dev.astryx.nsh.radiolistitem",
+  "rust": "../../settings",
+  "root": "RadioListItemExample"
+}

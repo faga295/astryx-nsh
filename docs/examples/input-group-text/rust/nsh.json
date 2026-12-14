@@ -1,0 +1,6 @@
+{
+  "name": "Astryx InputGroupText",
+  "id": "dev.astryx.nsh.inputgrouptext",
+  "rust": "../../settings",
+  "root": "InputGroupTextExample"
+}

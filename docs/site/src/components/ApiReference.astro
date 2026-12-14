@@ -20,7 +20,7 @@ const collapseTypes = model.types.length > 6;
     <section class="api-interface">
       <div class="api-iface-head">
         <h3 id={`api-${iface.name.toLowerCase()}`} class="api-iface-title">
-          <span class="api-iface-kind">interface</span> {iface.name}
+          <span class="api-iface-kind">{iface.kind ?? "interface"}</span> {iface.name}
         </h3>
         {iface.extendsText && (
           <span class="api-iface-extends">extends <code>{iface.extendsText}</code></span>

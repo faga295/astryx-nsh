@@ -1,0 +1,6 @@
+{
+  "name": "Astryx ChatTokenizedText",
+  "id": "dev.astryx.nsh.chattokenizedtext",
+  "rust": "../../settings",
+  "root": "ChatTokenizedTextExample"
+}

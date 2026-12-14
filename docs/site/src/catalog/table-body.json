@@ -1,0 +1,26 @@
+{
+  "id": "TableBody",
+  "slug": "table-body/",
+  "rustExample": "examples/table-body/rust/example.rs",
+  "tsxExample": "examples/table-body/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Body row-group section for compositional Table children. Holds data TableRow elements between TableHeader and an optional TableFooter.",
+      "keyboard": "TableBody renders a structural rowgroup and adds no Tab stop. Interactive controls placed inside its cells follow normal Tab order.",
+      "notes": [
+        "Use TableBody when composing a Table with children instead of supplying data and columns.",
+        "Child TableRow and TableCell elements inside TableBody read density, dividers, verticalAlign, and hasHover from the enclosing TableContext.",
+        "When data is passed to Table, the table renders its own body rowgroup automatically and ignores children."
+      ]
+    },
+    "zh": {
+      "description": "组合式 Table 子节点模式下的表体行组容器，用于在 TableHeader 与可选的 TableFooter 之间承载数据 TableRow。",
+      "keyboard": "TableBody 渲染为结构性 rowgroup，不占用 Tab 焦点；单元格内的交互控件按正常顺序参与 Tab 导航。",
+      "notes": [
+        "以 children 方式手工组合表格时，使用 TableBody 包裹所有数据行。",
+        "TableBody 内部的 TableRow 与 TableCell 会自动从外层 TableContext 继承 density、dividers、verticalAlign 与 hasHover 样式。",
+        "当 Table 传入 data 时，表格会自动生成表体行组并忽略 children。"
+      ]
+    }
+  }
+}

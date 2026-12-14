@@ -1,0 +1,26 @@
+{
+  "id": "SegmentedControlItem",
+  "slug": "segmented-control-item/",
+  "rustExample": "examples/segmented-control-item/rust/example.rs",
+  "tsxExample": "examples/segmented-control-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Individual radio segment inside a SegmentedControl. Supports visible text labels, leading icons, icon-only mode via isLabelHidden, and per-item disabled state.",
+      "keyboard": "Tab focuses the parent SegmentedControl radio group. Left and Right arrow keys move selection between enabled SegmentedControlItem segments, skipping disabled items.",
+      "notes": [
+        "SegmentedControlItem requires an enclosing SegmentedControl, which supplies the controlled value, shared size, layout (fit or fill), and group disabled state.",
+        "Always supply label even when isLabelHidden is true: hidden labels remain the segment's accessible name and automatically appear as a hover tooltip.",
+        "Use icon to render a leading icon before the label, and isDisabled to prevent selecting a specific segment while keeping sibling segments active."
+      ]
+    },
+    "zh": {
+      "description": "SegmentedControl 内的单个分段单选项，支持可见文本标签、前置图标、通过 isLabelHidden 启用的纯图标模式以及单项禁用状态。",
+      "keyboard": "Tab 聚焦父级 SegmentedControl 单选组，左右方向键在可用的 SegmentedControlItem 间切换选择并跳过禁用项。",
+      "notes": [
+        "SegmentedControlItem 必须放在 SegmentedControl 内部，由父组件提供受控 value、尺寸、布局模式（fit 或 fill）与整组禁用状态。",
+        "即使将 isLabelHidden 设为 true 也必须提供 label：隐藏的标签仍作为该分段的无障碍名称，并自动以悬停提示展示。",
+        "可通过 icon 在标签前渲染图标，通过 isDisabled 单独禁用某个分段而不影响其余选项。"
+      ]
+    }
+  }
+}
