@@ -149,9 +149,12 @@ fn default_format(v: f64) -> SharedString {
 /// Accessible single-thumb or range slider with keyboard, pointer drag, marks, and formatted value output.
 #[component]
 pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
+    let track_ref = element_ref();
     let track_bounds = signal(Bounds::<Points>::default());
+    let track_page = signal(None::<Point<Points>>);
     let active_thumb = signal(None::<usize>);
     let last_drag_value = stored(None::<SliderValue>);
+    let drag_seq = stored(0u64);
     let formatted_a = signal(SharedString::default());
     let formatted_b = signal(SharedString::default());
 
@@ -232,21 +235,38 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
         }
     };
 
-    let value_from_point = move |pos: Point<Points>| -> f64 {
-        let b = track_bounds.get_untracked();
+    let sync_track_geometry = move || {
+        let fut = track_ref.measure();
+        spawn(async move {
+            if let Some(m) = fut.await {
+                track_bounds.set(m.frame);
+                track_page.set(Some(m.page));
+            }
+        });
+    };
+
+    let value_from_local = move |local: Point<Points>, size: Size<Points>| -> f64 {
         let (min, max, _step) = bounds();
         let horizontal = props.orientation.get_untracked() == SliderOrientation::Horizontal;
         let frac = if horizontal {
-            let travel = (b.size.width.0 - THUMB_SIZE).max(1.);
-            let local_x = pos.x.0 - b.origin.x.0 - THUMB_SIZE / 2.;
+            let travel = (size.width.0 - THUMB_SIZE).max(1.);
+            let local_x = local.x.0 - THUMB_SIZE / 2.;
             let f = (local_x / travel).clamp(0., 1.);
             if layout_rtl() { 1. - f } else { f }
         } else {
-            let travel = (b.size.height.0 - THUMB_SIZE).max(1.);
-            let local_y = pos.y.0 - b.origin.y.0 - THUMB_SIZE / 2.;
+            let travel = (size.height.0 - THUMB_SIZE).max(1.);
+            let local_y = local.y.0 - THUMB_SIZE / 2.;
             1. - (local_y / travel).clamp(0., 1.)
         };
         min + (frac as f64) * (max - min)
+    };
+
+    let local_from_event = move |e: &ResponderEvent| -> Point<Points> {
+        if let Some(origin) = track_page.get_untracked() {
+            point(e.page.x - origin.x, e.page.y - origin.y)
+        } else {
+            e.location
+        }
     };
 
     let pick_thumb = move |raw: f64| -> usize {
@@ -470,7 +490,11 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                             s.w(px(THUMB_SIZE)).h(px(VERTICAL_TRACK_HEIGHT))
                         }
                     })
-                    .on_layout(move |b: &Bounds<Points>| track_bounds.set(*b))
+                    .element_ref(&track_ref)
+                    .on_layout(move |b: &Bounds<Points>| {
+                        track_bounds.set(*b);
+                        sync_track_geometry();
+                    })
                     .claim_touches(TouchClaim::on_start().ask(move |claim: &ClaimRequest| {
                         if !props.is_disabled.get_untracked() {
                             claim.claim();
@@ -481,7 +505,11 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                         if props.is_disabled.get_untracked() {
                             return;
                         }
-                        let raw = value_from_point(e.gesture.position);
+                        let seq = drag_seq.get().wrapping_add(1);
+                        drag_seq.replace(seq);
+                        let used_origin = track_page.get_untracked();
+                        let size = track_bounds.get_untracked().size;
+                        let raw = value_from_local(local_from_event(e), size);
                         let thumb = pick_thumb(raw);
                         active_thumb.set(Some(thumb));
                         let next = compute_updated(thumb, raw);
@@ -489,31 +517,73 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                         if next != props.value.get_untracked() {
                             cx.emit(SliderEvent::Change(next));
                         }
+                        let page_at_grant = e.page;
+                        let fut = track_ref.measure();
+                        spawn(async move {
+                            if let Some(m) = fut.await {
+                                track_bounds.set(m.frame);
+                                track_page.set(Some(m.page));
+                                if drag_seq.get() == seq && used_origin != Some(m.page) {
+                                    let local = point(
+                                        page_at_grant.x - m.page.x,
+                                        page_at_grant.y - m.page.y,
+                                    );
+                                    let corrected = value_from_local(local, m.frame.size);
+                                    let next = compute_updated(thumb, corrected);
+                                    let still_dragging = active_thumb.get_untracked().is_some();
+                                    if still_dragging {
+                                        if last_drag_value.get() != Some(next) {
+                                            last_drag_value.replace(Some(next));
+                                            if next != props.value.get_untracked() {
+                                                cx.emit(SliderEvent::Change(next));
+                                            }
+                                        }
+                                    } else if next != props.value.get_untracked() {
+                                        cx.emit(SliderEvent::Change(next));
+                                        cx.emit(SliderEvent::ChangeEnd(next));
+                                    }
+                                }
+                            }
+                        });
                     })
                     .on_responder_move(move |e: &ResponderEvent| {
                         let Some(thumb) = active_thumb.get_untracked() else {
                             return;
                         };
-                        let raw = value_from_point(e.gesture.position);
+                        let size = track_bounds.get_untracked().size;
+                        let raw = value_from_local(local_from_event(e), size);
                         let next = compute_updated(thumb, raw);
                         if last_drag_value.get() != Some(next) {
                             last_drag_value.replace(Some(next));
                             cx.emit(SliderEvent::Change(next));
                         }
                     })
-                    .on_responder_release(move |_: &ResponderEvent| {
+                    .on_responder_release(move |e: &ResponderEvent| {
+                        if let Some(thumb) = active_thumb.get_untracked() {
+                            let size = track_bounds.get_untracked().size;
+                            let raw = value_from_local(local_from_event(e), size);
+                            let next = compute_updated(thumb, raw);
+                            if last_drag_value.get() != Some(next) {
+                                last_drag_value.replace(Some(next));
+                                if next != props.value.get_untracked() {
+                                    cx.emit(SliderEvent::Change(next));
+                                }
+                            }
+                        }
                         active_thumb.set(None);
                         if let Some(final_val) = last_drag_value.replace(None) {
                             cx.emit(SliderEvent::ChangeEnd(final_val));
                         }
                     })
                     .on_responder_terminate(move |_: &ResponderEvent| {
+                        drag_seq.replace(drag_seq.get().wrapping_add(1));
                         active_thumb.set(None);
                         last_drag_value.replace(None);
                     })
                     .child(
                         view()
                             .absolute()
+                            .pointer_events(PointerEvents::None)
                             .rounded_full()
                             .bg(theme::border)
                             .style_with(move |s| {
@@ -533,6 +603,7 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                     .child(
                         view()
                             .absolute()
+                            .pointer_events(PointerEvents::None)
                             .rounded_full()
                             .bg(theme::accent)
                             .style_with(move |s| {

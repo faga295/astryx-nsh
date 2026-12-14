@@ -114,7 +114,6 @@ export {
   ProgressBar,
   RadioList,
   RadioListItem,
-  ResizeHandle,
   RichTextEditor,
   RichTextEditorAutoLinkPlugin,
   RichTextEditorToolbar,
@@ -493,7 +492,6 @@ export type {
   PaginationVariant,
   PaginationVariantMap,
   ParseOutlineFromMarkdownOptions,
-  PillPlacement,
   PopoverPresentation,
   PopoverProps,
   PopoverRole,
@@ -505,10 +503,6 @@ export type {
   ProportionalWidthOptions,
   RadioListItemProps,
   RadioListProps,
-  ResizableProps,
-  ResizableRegion,
-  ResizeHandlePosition,
-  ResizeHandleProps,
   ResponsiveColumns,
   RichTextEditorAutoLinkPluginProps,
   RichTextEditorHandle,
@@ -979,6 +973,17 @@ export {
   type AlertDialogProps,
   type ImperativeAlertDialogReturn,
 } from "astryx-nsh/AlertDialog";
+
+export {
+  ResizeHandle,
+  useResizable,
+  type PillPlacement,
+  type ResizableProps,
+  type ResizableRegion,
+  type ResizeHandlePosition,
+  type ResizeHandleProps,
+  type UseResizableOptions,
+} from "astryx-nsh/ResizeHandle";
 
 export {
   InternationalizationContext,

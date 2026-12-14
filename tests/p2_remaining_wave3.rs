@@ -147,24 +147,24 @@ mount(() => {
     assert!(app.screen().matches("role:alertdialog[Delete project?]")?);
 
     app.press_key("escape")?;
+    assert!(app.screen().matches("role:alertdialog[Delete project?]")?);
+    app.wait_for("Open=true Actions=1 Changes= ImpOpen=false ImpActions=0")?;
+
+    app.press("role:button[Cancel]")?;
     app.wait_for_gone("role:alertdialog[Delete project?]", Duration::from_secs(2))?;
     app.wait_for("Open=false Actions=1 Changes=false ImpOpen=false ImpActions=0")?;
 
-    app.press("Open alert")?;
-    app.wait_for("role:alertdialog[Delete project?]")?;
-    app.press("role:button[Cancel]")?;
-    app.wait_for_gone("role:alertdialog[Delete project?]", Duration::from_secs(2))?;
-    app.wait_for("Open=false Actions=1 Changes=false,false ImpOpen=false ImpActions=0")?;
-
     app.press("Open imperative")?;
     app.wait_for("role:alertdialog[Discard draft?]")?;
-    app.wait_for("Open=false Actions=1 Changes=false,false ImpOpen=true ImpActions=0")?;
+    app.wait_for("Open=false Actions=1 Changes=false ImpOpen=true ImpActions=0")?;
+    app.press_key("escape")?;
+    assert!(app.screen().matches("role:alertdialog[Discard draft?]")?);
     app.press("role:button[Discard]")?;
-    app.wait_for("Open=false Actions=1 Changes=false,false ImpOpen=true ImpActions=1")?;
+    app.wait_for("Open=false Actions=1 Changes=false ImpOpen=true ImpActions=1")?;
     assert!(app.screen().matches("role:alertdialog[Discard draft?]")?);
     app.press("role:button[Keep editing]")?;
     app.wait_for_gone("role:alertdialog[Discard draft?]", Duration::from_secs(2))?;
-    app.wait_for("Open=false Actions=1 Changes=false,false ImpOpen=false ImpActions=1")?;
+    app.wait_for("Open=false Actions=1 Changes=false ImpOpen=false ImpActions=1")?;
 
     Ok(())
 }

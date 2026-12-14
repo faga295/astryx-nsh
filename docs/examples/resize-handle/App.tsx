@@ -1,5 +1,6 @@
-import { mount, signal, View } from "nsh";
+import { mount, View } from "nsh";
 import {
+  Button,
   Card,
   Heading,
   Layout,
@@ -7,43 +8,36 @@ import {
   LayoutPanel,
   ResizeHandle,
   Text,
+  useResizable,
   VStack,
 } from "astryx-nsh";
 
 function App() {
-  const width = signal(200);
-  const cardWidth = signal(600);
+  const sidebar = useResizable({
+    defaultSize: 240,
+    minSize: 160,
+    maxSize: 360,
+    collapsible: true,
+    snaps: [200, 280],
+  });
 
   return (
     <View class="p-6">
-      <Card
-        variant="muted"
-        height={280}
-        width={600}
-        maxWidth="100%"
-        onLayout={(e) => {
-          if (e.bounds.size.width > 0) {
-            cardWidth.set(e.bounds.size.width);
-          }
-        }}
-      >
+      <Card variant="muted" height={280} width={600} maxWidth="100%">
         <Layout
           height="fill"
           start={
             <>
-              <LayoutPanel width={width()} hasDivider={false}>
+              <LayoutPanel resizable={sidebar.props} hasDivider={false}>
                 <VStack gap={2}>
                   <Heading level={4}>Sidebar</Heading>
-                  <Text color="secondary">{`${Math.round(width())}px wide`}</Text>
+                  <Text color="secondary">{`${Math.round(sidebar.size)}px wide`}</Text>
                 </VStack>
               </LayoutPanel>
               <ResizeHandle
                 direction="horizontal"
                 hasDivider
-                size={width()}
-                minSize={120}
-                maxSize={Math.round(cardWidth() * 0.66)}
-                onResize={({ size }) => width.set(size)}
+                resizable={sidebar.props}
                 label="Resize sidebar"
               />
             </>
@@ -55,6 +49,13 @@ function App() {
                 <Text color="secondary">
                   Drag the handle to resize the sidebar.
                 </Text>
+                {sidebar.isCollapsed ? (
+                  <Button
+                    label="Expand sidebar"
+                    size="sm"
+                    onClick={() => sidebar.expand()}
+                  />
+                ) : null}
               </VStack>
             </LayoutContent>
           }

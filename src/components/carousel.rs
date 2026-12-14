@@ -1,10 +1,55 @@
 use super::{callback::UiCommand, collection_focus, control_ref::ControlRef, field::local};
 use crate::{ButtonSize, ButtonVariant, IconSize, NodeContent, SpacingStep, theme};
-use nsh_core::{element::layout_rtl, prelude::*};
+use nsh_core::{SnapAlignment, element::layout_rtl, prelude::*};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
+
+const EDGE_FADE_WIDTH: f32 = 32.;
+
+pub(crate) fn edge_fade_stops(
+    enabled: bool,
+    has_overflow: bool,
+    viewport_width: f32,
+    content_width: f32,
+    scroll_offset: f32,
+    rtl: bool,
+) -> Vec<ColorStop> {
+    if !enabled || !has_overflow || viewport_width <= 0. {
+        return Vec::new();
+    }
+    let max_scroll = (content_width - viewport_width).max(0.);
+    if max_scroll <= 1. {
+        return Vec::new();
+    }
+    let show_start = scroll_offset > 1.;
+    let show_end = scroll_offset < max_scroll - 1.;
+    let fade_left = if rtl { show_end } else { show_start };
+    let fade_right = if rtl { show_start } else { show_end };
+    let fade = EDGE_FADE_WIDTH.min((viewport_width * 0.25).max(0.));
+    let right_start = (viewport_width - fade).max(fade);
+
+    match (fade_left, fade_right) {
+        (true, true) => vec![
+            ColorStop::from((transparent_black(), px(0.))),
+            ColorStop::from((black(), px(fade))),
+            ColorStop::from((black(), px(right_start))),
+            ColorStop::from((transparent_black(), percentage(1.))),
+        ],
+        (false, true) => vec![
+            ColorStop::from((black(), px(0.))),
+            ColorStop::from((black(), px(right_start))),
+            ColorStop::from((transparent_black(), percentage(1.))),
+        ],
+        (true, false) => vec![
+            ColorStop::from((transparent_black(), px(0.))),
+            ColorStop::from((black(), px(fade))),
+            ColorStop::from((black(), percentage(1.))),
+        ],
+        (false, false) => Vec::new(),
+    }
+}
 
 #[derive(Clone)]
 struct CarouselController {
@@ -13,6 +58,7 @@ struct CarouselController {
     content_width: Signal<f32>,
     scroll_offset: Signal<f32>,
     has_loop: Prop<bool>,
+    has_snap: Prop<bool>,
     gap: Prop<SpacingStep>,
     padding: Prop<Option<SpacingStep>>,
 }
@@ -45,7 +91,12 @@ impl CarouselController {
                 return;
             }
         }
-        let step = (self.viewport_width.get_untracked() * 0.8).max(120.);
+        let viewport = self.viewport_width.get_untracked();
+        let step = if self.has_snap.get_untracked() && viewport > 0. {
+            viewport
+        } else {
+            (viewport * 0.8).max(120.)
+        };
         self.scroll_to_offset(current + (direction as f32) * step);
     }
 
@@ -135,6 +186,7 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
         content_width,
         scroll_offset,
         has_loop: props.has_loop,
+        has_snap: props.has_snap,
         gap: props.gap,
         padding: props.padding,
     };
@@ -279,9 +331,23 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
             scroll()
                 .horizontal()
                 .scrollbar(false)
+                .paging(props.has_snap)
+                .snap_alignment(SnapAlignment::Start)
                 .element_ref(&scroller)
                 .flex_1()
                 .min_w(px(0.))
+                .mask_linear(deg(90.), move || {
+                    let vw = viewport_width.get();
+                    let effective_vw = if vw > 0. { vw } else { host_width.get() };
+                    edge_fade_stops(
+                        props.has_edge_fade.get(),
+                        has_overflow.get(),
+                        effective_vw,
+                        content_width.get(),
+                        scroll_offset.get(),
+                        layout_rtl(),
+                    )
+                })
                 .role(AccessibilityRole::Group)
                 .label(carousel_label)
                 .focusable(move || focused.get() || has_overflow.get())
@@ -347,4 +413,40 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
                     ))
             },
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edge_fade_stops;
+    use nsh_core::prelude::*;
+
+    #[test]
+    fn edge_fade_stops_reflect_enabled_overflow_scroll_and_rtl() {
+        assert!(edge_fade_stops(false, true, 500., 1000., 0., false).is_empty());
+        assert!(edge_fade_stops(true, false, 500., 400., 0., false).is_empty());
+        assert!(edge_fade_stops(true, true, 500., 500., 0., false).is_empty());
+
+        let start = edge_fade_stops(true, true, 500., 1000., 0., false);
+        assert_eq!(start.len(), 3);
+        assert_eq!(start[0].color, black().into());
+        assert_eq!(start[2].color, transparent_black().into());
+
+        let middle = edge_fade_stops(true, true, 500., 1000., 200., false);
+        assert_eq!(middle.len(), 4);
+        assert_eq!(middle[0].color, transparent_black().into());
+        assert_eq!(middle[1].color, black().into());
+        assert_eq!(middle[2].color, black().into());
+        assert_eq!(middle[3].color, transparent_black().into());
+
+        let end = edge_fade_stops(true, true, 500., 1000., 500., false);
+        assert_eq!(end.len(), 3);
+        assert_eq!(end[0].color, transparent_black().into());
+        assert_eq!(end[2].color, black().into());
+
+        // In RTL, initial overflowing trailing edge is on the physical left.
+        let rtl_start = edge_fade_stops(true, true, 500., 1000., 0., true);
+        assert_eq!(rtl_start.len(), 3);
+        assert_eq!(rtl_start[0].color, transparent_black().into());
+        assert_eq!(rtl_start[2].color, black().into());
+    }
 }

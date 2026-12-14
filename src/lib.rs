@@ -171,8 +171,9 @@ pub use components::power_search::*;
 pub use components::progress_bar::*;
 pub use components::radio_list::*;
 pub use components::resize_handle::{
-    PillPlacement, ResizableProps, ResizableRegion, ResizeController, ResizeHandle,
+    PillPlacement, ResizableProps, ResizableRegion, ResizableState, ResizeController, ResizeHandle,
     ResizeHandleElement, ResizeHandleEvent, ResizeHandlePosition, ResizeHandleProps,
+    UseResizableOptions, use_resizable,
 };
 pub use components::rich_text::*;
 pub use components::rich_text_core::*;

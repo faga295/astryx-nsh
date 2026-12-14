@@ -36,7 +36,7 @@ pub struct AlertDialogProps {
 
 #[derive(Debug, Clone, PartialEq, Event)]
 pub enum AlertDialogEvent {
-    /// Emitted with `false` when Cancel is activated or Escape is pressed.
+    /// Emitted with `false` when Cancel is activated.
     #[args(event)]
     OpenChange(bool),
     /// Emitted when the confirmation action button is activated. Does not auto-close.
@@ -60,7 +60,7 @@ pub fn AlertDialog(props: AlertDialogProps, cx: Scope<AlertDialogEvent>) -> impl
     dialog()
         .is_open(move || Some(props.is_open.get()))
         .is_inline(props.is_inline)
-        .purpose(DialogPurpose::Form)
+        .purpose(DialogPurpose::Required)
         .role(move || {
             Some(if props.is_inline.get() {
                 AccessibilityRole::Group
