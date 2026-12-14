@@ -10,9 +10,10 @@ pub use context::{
 };
 pub use parts::*;
 
-use super::{field::local, search_source::Suggestions};
+use super::{field::local, interaction, search_source::Suggestions};
 use crate::{
     CodeBlockLength, DialogPurpose, NodeContent, PairRenderer, SearchSource, SearchableItem,
+    SpacingStep, theme,
 };
 use nsh_core::prelude::*;
 
@@ -63,6 +64,9 @@ struct Palette {
     open: Prop<bool>,
     inline: Prop<bool>,
     search: Suggestions,
+    closed_clear: Signal<bool>,
+    committed: Signal<(SharedString, Vec<SearchableItem>)>,
+    message: Signal<String>,
     source: Prop<SearchSource>,
     own: Signal<SharedString>,
     value: Prop<Option<SharedString>>,
@@ -71,6 +75,10 @@ struct Palette {
 impl Palette {
     fn selected(self) -> SharedString {
         self.value.get().unwrap_or_else(|| self.own.get())
+    }
+    fn set_query(self, term: SharedString) {
+        self.closed_clear.set(false);
+        self.query.set(term);
     }
     fn set_value(self, value: SharedString) {
         if self.value.get_untracked().is_none() {
@@ -88,6 +96,9 @@ impl Palette {
         }
     }
     fn close(self) {
+        self.closed_clear.set(true);
+        self.committed.set(Default::default());
+        self.message.set(String::new());
         self.query.set(SharedString::default());
         self.own.set(SharedString::default());
         self.highlighted.set(None);
@@ -101,7 +112,11 @@ impl Palette {
                     self.select(index);
                 }
             }
-            "Escape" => self.close(),
+            "Escape" => {
+                if self.inline.get_untracked() {
+                    self.close();
+                }
+            }
             "Tab" => self.highlight(None),
             "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown" => {
                 let len = self.rows.with_untracked(Vec::len);
@@ -172,6 +187,9 @@ pub fn CommandPalette(
         open: props.is_open,
         inline: props.is_inline,
         search: answers.search,
+        closed_clear: answers.closed_clear,
+        committed: answers.committed,
+        message: answers.message,
         source: props.search_source,
         active,
         highlighted,
@@ -217,22 +235,38 @@ pub fn CommandPalette(
             .get()
             .unwrap_or_else(|| local("Command palette", "命令面板").into())
     };
+    let list_max_height = move || {
+        let viewport_cap = window().height.0 * 0.55;
+        let dialog_cap = match props.max_height.get().and_then(|v| v.length()) {
+            Some(DefiniteLength::Absolute(v)) => {
+                (v.to_points(px(16.)).0 - 104.0).max(120.0)
+            }
+            None => 480.0 - 104.0,
+            Some(_) => viewport_cap,
+        };
+        px(dialog_cap.min(viewport_cap))
+    };
     let panel = move || {
         view()
             .min_w(px(0.))
-            .gap(px(4.))
-            .text_color(crate::theme::foreground)
-            .child(dynamic(move || {
-                props.input.get().map_or_else(
-                    || command_palette_input().into_element(),
-                    |input| input.render(cx.__host(), "input"),
-                )
-            }))
+            .text_color(theme::foreground)
+            .child(
+                view()
+                    .flex_shrink_0()
+                    .border_b(px(1.))
+                    .border_color(theme::border)
+                    .child(dynamic(move || {
+                        props.input.get().map_or_else(
+                            || command_palette_input().into_element(),
+                            |input| input.render(cx.__host(), "input"),
+                        )
+                    })),
+            )
             .child(
                 parts::list_surface(Prop::new(None), Some(palette))
                     .native_id(&list_id.get())
                     .element_ref(&palette.list)
-                    .max_h(move || px(window().height.0 * 0.55))
+                    .max_h(list_max_height)
                     .child(when(
                         move || rows.with(Vec::is_empty),
                         move || {
@@ -275,18 +309,23 @@ pub fn CommandPalette(
                                 });
                                 let body = item.clone();
                                 let hover_id = item.id.clone();
-                                parts::option_surface(
-                                    move || selected.get(),
-                                    move || palette.active.get() == Some(i),
-                                    Prop::new(false),
+                                interaction::non_focusable_option_press(
+                                    parts::option_surface(
+                                        move || selected.get(),
+                                        move || palette.active.get() == Some(i),
+                                        Prop::new(false),
+                                    )
+                                    .native_id(&format!("{}-item-{i}", list_id.get()))
+                                    .element_ref(&node)
+                                    .optional_label({
+                                        let label = item.label.clone();
+                                        move || {
+                                            props.render_item.get().is_none().then(|| label.clone())
+                                        }
+                                    }),
+                                    || false,
+                                    move |_| palette.select(i),
                                 )
-                                .native_id(&format!("{}-item-{i}", list_id.get()))
-                                .element_ref(&node)
-                                .optional_label({
-                                    let label = item.label.clone();
-                                    move || props.render_item.get().is_none().then(|| label.clone())
-                                })
-                                .on_press(move || palette.select(i))
                                 .on_mouse_enter(move |_: &MouseEvent| {
                                     palette.highlighted.set(Some(Highlight {
                                         id: hover_id.clone(),
@@ -317,44 +356,52 @@ pub fn CommandPalette(
                     .role(AccessibilityRole::Summary)
                     .accessibility_live_region(nsh_core::LiveRegion::Polite),
             )
-            .child(dynamic(move || {
-                props.footer.get().map_or_else(
-                    || command_palette_footer().into_element(),
-                    |footer| footer.render(cx.__host(), "footer"),
-                )
+            .child(dynamic(move || match props.footer.get() {
+                None => view()
+                    .flex_shrink_0()
+                    .border_t(px(1.))
+                    .border_color(theme::border)
+                    .child(command_palette_footer())
+                    .into_element(),
+                Some(footer)
+                    if !matches!(footer, NodeContent::Empty | NodeContent::Bool(false)) =>
+                {
+                    view()
+                        .flex_shrink_0()
+                        .border_t(px(1.))
+                        .border_color(theme::border)
+                        .child(footer.render(cx.__host(), "footer"))
+                        .into_element()
+                }
+                Some(_) => view().into_element(),
             }))
     };
-    dynamic(move || {
-        if props.is_inline.get() {
-            when(move || props.is_open.get(), panel).into_element()
-        } else {
-            crate::components::dialog::dialog()
-                .is_open(move || Some(props.is_open.get()))
-                .purpose(DialogPurpose::Info)
-                .label(move || Some(name()))
-                .width(move || {
-                    props
-                        .width
-                        .get()
-                        .and_then(|v| v.length())
-                        .or(Some(px(640.).into()))
-                })
-                .max_height(move || {
-                    props
-                        .max_height
-                        .get()
-                        .and_then(|v| v.length())
-                        .or(Some(px(480.).into()))
-                })
-                .children(NodeContent::new(panel))
-                .on_open_change(move |open: &bool| {
-                    if !*open {
-                        palette.close()
-                    }
-                })
-                .into_element()
-        }
-    })
+    crate::components::dialog::dialog()
+        .is_open(move || Some(props.is_open.get()))
+        .is_inline(props.is_inline)
+        .purpose(DialogPurpose::Info)
+        .label(move || Some(name()))
+        .padding(Some(SpacingStep::from(0.)))
+        .width(move || {
+            props
+                .width
+                .get()
+                .and_then(|v| v.length())
+                .or(Some(px(640.).into()))
+        })
+        .max_height(move || {
+            props
+                .max_height
+                .get()
+                .and_then(|v| v.length())
+                .or(Some(px(480.).into()))
+        })
+        .children(NodeContent::new(panel))
+        .on_open_change(move |open: &bool| {
+            if !*open {
+                palette.close()
+            }
+        })
 }
 
 #[derive(Clone, Debug, PartialEq, Props)]

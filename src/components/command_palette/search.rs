@@ -17,6 +17,8 @@ pub(super) struct PaletteResults {
     pub empty_state: Memo<EmptyState>,
     pub empty_node: ElementRef,
     pub message: Signal<String>,
+    pub closed_clear: Signal<bool>,
+    pub committed: Signal<(SharedString, Vec<SearchableItem>)>,
 }
 
 impl PaletteResults {
@@ -29,11 +31,21 @@ impl PaletteResults {
         preselected: impl Fn() -> Option<Highlight> + Copy + 'static,
     ) -> Self {
         let committed = signal((SharedString::default(), Vec::<SearchableItem>::new()));
+        let closed_clear = signal(false);
+        let search_open = computed(move || open.get() && !closed_clear.get());
+        let previous_source = stored(source.get_untracked());
+        effect(move || {
+            let current_source = source.get();
+            if previous_source.replace(current_source.clone()) != current_source {
+                closed_clear.set(false);
+            }
+        });
         effect(move || {
             let _ = query.get();
             let _ = source.get();
             highlighted.set(None);
             if !open.get() {
+                closed_clear.set(false);
                 committed.set(Default::default());
                 query.set(SharedString::default());
             }
@@ -41,13 +53,16 @@ impl PaletteResults {
         let search = Suggestions::observe(
             source,
             query,
-            open,
+            search_open,
             Prop::new(0),
             Prop::new(u32::MAX),
             GroupOrder::Source,
             SearchConsumer::Palette,
             external_source_lifetime,
             move |term, items| {
+                if closed_clear.get_untracked() {
+                    return;
+                }
                 if term.is_empty() {
                     highlighted
                         .set(preselected().filter(|h| items.iter().any(|row| row.id == h.id)));
@@ -56,6 +71,9 @@ impl PaletteResults {
             },
         );
         let results = computed(move || {
+            if closed_clear.get() {
+                return Vec::new();
+            }
             if search.settled() {
                 committed.with(|(_, items)| items.clone())
             } else if search.rows.with(|items| !items.is_empty()) {
@@ -80,7 +98,7 @@ impl PaletteResults {
             rows
         });
         let empty_state = computed(move || {
-            if query.with(|term| term.is_empty()) {
+            if closed_clear.get() || query.with(|term| term.is_empty()) {
                 EmptyState::Bootstrap
             } else if committed.with(|(term, _)| !term.is_empty()) {
                 EmptyState::NoResults
@@ -92,7 +110,7 @@ impl PaletteResults {
         let message = signal(String::new());
         effect(move || {
             message.set(String::new());
-            if !open.get() {
+            if !search_open.get() {
                 return;
             }
             if search.loading() {
@@ -115,7 +133,9 @@ impl PaletteResults {
                         let words = empty_node.text_content();
                         spawn(async move {
                             let words = words.await;
-                            if search.settled() && rows.with(Vec::is_empty) && open.get_untracked()
+                            if search.settled()
+                                && rows.with(Vec::is_empty)
+                                && search_open.get_untracked()
                             {
                                 message.set(words);
                             }
@@ -138,6 +158,8 @@ impl PaletteResults {
             empty_state,
             empty_node,
             message,
+            closed_clear,
+            committed,
         }
     }
 }

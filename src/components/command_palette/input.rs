@@ -1,13 +1,79 @@
 use super::Palette;
 use crate::{
     NodeContent, TextEntryEvent, TextEntryHandler,
-    components::{
-        chat::slot,
-        field::local,
-        text_entry::{bind_editor_keys, editor_key},
-    },
+    components::{chat::slot, field::local, text_entry::editor_key},
 };
-use nsh_core::{AccessibilityState, SubmitBehavior, element::input, prelude::*};
+use nsh_core::{
+    AccessibilityState, SubmitBehavior,
+    element::{KeyOptions, input},
+    prelude::*,
+};
+use std::time::Duration;
+
+const SPINNER_DELAY_MS: u64 = 150;
+
+fn bind_palette_keys(
+    has_palette: bool,
+    is_inline: bool,
+    observes_keys: bool,
+    handler: impl Fn(&'static str, bool) + Copy + 'static,
+) {
+    for (stroke, key) in [
+        ("up", "ArrowUp"),
+        ("down", "ArrowDown"),
+        ("pageup", "PageUp"),
+        ("pagedown", "PageDown"),
+        ("escape", "Escape"),
+        ("tab", "Tab"),
+        ("shift+tab", "Tab"),
+        ("left", "ArrowLeft"),
+        ("right", "ArrowRight"),
+        ("home", "Home"),
+        ("end", "End"),
+        ("delete", "Delete"),
+    ] {
+        if key == "Escape" {
+            // Modal CommandPalette leaves Escape unclaimed so Dialog's shared
+            // dismissal stack closes nested overlays on the first press, unless
+            // the caller attached `on_key_down` to observe or cancel it.
+            let bind_escape = (has_palette && is_inline) || observes_keys;
+            if !bind_escape {
+                continue;
+            }
+            on_key_with(
+                stroke,
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    for_focus: true,
+                    pass_through: !has_palette,
+                    repeat: false,
+                    ..Default::default()
+                },
+                move |_| handler(key, false),
+            );
+            continue;
+        }
+        let navigation = matches!(
+            key,
+            "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown" | "Tab"
+        );
+        let owned = has_palette && navigation;
+        if !owned && !observes_keys {
+            continue;
+        }
+        on_key_with(
+            stroke,
+            KeyOptions {
+                when: nsh_core::keymap::When::Always,
+                for_focus: true,
+                pass_through: !owned || key == "Tab",
+                repeat: key != "Tab",
+                ..Default::default()
+            },
+            move |_| handler(key, stroke == "shift+tab"),
+        );
+    }
+}
 
 /// Popup attributes supplied by a standalone input's caller.
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
@@ -73,12 +139,16 @@ pub fn CommandPaletteInput(
     };
     let key_down = move |key: &str, shift: bool| {
         let composing = composing.get_untracked();
-        let action = move |key: &str| {
+        let action = move |key: &str, allow_modal_escape: bool| {
             if let Some(p) = palette
                 && !composing
                 && p.open.get_untracked()
             {
-                p.input_key(key);
+                if key == "Escape" && allow_modal_escape && !p.inline.get_untracked() {
+                    p.close();
+                } else {
+                    p.input_key(key);
+                }
             }
         };
         if let Some(listener) = props.on_key_down.get_untracked() {
@@ -88,12 +158,12 @@ pub fn CommandPaletteInput(
             owner.run(|| {
                 spawn(async move {
                     if call.await.is_ok() && !event.action_prevented() {
-                        action(&keyboard.key);
+                        action(&keyboard.key, true);
                     }
                 })
             });
         } else {
-            action(key);
+            action(key, false);
         }
     };
     effect(move || {
@@ -101,12 +171,32 @@ pub fn CommandPaletteInput(
             return;
         }
         let observing = props.on_key_down.get().is_some();
-        bind_editor_keys(palette.is_some(), observing, key_down);
+        let is_inline = palette.is_some_and(|p| p.inline.get());
+        bind_palette_keys(palette.is_some(), is_inline, observing, key_down);
+    });
+    // Delay loading spinner visibility by 150ms (matching upstream `@starting-style`
+    // + `transitionDelay: 150ms`) so fast searches never flicker.
+    let spinner_visible = signal(false);
+    effect(move || {
+        if !palette.is_some_and(|p| p.search.loading()) {
+            spinner_visible.set(false);
+            return;
+        }
+        spinner_visible.set(false);
+        spawn(async move {
+            nsh_core::element::timer(Duration::from_millis(SPINNER_DELAY_MS)).await;
+            if palette.is_some_and(|p| p.search.loading()) {
+                spinner_visible.set(true);
+            }
+        });
     });
     view()
         .flex_row()
         .items_center()
-        .gap(px(6.))
+        .gap(px(8.))
+        .px(px(16.))
+        .py(px(12.))
+        .flex_shrink_0()
         .text_color(crate::theme::foreground)
         .child(
             crate::icon("search")
@@ -146,7 +236,8 @@ pub fn CommandPaletteInput(
                 .value(move || value().to_string())
                 .flex_1()
                 .min_w(px(0.))
-                .h(px(36.))
+                .h(px(24.))
+                .text_size(px(14.))
                 .text_color(crate::theme::foreground)
                 .accessibility_controls(move || {
                     palette
@@ -186,7 +277,7 @@ pub fn CommandPaletteInput(
                     if value_handler.is_none()
                         && let Some(p) = palette
                     {
-                        p.query.set(next.clone());
+                        p.set_query(next.clone());
                     }
                     if value_handler.is_some() || change_handler.is_some() {
                         spawn(async move {
@@ -224,12 +315,22 @@ pub fn CommandPaletteInput(
                 .on_blur(move || focus_change(false)),
         )
         .child(when(
-            move || palette.is_some_and(|p| p.search.loading()),
-            || {
-                crate::spinner()
-                    .size(crate::SpinnerSize::Sm)
-                    .accessibility_elements_hidden(true)
+            move || spinner_visible.get() || props.end_content.get().is_some(),
+            move || {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(4.))
+                    .flex_shrink_0()
+                    .child(when(
+                        move || spinner_visible.get(),
+                        || {
+                            crate::spinner()
+                                .size(crate::SpinnerSize::Sm)
+                                .accessibility_elements_hidden(true)
+                        },
+                    ))
+                    .child(slot(props.end_content, cx.__host(), "endContent"))
             },
         ))
-        .child(slot(props.end_content, cx.__host(), "endContent"))
 }

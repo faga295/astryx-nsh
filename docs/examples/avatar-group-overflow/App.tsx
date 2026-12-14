@@ -4,8 +4,7 @@ import {
   AvatarGroup,
   AvatarGroupOverflow,
   Button,
-  SegmentedControl,
-  SegmentedControlItem,
+  ButtonGroup,
   Stack,
   Text,
 } from "astryx-nsh";
@@ -19,6 +18,12 @@ const MEMBERS = [
   "Liam Chen",
 ];
 
+const SIZES: ReadonlyArray<{ value: "sm" | "md" | "lg"; label: string }> = [
+  { value: "sm", label: "Small" },
+  { value: "md", label: "Medium" },
+  { value: "lg", label: "Large" },
+];
+
 function App() {
   const size = signal<"sm" | "md" | "lg">("lg");
   const expanded = signal(false);
@@ -26,15 +31,16 @@ function App() {
   return (
     <View class="p-6">
       <Stack direction="vertical" gap={6}>
-        <SegmentedControl
-          label="Avatar size"
-          value={size()}
-          onChange={(next) => size.set(next as "sm" | "md" | "lg")}
-        >
-          <SegmentedControlItem value="sm" label="Small" />
-          <SegmentedControlItem value="md" label="Medium" />
-          <SegmentedControlItem value="lg" label="Large" />
-        </SegmentedControl>
+        <ButtonGroup label="Avatar size">
+          {SIZES.map((item) => (
+            <Button
+              label={item.label}
+              size="sm"
+              variant={size() === item.value ? "primary" : "secondary"}
+              onClick={() => size.set(item.value)}
+            />
+          ))}
+        </ButtonGroup>
 
         <Stack direction="vertical" gap={2}>
           <Text type="supporting" color="secondary">

@@ -67,7 +67,7 @@ pub(super) fn publish(
         let actions =
             ContextSnapshot(CommandPaletteActions(UiCommand::new(
                 move |operation| match operation {
-                    Command::Search(term) => palette.query.set(term),
+                    Command::Search(term) => palette.set_query(term),
                     Command::Select(id) => palette.set_value(id),
                     Command::Highlight(index) => palette.highlight(usize::try_from(index).ok()),
                     Command::Key(key) => {

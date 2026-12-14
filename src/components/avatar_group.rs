@@ -1,9 +1,13 @@
-use super::{collection_focus::{self, CollectionFocus}, field::local};
+use super::{
+    avatar::{GROUP_RING_WIDTH, avatar_radius, is_rtl},
+    collection_focus::{self, CollectionFocus},
+    field::local,
+    interaction::{self, FocusRingTone},
+};
 use crate::{AvatarShape, AvatarSize, ButtonClickHandler, NodeContent, theme};
 use nsh_core::prelude::*;
 
 const OVERLAP_RATIO: f32 = 0.25;
-const BORDER_WIDTH: f32 = 2.;
 const OVERFLOW_FONT_RATIO: f32 = 0.35;
 
 #[derive(Clone)]
@@ -12,16 +16,6 @@ pub(super) struct AvatarGroupContext {
     pub shape: Prop<AvatarShape>,
     pub overlap: Memo<f32>,
     pub focus: CollectionFocus,
-}
-
-impl AvatarGroupContext {
-    pub(super) fn radius(shape: AvatarShape, pixels: f32) -> f32 {
-        match shape {
-            AvatarShape::Circle => 9999.,
-            AvatarShape::Rounded => pixels * 0.2,
-            AvatarShape::Square => 0.,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Props)]
@@ -39,6 +33,7 @@ pub struct AvatarGroupProps {
 pub fn AvatarGroup(props: AvatarGroupProps) -> impl IntoElement {
     let overlap = computed(move || (props.size.get().points() * OVERLAP_RATIO).round());
     let focus = CollectionFocus::new();
+    let has_interactive = focus.tab_stop();
     let ctx = AvatarGroupContext {
         size: props.size,
         shape: props.shape,
@@ -47,26 +42,28 @@ pub fn AvatarGroup(props: AvatarGroupProps) -> impl IntoElement {
     };
     provide_context(ctx);
     let root = element_ref();
+    let hint_ref = element_ref();
     let nav = focus.clone();
     effect(move || {
         if nav.focused.get().is_none() {
             return;
         }
+        let rtl = is_rtl();
         let bind_dir = |key: &'static str, step_key: &'static str| {
             let nav = nav.clone();
             collection_focus::bind(key, move || nav.step(step_key, true));
         };
-        bind_dir("left", "previous");
-        bind_dir("right", "next");
+        bind_dir("left", if rtl { "next" } else { "previous" });
+        bind_dir("right", if rtl { "previous" } else { "next" });
         bind_dir("home", "home");
         bind_dir("end", "end");
     });
 
     view()
         .element_ref(&root)
+        .relative()
         .flex_row()
         .items_center()
-        .self_start()
         .ps(move || px(overlap.get()))
         .role(AccessibilityRole::Group)
         .label(move || {
@@ -76,7 +73,29 @@ pub fn AvatarGroup(props: AvatarGroupProps) -> impl IntoElement {
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| local("Avatars", "头像组").into())
         })
+        .accessibility_described_by(move || has_interactive.get().is_some().then_some(hint_ref))
         .child(props.children)
+        .child(when(
+            move || has_interactive.get().is_some(),
+            move || {
+                view()
+                    .element_ref(&hint_ref)
+                    .absolute()
+                    .top(px(0.))
+                    .left(px(0.))
+                    .size(px(1.))
+                    .overflow_hidden()
+                    .pointer_events(PointerEvents::None)
+                    .select_none()
+                    .text_color(theme::foreground)
+                    .child(crate::visually_hidden(move || {
+                        local(
+                            "Use arrow keys to move between avatars",
+                            "使用方向键在头像间切换",
+                        )
+                    }))
+            },
+        ))
 }
 
 #[derive(Clone, Debug, PartialEq, Props)]
@@ -101,6 +120,7 @@ pub fn AvatarGroupOverflow(
     let group_overlap = group.as_ref().map(|g| g.overlap);
     let pixels = move || group_size.map_or_else(|| AvatarSize::Md.points(), |s| s.get().points());
     let shape = move || group_shape.map_or(AvatarShape::Circle, |s| s.get());
+    let radius = move || avatar_radius(shape());
     let overlap = move || group_overlap.map_or(0., |o| o.get());
     let safe_count = move || props.count.get().max(0);
     let accessible_name = move || -> SharedString {
@@ -118,28 +138,29 @@ pub fn AvatarGroupOverflow(
             })
     };
     let host = cx.__host();
-    let content = move || {
+    let content = move |interactive: bool| {
         let pixels = pixels();
         let font_px = (pixels * OVERFLOW_FONT_RATIO).max(12.);
-        let radius = px(AvatarGroupContext::radius(shape(), pixels));
-        view()
-            .min_w(px(pixels + BORDER_WIDTH * 2.))
-            .h(px(pixels + BORDER_WIDTH * 2.))
+        let r = radius();
+        let tint = view()
+            .absolute()
+            .inset(px(0.))
+            .rounded(r)
+            .bg(theme::neutral)
+            .pointer_events(PointerEvents::None);
+        let plate = view()
+            .relative()
+            .min_w(px(pixels + GROUP_RING_WIDTH * 2.))
+            .h(px(pixels + GROUP_RING_WIDTH * 2.))
             .px(px(8.))
             .items_center()
             .justify_center()
-            .rounded(radius)
+            .overflow_hidden()
+            .rounded(r)
             .bg(theme::surface)
-            .border(px(BORDER_WIDTH))
+            .border(px(GROUP_RING_WIDTH))
             .border_color(theme::surface)
-            .child(
-                view()
-                    .absolute()
-                    .inset(px(0.))
-                    .rounded(radius)
-                    .bg(theme::neutral)
-                    .pointer_events(PointerEvents::None),
-            )
+            .child(tint)
             .child(dynamic(move || {
                 if let Some(custom) = props.children.get() {
                     custom.render(host, "children").into_element()
@@ -150,7 +171,14 @@ pub fn AvatarGroupOverflow(
                         .text_color(theme::secondary_foreground)
                         .into_element()
                 }
-            }))
+            }));
+        if interactive {
+            plate
+                .hover(|s| s.bg(|| theme::button_hover(theme::surface())))
+                .active(|s| s.bg(|| theme::button_pressed(theme::surface())))
+        } else {
+            plate
+        }
     };
 
     let selected = computed(|| false);
@@ -162,22 +190,23 @@ pub fn AvatarGroupOverflow(
     dynamic(move || {
         let interactive = props.click_handler.get().is_some();
         let base = if interactive {
-            if let (Some(g), Some(node)) = (&group, node) {
+            let root = if let (Some(g), Some(node)) = (&group, node) {
                 g.focus.row(node)
             } else {
-                view()
-                    .focusable(true)
-                    .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
-            }
-            .role(AccessibilityRole::Button)
-            .on_press(move |p: &PressEvent| {
-                super::interactive_card::activate(*p, props.click_handler.get_untracked(), None)
-            })
+                view().focusable(true)
+            };
+            interaction::interactive_cursor(root, || true)
+                .role(AccessibilityRole::Button)
+                .rounded(radius)
+                .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+                .on_press(move |p: &PressEvent| {
+                    super::interactive_card::activate(*p, props.click_handler.get_untracked(), None)
+                })
         } else {
             view().role(AccessibilityRole::Image)
         };
         base.ms(move || px(-overlap()))
             .label(accessible_name)
-            .child(content())
+            .child(content(interactive))
     })
 }

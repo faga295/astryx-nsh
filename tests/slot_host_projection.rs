@@ -175,11 +175,15 @@ fn avatar_status_dot_projects_icon_tsx_slot() -> Result<(), String> {
     let mut app = start(
         r#"
 import {mount, View, Text} from 'nsh';
-import {AvatarStatusDot} from 'astryx-nsh/native';
+import {Avatar, AvatarStatusDot} from 'astryx-nsh/native';
 mount(() => View({children: [
-  AvatarStatusDot({
-    label: 'Online',
-    icon: Text({children: 'DOT_ICON'}),
+  Avatar({
+    name: 'Ada Lovelace',
+    size: 'lg',
+    status: AvatarStatusDot({
+      label: 'Online',
+      icon: Text({children: 'DOT_ICON'}),
+    }),
   })
 ]}));
 "#,

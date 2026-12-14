@@ -1,9 +1,13 @@
-use super::chat::slot;
-use crate::{ChatDensity, NodeContent, icon, theme};
+use super::{
+    avatar::is_rtl,
+    chat::slot,
+    interaction::{self, DisabledTabStop, FocusRingTone},
+};
+use crate::{ChatDensity, IconColor, IconSize, NodeContent, icon, theme};
 use nsh_core::{
-    AccessibilityState,
+    AccessibilityState, LineHeight,
     element::{
-        JsHost, JsIn, JsOwned, JsValue, LayoutTransition, PropError, Spring, TsTypes, layout_rtl,
+        JsHost, JsIn, JsOwned, JsValue, LayoutTransition, PropError, Spring, TsTypes,
         reduce_motion,
     },
     prelude::*,
@@ -73,6 +77,13 @@ pub enum CollapsibleGroupEvent {
     Change(CollapsibleValue),
 }
 #[derive(Clone, Copy)]
+struct GroupPresentation {
+    has_dividers: Prop<bool>,
+    density: Prop<Option<ChatDensity>>,
+    chevron_position: Prop<Option<ChevronPosition>>,
+}
+
+#[derive(Clone, Copy)]
 struct Group {
     selected: Memo<Vec<SharedString>>,
     props: CollapsibleGroupProps,
@@ -128,6 +139,11 @@ pub fn CollapsibleGroup(
         props,
         cx,
     });
+    provide_context(Some(GroupPresentation {
+        has_dividers: props.has_dividers,
+        density: props.density,
+        chevron_position: props.chevron_position,
+    }));
     view().child(dynamic(move || {
         props.children.get().render(cx.__host(), "children")
     }))
@@ -157,6 +173,12 @@ pub enum CollapsibleEvent {
 #[component]
 pub fn Collapsible(props: CollapsibleProps, cx: Scope<CollapsibleEvent>) -> impl IntoElement {
     let group = use_context::<Group>();
+    let presentation = use_context::<Option<GroupPresentation>>().flatten();
+    // Reset presentation context on this Collapsible's Owner so nested Collapsible
+    // children (both Rust and TSX slots) do not inherit outer group dividers, density,
+    // or chevronPosition (matching upstream Collapsible.tsx:604-608).
+    provide_context(None::<GroupPresentation>);
+
     let own = signal(props.default_is_open.get_untracked());
     let open = computed(move || {
         if let (Some(group), Some(key)) = (group, props.value.get()) {
@@ -169,17 +191,16 @@ pub fn Collapsible(props: CollapsibleProps, cx: Scope<CollapsibleEvent>) -> impl
         props
             .chevron_position
             .get()
-            .or_else(|| group.and_then(|g| g.props.chevron_position.get()))
+            .or_else(|| presentation.and_then(|p| p.chevron_position.get()))
             .unwrap_or_default()
             == ChevronPosition::Start
     };
     let gap = move || {
-        group
-            .and_then(|g| {
-                g.props
-                    .density
+        presentation
+            .and_then(|p| {
+                p.density
                     .get()
-                    .or_else(|| g.props.has_dividers.get().then_some(ChatDensity::Balanced))
+                    .or_else(|| p.has_dividers.get().then_some(ChatDensity::Balanced))
             })
             .map_or(px(0.), |density| density.spacing(4., 8., 12.))
     };
@@ -202,19 +223,12 @@ pub fn Collapsible(props: CollapsibleProps, cx: Scope<CollapsibleEvent>) -> impl
             }
         }
     });
-    view()
-        .text_color(theme::foreground)
-        .app_class(move || {
-            group
-                .filter(|g| g.props.has_dividers.get())
-                .map(|_| SharedString::new_static("border-t first:border-t-0"))
-        })
-        .border_color(theme::border)
-        .child(
+
+    let trigger_view = interaction::guarded_press(
+        interaction::apply_disabled_contract(
             view()
                 .element_ref(&trigger)
                 .focusable(true)
-                .disabled(props.is_disabled)
                 .role(AccessibilityRole::Button)
                 .accessibility_controls(Some(panel))
                 .accessibility_state(move || AccessibilityState {
@@ -226,47 +240,100 @@ pub fn Collapsible(props: CollapsibleProps, cx: Scope<CollapsibleEvent>) -> impl
                 })
                 .flex_row()
                 .items_center()
+                .w_full()
                 .py(gap)
                 .gap(px(8.))
+                .text_size(px(17.))
+                .line_height(LineHeight::Multiple(1.4118))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme::foreground)
                 .style_with(move |s| if start() { s.flex_row_reverse() } else { s })
-                .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
-                .on_press(move || {
-                    if props.is_disabled.get_untracked() {
-                        return;
-                    }
-                    if let (Some(group), Some(key)) = (group, props.value.get_untracked()) {
-                        group.toggle(key);
-                        return;
-                    }
-                    let next = !open.get_untracked();
-                    if props.is_open.get_untracked().is_none() {
-                        own.set(next);
-                    }
-                    cx.emit(CollapsibleEvent::OpenChange(next));
-                })
-                .child(view().flex_1().child(dynamic(move || {
-                    props.trigger.get().render(cx.__host(), "trigger")
-                })))
-                .child(
-                    icon(move || {
-                        if start() && !open.get() {
-                            if layout_rtl() {
-                                "chevronLeft"
-                            } else {
-                                "chevronRight"
-                            }
+                .style_when(move || props.is_disabled.get(), |s| s.opacity(0.5))
+                .active(move |s| {
+                    s.bg(move || {
+                        if props.is_disabled.get() {
+                            interaction::transparent_fill()
                         } else {
-                            "chevronDown"
+                            theme::button_pressed(interaction::transparent_fill())
                         }
                     })
-                    .style_when(move || !start() && open.get(), |s| s.rotate(deg(180.))),
-                ),
-        )
+                })
+                .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent)),
+            move || props.is_disabled.get(),
+            DisabledTabStop::SkipTabOrder,
+        ),
+        move || props.is_disabled.get(),
+        move |_| {
+            if let (Some(group), Some(key)) = (group, props.value.get_untracked()) {
+                group.toggle(key);
+                return;
+            }
+            let next = !open.get_untracked();
+            if props.is_open.get_untracked().is_none() {
+                own.set(next);
+            }
+            cx.emit(CollapsibleEvent::OpenChange(next));
+        },
+    )
+    .child(view().flex_1().child(dynamic(move || {
+        props.trigger.get().render(cx.__host(), "trigger")
+    })))
+    .child(
+        view()
+            .size(px(17.))
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .text_color(theme::icon_secondary)
+            .accessibility_elements_hidden(true)
+            .style_with(move |s| {
+                let expanded = open.get();
+                if start() {
+                    let rtl = is_rtl();
+                    let base = theme::transition_transform(s, theme::MotionSpec::FAST);
+                    let mirrored = if rtl { base.scale_x(-1.0) } else { base };
+                    // NSH composes rotation before scale; reverse the turn for a mirrored glyph.
+                    mirrored.rotate(deg(if expanded {
+                        if rtl { -90.0 } else { 90.0 }
+                    } else {
+                        0.0
+                    }))
+                } else {
+                    theme::chevron_rotation(s, expanded)
+                }
+            })
+            .child(
+                icon(move || {
+                    if start() {
+                        "chevronRight"
+                    } else {
+                        "chevronDown"
+                    }
+                })
+                .size(IconSize::Sm)
+                .color(IconColor::Secondary),
+            ),
+    );
+
+    view()
+        .w_full()
+        .text_color(theme::foreground)
+        .app_class(move || {
+            presentation
+                .filter(|p| p.has_dividers.get())
+                .map(|_| SharedString::new_static("border-t first:border-t-0"))
+        })
+        .border_color(theme::border)
+        .child(trigger_view)
         .child(
             view()
                 .element_ref(&panel)
                 .pt(px(4.))
                 .pb(gap)
+                .text_size(px(14.))
+                .line_height(LineHeight::Multiple(20. / 14.))
+                .font_weight(FontWeight::NORMAL)
+                .text_color(theme::foreground)
                 .style_when(move || !open.get(), |s| s.hidden())
                 .accessibility_elements_hidden(move || !open.get())
                 .child(slot(props.children, cx.__host(), "children")),

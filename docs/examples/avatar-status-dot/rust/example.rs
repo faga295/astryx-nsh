@@ -1,7 +1,7 @@
 use astryx_nsh::{
-    AvatarSize, IconSize, NodeContent, StackAlignment, StackDirection, StackWrap, StatusDotVariant,
-    TextColor, TextType, TextWeight, avatar, avatar_status_dot, icon, segmented_control,
-    segmented_control_item, stack, text,
+    AvatarSize, ButtonSize, ButtonVariant, IconSize, NodeContent, StackAlignment, StackDirection,
+    StackWrap, StatusDotVariant, TextColor, TextType, TextWeight, avatar, avatar_status_dot,
+    button, button_group, icon, stack, text,
 };
 use nsh_core::prelude::*;
 
@@ -27,22 +27,33 @@ fn status_variant(key: &str) -> StatusDotVariant {
 
 pub fn scene() -> impl IntoElement {
     let selected = signal(SharedString::new_static("success"));
+    let mut group = button_group().label("Presence");
+    for (key, label) in [
+        ("success", "Online"),
+        ("warning", "Away"),
+        ("error", "Busy"),
+        ("neutral", "Offline"),
+        ("accent", "Presenting"),
+    ] {
+        group = group.child(
+            button(label)
+                .size(ButtonSize::Sm)
+                .variant(move || {
+                    if selected.get().as_ref() == key {
+                        ButtonVariant::Primary
+                    } else {
+                        ButtonVariant::Secondary
+                    }
+                })
+                .on_click(move || selected.set(key.into())),
+        );
+    }
 
     view().p(px(24.)).child(
         stack()
             .direction(StackDirection::Vertical)
             .gap(6.0)
-            .child(
-                segmented_control()
-                    .label("Presence")
-                    .value(selected)
-                    .on_change(move |next: &SharedString| selected.set(next.clone()))
-                    .child(segmented_control_item().value("success").label("Online"))
-                    .child(segmented_control_item().value("warning").label("Away"))
-                    .child(segmented_control_item().value("error").label("Busy"))
-                    .child(segmented_control_item().value("neutral").label("Offline"))
-                    .child(segmented_control_item().value("accent").label("Presenting")),
-            )
+            .child(group)
             .child(
                 stack()
                     .direction(StackDirection::Horizontal)
@@ -84,7 +95,7 @@ pub fn scene() -> impl IntoElement {
                     .child(
                         avatar()
                             .name("Drew Young")
-                            .size(AvatarSize::Md)
+                            .size(AvatarSize::Lg)
                             .status(Some(NodeContent::new(|| {
                                 avatar_status_dot()
                                     .variant(StatusDotVariant::Success)
@@ -97,7 +108,7 @@ pub fn scene() -> impl IntoElement {
                     .child(
                         avatar()
                             .name("Jihoo Song")
-                            .size(AvatarSize::Md)
+                            .size(AvatarSize::Lg)
                             .status(Some(NodeContent::new(|| {
                                 avatar_status_dot()
                                     .variant(StatusDotVariant::Warning)
@@ -107,7 +118,7 @@ pub fn scene() -> impl IntoElement {
                     .child(
                         avatar()
                             .name("Nam Tran")
-                            .size(AvatarSize::Md)
+                            .size(AvatarSize::Lg)
                             .status(Some(NodeContent::new(|| {
                                 avatar_status_dot()
                                     .variant(StatusDotVariant::Error)
@@ -117,7 +128,7 @@ pub fn scene() -> impl IntoElement {
                     .child(
                         avatar()
                             .name("Maya Patel")
-                            .size(AvatarSize::Md)
+                            .size(AvatarSize::Lg)
                             .status(Some(NodeContent::new(|| {
                                 avatar_status_dot()
                                     .variant(StatusDotVariant::Neutral)

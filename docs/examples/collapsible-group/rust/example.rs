@@ -1,7 +1,7 @@
 use astryx_nsh::{
-    CodeBlockLength, CollapsibleGroupType, CollapsibleValue, NodeContent, StackCrossAlignment,
-    StackMainAlignment, TextColor, TextType, TextWeight, card, collapsible, collapsible_group,
-    h_stack, segmented_control, segmented_control_item, text as astryx_text, v_stack,
+    ButtonSize, ButtonVariant, CodeBlockLength, CollapsibleGroupType, CollapsibleValue,
+    NodeContent, StackCrossAlignment, StackMainAlignment, TextColor, TextType, TextWeight, button,
+    button_group, card, collapsible, collapsible_group, h_stack, text as astryx_text, v_stack,
 };
 use nsh_core::prelude::*;
 
@@ -18,18 +18,36 @@ pub fn scene() -> impl IntoElement {
                     .v_align(Some(StackCrossAlignment::Center))
                     .h_align(Some(StackMainAlignment::Between))
                     .child(
-                        segmented_control()
+                        button_group()
                             .label("Selection mode")
-                            .value(mode)
-                            .on_change(move |next: &SharedString| {
-                                mode.set(next.clone());
-                                if next.as_ref() != "multiple" {
-                                    let current = open_items.get_untracked();
-                                    open_items.set(current.into_iter().take(1).collect());
-                                }
-                            })
-                            .child(segmented_control_item().value("single").label("Single"))
-                            .child(segmented_control_item().value("multiple").label("Multiple")),
+                            .child(
+                                button("Single")
+                                    .size(ButtonSize::Sm)
+                                    .variant(move || {
+                                        if mode.get().as_ref() == "single" {
+                                            ButtonVariant::Primary
+                                        } else {
+                                            ButtonVariant::Secondary
+                                        }
+                                    })
+                                    .on_click(move || {
+                                        mode.set("single".into());
+                                        let current = open_items.get_untracked();
+                                        open_items.set(current.into_iter().take(1).collect());
+                                    }),
+                            )
+                            .child(
+                                button("Multiple")
+                                    .size(ButtonSize::Sm)
+                                    .variant(move || {
+                                        if mode.get().as_ref() == "multiple" {
+                                            ButtonVariant::Primary
+                                        } else {
+                                            ButtonVariant::Secondary
+                                        }
+                                    })
+                                    .on_click(move || mode.set("multiple".into())),
+                            ),
                     )
                     .child(
                         astryx_text(move || format!("{} open", open_items.get().len()))
