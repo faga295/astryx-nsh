@@ -1,4 +1,4 @@
-use astryx_nsh::{NodeContent, StackDirection, field_label, stack};
+use astryx_nsh::{NodeContent, StackDirection, field_label, stack, theme};
 use nsh_core::{element::input, prelude::*};
 
 pub fn scene() -> impl IntoElement {
@@ -37,6 +37,8 @@ pub fn scene() -> impl IntoElement {
                             .h(px(32.0))
                             .px(px(12.0))
                             .border(px(1.0))
+                            .border_color(theme::border)
+                            .text_color(theme::foreground)
                             .rounded(px(8.0))
                             .value(slug)
                             .on_change(move |next: &str| slug.set(next.to_owned())),

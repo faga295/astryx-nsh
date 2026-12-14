@@ -72,6 +72,7 @@ def verify_api_exports():
             cache[spec] = names
         return cache[spec]
 
+    total_type_cards = 0
     for slug in NEW_SLUGS:
         doc = (dist_dir / "en" / slug / "index.html").read_text()
         bar = re.search(r'<div class="import-bar">(.*?)</div>\s*<div id="preview"', doc, re.S)
@@ -86,10 +87,15 @@ def verify_api_exports():
             doc,
         ):
             assert iface.strip() in real_exports, f"{slug}: interface {iface.strip()} not exported from {spec}"
-        for card_type in re.findall(r'title="(?:interface|type)\s+([^"]+)"', doc):
-            assert card_type in real_exports, f"{slug}: type {card_type} not exported from {spec}"
+        for card_type in re.findall(
+            r'<span class="code-card-title">(?:interface|type)\s+([^<]+)</span>',
+            doc,
+        ):
+            total_type_cards += 1
+            assert card_type.strip() in real_exports, f"{slug}: type {card_type.strip()} not exported from {spec}"
         assert 'class="props-table"' in doc, f"{slug}: missing props table"
 
+    assert total_type_cards >= 40, f"Expected >= 40 related type cards checked, got {total_type_cards}"
     bt_doc = html_lib.unescape((dist_dir / "en" / "base-typeahead" / "index.html").read_text())
     assert 'import { BaseTypeahead } from "astryx-nsh";' in bt_doc
 
@@ -119,18 +125,18 @@ with sync_playwright() as pw:
     ta.type("@a", delay=30)
     expect(page.get_by_role("option", name="Alex Chen")).to_be_visible(timeout=5000)
 
-    # 2. LayerDepthProvider: nested inner mount + depth-ordered Escape dismissal
+    # 2. LayerDepthProvider: nested inner mount + real shouldDismissOnCloseRequest depth ordering
     page.goto(urljoin(site, "en/layer-depth-provider/"), wait_until="domcontentloaded")
-    page.wait_for_function("() => document.querySelector('#status')?.dataset?.state === 'ready'", timeout=20000)
-    stage.get_by_role("button", name="Open outer layer").click()
-    expect(stage.get_by_text("Outer custom layer")).to_be_visible(timeout=5000)
+    expect(stage.get_by_text("Outer custom layer", exact=True)).to_be_visible(timeout=20000)
     stage.get_by_role("button", name="Open inner layer").click()
-    expect(stage.get_by_text("Inner custom layer")).to_be_visible(timeout=5000)
-    page.keyboard.press("Escape")
-    expect(stage.get_by_text("Inner custom layer")).to_be_hidden(timeout=5000)
-    expect(stage.get_by_text("Outer custom layer")).to_be_visible(timeout=5000)
-    page.keyboard.press("Escape")
-    expect(stage.get_by_text("Outer custom layer")).to_be_hidden(timeout=5000)
+    expect(stage.get_by_text("Inner custom layer", exact=True)).to_be_visible(timeout=5000)
+    stage.get_by_role("button", name="Dismiss topmost layer").click()
+    expect(stage.get_by_text("Inner custom layer", exact=True)).to_be_hidden(timeout=5000)
+    expect(stage.get_by_text("Outer custom layer", exact=True)).to_be_visible(timeout=5000)
+    expect(stage.get_by_text("Last dismissed: Inner custom layer (Depth 1)", exact=True)).to_be_visible(timeout=5000)
+    stage.get_by_role("button", name="Dismiss topmost layer").click()
+    expect(stage.get_by_text("Outer custom layer", exact=True)).to_be_hidden(timeout=5000)
+    expect(stage.get_by_text("Last dismissed: Outer custom layer (Depth 0)", exact=True)).to_be_visible(timeout=5000)
 
     # 3. ListItem: reactive selected section text
     page.goto(urljoin(site, "en/list-item/"), wait_until="domcontentloaded")

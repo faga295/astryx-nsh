@@ -1,7 +1,8 @@
 use astryx_nsh::{
     AvatarShape, AvatarSize, ButtonClickHandler, ButtonSize, ButtonVariant, NodeContent,
-    StackAlignment, StackDirection, StackWrap, TextColor, TextType, avatar, avatar_group,
-    avatar_group_overflow, button, segmented_control, segmented_control_item, stack, text,
+    StackAlignment, StackDirection, StackWrap, TextColor, TextSize, TextType, TextWeight, avatar,
+    avatar_group, avatar_group_overflow, button, segmented_control, segmented_control_item, stack,
+    text,
 };
 use nsh_core::prelude::*;
 
@@ -98,7 +99,11 @@ pub fn scene() -> impl IntoElement {
                                 avatar_group_overflow()
                                     .count(12)
                                     .label(Some(SharedString::from("12 more reviewers")))
-                                    .children(Some(NodeContent::from("12+"))),
+                                    .children(Some(NodeContent::new(|| {
+                                        text("12+")
+                                            .size(Some(TextSize::Small))
+                                            .weight(Some(TextWeight::Medium))
+                                    }))),
                             ),
                     ),
             ),

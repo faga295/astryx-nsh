@@ -1,6 +1,6 @@
 use astryx_nsh::{
     CallbackProp, IconColor, IconSize, SearchSource, SearchableItem, TextColor, TextType,
-    base_typeahead, icon, text as astryx_text, v_stack,
+    base_typeahead, icon, text as astryx_text, theme, v_stack,
 };
 use nsh_core::prelude::*;
 
@@ -55,6 +55,8 @@ pub fn scene() -> impl IntoElement {
                     .px(px(12.0))
                     .rounded(px(8.0))
                     .border_1()
+                    .border_color(theme::border)
+                    .text_color(theme::foreground)
                     .child(
                         icon("search")
                             .size(IconSize::Sm)

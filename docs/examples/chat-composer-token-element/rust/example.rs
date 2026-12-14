@@ -1,7 +1,7 @@
 use astryx_nsh::{
     BadgeVariant, ChatComposerToken, ChatComposerTokenBadge, ChatComposerTokenCustom,
     ContentRenderer, IconSize, NodeContent, SpacingStep, StackCrossAlignment, StackWrap, TextColor,
-    TextType, badge, chat_composer_token_element, h_stack, icon, segmented_control,
+    TextSize, TextType, badge, chat_composer_token_element, h_stack, icon, segmented_control,
     segmented_control_item, v_stack,
 };
 use nsh_core::prelude::*;
@@ -47,7 +47,9 @@ pub fn scene() -> impl IntoElement {
                                 let current = variant.get();
                                 ChatComposerToken::Badge(ChatComposerTokenBadge {
                                     value: "@astryx".into(),
-                                    label: NodeContent::from("@astryx"),
+                                    label: NodeContent::new(|| {
+                                        astryx_nsh::text("@astryx").size(Some(TextSize::Small))
+                                    }),
                                     icon: Some(NodeContent::new(|| {
                                         icon("tag").size(IconSize::Xsm)
                                     })),
@@ -78,7 +80,9 @@ pub fn scene() -> impl IntoElement {
                             .child(chat_composer_token_element().token(ChatComposerToken::Badge(
                                 ChatComposerTokenBadge {
                                     value: "@alex".into(),
-                                    label: NodeContent::from("Alex Chen"),
+                                    label: NodeContent::new(|| {
+                                        astryx_nsh::text("Alex Chen").size(Some(TextSize::Small))
+                                    }),
                                     icon: Some(NodeContent::new(|| {
                                         icon("user").size(IconSize::Xsm)
                                     })),
@@ -88,7 +92,9 @@ pub fn scene() -> impl IntoElement {
                             .child(chat_composer_token_element().token(ChatComposerToken::Badge(
                                 ChatComposerTokenBadge {
                                     value: "/review".into(),
-                                    label: NodeContent::from("/review"),
+                                    label: NodeContent::new(|| {
+                                        astryx_nsh::text("/review").size(Some(TextSize::Small))
+                                    }),
                                     icon: Some(NodeContent::new(|| {
                                         icon("code").size(IconSize::Xsm)
                                     })),
@@ -98,7 +104,10 @@ pub fn scene() -> impl IntoElement {
                             .child(chat_composer_token_element().token(ChatComposerToken::Badge(
                                 ChatComposerTokenBadge {
                                     value: "file:schema.json".into(),
-                                    label: NodeContent::from("schema.json"),
+                                    label: NodeContent::new(|| {
+                                        astryx_nsh::text("schema.json")
+                                            .size(Some(TextSize::Small))
+                                    }),
                                     icon: Some(NodeContent::new(|| {
                                         icon("document").size(IconSize::Xsm)
                                     })),

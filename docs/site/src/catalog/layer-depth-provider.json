@@ -13,7 +13,8 @@
         "Call useLayerDismissal({ isActive, onDismiss, escapeBehavior }) inside each custom layer to participate in depth-ordered Escape handling."
       ],
       "caveats": [
-        "LayerDepthProvider is currently a TSX-only helper exported from \"astryx-nsh\" and \"astryx-nsh/Layer\". Pure Rust scenes rely on native overlay nesting under layer_provider (for example, opening a popover inside a dialog), where Native Shell manages Escape dismissal order natively."
+        "LayerDepthProvider is currently a TSX-only helper exported from \"astryx-nsh\" and \"astryx-nsh/Layer\". Pure Rust scenes rely on native overlay nesting under layer_provider (for example, opening a popover inside a dialog), where Native Shell manages Escape dismissal order natively.",
+        "In NSH's isolated Web runner and native QuickJS host, globalThis.document does not receive host window keydown events directly. Gate custom close requests with useLayerDismissal().shouldDismissOnCloseRequest(), or use useLayer, Dialog, or Popover for host-level Escape dismissal."
       ]
     },
     "zh": {
@@ -25,7 +26,8 @@
         "在每层自定义浮层内调用 useLayerDismissal({ isActive, onDismiss, escapeBehavior }) 即可接入按深度排序的 Escape 关闭栈。"
       ],
       "caveats": [
-        "LayerDepthProvider 目前仅作为 TSX 辅助组件在 \"astryx-nsh\" 与 \"astryx-nsh/Layer\" 中提供；纯 Rust 场景通过 layer_provider 下的原生浮层嵌套（如 dialog 内嵌套 popover）由 Native Shell 原生管理关闭顺序。"
+        "LayerDepthProvider 目前仅作为 TSX 辅助组件在 \"astryx-nsh\" 与 \"astryx-nsh/Layer\" 中提供；纯 Rust 场景通过 layer_provider 下的原生浮层嵌套（如 dialog 内嵌套 popover）由 Native Shell 原生管理关闭顺序。",
+        "在 NSH 的隔离 Web 运行时与原生 QuickJS 宿主中，globalThis.document 不会直接接收宿主窗口的 keydown 事件；自定义浮层请通过 useLayerDismissal().shouldDismissOnCloseRequest() 判定关闭顺序，或使用 useLayer、Dialog、Popover 获得宿主原生 Escape 关闭能力。"
       ]
     }
   }

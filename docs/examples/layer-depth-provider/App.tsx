@@ -1,111 +1,173 @@
-import { mount, View } from "nsh";
+import { mount, signal, View } from "nsh";
 import {
   Badge,
   Button,
   Card,
-  Center,
   HStack,
   LayerDepthProvider,
   LayerProvider,
   Text,
-  useLayer,
   useLayerDismissal,
   VStack,
 } from "astryx-nsh";
 
-function InnerLayerDemo() {
-  const inner = useLayer({ mode: "context", lightDismiss: true });
+function InnerCustomLayer(props: {
+  onClose: () => void;
+  registerCloseCheck: (fn: (() => boolean) | null) => void;
+}) {
+  const dismissal = useLayerDismissal({
+    isActive: true,
+    onDismiss: props.onClose,
+  });
 
-  useLayerDismissal({
-    get isActive() {
-      return inner.isOpen;
-    },
-    onDismiss: () => inner.hide(),
+  props.registerCloseCheck(() => {
+    if (dismissal.shouldDismissOnCloseRequest()) {
+      props.onClose();
+      return true;
+    }
+    return false;
   });
 
   return (
-    <VStack gap={2}>
-      <View ref={inner.ref}>
-        <Button
-          label={inner.isOpen ? "Close inner layer" : "Open inner layer"}
-          onClick={() => (inner.isOpen ? inner.hide() : inner.show())}
-        />
-      </View>
-      {inner.render(
-        <Card padding={3}>
-          <VStack gap={2} width={280}>
-            <HStack gap={2} align="center">
-              <Badge label="Depth 1" variant="info" />
-              <Text type="body" weight="bold">
-                Inner custom layer
-              </Text>
-            </HStack>
-            <Text type="supporting" color="secondary">
-              Press Escape to dismiss this inner layer while keeping the outer layer open.
-            </Text>
-            <Button label="Close inner layer" size="sm" onClick={() => inner.hide()} />
-          </VStack>
-        </Card>,
-        { placement: "below", alignment: "start", offset: 8, role: "dialog", "aria-label": "Inner custom layer" },
-      )}
-    </VStack>
+    <Card padding={3}>
+      <VStack gap={2}>
+        <HStack gap={2} align="center">
+          <Badge label="Depth 1" variant="info" />
+          <Text type="body" weight="bold">
+            Inner custom layer
+          </Text>
+        </HStack>
+        <Text type="supporting" color="secondary">
+          Mounted inside LayerDepthProvider so close requests dismiss this layer before the outer layer.
+        </Text>
+        <Button label="Close inner layer" size="sm" onClick={props.onClose} />
+      </VStack>
+    </Card>
   );
 }
 
-function NestedLayersExample() {
-  const outer = useLayer({ mode: "context", lightDismiss: true });
+function OuterCustomLayer(props: {
+  onClose: () => void;
+  onDismissLog: (label: string) => void;
+  registerOuterCheck: (fn: (() => boolean) | null) => void;
+  registerInnerCheck: (fn: (() => boolean) | null) => void;
+}) {
+  const innerOpen = signal(false);
 
-  useLayerDismissal({
-    get isActive() {
-      return outer.isOpen;
-    },
-    onDismiss: () => outer.hide(),
+  const dismissal = useLayerDismissal({
+    isActive: true,
+    onDismiss: props.onClose,
   });
 
+  props.registerOuterCheck(() => {
+    if (dismissal.shouldDismissOnCloseRequest()) {
+      props.onClose();
+      return true;
+    }
+    return false;
+  });
+
+  const closeInner = () => {
+    props.registerInnerCheck(null);
+    innerOpen.set(false);
+    props.onDismissLog("Inner custom layer (Depth 1)");
+  };
+
   return (
-    <Center height={260}>
-      <VStack gap={3} align="center">
-        <View ref={outer.ref}>
+    <Card padding={3}>
+      <VStack gap={3}>
+        <HStack gap={2} align="center">
+          <Badge label="Depth 0" variant="neutral" />
+          <Text type="body" weight="bold">
+            Outer custom layer
+          </Text>
+        </HStack>
+        <HStack gap={2} wrap="wrap">
           <Button
-            label={outer.isOpen ? "Hide outer layer" : "Open outer layer"}
-            onClick={() => (outer.isOpen ? outer.hide() : outer.show())}
+            label={innerOpen() ? "Close inner layer" : "Open inner layer"}
+            onClick={() => {
+              if (innerOpen()) {
+                closeInner();
+              } else {
+                innerOpen.set(true);
+              }
+            }}
           />
-        </View>
-        {outer.render(
-          <Card padding={3}>
-            <VStack gap={3} width={340}>
-              <HStack gap={2} align="center">
-                <Badge label="Depth 0" variant="neutral" />
-                <Text type="body" weight="bold">
-                  Outer custom layer
-                </Text>
-              </HStack>
-              <Text type="supporting" color="secondary">
-                Open the nested layer below, then press Escape twice to dismiss inner first, then outer.
-              </Text>
-              <LayerDepthProvider>
-                <InnerLayerDemo />
-              </LayerDepthProvider>
-              <Button
-                label="Close outer layer"
-                variant="ghost"
-                size="sm"
-                onClick={() => outer.hide()}
-              />
-            </VStack>
-          </Card>,
-          { placement: "below", alignment: "center", offset: 8, role: "dialog", "aria-label": "Outer custom layer" },
-        )}
+          <Button
+            label="Close outer layer"
+            variant="ghost"
+            onClick={props.onClose}
+          />
+        </HStack>
+        {innerOpen() ? (
+          <LayerDepthProvider>
+            <InnerCustomLayer
+              onClose={closeInner}
+              registerCloseCheck={props.registerInnerCheck}
+            />
+          </LayerDepthProvider>
+        ) : null}
       </VStack>
-    </Center>
+    </Card>
   );
 }
 
 function App() {
+  const outerOpen = signal(true);
+  const lastDismissed = signal("None");
+  let checkOuter: (() => boolean) | null = null;
+  let checkInner: (() => boolean) | null = null;
+
+  const closeOuter = () => {
+    checkOuter = null;
+    checkInner = null;
+    outerOpen.set(false);
+    lastDismissed.set("Outer custom layer (Depth 0)");
+  };
+
+  const dispatchCloseRequest = () => {
+    if (checkInner?.()) return;
+    checkOuter?.();
+  };
+
   return (
     <View class="p-6">
       <LayerProvider>
-        <NestedLayersExample />
+        <VStack gap={3} width={420} maxWidth="100%">
+          <HStack gap={2} wrap="wrap">
+            <Button
+              label={outerOpen() ? "Hide outer layer" : "Open outer layer"}
+              onClick={() => {
+                if (outerOpen()) {
+                  closeOuter();
+                } else {
+                  outerOpen.set(true);
+                }
+              }}
+            />
+            <Button
+              label="Dismiss topmost layer"
+              variant="secondary"
+              isDisabled={!outerOpen()}
+              onClick={dispatchCloseRequest}
+            />
+          </HStack>
+          <Text type="supporting" color="secondary">
+            {`Last dismissed: ${lastDismissed()}`}
+          </Text>
+          {outerOpen() ? (
+            <OuterCustomLayer
+              onClose={closeOuter}
+              onDismissLog={(label) => lastDismissed.set(label)}
+              registerOuterCheck={(fn) => {
+                checkOuter = fn;
+              }}
+              registerInnerCheck={(fn) => {
+                checkInner = fn;
+              }}
+            />
+          ) : null}
+        </VStack>
       </LayerProvider>
     </View>
   );
