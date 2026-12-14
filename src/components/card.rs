@@ -1,12 +1,10 @@
 use super::{
     chat::slot,
     list::provide_list_padding,
-    scrollable_area::{ContainerPadding, overflow_viewport},
+    scrollable_area::{ContainerPadding, direct_overflow_viewport, provide_container_padding},
     theme_variant::theme_variant,
 };
-use crate::{
-    ButtonElevation, CodeBlockLength, NodeContent, ScrollableAreaAxis, SpacingStep, theme,
-};
+use crate::{ButtonElevation, CodeBlockLength, NodeContent, SpacingStep, theme};
 use nsh_core::{element::StyleRefinement, prelude::*};
 
 theme_variant!(
@@ -126,13 +124,26 @@ pub(super) fn container_size(
 #[component]
 pub fn Card(props: CardProps, cx: Scope<NoEvent>) -> impl IntoElement {
     super::app_shell::reset_app_shell_top_nav_slot();
-    let (root, pad) = card_surface(props.padding, props.variant, props.elevation, props.children);
+    let scroll_ref = element_ref();
+    let content_ref = element_ref();
+    let layout_tick = signal(0_u64);
+    let scroll_content_height = signal(0_f32);
+    let (root, padding) = card_surface(
+        props.padding,
+        props.variant,
+        props.elevation,
+        props.children,
+        content_ref,
+        layout_tick,
+        scroll_content_height,
+        false,
+    );
     let fixed = computed(move || props.height.get().and_then(|v| v.length()).is_some());
-    let content = move || {
-        view()
-            .p(move || pad.get())
-            .child(slot(props.children, cx.__host(), "children"))
-    };
+    effect(move || {
+        if !fixed.get() {
+            scroll_content_height.set(0.);
+        }
+    });
     root.style_with(move |s| {
         container_size(
             s,
@@ -144,25 +155,49 @@ pub fn Card(props: CardProps, cx: Scope<NoEvent>) -> impl IntoElement {
     })
     .child(dynamic(move || {
         if fixed.get() {
-            overflow_viewport(
-                ScrollableAreaAxis::Block,
-                content().flex_grow(1.).min_h(relative(1.)),
-            )
-            .min_h(px(0.))
-            .flex_1()
-            .into_element()
+            direct_overflow_viewport(scroll_ref, scroll_content_height, layout_tick)
+                .min_h(px(0.))
+                .flex_auto()
+                .child(
+                    view()
+                        .element_ref(&content_ref)
+                        .on_layout(move |_: &Bounds<Points>| layout_tick.update(|n| *n += 1))
+                        .h(relative(1.))
+                        .min_h(px(0.))
+                        .flex_shrink_0()
+                        .ps(move || padding.inline_start.get())
+                        .pe(move || padding.inline_end.get())
+                        .pt(move || padding.effective_block_start.get())
+                        .pb(move || padding.effective_block_end.get())
+                        .child(slot(props.children, cx.__host(), "children")),
+                )
+                .into_element()
         } else {
-            content().flex_grow(1.).into_element()
+            view()
+                .element_ref(&content_ref)
+                .on_layout(move |_: &Bounds<Points>| layout_tick.update(|n| *n += 1))
+                .ps(move || padding.inline_start.get())
+                .pe(move || padding.inline_end.get())
+                .pt(move || padding.effective_block_start.get())
+                .pb(move || padding.effective_block_end.get())
+                .flex_grow(1.)
+                .child(slot(props.children, cx.__host(), "children"))
+                .into_element()
         }
     }))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn card_surface(
     padding: Prop<Option<SpacingStep>>,
     variant: Prop<CardVariant>,
     elevation: Prop<ButtonElevation>,
     children: Prop<Option<NodeContent>>,
-) -> (View, Memo<Points>) {
+    host_ref: ElementRef,
+    layout_tick: Signal<u64>,
+    scroll_content_height: Signal<f32>,
+    host_has_border: bool,
+) -> (View, ContainerPadding) {
     theme::bind_surface_foreground_boundary(move || variant.get() == CardVariant::Transparent);
     let pad = computed(move || {
         let inset = padding.get().map_or_else(
@@ -179,13 +214,26 @@ pub(super) fn card_surface(
             inset
         })
     });
-    provide_context(ContainerPadding {
-        inline_start: pad,
-        inline_end: pad,
-        block_start: pad,
-        block_end: pad,
-        children: Some(children),
+    let border = computed(move || {
+        if host_has_border && variant.get() == CardVariant::Default {
+            px(1.)
+        } else {
+            px(0.)
+        }
     });
+    let container_padding = ContainerPadding::new(
+        pad,
+        pad,
+        pad,
+        pad,
+        border,
+        border,
+        children,
+        host_ref,
+        layout_tick,
+        scroll_content_height,
+    );
+    provide_container_padding(container_padding);
     provide_list_padding(move || pad.get(), move || pad.get());
     let root = view()
         .min_w(px(0.))
@@ -207,5 +255,5 @@ pub(super) fn card_surface(
                 s
             }
         });
-    (root, pad)
+    (root, container_padding)
 }

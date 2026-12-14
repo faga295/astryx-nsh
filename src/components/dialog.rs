@@ -103,6 +103,7 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
     });
     super::table::reset_table_context();
     super::app_shell::reset_app_shell_top_nav_slot();
+    super::scrollable_area::reset_container_padding();
     provide_context(None::<super::form_layout::FormDefaults>);
     let header_name = signal(None::<SharedString>);
     provide_context(DialogContext {

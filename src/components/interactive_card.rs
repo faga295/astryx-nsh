@@ -22,10 +22,29 @@ macro_rules! card_props {
         }
         impl $name {
             fn surface(&self) -> View {
-                let (root, pad) = card_surface(self.padding,self.variant,self.elevation,self.children);
+                let host_ref = element_ref();
+                let layout_tick = signal(0_u64);
+                let (root, padding) = card_surface(
+                    self.padding,
+                    self.variant,
+                    self.elevation,
+                    self.children,
+                    host_ref,
+                    layout_tick,
+                    signal(0.),
+                    true,
+                );
                 let (width,height,max_width)=(self.width,self.height,self.max_width);
                 let disabled=self.is_disabled;
-                root.label(self.label).focusable(true).disabled(disabled).p(move ||pad.get())
+                root.element_ref(&host_ref)
+                    .on_layout(move |_: &Bounds<Points>| layout_tick.update(|n| *n += 1))
+                    .label(self.label)
+                    .focusable(true)
+                    .disabled(disabled)
+                    .ps(move || padding.inline_start.get())
+                    .pe(move || padding.inline_end.get())
+                    .pt(move || padding.effective_block_start.get())
+                    .pb(move || padding.effective_block_end.get())
                     .style_with(move |mut s|{
                         if let Some(v)=width.get().and_then(|v|v.length()){s=s.w(v);}
                         if let Some(v)=height.get().and_then(|v|v.length()){s=s.h(v);}
