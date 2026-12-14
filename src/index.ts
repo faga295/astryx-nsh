@@ -48,7 +48,6 @@ export {
   CodeBlock,
   Collapsible,
   CollapsibleGroup,
-  ContextMenu,
   DropdownMenuCheckboxItem as ContextMenuCheckboxItem,
   DropdownMenuDivider as ContextMenuDivider,
   DropdownMenuGroup as ContextMenuGroup,
@@ -81,7 +80,6 @@ export {
   GridSpan,
   HStack,
   Heading,
-  HoverCard,
   Icon,
   IconButton,
   InfoTip,
@@ -314,8 +312,6 @@ export type {
   CollapsibleProps,
   CommandPaletteInputPopup,
   CommandPaletteSnapshot,
-  ContextMenuProps,
-  ContextMenuTriggerAs,
   DropdownMenuCheckboxItemProps as ContextMenuCheckboxItemProps,
   DropdownMenuDividerData as ContextMenuDividerData,
   DropdownMenuDividerProps as ContextMenuDividerProps,
@@ -396,7 +392,6 @@ export type {
   HeadingType,
   HeadingTypeMap,
   HighlightMode,
-  HoverCardProps,
   IconButtonProps,
   IconColor,
   IconProps,
@@ -1038,6 +1033,14 @@ export {
   type PopoverRole,
   type PopoverTriggerRenderProps,
 } from "./components/popover";
+
+export { HoverCard, type HoverCardProps } from "./components/hover-card";
+
+export {
+  ContextMenu,
+  type ContextMenuProps,
+  type ContextMenuTriggerAs,
+} from "./components/context-menu";
 
 export {
   SyntaxTheme,

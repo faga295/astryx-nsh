@@ -1,12 +1,12 @@
 import { computed, untracked, type JSX } from "nsh";
 import {
-  MediaTheme,
   Popover as NativePopover,
   type PopoverPresentation,
   type PopoverProps,
   type PopoverRole,
   type PopoverTriggerRenderProps,
 } from "astryx-nsh/native";
+import { resetMediaScope } from "./media-scope";
 
 export type {
   PopoverPresentation,
@@ -14,26 +14,6 @@ export type {
   PopoverRole,
   PopoverTriggerRenderProps,
 };
-
-function resetMediaScope(value: JSX.Element): JSX.Element {
-  if (value == null) {
-    return value;
-  }
-  if (typeof value === "function") {
-    const renderFn = value as () => JSX.Element;
-    return () => {
-      const rendered = renderFn();
-      return untracked(() => resetMediaScope(rendered));
-    };
-  }
-  if (typeof value !== "object") {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value.map(resetMediaScope);
-  }
-  return <MediaTheme mode="off">{value}</MediaTheme>;
-}
 
 /** An Astryx Neutral panel anchored to a trigger control. */
 export function Popover(props: PopoverProps): JSX.Element {

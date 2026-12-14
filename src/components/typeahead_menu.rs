@@ -250,10 +250,10 @@ pub(super) fn menu_surface<E: IntoElement>(
                         })
                         .p(px(8.))
                         .bg(crate::theme::surface)
-                        .text_color(crate::theme::ambient_foreground)
+                        .text_color(crate::theme::portal_foreground)
                         .rounded(px(8.))
                         .border_1()
-                        .border_color(crate::theme::border)
+                        .border_color(crate::theme::portal_border)
                         .child(dynamic(move || {
                             dialog.get().map(|menu| {
                                 menu.render.render_snapshot(

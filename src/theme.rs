@@ -143,6 +143,18 @@ pub(crate) fn ambient_foreground() -> AdaptiveColor {
     }
 }
 
+/// Page-ambient foreground color on a floating portal `surface()`, ignoring both
+/// ancestor `ForegroundOverride` and `MediaThemeScope`.
+pub(crate) fn portal_foreground() -> AdaptiveColor {
+    named("astryx-text", 0x000000, 0xffffff)
+}
+
+/// Page-ambient border color on a floating portal `surface()`, ignoring any
+/// ancestor `MediaThemeScope`.
+pub(crate) fn portal_border() -> AdaptiveColor {
+    named("astryx-border", 0xd4d4d4, 0x525252)
+}
+
 pub fn foreground() -> AdaptiveColor {
     if let Some(ForegroundOverride(Some(override_color))) = use_context::<ForegroundOverride>()
         && let Some(Some(color)) = override_color.try_get()

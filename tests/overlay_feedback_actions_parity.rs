@@ -195,19 +195,38 @@ fn transpile_component_tsx(
     ))
 }
 
+fn transpile_media_scope_tsx() -> Result<String, String> {
+    let raw = transpile_component_tsx(
+        "src/components/media-scope.tsx",
+        "function wrapMediaScope",
+        "function wrapMediaScope",
+    )?;
+    Ok(raw.replace("export function resetMediaScope", "function resetMediaScope"))
+}
+
 fn transpile_overlay_tsx() -> Result<String, String> {
-    transpile_component_tsx(
+    let media_scope = transpile_media_scope_tsx()?;
+    let overlay = transpile_component_tsx(
         "src/components/overlay.tsx",
-        "function wrapOverlayContent",
+        "export function Overlay",
         "function Overlay",
-    )
+    )?;
+    Ok(format!("{media_scope}\n{overlay}"))
 }
 
 fn transpile_popover_tsx() -> Result<String, String> {
     transpile_component_tsx(
         "src/components/popover.tsx",
-        "function resetMediaScope",
+        "export function Popover",
         "function Popover",
+    )
+}
+
+fn transpile_hover_card_tsx() -> Result<String, String> {
+    transpile_component_tsx(
+        "src/components/hover-card.tsx",
+        "export function HoverCard",
+        "function HoverCard",
     )
 }
 
@@ -1131,26 +1150,28 @@ fn stage1_b4_overlay_tsx_wraps_function_content_and_preserves_state_on_scrim_swi
 import { computed, mount, signal, untracked, View, Text as NshText } from 'nsh';
 import { Banner, Button, MediaTheme, Overlay as NativeOverlay } from 'astryx-nsh/native';
 
-function wrapOverlayContent(value, mode) {
+function wrapMediaScope(value, mode) {
   if (value == null) return value;
   if (typeof value === "function") {
     const renderFn = value;
     return () => {
       const rendered = renderFn();
-      return untracked(() => wrapOverlayContent(rendered, mode));
+      return untracked(() => wrapMediaScope(rendered, mode));
     };
   }
   if (typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map((item) => wrapOverlayContent(item, mode));
+  if (Array.isArray(value)) return value.map((item) => wrapMediaScope(item, mode));
   return MediaTheme({ get mode() { return mode(); }, children: value });
 }
 function Overlay(props) {
-  const hasScrim = computed(() => (props.scrim ?? "dark") !== false);
-  const mediaMode = () => (props.scrim === "light" ? "light" : "dark");
+  const mediaMode = () => {
+    const scrim = props.scrim ?? "dark";
+    if (scrim === false) return "off";
+    return scrim === "light" ? "light" : "dark";
+  };
   const content = computed(() => {
     const value = props.content;
-    if (!hasScrim()) return value;
-    return untracked(() => wrapOverlayContent(value, mediaMode));
+    return untracked(() => wrapMediaScope(value, mediaMode));
   });
   const merged = {};
   for (const k of Object.keys(props)) {
@@ -1162,10 +1183,14 @@ function Overlay(props) {
 
 mount(() => {
   const scrim = signal('dark');
+  const cycle = () => {
+    const cur = scrim();
+    scrim.set(cur === 'dark' ? 'light' : cur === 'light' ? false : 'dark');
+  };
   return View({
     style: { width: 520, padding: 16, gap: 12 },
     children: [
-      Button({ label: 'SwitchScrim', onClick: () => scrim.set(scrim() === 'dark' ? 'light' : 'dark') }),
+      Button({ label: 'SwitchScrim', onClick: cycle }),
       Overlay({
         get scrim() { return scrim(); },
         isOpen: true,
@@ -1185,7 +1210,7 @@ mount(() => {
         },
         children: View({ style: { width: 360, height: 180 } }),
       }),
-      NshText({ get children() { return `Scrim:${scrim()}`; } }),
+      NshText({ get children() { return `Scrim:${String(scrim())}`; } }),
     ],
   });
 });
@@ -1213,12 +1238,43 @@ mount(() => {
         app.screen().shows("ExpandedSecretBody"),
         "Switching Overlay scrim dark -> light must NOT remount content or lose Banner expanded state"
     );
-    let after_bg = view_style_for(&app, &styles, "role:button[ReactiveBtn]")?
+    let after_light_bg = view_style_for(&app, &styles, "role:button[ReactiveBtn]")?
         .background_color
         .0;
     assert_eq!(
-        after_bg, 0x0000000f,
-        "After scrim switch to light, secondary Button must reactively update to light bg, got #{after_bg:08x}"
+        after_light_bg, 0x0000000f,
+        "After scrim switch to light, secondary Button must reactively update to light bg, got #{after_light_bg:08x}"
+    );
+
+    // Stage 3 N1: switching light -> false -> dark must also preserve Banner state without remount.
+    app.press("role:button[SwitchScrim]")?;
+    app.wait_for("Scrim:false")?;
+    app.wait(Duration::from_millis(60))?;
+    assert!(
+        app.screen().shows("ExpandedSecretBody"),
+        "Switching Overlay scrim light -> false must NOT remount content or lose Banner expanded state"
+    );
+    let after_false_bg = view_style_for(&app, &styles, "role:button[ReactiveBtn]")?
+        .background_color
+        .0;
+    assert_eq!(
+        after_false_bg, 0x0000000f,
+        "With scrim=false in light mode, secondary Button must use light bg, got #{after_false_bg:08x}"
+    );
+
+    app.press("role:button[SwitchScrim]")?;
+    app.wait_for("Scrim:dark")?;
+    app.wait(Duration::from_millis(60))?;
+    assert!(
+        app.screen().shows("ExpandedSecretBody"),
+        "Switching Overlay scrim false -> dark must NOT remount content or lose Banner expanded state"
+    );
+    let after_dark_bg = view_style_for(&app, &styles, "role:button[ReactiveBtn]")?
+        .background_color
+        .0;
+    assert_eq!(
+        after_dark_bg, 0xffffff1a,
+        "After scrim switch false -> dark, secondary Button must restore dark scrim bg, got #{after_dark_bg:08x}"
     );
 
     // Part B: Direct transpilation of src/components/overlay.tsx wraps function-valued content
@@ -1280,5 +1336,131 @@ mount(() => {{
         alt_bg, 0xffffff1a,
         "Reactive update inside function-valued Overlay.content must keep dark scrim bg, got #{alt_bg:08x}"
     );
+    Ok(())
+}
+
+#[test]
+fn stage4_portal_media_reset_dropdown_selector_hovercard_and_raw_string_popover()
+-> Result<(), String> {
+    let overlay_js = transpile_overlay_tsx()?;
+    let popover_js = transpile_popover_tsx()?;
+    let hover_card_js = transpile_hover_card_tsx()?;
+    let source = format!(
+        r#"
+import {{ computed, mount, untracked, View }} from 'nsh';
+import {{
+  Button, DropdownMenu, DropdownMenuItem, HoverCard as NativeHoverCard,
+  MediaTheme, Overlay as NativeOverlay, Popover as NativePopover,
+  Selector, Text
+}} from 'astryx-nsh/native';
+function __jsx(type, props, ...children) {{
+  const next = Object.assign({{}}, props || {{}});
+  if (children.length === 1) next.children = children[0];
+  else if (children.length > 1) next.children = children;
+  return type(next);
+}}
+{overlay_js}
+{popover_js}
+{hover_card_js}
+
+mount(() => View({{
+  style: {{ width: 700, padding: 16, gap: 16 }},
+  children: [
+    Overlay({{
+      scrim: 'dark',
+      isOpen: true,
+      content: View({{
+        gap: 12,
+        children: [
+          DropdownMenu({{
+            isMenuOpen: true,
+            button: {{ label: 'MenuTrig', variant: 'secondary', size: 'sm' }},
+            header: Text({{ children: 'MenuHeaderText' }}),
+            footer: Button({{ label: 'MenuFooterBtn', variant: 'secondary', size: 'sm' }}),
+            children: [
+              DropdownMenuItem({{ label: 'MenuItemA' }}),
+            ],
+          }}),
+          Popover({{
+            isOpen: true,
+            label: 'RawStringPop',
+            content: 'RawCanonString',
+            children: Button({{ label: 'RawPopTrig', variant: 'secondary', size: 'sm' }}),
+          }}),
+          HoverCard({{
+            isOpen: true,
+            label: 'HoverInOv',
+            content: View({{
+              children: [
+                Text({{ children: 'HoverText' }}),
+                Button({{ label: 'HoverBtn', variant: 'secondary', size: 'sm' }}),
+              ],
+            }}),
+            children: Button({{ label: 'HoverTrig', variant: 'secondary', size: 'sm' }}),
+          }}),
+          Selector({{
+            label: 'PickItem',
+            variant: 'secondary',
+            isDefaultOpen: true,
+            options: [],
+            emptyText: Text({{ children: 'SelEmptyText' }}),
+          }}),
+        ],
+      }}),
+      children: View({{ style: {{ width: 480, height: 260 }} }}),
+    }}),
+  ],
+}}));
+"#
+    );
+
+    let (mut app, styles, _) = start_observed(&source, false, 720., 680.)?;
+    app.wait_for("MenuHeaderText")?;
+    app.wait_for("RawCanonString")?;
+    app.wait_for("HoverText")?;
+    app.wait_for("SelEmptyText")?;
+    app.wait(Duration::from_millis(80))?;
+
+    // DropdownMenu (native) header, footer, item reset to light; trigger keeps dark scrim.
+    let menu_hdr_fg = app.screen().span_style("text:MenuHeaderText")?.color.0;
+    let menu_item_fg = app.screen().span_style("text:MenuItemA")?.color.0;
+    let menu_ftr_bg = view_style_for(&app, &styles, "role:button[MenuFooterBtn]")?
+        .background_color
+        .0;
+    let menu_trig_bg = view_style_for(&app, &styles, "role:button[MenuTrig]")?
+        .background_color
+        .0;
+    let menu_trig_fg = app.screen().span_style("text:MenuTrig")?.color.0;
+    assert_eq!(menu_hdr_fg, 0x000000ff, "DropdownMenu header must reset to black, got #{menu_hdr_fg:08x}");
+    assert_eq!(menu_item_fg, 0x000000ff, "DropdownMenu item must reset to black, got #{menu_item_fg:08x}");
+    assert_eq!(menu_ftr_bg, 0x0000000f, "DropdownMenu footer Button must reset to light secondary, got #{menu_ftr_bg:08x}");
+    assert_eq!(menu_trig_bg, 0xffffff1a, "DropdownMenu trigger on dark scrim must preserve dark secondary bg, got #{menu_trig_bg:08x}");
+    assert_eq!(menu_trig_fg, 0xffffffff, "DropdownMenu trigger on dark scrim must preserve white text, got #{menu_trig_fg:08x}");
+
+    // Popover raw string content (B5) and portal border (N2) use light portal tokens.
+    let raw_pop_fg = app.screen().span_style("text:RawCanonString")?.color.0;
+    let raw_pop_border = view_style_for(&app, &styles, "role:dialog[RawStringPop]")?
+        .borders
+        .colors[0]
+        .0;
+    assert_eq!(raw_pop_fg, 0x000000ff, "Popover raw string content must be black on white surface, got #{raw_pop_fg:08x}");
+    assert_eq!(raw_pop_border, 0xd4d4d4ff, "Popover border in light mode must use portal_border #d4d4d4ff, got #{raw_pop_border:08x}");
+
+    // HoverCard resets panel content while preserving dark trigger.
+    let hover_fg = app.screen().span_style("text:HoverText")?.color.0;
+    let hover_btn_bg = view_style_for(&app, &styles, "role:button[HoverBtn]")?
+        .background_color
+        .0;
+    let hover_trig_bg = view_style_for(&app, &styles, "role:button[HoverTrig]")?
+        .background_color
+        .0;
+    assert_eq!(hover_fg, 0x000000ff, "HoverCard text must reset to black, got #{hover_fg:08x}");
+    assert_eq!(hover_btn_bg, 0x0000000f, "HoverCard secondary Button must reset to light, got #{hover_btn_bg:08x}");
+    assert_eq!(hover_trig_bg, 0xffffff1a, "HoverCard trigger on dark scrim must keep dark secondary bg, got #{hover_trig_bg:08x}");
+
+    // Selector (native) emptyText resets to light while secondary trigger keeps dark scrim.
+    let sel_empty_fg = app.screen().span_style("text:SelEmptyText")?.color.0;
+    assert_eq!(sel_empty_fg, 0x000000ff, "Selector emptyText must reset to black, got #{sel_empty_fg:08x}");
+
     Ok(())
 }

@@ -33,12 +33,52 @@ pub(crate) fn current_media_side() -> Option<ResolvedMediaSide> {
     use_context::<MediaThemeScope>().and_then(|scope| scope.0.get())
 }
 
+pub(crate) fn current_media_scope() -> Option<MediaThemeScope> {
+    use_context::<MediaThemeScope>()
+}
+
 pub(crate) fn has_media_theme_scope() -> bool {
     use_context::<MediaThemeScope>().is_some()
 }
 
 pub(crate) fn reset_media_theme_scope() {
     provide_context(MediaThemeScope(computed(|| None)));
+}
+
+#[derive(Clone, Debug, PartialEq, Props)]
+struct MediaThemeRestoreProps {
+    content: Prop<Option<crate::NodeContent>>,
+}
+
+#[component]
+fn MediaThemeRestore(props: MediaThemeRestoreProps) -> impl IntoElement {
+    match props.content.get_untracked() {
+        Some(crate::NodeContent::Native(render)) => render(),
+        _ => view().into_element(),
+    }
+}
+
+/// Re-applies a captured ancestor `MediaThemeScope` inside a dedicated child
+/// owner so an inline trigger keeps its outer surface theme while its parent
+/// host resets `MediaThemeScope` for floating portal slots.
+pub(crate) fn restore_media_theme_scope<E: IntoElement>(
+    scope: Option<MediaThemeScope>,
+    render: impl FnOnce() -> E + 'static,
+) -> AnyElement {
+    if let Some(scope) = scope {
+        let render = std::cell::RefCell::new(Some(render));
+        media_theme_restore()
+            .content(Some(crate::NodeContent::new(move || {
+                provide_context(scope);
+                render
+                    .borrow_mut()
+                    .take()
+                    .map_or_else(|| view().into_element(), |f| f().into_element())
+            })))
+            .into_element()
+    } else {
+        render().into_element()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]

@@ -368,6 +368,8 @@ impl SelectorApi {
 /// Choose a controlled value from items, sections or a searchable list.
 #[component(methods=SelectorApi)]
 pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let outer_media = super::media_theme::current_media_scope();
+    super::media_theme::reset_media_theme_scope();
     let owner = Owner::current();
     let field = props.field();
     let host = cx.__host();
@@ -1111,71 +1113,73 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
             props.status_variant.get()
         }
     });
-    parts.wrap(
-        view()
-            .child(select_row)
-            .child(when(
-                move || open.get() && !sheet(),
-                move || {
-                    overlay()
-                        .anchor(&anchor)
-                        .align(Align::Start)
-                        .placement(move || {
-                            LayerPlacement::from(props.placement.get().unwrap_or_default())
-                                .physical(layout_rtl())
+    super::media_theme::restore_media_theme_scope(outer_media, move || {
+        parts.wrap(
+            view()
+                .child(select_row)
+                .child(when(
+                    move || open.get() && !sheet(),
+                    move || {
+                        overlay()
+                            .anchor(&anchor)
+                            .align(Align::Start)
+                            .placement(move || {
+                                LayerPlacement::from(props.placement.get().unwrap_or_default())
+                                    .physical(layout_rtl())
+                            })
+                            .cover(&cover_ref, move || {
+                                covered.get()
+                                    && props.placement.get().is_none()
+                                    && !props.has_search.get()
+                            })
+                            .min_w(move || width.get())
+                            .max_w(relative(1.))
+                            .max_h(move || room.get())
+                            .margin(px(8.))
+                            .offset(px(4.))
+                            .on_position(move |p: &OverlayPosition| {
+                                room.set(p.available.height.min(px(360.)))
+                            })
+                            .rounded(px(8.))
+                            .p(px(4.))
+                            .border(px(1.))
+                            .border_color(theme::portal_border)
+                            .bg(theme::surface)
+                            .text_color(theme::portal_foreground)
+                            .shadow_lg()
+                            .on_press_outside(move |_: &Point<Points>| close(false))
+                            .on_cancel(move || close(true))
+                            .child(super::table::layer_content(content))
+                    },
+                ))
+                .child(when(sheet, move || {
+                    nsh_base::sheet()
+                        .side(Placement::Bottom)
+                        .open(move || Some(open.get()))
+                        .accessibility_label(move || Some(field.label.get()))
+                        .close_on_escape(true)
+                        .close_on_swipe(true)
+                        .close_on_backdrop_press(true)
+                        .popup_style(|s| {
+                            s.bg(theme::surface())
+                                .text_color(theme::portal_foreground())
+                                .rounded_t(px(16.))
+                                .max_h(relative(0.85))
                         })
-                        .cover(&cover_ref, move || {
-                            covered.get()
-                                && props.placement.get().is_none()
-                                && !props.has_search.get()
+                        .on_open_change(move |e: &nsh_base::SheetEvent| {
+                            if matches!(e, nsh_base::SheetEvent::OpenChange(false, _)) {
+                                close(true);
+                            }
                         })
-                        .min_w(move || width.get())
-                        .max_w(relative(1.))
-                        .max_h(move || room.get())
-                        .margin(px(8.))
-                        .offset(px(4.))
-                        .on_position(move |p: &OverlayPosition| {
-                            room.set(p.available.height.min(px(360.)))
-                        })
-                        .rounded(px(8.))
-                        .p(px(4.))
-                        .border(px(1.))
-                        .border_color(theme::border)
-                        .bg(theme::surface)
-                        .text_color(theme::ambient_foreground)
-                        .shadow_lg()
-                        .on_press_outside(move |_: &Point<Points>| close(false))
-                        .on_cancel(move || close(true))
-                        .child(super::table::layer_content(content))
-                },
-            ))
-            .child(when(sheet, move || {
-                nsh_base::sheet()
-                    .side(Placement::Bottom)
-                    .open(move || Some(open.get()))
-                    .accessibility_label(move || Some(field.label.get()))
-                    .close_on_escape(true)
-                    .close_on_swipe(true)
-                    .close_on_backdrop_press(true)
-                    .popup_style(|s| {
-                        s.bg(theme::surface())
-                            .text_color(theme::ambient_foreground())
-                            .rounded_t(px(16.))
-                            .max_h(relative(0.85))
-                    })
-                    .on_open_change(move |e: &nsh_base::SheetEvent| {
-                        if matches!(e, nsh_base::SheetEvent::OpenChange(false, _)) {
-                            close(true);
-                        }
-                    })
-                    .child(when(
-                        move || open.get(),
-                        move || super::table::layer_content(content),
-                    ))
-            })),
-        move || anchor.focus(),
-        None,
-        FieldLabelIds::default(),
-        host,
-    )
+                        .child(when(
+                            move || open.get(),
+                            move || super::table::layer_content(content),
+                        ))
+                })),
+            move || anchor.focus(),
+            None,
+            FieldLabelIds::default(),
+            host,
+        )
+    })
 }

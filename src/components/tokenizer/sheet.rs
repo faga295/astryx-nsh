@@ -846,7 +846,7 @@ pub(super) fn control(
                 .close_on_backdrop_press(true)
                 .popup_style(|s| {
                     s.bg(theme::surface())
-                        .text_color(theme::ambient_foreground())
+                        .text_color(theme::portal_foreground())
                         .rounded_t(px(16.))
                         .max_h(relative(0.85))
                 })

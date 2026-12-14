@@ -156,7 +156,7 @@ pub fn NativeLayerSurface(
                 let host = cx.__host();
                 let make_surface = move || {
                     view()
-                        .text_color(crate::theme::ambient_foreground)
+                        .text_color(crate::theme::portal_foreground)
                         .on_press(|| {})
                         .role(move || props.role.get().unwrap_or(AccessibilityRole::None))
                         .optional_label(props.label)
