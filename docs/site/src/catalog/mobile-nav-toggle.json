@@ -1,0 +1,16 @@
+{
+  "id": "MobileNavToggle",
+  "slug": "mobile-nav-toggle/",
+  "rustExample": "examples/mobile-nav-toggle/rust/example.rs",
+  "tsxExample": "examples/mobile-nav-toggle/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Responsive icon button that toggles the AppShell mobile navigation drawer when the viewport is below the configured breakpoint.",
+      "keyboard": "Tab focuses the toggle button, and Enter or Space opens or closes the mobile navigation drawer while updating its expanded state."
+    },
+    "zh": {
+      "description": "响应式图标按钮，在视口宽度低于配置的断点时显示并切换 AppShell 移动端导航抽屉。",
+      "keyboard": "用 Tab 聚焦切换按钮，按回车或空格展开或收起移动端导航抽屉，并同步更新展开状态。"
+    }
+  }
+}

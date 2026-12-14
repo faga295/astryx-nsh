@@ -1,0 +1,6 @@
+{
+  "name": "Astryx LayoutContent",
+  "id": "dev.astryx.nsh.layout-content",
+  "rust": "../../settings",
+  "root": "LayoutContentExample"
+}

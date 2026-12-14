@@ -1,0 +1,6 @@
+{
+  "name": "Astryx DropdownMenuItem",
+  "id": "dev.astryx.nsh.dropdown-menu-item",
+  "rust": "../../settings",
+  "root": "DropdownMenuItemExample"
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx TopNavHeading",
+  "id": "dev.astryx.nsh.top-nav-heading",
+  "rust": "../../settings",
+  "root": "TopNavHeadingExample"
+}

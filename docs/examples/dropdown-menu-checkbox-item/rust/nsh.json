@@ -1,0 +1,6 @@
+{
+  "name": "Astryx DropdownMenuCheckboxItem",
+  "id": "dev.astryx.nsh.dropdown-menu-checkbox-item",
+  "rust": "../../settings",
+  "root": "DropdownMenuCheckboxItemExample"
+}

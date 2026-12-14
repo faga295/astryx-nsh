@@ -1,0 +1,6 @@
+{
+  "name": "Astryx SideNavHeading",
+  "id": "dev.astryx.nsh.side-nav-heading",
+  "rust": "../../settings",
+  "root": "SideNavHeadingExample"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "TopNavItem",
+  "slug": "top-nav-item/",
+  "rustExample": "examples/top-nav-item/rust/example.rs",
+  "tsxExample": "examples/top-nav-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Top-level navigation link or action button inside TopNav. Supports selected and disabled states, leading icons, icon-only presentation, and tooltips.",
+      "keyboard": "Tab moves across enabled TopNavItem links and buttons. Enter activates links, and Enter or Space activates button items while preserving the accessible label."
+    },
+    "zh": {
+      "description": "TopNav 内的顶层导航链接或操作按钮。支持选中态、禁用态、前置图标、纯图标模式与提示文本。",
+      "keyboard": "用 Tab 在可用 TopNavItem 链接与按钮间移动。按回车激活链接，按回车或空格触发按钮项，并保留可访问名称。"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx CommandPaletteFooter",
+  "id": "dev.astryx.nsh.command-palette-footer",
+  "rust": "../../settings",
+  "root": "CommandPaletteFooterExample"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "SideNavCollapseButton",
+  "slug": "side-nav-collapse-button/",
+  "rustExample": "examples/side-nav-collapse-button/rust/example.rs",
+  "tsxExample": "examples/side-nav-collapse-button/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Toggle button that switches a collapsible SideNav between its full sidebar layout and compact icon rail. Inherits SideNav collapse context or accepts an explicit collapsible config.",
+      "keyboard": "Tab focuses the collapse button, and Enter or Space toggles the sidebar rail while updating its accessible label and expanded state."
+    },
+    "zh": {
+      "description": "用于在完整侧边栏与紧凑图标栏之间切换可折叠 SideNav 的按钮。默认继承 SideNav 折叠上下文，也可显式传入 collapsible 配置。",
+      "keyboard": "用 Tab 聚焦折叠按钮，按回车或空格切换图标栏，并同步更新可访问名称与展开状态。"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "LayoutContent",
+  "slug": "layout-content/",
+  "rustExample": "examples/layout-content/rust/example.rs",
+  "tsxExample": "examples/layout-content/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Render the main content region of a Layout with inherited or custom padding, optional accessible region labeling, and vertical scrolling enabled by default.",
+      "keyboard": "When isScrollable is enabled and content overflows, the content viewport can be focused and scrolled with the keyboard."
+    },
+    "zh": {
+      "description": "承载 Layout 的主内容区，支持继承或自定义内边距、无障碍区域标签，并默认开启纵向滚动。",
+      "keyboard": "启用 isScrollable 且内容溢出时，正文滚动视口可获得焦点并支持键盘滚动。"
+    }
+  }
+}

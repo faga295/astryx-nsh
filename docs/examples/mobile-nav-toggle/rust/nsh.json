@@ -1,0 +1,6 @@
+{
+  "name": "Astryx MobileNavToggle",
+  "id": "dev.astryx.nsh.mobile-nav-toggle",
+  "rust": "../../settings",
+  "root": "MobileNavToggleExample"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "DropdownMenuRadioGroup",
+  "slug": "dropdown-menu-radio-group/",
+  "rustExample": "examples/dropdown-menu-radio-group/rust/example.rs",
+  "tsxExample": "examples/dropdown-menu-radio-group/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Controlled container for mutually exclusive DropdownMenuRadioItem choices inside a DropdownMenu. Closes the menu on selection by default.",
+      "keyboard": "Move across radio options with Arrow Up/Down and press Enter or Space to select a value. Set hasCloseOnSelect={false} to keep the menu open after changing selection."
+    },
+    "zh": {
+      "description": "DropdownMenu 中用于管理互斥 DropdownMenuRadioItem 单选项的受控分组容器，默认选择后自动关闭菜单。",
+      "keyboard": "使用上下方向键在单选项之间移动，按回车或空格切换选中值；设置 hasCloseOnSelect={false} 可在切换后保持菜单打开。"
+    }
+  }
+}

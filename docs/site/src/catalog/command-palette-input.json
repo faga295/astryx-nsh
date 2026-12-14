@@ -1,0 +1,16 @@
+{
+  "id": "CommandPaletteInput",
+  "slug": "command-palette-input/",
+  "rustExample": "examples/command-palette-input/rust/example.rs",
+  "tsxExample": "examples/command-palette-input/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Search input field with a leading search icon, optional start and end slots, and command palette keyboard bindings.",
+      "keyboard": "Type to filter commands. Inside a CommandPalette, Arrow Up/Down and Page Up/Down move the highlight, Enter selects the active option, and Escape closes the palette. Call event.preventDefault() inside onKeyDown to intercept a key."
+    },
+    "zh": {
+      "description": "带前置搜索图标和可选前后插槽的命令面板搜索输入框，并与命令面板的键盘导航协同工作。",
+      "keyboard": "输入文本可筛选命令。在 CommandPalette 中，上下方向键与 Page Up/Down 移动高亮，回车执行当前项，Escape 关闭面板；在 onKeyDown 中调用 event.preventDefault() 可拦截默认行为。"
+    }
+  }
+}

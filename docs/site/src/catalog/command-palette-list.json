@@ -1,0 +1,16 @@
+{
+  "id": "CommandPaletteList",
+  "slug": "command-palette-list/",
+  "rustExample": "examples/command-palette-list/rust/example.rs",
+  "tsxExample": "examples/command-palette-list/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Scrollable listbox container for CommandPaletteItem and CommandPaletteGroup children, with a configurable accessible name defaulting to Commands.",
+      "keyboard": "Exposes the listbox role when options are present. Keyboard navigation within a CommandPalette scrolls the active option into view inside this list."
+    },
+    "zh": {
+      "description": "承载 CommandPaletteItem 和 CommandPaletteGroup 的可滚动选项列表容器，默认无障碍名称为“命令”，也可通过 label 自定义。",
+      "keyboard": "存在选项时对外暴露 listbox 角色；在 CommandPalette 内通过键盘移动高亮时，列表会自动将当前项滚动至可见区域。"
+    }
+  }
+}

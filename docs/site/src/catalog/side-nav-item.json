@@ -1,0 +1,16 @@
+{
+  "id": "SideNavItem",
+  "slug": "side-nav-item/",
+  "rustExample": "examples/side-nav-item/rust/example.rs",
+  "tsxExample": "examples/side-nav-item/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Navigation link, button, or collapsible group item inside SideNav. Supports icons, selectedIcon swaps, endContent badges, nested sub-items, and disabled state.",
+      "keyboard": "Tab moves across enabled items. Enter activates links, Enter or Space activates button items or toggles collapsible child groups, and Escape closes icon-rail flyouts."
+    },
+    "zh": {
+      "description": "SideNav 内的导航链接、操作按钮或可折叠分组项。支持前置图标、选中态图标切换、尾部徽章、嵌套子项与禁用状态。",
+      "keyboard": "用 Tab 在可用项间移动。按回车激活链接，按回车或空格触发按钮项或展开收起子项分组，按 Escape 关闭图标栏浮层。"
+    }
+  }
+}
