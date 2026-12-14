@@ -42,6 +42,12 @@ pub struct InputGroupProps {
     /// Optional native identifier for the group label.
     #[prop(rename = "labelID")]
     pub label_id: Prop<Option<SharedString>>,
+    /// Optional native identifier for the group description.
+    #[prop(rename = "descriptionID")]
+    pub description_id: Prop<Option<SharedString>>,
+    /// Optional native identifier for the group status message.
+    #[prop(rename = "statusID")]
+    pub status_id: Prop<Option<SharedString>>,
     /// Input controls and addon elements rendered in a connected horizontal row.
     pub children: Prop<Children>,
 }
@@ -63,11 +69,8 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
     let effective_disabled =
         computed(move || props.is_disabled.get() || parent.is_some_and(|p| p.disabled.get()));
 
-    let resolved_label_id: SharedString = props
-        .label_id
-        .get_untracked()
-        .unwrap_or_else(|| format!("input-group-label-{host}").into());
-    let label_id = stored(resolved_label_id);
+    let fallback_label_id: SharedString = format!("input-group-label-{host}").into();
+    let label_id = stored(fallback_label_id);
 
     let state = InputGroupState {
         size: effective_size,
@@ -91,6 +94,28 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
         placement: Prop::new(crate::FieldStatusPlacement::Detached),
     };
 
+    let beside = move || form.is_some_and(|f| f.beside());
+    let fg_override = use_context::<theme::ForegroundOverride>().and_then(|ov| ov.0);
+    let desc_color = move || {
+        if let Some(Some(ov)) = fg_override.and_then(|m| m.try_get()) {
+            ov
+        } else {
+            theme::secondary_foreground()
+        }
+    };
+    let hide_beside_desc = move |style: nsh_core::element::StyleRefinement| {
+        if props.is_label_hidden.get() {
+            style
+                .absolute()
+                .w(px(1.))
+                .h(px(1.))
+                .overflow_hidden()
+                .opacity(0.)
+        } else {
+            style.mb(px(4.))
+        }
+    };
+
     let label = field_label()
         .input_id(format!("input-group-control-{host}"))
         .label(props.label)
@@ -100,16 +125,26 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
         .is_required(props.is_required)
         .is_group_label(true)
         .label_tooltip(props.label_tooltip)
-        .label_id(move || Some(label_id.get()))
+        .label_id(move || Some(props.label_id.get().unwrap_or_else(|| label_id.get())))
+        .description_id(move || {
+            if beside() {
+                None
+            } else {
+                props.description_id.get()
+            }
+        })
         .description(move || {
-            props
-                .description
-                .get()
-                .filter(|s| !s.is_empty())
-                .map(NodeContent::from)
+            if beside() {
+                None
+            } else {
+                props
+                    .description
+                    .get()
+                    .filter(|s| !s.is_empty())
+                    .map(NodeContent::from)
+            }
         });
 
-    let beside = move || form.is_some_and(|f| f.beside()) && !props.is_label_hidden.get();
     let label_node = if let Some(form) = form {
         view()
             .style_when(beside, |s| s.min_w(move || form.label_width()).pt(px(5.)))
@@ -132,13 +167,12 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
             invalid: parts.invalid(),
             ..AccessibilityState::default()
         })
-        .disabled(move || effective_disabled.get())
+        .project_data("disabled", move || effective_disabled.get())
         .flex_row()
         .items_stretch()
         .min_w(px(0.))
         .max_w(relative(1.))
         .min_h(move || effective_size.get().height())
-        .style_when(move || effective_disabled.get(), |s| s.opacity(0.5))
         .child(props.children);
 
     view()
@@ -151,6 +185,24 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
             view()
                 .min_w(px(0.))
                 .style_when(beside, |s| s.flex_1())
+                .child(dynamic(move || {
+                    if !beside() {
+                        return None;
+                    }
+                    props.description.get().filter(|s| !s.is_empty()).map(|desc| {
+                        let mut node = view()
+                            .style_with(hide_beside_desc)
+                            .child(
+                                text(desc)
+                                    .text_color(desc_color)
+                                    .text_size(px(12.)),
+                            );
+                        if let Some(id) = props.description_id.get() {
+                            node = node.native_id(&id);
+                        }
+                        node
+                    })
+                }))
                 .child(row)
                 .child(dynamic(move || {
                     props.status.get().and_then(|status| {
@@ -159,7 +211,8 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
                             field_status()
                                 .status_type(status.r#type)
                                 .message(message)
-                                .variant(FieldStatusVariant::Detached),
+                                .variant(FieldStatusVariant::Detached)
+                                .id(props.status_id),
                         )
                     })
                 })),
@@ -178,7 +231,8 @@ pub struct InputGroupTextProps {
 pub fn InputGroupText(props: InputGroupTextProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let host = cx.__host();
     let group = use_context::<InputGroupState>();
-    view()
+    theme::enable_icon_foreground_inheritance();
+    let mut cell = view()
         .flex_row()
         .items_center()
         .justify_center()
@@ -188,20 +242,25 @@ pub fn InputGroupText(props: InputGroupTextProps, cx: Scope<NoEvent>) -> impl In
                 .map(|g| g.size.get().height())
                 .unwrap_or_else(|| FieldSize::Md.height())
         })
-        .bg(theme::neutral)
+        .bg(super::field::muted_surface)
         .text_color(theme::secondary_foreground)
         .text_size(px(14.))
         .border_1()
-        .border_color(theme::border)
+        .border_color(super::field::control_border)
         .flex_shrink_0()
-        .app_class(move || {
-            group.map(|_| {
-                SharedString::new_static(
-                    "rounded-none first:rounded-s-lg last:rounded-e-lg -ms-[1px] first:ms-0",
-                )
-            })
-        })
-        .child(dynamic(move || {
-            props.children.get().render(host, "children")
-        }))
+        .opacity(move || {
+            if group.is_some_and(|g| g.disabled.get()) {
+                0.5_f32
+            } else {
+                1.0
+            }
+        });
+    if group.is_some() {
+        cell = cell.app_class(move || Some(super::field::input_group_item_class()));
+    } else {
+        cell = cell.rounded(theme::radius_element);
+    }
+    cell.child(dynamic(move || {
+        props.children.get().render(host, "children")
+    }))
 }

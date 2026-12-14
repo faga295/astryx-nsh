@@ -17,7 +17,7 @@ fn start(source: &str, phone: bool) -> Result<Headless, String> {
 fn number_input_steps_with_arrows_shows_errors_and_hides_steppers_on_touch() -> Result<(), String> {
     let source = r#"
 import {mount, View, Text, signal} from 'nsh';
-import {NumberInput} from 'astryx-nsh/native';
+import {Button, NumberInput} from 'astryx-nsh/native';
 mount(() => {
   const val = signal(2);
   return View({style: {padding: 20}, children: [
@@ -31,6 +31,7 @@ mount(() => {
       hasNumberSteppers: true,
       validation: { state: 'error', message: 'Enter a number.' }
     }),
+    Button({label: 'Next control'}),
     Text({get children() { return `Count ${val()}`; }})
   ]});
 });
@@ -39,7 +40,7 @@ mount(() => {
     let mut desktop = start(source, false)?;
     desktop.wait_for("Count 2")?;
     assert!(
-        desktop.screen().layout("role:button[Increase Retries]")?.is_some(),
+        desktop.screen().layout("role:button[Increment Retries]")?.is_some(),
         "desktop NumberInput should render steppers"
     );
     desktop.press_key("tab")?;
@@ -55,7 +56,7 @@ mount(() => {
     let mut phone = start(source, true)?;
     phone.wait_for("Count 2")?;
     assert!(
-        phone.screen().layout("role:button[Increase Retries]")?.is_none(),
+        phone.screen().layout("role:button[Increment Retries]")?.is_none(),
         "phone NumberInput should hide desktop steppers"
     );
     Ok(())
