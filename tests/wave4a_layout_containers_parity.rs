@@ -972,3 +972,200 @@ mount(() => {
     app.wait_for("EV=[\"W1\",\"N0\"]")?;
     Ok(())
 }
+
+#[test]
+fn stage3_blocking_link_card_focus_ring_and_app_shell_skip_overlay() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, Text, View } from 'nsh';
+import {
+  AppShell,
+  Button,
+  ClickableCard,
+  LinkProvider,
+  TopNav,
+} from 'astryx-nsh/native';
+
+mount(() => {
+  const routed = signal(0);
+  const CustomLink = props => Button({
+    label: props.label || 'Custom link',
+    onClick: () => {
+      if (props.onClick) props.onClick();
+    },
+  });
+  return View({
+    style: { width: 880, gap: 12 },
+    children: [
+      // Blocking #3: AppShell height="auto" with sticky TopNav + focusable skip link visual overlay
+      View({
+        style: { width: 860, height: 140 },
+        children: AppShell({
+          height: 'auto',
+          topNav: TopNav({ children: Text({ children: 'Header' }) }),
+          children: View({
+            children: Text({ children: 'Shell body' }),
+          }),
+        }),
+      }),
+      // Blocking #2: ClickableCard inside LinkProvider syncs proxy_focused focus ring on Tab
+      LinkProvider({
+        component: CustomLink,
+        children: ClickableCard({
+          testID: 'link-provider-card',
+          label: 'Settings Card',
+          href: '/settings',
+          onClick: () => routed.update(n => n + 1),
+          children: Text({ children: 'Settings' }),
+        }),
+      }),
+      Text({ get children() { return 'ROUTED=' + routed(); } }),
+    ],
+  });
+});
+"#;
+    let (mut app, styles, _) = start_js(source, false, 920., 400.)?;
+    app.wait_for("ROUTED=0")?;
+
+    // Blocking #3: Tab 1 focuses skip link in height="auto" AppShell -> visual overlay renders with
+    // 2px accent focus ring + 3px outline_offset (and z_index 10 above sticky header).
+    app.press_key("tab")?;
+    app.wait(Duration::from_millis(60))?;
+    let skip_overlay_ok = styles.lock().unwrap().values().any(|st| {
+        st.borders.widths.top.0 == 0.0
+            && (st.outline.offset.0 - 3.0).abs() < 0.5
+            && (st.outline.width.0 - 2.0).abs() < 0.5
+    });
+    assert!(
+        skip_overlay_ok,
+        "AppShell skip_visual_overlay must render 2px focus ring with 3px outline_offset"
+    );
+
+    // Blocking #2: Tab 2 focuses ClickableCard custom LinkProvider button -> outer Default Card
+    // (`card_id`) must display 2px accent focus ring with 3px offset and activate on Enter!
+    let card_id = app.screen().id("id:link-provider-card")?;
+    app.press_key("tab")?;
+    app.wait(Duration::from_millis(60))?;
+    let card_outline = styles
+        .lock()
+        .unwrap()
+        .get(&card_id)
+        .map(|st| (st.outline.width.0, st.outline.offset.0))
+        .unwrap_or((0.0, 0.0));
+    assert!(
+        (card_outline.0 - 2.0).abs() < 0.5 && (card_outline.1 - 3.0).abs() < 0.5,
+        "ClickableCard under LinkProvider must render focus ring when custom link is focused: {card_outline:?}"
+    );
+    app.press_key("enter")?;
+    app.wait_for("ROUTED=1")?;
+    Ok(())
+}
+
+#[test]
+fn stage3_blocking_overflow_list_identity_zero_width_and_rtl_alignment() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, Text, View } from 'nsh';
+import {
+  Button,
+  InternationalizationProvider,
+  OverflowList,
+} from 'astryx-nsh/native';
+
+mount(() => {
+  const extra = signal(false);
+  const clicks = signal(0);
+  const zeroEvents = signal([]);
+  const stableFirst = Button({
+    testID: 'stable-first-btn',
+    label: 'Stable First',
+    onClick: () => {
+      extra.set(true);
+      clicks.update(n => n + 1);
+    },
+  });
+  const stableSecond = Button({
+    label: 'Stable Second',
+    onClick: () => {},
+  });
+  const extraThird = Button({
+    label: 'Extra Third',
+    onClick: () => {},
+  });
+
+  return View({
+    style: { width: 440, padding: 8, gap: 12 },
+    children: [
+      // 1. Appending a child keeps unchanged item #0 mounted and focused (no full remount).
+      View({
+        style: { width: 400 },
+        children: OverflowList({
+          get children() {
+            return extra()
+              ? [stableFirst, stableSecond, extraThird]
+              : [stableFirst, stableSecond];
+          },
+        }),
+      }),
+      Text({ get children() { return 'EXTRA=' + extra() + ' CLICKS=' + clicks(); } }),
+      // 2. Legitimately 0px-wide child must not stall OverflowList measurement / onOverflowChange.
+      View({
+        style: { width: 120 },
+        children: OverflowList({
+          children: [
+            View({ style: { width: 0, height: 20 } }),
+            View({ style: { width: 80, height: 20 }, children: Text({ children: 'Z1' }) }),
+            View({ style: { width: 80, height: 20 }, children: Text({ children: 'Z2' }) }),
+          ],
+          onOverflowChange: items => zeroEvents.update(arr => [...arr, items.length]),
+        }),
+      }),
+      Text({ get children() { return 'ZEV=' + JSON.stringify(zeroEvents()); } }),
+      // 3. ObserveSelf in vertical RTL container must stretch to parent width and align items to right edge.
+      InternationalizationProvider({
+        locale: 'ar-SA',
+        children: View({
+          testID: 'rtl-col-host',
+          style: { width: 400 },
+          children: OverflowList({
+            children: [
+              View({ testID: 'rtl-first', style: { width: 50, height: 24 }, children: Text({ children: 'A' }) }),
+              View({ testID: 'rtl-second', style: { width: 50, height: 24 }, children: Text({ children: 'B' }) }),
+            ],
+          }),
+        }),
+      }),
+    ],
+  });
+});
+"#;
+    let (mut app, _, _) = start_js(source, false, 480., 420.)?;
+    // Zero-width sibling settles and emits overflow count 1 (Z2 folded in 120px width).
+    app.wait_for("ZEV=[1]")?;
+    app.wait(Duration::from_millis(60))?;
+
+    // Check RTL alignment in vertical 400px container: rtl-first sits near physical right edge!
+    let rtl_host = app.screen().layout("id:rtl-col-host")?.unwrap().bounds;
+    let rtl_first = app.screen().layout("id:rtl-first")?.unwrap().bounds;
+    let rtl_second = app.screen().layout("id:rtl-second")?.unwrap().bounds;
+    let host_right = rtl_host.origin.x.0 + rtl_host.size.width.0;
+    let first_right = rtl_first.origin.x.0 + rtl_first.size.width.0;
+    assert!(
+        (host_right - first_right).abs() < 4.0 && rtl_first.origin.x.0 > rtl_second.origin.x.0,
+        "Non-overflowing ObserveSelf OverflowList in RTL vertical container must align to right edge: host={rtl_host:?}, first={rtl_first:?}, second={rtl_second:?}"
+    );
+
+    // Tab 1 focuses Stable First; pressing Enter appends a 3rd item without remounting Stable First or losing focus!
+    let before_id = app.screen().id("id:stable-first-btn")?;
+    app.press_key("tab")?;
+    app.wait(Duration::from_millis(40))?;
+    app.press_key("enter")?;
+    app.wait_for("EXTRA=true CLICKS=1")?;
+    app.wait_for("Extra Third")?;
+    let after_id = app.screen().id("id:stable-first-btn")?;
+    assert_eq!(
+        before_id, after_id,
+        "Unchanged OverflowList child must not be remounted when appending siblings"
+    );
+    app.press_key("enter")?;
+    app.wait_for("EXTRA=true CLICKS=2")?;
+    Ok(())
+}

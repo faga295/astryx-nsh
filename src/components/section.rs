@@ -76,10 +76,20 @@ pub(super) fn reset_section_propagated_padding() {
 
 /// Nearest opaque container surface background for overlays like `Carousel` edge fades.
 #[derive(Clone, Copy)]
-struct SurfaceBackground(Memo<AdaptiveColor>);
+pub(super) struct SurfaceBackground(Memo<AdaptiveColor>);
+
+impl SurfaceBackground {
+    pub(super) fn get(self) -> AdaptiveColor {
+        self.0.get()
+    }
+}
 
 pub(super) fn provide_surface_background(bg: Memo<AdaptiveColor>) {
     provide_context(SurfaceBackground(bg));
+}
+
+pub(super) fn use_surface_background() -> Option<SurfaceBackground> {
+    use_context::<SurfaceBackground>()
 }
 
 pub(super) fn current_surface_background() -> AdaptiveColor {

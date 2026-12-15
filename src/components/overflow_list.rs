@@ -120,29 +120,69 @@ fn items(content: NodeContent, all: &mut Vec<OverflowItem>) {
         }),
     }
 }
+#[derive(Clone, PartialEq)]
+struct TrackedItem {
+    key: u64,
+    item: OverflowItem,
+}
+
 /// Fold a horizontal list when the measured items no longer fit the available rows.
 #[component]
 pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> impl IntoElement {
-    let next_epoch = stored(0_u64);
+    let next_key = stored(0_u64);
+    let prev_tracked = stored(Vec::<TrackedItem>::new());
+    let measured_by_key = signal(Vec::<(u64, f32, f32)>::new());
     let all = computed(move || {
-        let mut result = vec![];
-        items(props.children.get(), &mut result);
-        let epoch = next_epoch.get() + 1;
-        next_epoch.replace(epoch);
-        (epoch, result)
+        let mut raw = vec![];
+        items(props.children.get(), &mut raw);
+        let prev = prev_tracked.get();
+        let mut used = vec![false; prev.len()];
+        let mut assigned: Vec<Option<u64>> = vec![None; raw.len()];
+        for (i, item) in raw.iter().enumerate() {
+            if let Some(prev_entry) = prev.get(i)
+                && !used[i]
+                && prev_entry.item.child == item.child
+            {
+                used[i] = true;
+                assigned[i] = Some(prev_entry.key);
+            }
+        }
+        let mut result = Vec::with_capacity(raw.len());
+        for (i, item) in raw.into_iter().enumerate() {
+            let key = if let Some(key) = assigned[i] {
+                key
+            } else if let Some((j, prev_entry)) = prev
+                .iter()
+                .enumerate()
+                .find(|(j, entry)| !used[*j] && entry.item.child == item.child)
+            {
+                used[j] = true;
+                prev_entry.key
+            } else {
+                let k = next_key.get() + 1;
+                next_key.replace(k);
+                k
+            };
+            result.push(TrackedItem { key, item });
+        }
+        prev_tracked.replace(result.clone());
+        untracked(|| {
+            measured_by_key.update(|entries| {
+                entries.retain(|(k, _, _)| result.iter().any(|t| t.key == *k));
+            });
+        });
+        result
     });
     let available = signal(None::<f32>);
     let indicator_width = signal(None::<f32>);
     let measure_indicator_needed = signal(true);
-    let measured = signal(Vec::<(u64, Option<f32>)>::new());
-    let measured_heights = signal(Vec::<(u64, Option<f32>)>::new());
     let last_range = signal(None::<std::ops::Range<usize>>);
     let gap = move || props.gap.get().points().0;
 
     // Re-measure the indicator whenever the item count or overflow renderer changes,
     // keeping the prior width cached so folded items never flash visible.
     effect(move || {
-        let _ = all.with(|(_, items)| items.len());
+        let _ = all.with(|items| items.len());
         let has_renderer = props.overflow_renderer.get().is_some();
         if has_renderer {
             measure_indicator_needed.set(true);
@@ -153,19 +193,15 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
     });
 
     let current_measured = computed(move || -> Option<Vec<f32>> {
-        let (epoch, count) = all.with(|(g, items)| (*g, items.len()));
-        let entries = measured.get();
-        if entries.len() != count {
-            return None;
-        }
-        entries
-            .into_iter()
-            .map(|(g, w)| (g == epoch).then_some(w).flatten())
+        let keys: Vec<u64> = all.with(|items| items.iter().map(|t| t.key).collect());
+        let entries = measured_by_key.get();
+        keys.into_iter()
+            .map(|k| entries.iter().find(|(id, _, _)| *id == k).map(|(_, w, _)| *w))
             .collect::<Option<Vec<_>>>()
     });
 
     let range = computed(move || {
-        let (_, count) = all.with(|(g, items)| (*g, items.len()));
+        let count = all.with(|items| items.len());
         let sizes = current_measured.get()?;
         let width = available.get().filter(|w| *w > 0.)?;
         let indicator = if props.overflow_renderer.get().is_some() {
@@ -192,7 +228,7 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
     // Preserve the last measured visible range during transient re-measurement after
     // children updates so folded items never flash visible for a frame.
     let display_range = computed(move || {
-        let count = all.with(|(_, items)| items.len());
+        let count = all.with(|items| items.len());
         range.get().or_else(|| {
             last_range.get().map(|r| {
                 let start = r.start.min(count);
@@ -203,22 +239,21 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
     });
     let hidden = computed(move || {
         display_range.get().map(|visible| {
-            all.with(|(_, items)| {
+            all.with(|items| {
                 items
                     .iter()
-                    .filter(|v| !visible.contains(&(v.index as usize)))
-                    .cloned()
+                    .filter(|t| !visible.contains(&(t.item.index as usize)))
+                    .map(|t| t.item.clone())
                     .collect::<Vec<_>>()
             })
         })
     });
     let has_overflow = computed(move || hidden.get().is_some_and(|h| !h.is_empty()));
     let row_height = computed(move || {
-        let epoch = all.with(|(g, _)| *g);
-        measured_heights
-            .get()
-            .into_iter()
-            .filter_map(|(g, h)| (g == epoch).then_some(h).flatten())
+        let keys: Vec<u64> = all.with(|items| items.iter().map(|t| t.key).collect());
+        let entries = measured_by_key.get();
+        keys.into_iter()
+            .filter_map(|k| entries.iter().find(|(id, _, _)| *id == k).map(|(_, _, h)| *h))
             .fold(0.0_f32, f32::max)
     });
     let unfolded_width = computed(move || {
@@ -261,11 +296,11 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
     let reported = stored(Vec::<OverflowItem>::new());
     effect(move || {
         if let Some(value) = range.get().map(|visible| {
-            all.with(|(_, items)| {
+            all.with(|items| {
                 items
                     .iter()
-                    .filter(|v| !visible.contains(&(v.index as usize)))
-                    .cloned()
+                    .filter(|t| !visible.contains(&(t.item.index as usize)))
+                    .map(|t| t.item.clone())
                     .collect::<Vec<_>>()
             })
         }) && reported.get() != value
@@ -317,17 +352,6 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
                 {
                     s = s.min_w(px(floor));
                 }
-                if !observe_parent() {
-                    if let Some(full) = unfolded_width.get().or_else(|| last_unfolded_width.get())
-                        && full > 0.
-                    {
-                        // Match upstream preferred width + high flex-shrink so single-row
-                        // ObserveSelf lists shrink-to-fold in flex rows and grow back when widened.
-                        s = s.w(px(full.ceil())).max_w(relative(1.)).flex_shrink(1_000_000.);
-                    } else {
-                        s = s.w(relative(1.));
-                    }
-                }
             }
             if observe_parent() && has_overflow.get() {
                 s = s.w(relative(1.));
@@ -368,7 +392,7 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
                             .child(renderer.render_value(
                                 cx.__host(),
                                 "measureIndicator".into(),
-                                all.with(|(_, items)| items.clone()),
+                                all.with(|items| items.iter().map(|t| t.item.clone()).collect()),
                             )),
                     )
             })
@@ -380,59 +404,68 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
                 None
             }
         }))
-        .child(dynamic(move || {
-            let (epoch, entries) = all.get();
-            let count = entries.len();
-            untracked(|| {
-                measured.set(vec![(epoch, None); count]);
-                measured_heights.set(vec![(epoch, None); count]);
-            });
-            entries
-                .into_iter()
-                .enumerate()
-                .map(|(index, entry)| {
-                    let is_folded = move || display_range.get().is_some_and(|r| !r.contains(&index));
-                    view()
-                        .key(format!("{epoch}:{index}"))
-                        .flex_shrink(0.)
-                        .style_when(is_folded, |s| s.absolute().invisible())
-                        .pointer_events(move || {
-                            if is_folded() {
-                                PointerEvents::None
-                            } else {
-                                PointerEvents::Auto
-                            }
-                        })
-                        .accessibility_elements_hidden(is_folded)
-                        .on_layout(move |b: &Bounds<Points>| {
-                            if b.size.width.0 <= 0. {
-                                return;
-                            }
-                            let width = Some(b.size.width.0);
-                            let height = Some(b.size.height.0);
-                            if measured.with_untracked(|v| {
-                                v.get(index).is_some_and(|slot| *slot != (epoch, width))
-                            }) {
-                                measured.update(|v| {
-                                    if index < v.len() {
-                                        v[index] = (epoch, width);
+        .child(each(
+            move || all.get(),
+            |tracked| tracked.key,
+            move |tracked, _| {
+                let initial = tracked.get_untracked();
+                let key = initial.key;
+                let is_folded = move || {
+                    let idx = tracked.get().item.index as usize;
+                    display_range.get().is_some_and(|r| !r.contains(&idx))
+                };
+                view()
+                    .flex_shrink(0.)
+                    .style_when(is_folded, |s| s.absolute().invisible())
+                    .pointer_events(move || {
+                        if is_folded() {
+                            PointerEvents::None
+                        } else {
+                            PointerEvents::Auto
+                        }
+                    })
+                    .accessibility_elements_hidden(is_folded)
+                    .on_layout(move |b: &Bounds<Points>| {
+                        let w = b.size.width.0.max(0.);
+                        let h = b.size.height.0.max(0.);
+                        let already = measured_by_key.with_untracked(|v| {
+                            v.iter()
+                                .find(|(id, _, _)| *id == key)
+                                .map(|(_, pw, ph)| (*pw, *ph))
+                        });
+                        if w <= 0. && already.is_none() {
+                            after_answer(move || {
+                                after_answer(move || {
+                                    let still_active = all.with_untracked(|items| {
+                                        items.iter().any(|t| t.key == key)
+                                    });
+                                    let missing = measured_by_key.with_untracked(|v| {
+                                        !v.iter().any(|(id, _, _)| *id == key)
+                                    });
+                                    if still_active && missing {
+                                        measured_by_key.update(|v| {
+                                            if !v.iter().any(|(id, _, _)| *id == key) {
+                                                v.push((key, 0., 0.));
+                                            }
+                                        });
                                     }
                                 });
-                            }
-                            if measured_heights.with_untracked(|v| {
-                                v.get(index).is_some_and(|slot| *slot != (epoch, height))
-                            }) {
-                                measured_heights.update(|v| {
-                                    if index < v.len() {
-                                        v[index] = (epoch, height);
-                                    }
-                                });
-                            }
-                        })
-                        .child(entry.child.render(cx.__host(), format!("child:{index}")))
-                })
-                .collect::<Vec<_>>()
-        }))
+                            });
+                            return;
+                        }
+                        if already != Some((w, h)) {
+                            measured_by_key.update(|v| {
+                                if let Some(slot) = v.iter_mut().find(|(id, _, _)| *id == key) {
+                                    *slot = (key, w, h);
+                                } else {
+                                    v.push((key, w, h));
+                                }
+                            });
+                        }
+                    })
+                    .child(initial.item.child.render(cx.__host(), format!("child:{key}")))
+            },
+        ))
         .child(dynamic(move || {
             if props.overflow_renderer.get().is_some() {
                 Some(indicator(OverflowCollapseFrom::End))
@@ -458,12 +491,15 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
                     s = s.min_w(px(floor));
                 }
             } else if !is_multi_row() {
-                if let Some(full) = unfolded_width.get().or_else(|| last_unfolded_width.get())
+                s = s.flex_shrink(1_000_000.);
+                if has_overflow.get()
+                    && let Some(full) = unfolded_width.get().or_else(|| last_unfolded_width.get())
                     && full > 0.
                 {
-                    s = s.w(px(full.ceil())).flex_shrink(1_000_000.);
-                } else {
-                    s = s.w(relative(1.));
+                    // Set preferred width only while overflowing so flex-row parents grow back
+                    // when widened, while non-overflowing flex-column parents keep full-width
+                    // stretch (preserving RTL right alignment).
+                    s = s.w(px(full.ceil()));
                 }
                 if let Some(floor) = collapsed_floor.get()
                     && floor > 0.

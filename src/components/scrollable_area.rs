@@ -664,7 +664,7 @@ fn overflow_viewport_with_options(
             },
         );
         effect(move || {
-            if !focused.get() {
+            if !focused.get() || inner_v_max.get() <= 0.5 {
                 return;
             }
             let scroll_v = move |delta: f32| {

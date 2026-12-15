@@ -197,22 +197,37 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
         let vw = viewport_width.get().max(host_width.get());
         vw > 0. && content_width.get() > vw + 1.
     });
+    let last_rtl_max = stored(0.0_f32);
     effect(move || {
         let rtl = effective_rtl();
         let overflowing = has_overflow.get();
         let max = (content_width.get() - viewport_width.get()).max(0.);
         if !overflowing {
             rtl_aligned.replace(false);
+            last_rtl_max.replace(0.);
             if scroll_offset.get_untracked() > 0. {
                 scroll_offset.set(0.);
                 scroller.scroll_to(point(px(0.), px(0.)), false);
             }
-        } else if rtl && max > 1. && !rtl_aligned.get() {
-            rtl_aligned.replace(true);
-            scroll_offset.set(max);
-            scroller.scroll_to(point(px(max), px(0.)), false);
+        } else if rtl && max > 1. {
+            if !rtl_aligned.get() {
+                rtl_aligned.replace(true);
+                last_rtl_max.replace(max);
+                scroll_offset.set(max);
+                scroller.scroll_to(point(px(max), px(0.)), false);
+            } else {
+                let prev_max = last_rtl_max.get();
+                if (max - prev_max).abs() > 0.5 {
+                    let prev_logical = (prev_max - scroll_offset.get_untracked()).clamp(0., prev_max);
+                    let next_phys = (max - prev_logical).clamp(0., max);
+                    last_rtl_max.replace(max);
+                    scroll_offset.set(next_phys);
+                    scroller.scroll_to(point(px(next_phys), px(0.)), false);
+                }
+            }
         } else if !rtl && rtl_aligned.get() {
             rtl_aligned.replace(false);
+            last_rtl_max.replace(0.);
             scroll_offset.set(0.);
             scroller.scroll_to(point(px(0.), px(0.)), false);
         }
@@ -278,6 +293,9 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
             handing_off_focus.set(true);
             after_answer(move || {
                 scroller.focus();
+                after_answer(move || {
+                    handing_off_focus.set(false);
+                });
             });
         }
     });

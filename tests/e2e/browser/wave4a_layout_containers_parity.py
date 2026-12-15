@@ -378,5 +378,99 @@ mount(() => (
     expect(vp).to_have_attribute("tabindex", "0")
     expect(stage).to_contain_text("Matrix content")
 
+    # 8) Stage 3 regressions: useResizable percent+pixel types, multi-region overload,
+    #    autoSaveId size:0 restore, keyboard ArrowLeft collapse at 50->40<=40, and AppShell
+    #    skip_visual_overlay floating above sticky header in height="auto".
+    run_source(
+        page,
+        """import { mount, View } from "nsh";
+import {
+  AppShell,
+  Card,
+  Layout,
+  LayoutContent,
+  LayoutPanel,
+  ResizeHandle,
+  Text,
+  TopNav,
+  percent,
+  pixel,
+  useResizable,
+} from "astryx-nsh";
+mount(() => {
+  (globalThis as any).localStorage?.setItem(
+    "astryx-resizable:stage3-zero",
+    JSON.stringify({ size: 0, isCollapsed: true }),
+  );
+  const multi = useResizable({
+    regions: {
+      left: { defaultSize: percent(25, { min: pixel(180) }), minSize: pixel(120) },
+      right: { defaultSize: 220 },
+    },
+  });
+  const persisted = useResizable({
+    defaultSize: 240,
+    collapsible: true,
+    autoSaveId: "stage3-zero",
+  });
+  const initCollapsed = persisted.isCollapsed;
+  persisted.expand();
+  const restored = Math.round(persisted.size);
+  const kb = useResizable({ defaultSize: 60, collapsible: true });
+  return (
+    <View class="p-4" style={{ gap: 12 }}>
+      <Text>{`MULTI=${Math.round(multi.left.size)},${Math.round(multi.right.size)} ZERO=${initCollapsed}:${restored} KB=${kb.isCollapsed}:${Math.round(kb.size)}`}</Text>
+      <View style={{ width: 820, height: 100, overflow: "hidden" }}>
+        <AppShell height="auto" topNav={<TopNav><Text>Sticky Header</Text></TopNav>}>
+          <Text>Auto body</Text>
+        </AppShell>
+      </View>
+      <Card height={120} width={420}>
+        <Layout
+          height="fill"
+          start={
+            <>
+              <LayoutPanel resizable={kb}>
+                <Text>KB Side</Text>
+              </LayoutPanel>
+              <ResizeHandle direction="horizontal" hasDivider resizable={kb} label="KB Handle" />
+            </>
+          }
+          content={<LayoutContent isScrollable={false}><Text>KB Main</Text></LayoutContent>}
+        />
+      </Card>
+    </View>
+  );
+});""",
+    )
+    expect(stage).to_contain_text("ZERO=true:240 KB=false:60")
+    expect(stage).to_contain_text(",220 ")
+
+    # Tab from #source into height="auto" AppShell skip link -> visual mirror pill floats above sticky header!
+    page.locator("#source").focus()
+    page.keyboard.press("Tab")
+    expect(stage.locator('[aria-hidden="true"]', has_text="Skip to main content").first).to_be_visible()
+    top_hit = page.evaluate(
+        """() => {
+          const matches = Array.from(document.querySelectorAll('#stage [aria-hidden="true"]'))
+            .filter(n => (n.textContent || '').includes('Skip to main content'));
+          if (!matches.length) return { found: false, width: 0, hitText: '' };
+          const r = matches[matches.length - 1].getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return { found: true, width: r.width, hitText: hit ? (hit.textContent || '') : '' };
+        }"""
+    )
+    assert top_hit["found"] and top_hit["width"] > 40 and "Skip to main content" in top_hit["hitText"], (
+        f"AppShell skip visual overlay must be visible and topmost above sticky header, got {top_hit}"
+    )
+
+    # Keyboard ArrowLeft twice at default minSize=50, collapsedSize=40: 60 -> 50 -> 40 <= 40 collapses!
+    kb_handle = stage.locator('[aria-label="KB Handle"]').first
+    kb_handle.focus()
+    page.keyboard.press("ArrowLeft")
+    expect(stage).to_contain_text("KB=false:50")
+    page.keyboard.press("ArrowLeft")
+    expect(stage).to_contain_text("KB=true:0")
+
     print("Wave 4-A Playwright browser parity verification PASSED!")
     browser.close()

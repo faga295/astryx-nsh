@@ -3,7 +3,7 @@ use super::{
     field::effective_rtl,
     list::provide_list_padding,
     scrollable_area::{ContainerPadding, direct_overflow_viewport, provide_container_padding},
-    section::{apply_padding_inline, current_surface_background, provide_surface_background},
+    section::{apply_padding_inline, provide_surface_background, use_surface_background},
     theme_variant::theme_variant,
 };
 use crate::{ButtonElevation, CodeBlockLength, NodeContent, SpacingStep, theme};
@@ -333,11 +333,13 @@ pub(super) fn card_surface(
     );
     provide_container_padding(container_padding);
     provide_list_padding(move || pad.get(), move || pad.get());
-    let inherited_bg = current_surface_background();
+    let inherited_bg = use_surface_background();
     let card_surface_bg = computed(move || {
         let v = variant.get();
         if v == CardVariant::Transparent {
             inherited_bg
+                .map(|ctx| ctx.get())
+                .unwrap_or_else(theme::surface)
         } else {
             v.fill()
         }

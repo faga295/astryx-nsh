@@ -297,7 +297,12 @@ pub fn ClickableCard(props: ClickableCardProps, cx: Scope<NoEvent>) -> impl Into
             let target = props.target.get();
             let rel = anchor_rel(target.as_deref(), None);
             let link_dest = LinkDestination::Path(href);
+            let custom_proxy_ref = element_ref();
+            custom_proxy_ref.on_focus_in(move || proxy_focused.set(true));
+            custom_proxy_ref.on_focus_out(move || proxy_focused.set(false));
+            cleanup(move || proxy_focused.set(false));
             return view()
+                .element_ref(&custom_proxy_ref)
                 .absolute()
                 .top(px(0.))
                 .left(px(0.))
@@ -335,6 +340,7 @@ pub fn ClickableCard(props: ClickableCardProps, cx: Scope<NoEvent>) -> impl Into
                 ))
                 .into_element();
         }
+        cleanup(move || proxy_focused.set(false));
         interaction::guarded_key_down(
             interaction::guarded_press(
                 interaction::apply_disabled_contract_with_keys(

@@ -353,6 +353,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
         interaction::non_button_pointer_activate(
             interaction::interactive_cursor(view(), || true)
                 .absolute()
+                .z_index(10)
                 .top(px(8.))
                 .px(px(16.))
                 .py(px(8.))
@@ -360,11 +361,9 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .text_color(theme::text_accent())
                 .font_weight(FontWeight::SEMIBOLD)
                 .rounded(theme::radius_element())
-                .outline(px(2.))
-                .outline_offset(px(2.))
-                .outline_color(theme::focus)
                 .accessibility_elements_hidden(true)
                 .style_with(|s| {
+                    let s = interaction::focus_ring_style(s, FocusRingTone::Accent);
                     if effective_rtl() {
                         s.right(px(8.))
                     } else {

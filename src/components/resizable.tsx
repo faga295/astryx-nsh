@@ -7,6 +7,7 @@ import {
   type ResizableProps,
   type ResizableRegion,
   type ResizeHandleProps,
+  type TableColumnWidth,
 } from "astryx-nsh/native";
 
 export type ResizableDirection = Axis;
@@ -16,17 +17,19 @@ export interface ResizablePixelSize {
   value: number;
 }
 
+export type ResizablePixelInput = ResizablePixelSize | TableColumnWidth;
+
 export interface ResizablePercentSize {
   type: "percent";
   value: number;
-  min?: number | ResizablePixelSize;
-  max?: number | ResizablePixelSize;
+  min?: number | ResizablePixelInput;
+  max?: number | ResizablePixelInput;
 }
 
 export type ResizableSize =
   | number
   | string
-  | ResizablePixelSize
+  | ResizablePixelInput
   | ResizablePercentSize
   | { percent: number; min?: number; max?: number };
 
@@ -38,6 +41,20 @@ export interface ResizableRegionConfig {
   collapsedSize?: number;
   snaps?: number[];
   shrinkOrder?: number;
+}
+
+/**
+ * Shared config shape for components with built-in resize (e.g. SideNav `resizable` prop).
+ */
+export interface ResizableConfig {
+  defaultWidth?: number;
+  minWidth?: number;
+  maxWidth?: number;
+  autoSaveId?: string;
+  onWidthChange?: (width: number) => void;
+  defaultIsCollapsed?: boolean;
+  isCollapsed?: boolean;
+  onCollapseChange?: (isCollapsed: boolean) => void;
 }
 
 export interface UseResizableSingleOptions {
@@ -58,7 +75,16 @@ export interface UseResizableMultiConfig {
   autoSaveId?: string;
 }
 
-export type ResizableConfig = UseResizableSingleConfig | UseResizableMultiConfig;
+export type UseResizableConfig =
+  | UseResizableSingleConfig
+  | UseResizableMultiConfig;
+
+export interface UseResizableFn {
+  (config?: UseResizableSingleConfig): ResizableRegion;
+  <T extends Record<string, ResizableRegionConfig>>(
+    config: UseResizableMultiConfig & { regions: T },
+  ): { [K in keyof T]: ResizableRegion };
+}
 
 const DEFAULT_MIN = 50;
 const DEFAULT_SIZE_FALLBACK = 250;
@@ -108,18 +134,32 @@ function loadSavedState(
   }
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as {
-      size?: unknown;
-      isCollapsed?: unknown;
-    };
-    const result: { size?: number; isCollapsed?: boolean } = {};
-    if (typeof parsed.size === "number" && Number.isFinite(parsed.size)) {
-      result.size = parsed.size;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === "number") {
+      if (!Number.isFinite(parsed)) {
+        return null;
+      }
+      if (parsed === 0) {
+        return { isCollapsed: true };
+      }
+      return parsed > 0 ? { size: parsed } : null;
     }
-    if (typeof parsed.isCollapsed === "boolean") {
-      result.isCollapsed = parsed.isCollapsed;
+    if (typeof parsed === "object" && parsed != null) {
+      const obj = parsed as { size?: unknown; isCollapsed?: unknown };
+      const hasSize =
+        typeof obj.size === "number" &&
+        Number.isFinite(obj.size) &&
+        obj.size > 0;
+      const result: { size?: number; isCollapsed?: boolean } = {};
+      if (hasSize) {
+        result.size = obj.size as number;
+      }
+      if (typeof obj.isCollapsed === "boolean") {
+        result.isCollapsed = obj.isCollapsed;
+      }
+      return hasSize || result.isCollapsed !== undefined ? result : null;
     }
-    return result;
+    return null;
   } catch {
     return null;
   }
@@ -144,11 +184,15 @@ function saveState(
   }
 }
 
+export function pixel(value: number): ResizablePixelSize {
+  return { type: "pixel", value };
+}
+
 export function percent(
   value: number,
   bounds?: {
-    min?: number | ResizablePixelSize;
-    max?: number | ResizablePixelSize;
+    min?: number | ResizablePixelInput;
+    max?: number | ResizablePixelInput;
   },
 ): ResizablePercentSize {
   return {
@@ -191,7 +235,7 @@ function getBasisPx(direction: ResizableDirection | undefined): number {
 }
 
 function resolveBoundPx(
-  bound: number | ResizablePixelSize | undefined,
+  bound: number | ResizablePixelInput | undefined,
   fallback: number,
 ): number {
   if (bound == null) return fallback;
@@ -417,7 +461,7 @@ function createRegion(config: UseResizableSingleConfig): ResizableRegion {
     if (!Number.isFinite(delta)) return;
     const raw = dragStartSize + delta;
     pendingRawSize = raw;
-    if (isCollapsible() && raw < getCollapsedSize()) {
+    if (isCollapsible() && raw <= getCollapsedSize()) {
       setCollapsedState(true);
       return;
     }
@@ -493,14 +537,8 @@ function createRegion(config: UseResizableSingleConfig): ResizableRegion {
   };
 }
 
-export function useResizable(
-  config?: UseResizableSingleConfig,
-): ResizableRegion;
-export function useResizable<T extends Record<string, ResizableRegionConfig>>(
-  config: UseResizableMultiConfig & { regions: T },
-): { [K in keyof T]: ResizableRegion };
-export function useResizable(
-  config: ResizableConfig = {},
+function useResizableImpl(
+  config: UseResizableConfig = {},
 ): ResizableRegion | Record<string, ResizableRegion> {
   if ("regions" in config && config.regions != null) {
     const result: Record<string, ResizableRegion> = {};
@@ -517,6 +555,8 @@ export function useResizable(
   }
   return createRegion(config);
 }
+
+export const useResizable: UseResizableFn = useResizableImpl as UseResizableFn;
 
 /**
  * Thin reactive wrappers so canonical `<LayoutPanel resizable={region}>` and
