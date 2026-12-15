@@ -193,6 +193,9 @@ pub enum MarkdownEvent {
 #[derive(Clone, Copy)]
 struct MarkdownExtensions(Signal<Option<PreparedMarkdown>>);
 
+#[derive(Clone)]
+struct MarkdownAnchorTargets(std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, ElementRef>>>);
+
 /// Selectable Markdown prose and code with optional application renderers.
 #[component]
 pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElement {
@@ -202,6 +205,9 @@ pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElem
     let clock = fade::FadeClock::new();
     let history = std::rc::Rc::new(std::cell::RefCell::new(fade::FadeHistory::default()));
     provide_context(MarkdownExtensions(prepared));
+    provide_context(MarkdownAnchorTargets(std::rc::Rc::new(
+        std::cell::RefCell::new(std::collections::HashMap::new()),
+    )));
     provide_context(CodeBlockCopyLabelOverride(props.copy_label));
     let document =
         computed(move || prepared.with(|value| value.as_ref().map(|value| value.document.clone())));
@@ -261,7 +267,10 @@ pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElem
         text_view()
             .document(document)
             .selectable(true)
-            .render_code_block(render_fenced_code_block)
+            .render_code_block(move |code: &CodeBlock| {
+                let langs = props.code_languages.get();
+                render_fenced_code_block(code, (!langs.0.is_empty()).then_some(&langs))
+            })
             .render_custom(move |node: &CustomNode| {
                 let rendered = render_custom(node, props, cx);
                 let top_level_list = node.name == LIST_NODE
@@ -283,10 +292,12 @@ pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElem
             let document = document.get().unwrap_or_default();
             let mut content = Vec::new();
             for block in document.blocks {
-                if let Block::Paragraph {
-                    content: inlines, ..
-                } = block
-                {
+                let inlines = match block {
+                    Block::Paragraph { content, .. } => Some(content),
+                    Block::Custom(node) if node.name == "astryx-paragraph" => Some(node.content),
+                    _ => None,
+                };
+                if let Some(inlines) = inlines {
                     if !content.is_empty() {
                         content.push(Inline::text("\n"));
                     }
@@ -306,8 +317,22 @@ pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElem
     })
 }
 
-fn render_fenced_code_block(code: &CodeBlock) -> AnyElement {
+pub(crate) fn render_fenced_code_block(
+    code: &CodeBlock,
+    code_languages: Option<&MarkdownCodeLanguages>,
+) -> AnyElement {
     let raw_lang = code.language.as_deref().unwrap_or("plaintext");
+    if let Some((is_diff, custom)) =
+        super::markdown_plugins::resolve_custom_code_language(code_languages, raw_lang)
+    {
+        return code_block(code.code.clone())
+            .language(CodeLanguageInput::from(custom))
+            .is_diff(is_diff)
+            .is_collapsible(true)
+            .is_wrapped(true)
+            .width(Some(SharedString::new_static("100%")))
+            .into_element();
+    }
     let first_word = raw_lang.split_whitespace().next().unwrap_or("plaintext");
     let (is_diff, lang_word) = if first_word.eq_ignore_ascii_case("diff") {
         (true, "plaintext")
@@ -454,12 +479,18 @@ fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEven
                     ),
                     ContentRenderer::Script(_) => NodeContent::Text(node.text.clone().into()),
                 };
+                let link_key = node
+                    .attributes
+                    .get("key")
+                    .map(String::as_str)
+                    .unwrap_or_default();
                 return render.render(
                     cx.__host(),
-                    format!("astryx-link:{}:{}", href, node.text),
+                    format!("astryx-link:{link_key}"),
                     MarkdownLinkProps { href, children },
                 );
             }
+            let anchors = use_context::<MarkdownAnchorTargets>();
             // A view with `.__link_href(...)` emits a real `<a>` tag on Web
             // while still routing presses through `on_link_click` on every host.
             view()
@@ -475,6 +506,7 @@ fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEven
                     cx.emit(MarkdownEvent::LinkPress(href.clone()));
                     let handler = props.on_link_click.get_untracked();
                     let href = href.clone();
+                    let anchors = anchors.clone();
                     spawn(async move {
                         if let Some(handler) = handler {
                             match handler.call(href.clone()).await {
@@ -485,6 +517,17 @@ fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEven
                                     return;
                                 }
                             }
+                        }
+                        if let Some(fragment) = href.strip_prefix('#') {
+                            if let Some(target) = anchors
+                                .as_ref()
+                                .and_then(|map| map.0.borrow().get(fragment).copied())
+                            {
+                                target.reveal(
+                                    nsh_core::RevealOptions::default().animated(!reduce_motion()),
+                                );
+                            }
+                            return;
                         }
                         // Relative application routes require a caller-supplied navigator.
                         if nsh_core::open_url::check_url(&href).is_ok() {
@@ -522,7 +565,15 @@ fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEven
                 })
             });
             let copy_heading_label: SharedString = format!("Copy link to {}", node.text).into();
+            let heading_ref = element_ref();
+            if let (Some(id), Some(anchors)) = (
+                node.attributes.get("id"),
+                use_context::<MarkdownAnchorTargets>(),
+            ) {
+                anchors.0.borrow_mut().insert(id.clone(), heading_ref);
+            }
             view()
+                .element_ref(&heading_ref)
                 .flex_row()
                 .items_center()
                 .gap(px(8.))
@@ -586,7 +637,10 @@ fn render_inline_block(
     text_view()
         .document(Document::new(vec![Block::paragraph(content.to_vec())]))
         .selectable(true)
-        .render_code_block(render_fenced_code_block)
+        .render_code_block(move |code: &CodeBlock| {
+            let langs = props.code_languages.get();
+            render_fenced_code_block(code, (!langs.0.is_empty()).then_some(&langs))
+        })
         .render_custom(move |node: &CustomNode| render_custom(node, props, cx))
 }
 
@@ -662,7 +716,10 @@ fn render_list(
                 text_view()
                     .document(Document::new(item_blocks))
                     .selectable(true)
-                    .render_code_block(render_fenced_code_block)
+                    .render_code_block(move |code: &CodeBlock| {
+            let langs = props.code_languages.get();
+            render_fenced_code_block(code, (!langs.0.is_empty()).then_some(&langs))
+        })
                     .render_custom(move |node: &CustomNode| render_custom(node, props, cx)),
             );
             let marker: AnyElement = if let Some(checked) = item.checked {
@@ -788,7 +845,7 @@ fn render_table(table: &Table, props: MarkdownProps, cx: Scope<MarkdownEvent>) -
                     .border_b_1()
                     .border_color(theme::border)
                     .when(header, |cell| cell.bg(theme::neutral))
-                    .child(
+                    .child(nested_list_block_scope().child(
                         render_inline_block(content, props, cx).classes(TextViewClasses {
                             root: Some(if header {
                                 format!("{part} font-semibold").into()
@@ -797,7 +854,7 @@ fn render_table(table: &Table, props: MarkdownProps, cx: Scope<MarkdownEvent>) -
                             }),
                             ..TextViewClasses::default()
                         }),
-                    )
+                    ))
             }))
     };
     scroll()
@@ -843,6 +900,7 @@ fn render_inline(inline: &Inline, props: MarkdownProps, cx: Scope<MarkdownEvent>
             .children(content.iter().map(|i| render_inline(i, props, cx))),
         Inline::Strikethrough { content } => text("")
             .line_through()
+            .text_color(theme::secondary_foreground)
             .children(content.iter().map(|i| render_inline(i, props, cx))),
         Inline::Code { code } => text(code.clone())
             .font_family("monospace")
@@ -1009,7 +1067,10 @@ fn render_component(
                     text_view()
                         .document(Document::new(node.children.clone()))
                         .selectable(true)
-                        .render_code_block(render_fenced_code_block)
+                        .render_code_block(move |code: &CodeBlock| {
+                            let langs = props.code_languages.get();
+                            render_fenced_code_block(code, (!langs.0.is_empty()).then_some(&langs))
+                        })
                         .render_custom(move |child: &CustomNode| render_custom(child, props, cx)),
                 ),
                 ContentRenderer::Script(_) => NodeContent::Text(text.clone()),
@@ -1064,7 +1125,9 @@ fn render_component(
                 title: Some(title),
                 url: source.url,
                 src: source.src,
-                icon: source.icon.map(|icon| icon.with_host(host)),
+                icon: source
+                    .icon
+                    .map(|icon| icon.with_host_scope(host, key.clone())),
             };
             Some(
                 citation()

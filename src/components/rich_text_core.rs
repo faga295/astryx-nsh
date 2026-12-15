@@ -3,7 +3,7 @@ use super::callback::SyncCallbackProp;
 use nsh_core::prelude::*;
 use regex::Regex;
 use serde_json::{Map, Value, json};
-use std::sync::OnceLock;
+use std::{collections::HashMap, sync::OnceLock};
 
 pub(crate) const FORMAT_BOLD: u64 = 1;
 pub(crate) const FORMAT_ITALIC: u64 = 2;
@@ -160,6 +160,46 @@ pub fn validate_url(url: &str) -> bool {
     parse_safe_url(url).is_some()
 }
 
+/// Whether `url` is a safe absolute URL (`http`/`https`/`mailto`/`tel`) OR a safe relative
+/// link target (`/path`, `./path`, `../path`, `#anchor`, `?query`, `issues/7`), matching
+/// upstream `isAllowedLinkTarget`. Rejects executable schemes (`javascript:`, `data:`, `vbscript:`)
+/// and protocol-relative URLs (`//evil.example`).
+pub fn is_allowed_link_target(url: &str) -> bool {
+    sanitize_link_target(url).is_some()
+}
+
+pub fn sanitize_link_target(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || c.is_whitespace() || c == '\\') {
+        return None;
+    }
+    // Protocol-relative URLs (`//host`) are not safe relative paths.
+    if trimmed.starts_with("//") {
+        return None;
+    }
+    if trimmed.starts_with('/')
+        || trimmed.starts_with("./")
+        || trimmed.starts_with("../")
+        || trimmed.starts_with('#')
+        || trimmed.starts_with('?')
+    {
+        return Some(trimmed.to_owned());
+    }
+    if has_scheme_re().is_match(trimmed) && !host_with_port_re().is_match(trimmed) {
+        return parse_safe_url(trimmed);
+    }
+    // Check if the leading segment looks like a domain/host (has a dot or `localhost:port`).
+    let first_seg = trimmed.split(['/', '?', '#']).next().unwrap_or("");
+    if first_seg.contains('.') || host_with_port_re().is_match(trimmed) {
+        return parse_safe_url(trimmed);
+    }
+    // Otherwise treat as a safe relative path (e.g. `issues/7`), provided no colon precedes `/`.
+    if !first_seg.contains(':') {
+        return Some(trimmed.to_owned());
+    }
+    None
+}
+
 pub fn empty_editor_state_json() -> String {
     json!({
         "root": {
@@ -193,8 +233,25 @@ fn text_node(text: &str, format: u64) -> Value {
     })
 }
 
-fn link_node_with_new_tab(url: &str, children: Vec<Value>, open_in_new_tab: bool) -> Value {
-    let (target, rel) = if open_in_new_tab {
+fn link_node_with_attrs(
+    url: &str,
+    children: Vec<Value>,
+    default_open_in_new_tab: bool,
+    per_link_attrs: Option<&HashMap<String, AutoLinkAttributes>>,
+) -> Value {
+    let safe_url = sanitize_link_target(url).unwrap_or_else(|| "about:blank".to_owned());
+    let (target, rel) = if let Some(attrs) = per_link_attrs.and_then(|m| m.get(&safe_url).or_else(|| m.get(url))) {
+        (
+            attrs
+                .target
+                .as_ref()
+                .map_or(Value::Null, |t| Value::String(t.to_string())),
+            attrs
+                .rel
+                .as_ref()
+                .map_or(Value::Null, |r| Value::String(r.to_string())),
+        )
+    } else if default_open_in_new_tab {
         (
             Value::String(NEW_TAB_LINK_ATTRIBUTES.0.to_owned()),
             Value::String(NEW_TAB_LINK_ATTRIBUTES.1.to_owned()),
@@ -211,12 +268,89 @@ fn link_node_with_new_tab(url: &str, children: Vec<Value>, open_in_new_tab: bool
         "target": target,
         "title": null,
         "type": "link",
-        "url": sanitize_url(url),
+        "url": safe_url,
         "version": 1
     })
 }
 
-fn parse_inline_nodes(input: &str, open_in_new_tab: bool) -> Vec<Value> {
+/// Scans a Markdown link `[label](url)` starting at byte 0 of `rest`, handling nested
+/// `[...]` inside the label and balanced `(...)` inside the destination URL.
+/// Returns `(label_slice, url_slice, total_consumed_bytes)`.
+fn scan_markdown_link(rest: &str) -> Option<(&str, &str, usize)> {
+    if !rest.starts_with('[') {
+        return None;
+    }
+    let bytes = rest.as_bytes();
+    let mut bracket_depth = 0usize;
+    let mut close_bracket = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if i + 1 < bytes.len() => i += 2,
+            b'[' => {
+                bracket_depth += 1;
+                i += 1;
+            }
+            b']' => {
+                bracket_depth = bracket_depth.saturating_sub(1);
+                if bracket_depth == 0 {
+                    close_bracket = Some(i);
+                    break;
+                }
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    let cb = close_bracket?;
+    if bytes.get(cb + 1) != Some(&b'(') {
+        return None;
+    }
+    let url_start = cb + 2;
+    let mut paren_depth = 1usize;
+    let mut j = url_start;
+    while j < bytes.len() {
+        match bytes[j] {
+            b'\\' if j + 1 < bytes.len() => j += 2,
+            b'(' => {
+                paren_depth += 1;
+                j += 1;
+            }
+            b')' => {
+                paren_depth -= 1;
+                if paren_depth == 0 {
+                    let label = &rest[1..cb];
+                    let url = &rest[url_start..j];
+                    return Some((label, url, j + 1));
+                }
+                j += 1;
+            }
+            _ => j += 1,
+        }
+    }
+    None
+}
+
+fn find_closing_delimiter(s: &str, delim: &str) -> Option<usize> {
+    let mut pos = 0;
+    while let Some(idx) = s[pos..].find(delim) {
+        let abs = pos + idx;
+        // Skip single `*` match that is actually part of `**`
+        if delim == "*" && s[abs..].starts_with("**") {
+            pos = abs + 2;
+            continue;
+        }
+        return Some(abs);
+    }
+    None
+}
+
+fn parse_inline_nodes_recursive(
+    input: &str,
+    active_format: u64,
+    default_open_in_new_tab: bool,
+    per_link_attrs: Option<&HashMap<String, AutoLinkAttributes>>,
+) -> Vec<Value> {
     let mut nodes = Vec::new();
     let mut plain = String::new();
     let bytes = input.as_bytes();
@@ -224,7 +358,7 @@ fn parse_inline_nodes(input: &str, open_in_new_tab: bool) -> Vec<Value> {
 
     let flush_plain = |plain: &mut String, nodes: &mut Vec<Value>| {
         if !plain.is_empty() {
-            nodes.push(text_node(plain, 0));
+            nodes.push(text_node(plain, active_format));
             plain.clear();
         }
     };
@@ -232,32 +366,56 @@ fn parse_inline_nodes(input: &str, open_in_new_tab: bool) -> Vec<Value> {
     while i < bytes.len() {
         let rest = &input[i..];
 
-        if rest.starts_with('[')
-            && let Some(close_bracket) = rest[1..].find(']')
+        if let Some((label, url, consumed)) = scan_markdown_link(rest)
+            && !url.is_empty()
         {
-            let after_bracket = &rest[1 + close_bracket + 1..];
-            if after_bracket.starts_with('(')
-                && let Some(close_paren) = after_bracket[1..].find(')')
-            {
-                let label = &rest[1..1 + close_bracket];
-                let url = &after_bracket[1..1 + close_paren];
-                flush_plain(&mut plain, &mut nodes);
-                nodes.push(link_node_with_new_tab(
-                    url,
-                    vec![text_node(label, 0)],
-                    open_in_new_tab,
-                ));
-                i += 1 + close_bracket + 1 + 1 + close_paren + 1;
-                continue;
-            }
+            flush_plain(&mut plain, &mut nodes);
+            let link_children = parse_inline_nodes_recursive(
+                label,
+                active_format,
+                default_open_in_new_tab,
+                per_link_attrs,
+            );
+            nodes.push(link_node_with_attrs(
+                url,
+                if link_children.is_empty() {
+                    vec![text_node(label, active_format)]
+                } else {
+                    link_children
+                },
+                default_open_in_new_tab,
+                per_link_attrs,
+            ));
+            i += consumed;
+            continue;
         }
 
         if rest.starts_with("<u>")
             && let Some(end) = rest[3..].find("</u>")
         {
             flush_plain(&mut plain, &mut nodes);
-            nodes.push(text_node(&rest[3..3 + end], FORMAT_UNDERLINE));
+            nodes.extend(parse_inline_nodes_recursive(
+                &rest[3..3 + end],
+                active_format | FORMAT_UNDERLINE,
+                default_open_in_new_tab,
+                per_link_attrs,
+            ));
             i += 3 + end + 4;
+            continue;
+        }
+
+        if rest.starts_with("***")
+            && let Some(end) = rest[3..].find("***")
+            && end > 0
+        {
+            flush_plain(&mut plain, &mut nodes);
+            nodes.extend(parse_inline_nodes_recursive(
+                &rest[3..3 + end],
+                active_format | FORMAT_BOLD | FORMAT_ITALIC,
+                default_open_in_new_tab,
+                per_link_attrs,
+            ));
+            i += 3 + end + 3;
             continue;
         }
 
@@ -266,7 +424,12 @@ fn parse_inline_nodes(input: &str, open_in_new_tab: bool) -> Vec<Value> {
             && end > 0
         {
             flush_plain(&mut plain, &mut nodes);
-            nodes.push(text_node(&rest[2..2 + end], FORMAT_BOLD));
+            nodes.extend(parse_inline_nodes_recursive(
+                &rest[2..2 + end],
+                active_format | FORMAT_BOLD,
+                default_open_in_new_tab,
+                per_link_attrs,
+            ));
             i += 2 + end + 2;
             continue;
         }
@@ -276,7 +439,12 @@ fn parse_inline_nodes(input: &str, open_in_new_tab: bool) -> Vec<Value> {
             && end > 0
         {
             flush_plain(&mut plain, &mut nodes);
-            nodes.push(text_node(&rest[2..2 + end], FORMAT_STRIKETHROUGH));
+            nodes.extend(parse_inline_nodes_recursive(
+                &rest[2..2 + end],
+                active_format | FORMAT_STRIKETHROUGH,
+                default_open_in_new_tab,
+                per_link_attrs,
+            ));
             i += 2 + end + 2;
             continue;
         }
@@ -286,18 +454,23 @@ fn parse_inline_nodes(input: &str, open_in_new_tab: bool) -> Vec<Value> {
             && end > 0
         {
             flush_plain(&mut plain, &mut nodes);
-            nodes.push(text_node(&rest[1..1 + end], FORMAT_CODE));
+            nodes.push(text_node(&rest[1..1 + end], active_format | FORMAT_CODE));
             i += 1 + end + 1;
             continue;
         }
 
         if rest.starts_with('*')
             && !rest.starts_with("**")
-            && let Some(end) = rest[1..].find('*')
+            && let Some(end) = find_closing_delimiter(&rest[1..], "*")
             && end > 0
         {
             flush_plain(&mut plain, &mut nodes);
-            nodes.push(text_node(&rest[1..1 + end], FORMAT_ITALIC));
+            nodes.extend(parse_inline_nodes_recursive(
+                &rest[1..1 + end],
+                active_format | FORMAT_ITALIC,
+                default_open_in_new_tab,
+                per_link_attrs,
+            ));
             i += 1 + end + 1;
             continue;
         }
@@ -311,17 +484,34 @@ fn parse_inline_nodes(input: &str, open_in_new_tab: bool) -> Vec<Value> {
     nodes
 }
 
-fn parse_table_row_cells(line: &str) -> Option<Vec<&str>> {
+fn parse_table_row_cells(line: &str) -> Option<Vec<String>> {
     let trimmed = line.trim();
     if !trimmed.contains('|') {
         return None;
     }
-    let inner = trimmed
-        .strip_prefix('|')
-        .unwrap_or(trimmed)
-        .strip_suffix('|')
-        .unwrap_or(trimmed.strip_prefix('|').unwrap_or(trimmed));
-    let cells: Vec<&str> = inner.split('|').map(str::trim).collect();
+    let mut inner = trimmed;
+    if let Some(rest) = inner.strip_prefix('|') {
+        inner = rest;
+    }
+    // Strip unescaped trailing `|`
+    if inner.ends_with('|') && !inner.ends_with("\\|") {
+        inner = &inner[..inner.len() - 1];
+    }
+    let mut cells = Vec::new();
+    let mut current = String::new();
+    let mut chars = inner.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' && chars.peek() == Some(&'|') {
+            chars.next();
+            current.push('|');
+        } else if ch == '|' {
+            cells.push(current.trim().to_owned());
+            current.clear();
+        } else {
+            current.push(ch);
+        }
+    }
+    cells.push(current.trim().to_owned());
     if cells.is_empty() {
         None
     } else {
@@ -367,6 +557,55 @@ pub fn markdown_to_editor_state_json_with_options(
     markdown: &str,
     open_in_new_tab: bool,
 ) -> String {
+    markdown_to_editor_state_json_with_link_attrs(markdown, open_in_new_tab, None, true)
+}
+
+/// Converts Markdown (or plain text when `parse_markdown_shortcuts` is `false`) to Lexical JSON,
+/// applying optional per-URL link attributes so toolbar links, auto-links, and custom matchers
+/// preserve independent `target`/`rel` values.
+pub(crate) fn markdown_to_editor_state_json_with_link_attrs(
+    markdown: &str,
+    open_in_new_tab: bool,
+    per_link_attrs: Option<&HashMap<String, AutoLinkAttributes>>,
+    parse_markdown_shortcuts: bool,
+) -> String {
+    if !parse_markdown_shortcuts {
+        let mut blocks: Vec<Value> = Vec::new();
+        for line in markdown.split('\n') {
+            let children = if line.is_empty() {
+                Vec::new()
+            } else {
+                vec![text_node(line, 0)]
+            };
+            blocks.push(json!({
+                "children": children,
+                "direction": "ltr",
+                "format": "",
+                "indent": 0,
+                "type": "paragraph",
+                "version": 1
+            }));
+        }
+        if blocks.is_empty() {
+            return empty_editor_state_json();
+        }
+        return json!({
+            "root": {
+                "children": blocks,
+                "direction": "ltr",
+                "format": "",
+                "indent": 0,
+                "type": "root",
+                "version": 1
+            }
+        })
+        .to_string();
+    }
+
+    let parse_inline = |text: &str| {
+        parse_inline_nodes_recursive(text, 0, open_in_new_tab, per_link_attrs)
+    };
+
     let lines: Vec<&str> = markdown.lines().collect();
     let mut blocks: Vec<Value> = Vec::new();
     let mut i = 0;
@@ -426,7 +665,7 @@ pub fn markdown_to_editor_state_json_with_options(
             && let Some(header_cells) = parse_table_row_cells(trimmed)
         {
             let mut table_rows = Vec::new();
-            let make_row = |cells: &[&str], header_state: u32| {
+            let make_row = |cells: &[String], header_state: u32| {
                 let row_cells: Vec<Value> = cells
                     .iter()
                     .map(|cell| {
@@ -441,7 +680,7 @@ pub fn markdown_to_editor_state_json_with_options(
                                 "format": "",
                                 "indent": 0,
                                 "version": 1,
-                                "children": parse_inline_nodes(cell, open_in_new_tab)
+                                "children": parse_inline(cell)
                             }],
                             "direction": "ltr",
                             "format": "",
@@ -485,7 +724,7 @@ pub fn markdown_to_editor_state_json_with_options(
 
         if let Some((tag, content)) = parse_heading_line(trimmed) {
             blocks.push(json!({
-                "children": parse_inline_nodes(content, open_in_new_tab),
+                "children": parse_inline(content),
                 "direction": "ltr",
                 "format": "",
                 "indent": 0,
@@ -512,7 +751,7 @@ pub fn markdown_to_editor_state_json_with_options(
             }
             let joined = quote_lines.join("\n");
             blocks.push(json!({
-                "children": parse_inline_nodes(&joined, open_in_new_tab),
+                "children": parse_inline(&joined),
                 "direction": "ltr",
                 "format": "",
                 "indent": 0,
@@ -522,113 +761,15 @@ pub fn markdown_to_editor_state_json_with_options(
             continue;
         }
 
-        if parse_task_item(trimmed).is_some() {
-            let mut items = Vec::new();
-            let mut value_idx = 1;
-            while i < lines.len() {
-                let t = lines[i].trim();
-                let Some((checked, content)) = parse_task_item(t) else {
-                    break;
-                };
-                items.push(json!({
-                    "checked": checked,
-                    "children": parse_inline_nodes(content, open_in_new_tab),
-                    "direction": "ltr",
-                    "format": "",
-                    "indent": 0,
-                    "type": "listitem",
-                    "value": value_idx,
-                    "version": 1
-                }));
-                value_idx += 1;
-                i += 1;
-            }
-            blocks.push(json!({
-                "children": items,
-                "direction": "ltr",
-                "format": "",
-                "indent": 0,
-                "listType": "check",
-                "start": 1,
-                "tag": "ul",
-                "type": "list",
-                "version": 1
-            }));
-            continue;
-        }
-
-        if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
-            let mut items = Vec::new();
-            let mut value_idx = 1;
-            while i < lines.len() {
-                let t = lines[i].trim();
-                if parse_task_item(t).is_some() {
-                    break;
-                }
-                let item_text = t.strip_prefix("- ").or_else(|| t.strip_prefix("* "));
-                let Some(content) = item_text else { break };
-                items.push(json!({
-                    "children": parse_inline_nodes(content, open_in_new_tab),
-                    "direction": "ltr",
-                    "format": "",
-                    "indent": 0,
-                    "type": "listitem",
-                    "value": value_idx,
-                    "version": 1
-                }));
-                value_idx += 1;
-                i += 1;
-            }
-            blocks.push(json!({
-                "children": items,
-                "direction": "ltr",
-                "format": "",
-                "indent": 0,
-                "listType": "bullet",
-                "start": 1,
-                "tag": "ul",
-                "type": "list",
-                "version": 1
-            }));
-            continue;
-        }
-
-        if parse_ordered_item(trimmed).is_some() {
-            let mut items = Vec::new();
-            let mut value_idx = 1;
-            while i < lines.len() {
-                let t = lines[i].trim();
-                let Some(content) = parse_ordered_item(t) else {
-                    break;
-                };
-                items.push(json!({
-                    "children": parse_inline_nodes(content, open_in_new_tab),
-                    "direction": "ltr",
-                    "format": "",
-                    "indent": 0,
-                    "type": "listitem",
-                    "value": value_idx,
-                    "version": 1
-                }));
-                value_idx += 1;
-                i += 1;
-            }
-            blocks.push(json!({
-                "children": items,
-                "direction": "ltr",
-                "format": "",
-                "indent": 0,
-                "listType": "number",
-                "start": 1,
-                "tag": "ol",
-                "type": "list",
-                "version": 1
-            }));
+        if classify_list_line(line).is_some() {
+            let base_indent = leading_indent(line);
+            let list_node = parse_nested_list(&lines, &mut i, base_indent, &parse_inline);
+            blocks.push(list_node);
             continue;
         }
 
         blocks.push(json!({
-            "children": parse_inline_nodes(line, open_in_new_tab),
+            "children": parse_inline(line),
             "direction": "ltr",
             "format": "",
             "indent": 0,
@@ -653,6 +794,121 @@ pub fn markdown_to_editor_state_json_with_options(
         }
     })
     .to_string()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MdListKind {
+    Check,
+    Bullet,
+    Number,
+}
+
+fn leading_indent(line: &str) -> usize {
+    let mut cols = 0;
+    for ch in line.chars() {
+        match ch {
+            ' ' => cols += 1,
+            '\t' => cols += 2,
+            _ => break,
+        }
+    }
+    cols
+}
+
+fn classify_list_line(line: &str) -> Option<(MdListKind, Option<bool>, &str)> {
+    let t = line.trim_start();
+    if let Some((checked, body)) = parse_task_item(t) {
+        return Some((MdListKind::Check, Some(checked), body));
+    }
+    if let Some(body) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
+        return Some((MdListKind::Bullet, None, body));
+    }
+    if let Some(body) = parse_ordered_item(t) {
+        return Some((MdListKind::Number, None, body));
+    }
+    None
+}
+
+fn parse_nested_list<F: Fn(&str) -> Vec<Value>>(
+    lines: &[&str],
+    i: &mut usize,
+    base_indent: usize,
+    parse_inline: &F,
+) -> Value {
+    let (list_kind, _, _) = classify_list_line(lines[*i]).expect("list line");
+    let (list_type, tag) = match list_kind {
+        MdListKind::Check => ("check", "ul"),
+        MdListKind::Bullet => ("bullet", "ul"),
+        MdListKind::Number => ("number", "ol"),
+    };
+    let mut items: Vec<Value> = Vec::new();
+    let mut value_idx = 1usize;
+
+    while *i < lines.len() {
+        let line = lines[*i];
+        if line.trim().is_empty() {
+            break;
+        }
+        let indent = leading_indent(line);
+        if indent < base_indent {
+            break;
+        }
+        if indent > base_indent {
+            if classify_list_line(line).is_some() {
+                let nested = parse_nested_list(lines, i, indent, parse_inline);
+                if let Some(last_item) = items.last_mut()
+                    && let Some(children) = last_item.get_mut("children").and_then(Value::as_array_mut)
+                {
+                    children.push(nested);
+                } else {
+                    items.push(json!({
+                        "children": [nested],
+                        "direction": "ltr",
+                        "format": "",
+                        "indent": 0,
+                        "type": "listitem",
+                        "value": value_idx,
+                        "version": 1
+                    }));
+                    value_idx += 1;
+                }
+                continue;
+            }
+            break;
+        }
+        let Some((kind, checked, body)) = classify_list_line(line) else {
+            break;
+        };
+        if kind != list_kind {
+            break;
+        }
+        let mut item = Map::new();
+        if let Some(chk) = checked {
+            item.insert("checked".into(), json!(chk));
+        }
+        item.insert("children".into(), json!(parse_inline(body)));
+        item.insert("direction".into(), json!("ltr"));
+        item.insert("format".into(), json!(""));
+        item.insert("indent".into(), json!(0));
+        item.insert("type".into(), json!("listitem"));
+        item.insert("value".into(), json!(value_idx));
+        item.insert("version".into(), json!(1));
+        items.push(Value::Object(item));
+        value_idx += 1;
+        *i += 1;
+    }
+
+    json!({
+        "children": items,
+        "direction": "ltr",
+        "format": "",
+        "indent": 0,
+        "listType": list_type,
+        "start": 1,
+        "tag": tag,
+        "type": "list",
+        "version": 1
+    })
 }
 
 fn parse_heading_line(line: &str) -> Option<(&'static str, &str)> {
@@ -685,7 +941,7 @@ fn parse_ordered_item(line: &str) -> Option<&str> {
 fn serialize_inline(node: &Value) -> String {
     let kind = node.get("type").and_then(Value::as_str).unwrap_or("");
     match kind {
-        "text" => {
+        "text" | "code-highlight" => {
             let text = node.get("text").and_then(Value::as_str).unwrap_or("");
             let fmt = node.get("format").and_then(Value::as_u64).unwrap_or(0);
             if text.is_empty() {
@@ -709,10 +965,15 @@ fn serialize_inline(node: &Value) -> String {
             }
             out
         }
+        "tab" => node
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("\t")
+            .to_owned(),
         "linebreak" => "\n".to_owned(),
         "link" | "autolink" => {
             let url = node.get("url").and_then(Value::as_str).unwrap_or("");
-            let safe = sanitize_url(url);
+            let safe = sanitize_link_target(url).unwrap_or_else(|| "about:blank".to_owned());
             let label = serialize_children_inline(node);
             if label.is_empty() {
                 format!("[{safe}]({safe})")
@@ -720,6 +981,7 @@ fn serialize_inline(node: &Value) -> String {
                 format!("[{label}]({safe})")
             }
         }
+        "list" => String::new(),
         _ => serialize_children_inline(node),
     }
 }
@@ -734,12 +996,51 @@ fn serialize_children_inline(node: &Value) -> String {
 pub(crate) fn serialize_plain_text(node: &Value) -> String {
     let kind = node.get("type").and_then(Value::as_str).unwrap_or("");
     match kind {
-        "text" => node
+        "text" | "code-highlight" => node
             .get("text")
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned(),
+        "tab" => node
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("\t")
+            .to_owned(),
         "linebreak" => "\n".to_owned(),
+        "list" => node
+            .get("children")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .map(serialize_plain_text)
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_default(),
+        "listitem" => {
+            let mut parts = Vec::new();
+            let mut inline_buf = String::new();
+            if let Some(arr) = node.get("children").and_then(Value::as_array) {
+                for child in arr {
+                    if child.get("type").and_then(Value::as_str) == Some("list") {
+                        if !inline_buf.is_empty() {
+                            parts.push(std::mem::take(&mut inline_buf));
+                        }
+                        let sub = serialize_plain_text(child);
+                        if !sub.is_empty() {
+                            parts.push(sub);
+                        }
+                    } else {
+                        inline_buf.push_str(&serialize_plain_text(child));
+                    }
+                }
+            }
+            if !inline_buf.is_empty() {
+                parts.push(inline_buf);
+            }
+            parts.join("\n")
+        }
         _ => node
             .get("children")
             .and_then(Value::as_array)
@@ -803,40 +1104,7 @@ pub fn editor_state_json_to_markdown_strict(editor_state_json: &str) -> Result<S
                 blocks.push(format!("```{lang}\n{code}\n```"));
             }
             "list" => {
-                let list_type = child
-                    .get("listType")
-                    .and_then(Value::as_str)
-                    .unwrap_or("bullet");
-                let start = child.get("start").and_then(Value::as_u64).unwrap_or(1);
-                let items = child
-                    .get("children")
-                    .and_then(Value::as_array)
-                    .map(|arr| {
-                        arr.iter()
-                            .enumerate()
-                            .map(|(idx, item)| {
-                                let content = serialize_children_inline(item);
-                                match list_type {
-                                    "number" => format!("{}. {content}", start + idx as u64),
-                                    "check" => {
-                                        let checked = item
-                                            .get("checked")
-                                            .and_then(Value::as_bool)
-                                            .unwrap_or(false);
-                                        if checked {
-                                            format!("- [x] {content}")
-                                        } else {
-                                            format!("- [ ] {content}")
-                                        }
-                                    }
-                                    _ => format!("- {content}"),
-                                }
-                            })
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    })
-                    .unwrap_or_default();
-                blocks.push(items);
+                blocks.push(serialize_list_markdown(child, 0));
             }
             "table" => {
                 let rows = child
@@ -884,6 +1152,58 @@ pub fn editor_state_json_to_markdown_strict(editor_state_json: &str) -> Result<S
     Ok(blocks.join("\n\n"))
 }
 
+fn serialize_list_markdown(list: &Value, depth: usize) -> String {
+    let list_type = list
+        .get("listType")
+        .and_then(Value::as_str)
+        .unwrap_or("bullet");
+    let start = list.get("start").and_then(Value::as_u64).unwrap_or(1);
+    let indent = "  ".repeat(depth);
+    let mut lines = Vec::new();
+    let mut counter = start;
+    if let Some(arr) = list.get("children").and_then(Value::as_array) {
+        for item in arr {
+            let item_children = item.get("children").and_then(Value::as_array);
+            let mut inline_text = String::new();
+            let mut nested_lists = Vec::new();
+            if let Some(children) = item_children {
+                for ch in children {
+                    if ch.get("type").and_then(Value::as_str) == Some("list") {
+                        nested_lists.push(ch);
+                    } else {
+                        inline_text.push_str(&serialize_inline(ch));
+                    }
+                }
+            }
+            if !inline_text.is_empty() || nested_lists.is_empty() {
+                let prefix = match list_type {
+                    "number" => {
+                        let p = format!("{counter}. ");
+                        counter += 1;
+                        p
+                    }
+                    "check" => {
+                        let checked = item
+                            .get("checked")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        if checked { "- [x] " } else { "- [ ] " }.to_owned()
+                    }
+                    _ => "- ".to_owned(),
+                };
+                lines.push(format!("{indent}{prefix}{inline_text}"));
+            }
+            for nested in nested_lists {
+                let sub = serialize_list_markdown(nested, depth + 1);
+                if !sub.is_empty() {
+                    lines.push(sub);
+                }
+            }
+        }
+    }
+    lines.join("\n")
+}
+
 fn escape_html(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
@@ -902,7 +1222,7 @@ fn escape_html(raw: &str) -> String {
 fn serialize_inline_html(node: &Value) -> String {
     let kind = node.get("type").and_then(Value::as_str).unwrap_or("");
     match kind {
-        "text" => {
+        "text" | "code-highlight" => {
             let text = node.get("text").and_then(Value::as_str).unwrap_or("");
             let fmt = node.get("format").and_then(Value::as_u64).unwrap_or(0);
             if text.is_empty() {
@@ -926,10 +1246,13 @@ fn serialize_inline_html(node: &Value) -> String {
             }
             out
         }
+        "tab" => escape_html(node.get("text").and_then(Value::as_str).unwrap_or("\t")),
         "linebreak" => "<br>".to_owned(),
         "link" | "autolink" => {
             let url = node.get("url").and_then(Value::as_str).unwrap_or("");
-            let safe = escape_html(&sanitize_url(url));
+            let safe = escape_html(
+                &sanitize_link_target(url).unwrap_or_else(|| "about:blank".to_owned()),
+            );
             let label = serialize_children_html(node);
             let target_attr = node
                 .get("target")
@@ -943,8 +1266,40 @@ fn serialize_inline_html(node: &Value) -> String {
                 .unwrap_or_default();
             format!("<a href=\"{safe}\"{target_attr}{rel_attr}>{label}</a>")
         }
+        "list" => serialize_list_html(node),
         _ => serialize_children_html(node),
     }
+}
+
+fn serialize_list_html(list: &Value) -> String {
+    let list_type = list
+        .get("listType")
+        .and_then(Value::as_str)
+        .unwrap_or("bullet");
+    let tag = if list_type == "number" { "ol" } else { "ul" };
+    let items = list
+        .get("children")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .map(|item| {
+                    let body = serialize_children_html(item);
+                    if list_type == "check" {
+                        let checked = item
+                            .get("checked")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        let attr = if checked { " checked" } else { "" };
+                        format!("<li><input type=\"checkbox\" disabled{attr}> {body}</li>")
+                    } else {
+                        format!("<li>{body}</li>")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("")
+        })
+        .unwrap_or_default();
+    format!("<{tag}>{items}</{tag}>")
 }
 
 fn serialize_children_html(node: &Value) -> String {
@@ -1000,36 +1355,7 @@ pub fn editor_state_json_to_html(editor_state_json: &str) -> Result<String, Stri
                 }
             }
             "list" => {
-                let list_type = child
-                    .get("listType")
-                    .and_then(Value::as_str)
-                    .unwrap_or("bullet");
-                let tag = if list_type == "number" { "ol" } else { "ul" };
-                let items = child
-                    .get("children")
-                    .and_then(Value::as_array)
-                    .map(|arr| {
-                        arr.iter()
-                            .map(|item| {
-                                let body = serialize_children_html(item);
-                                if list_type == "check" {
-                                    let checked = item
-                                        .get("checked")
-                                        .and_then(Value::as_bool)
-                                        .unwrap_or(false);
-                                    let attr = if checked { " checked" } else { "" };
-                                    format!(
-                                        "<li><input type=\"checkbox\" disabled{attr}> {body}</li>"
-                                    )
-                                } else {
-                                    format!("<li>{body}</li>")
-                                }
-                            })
-                            .collect::<Vec<_>>()
-                            .join("")
-                    })
-                    .unwrap_or_default();
-                html_blocks.push(format!("<{tag}>{items}</{tag}>"));
+                html_blocks.push(serialize_list_html(child));
             }
             "table" => {
                 let rows = child
@@ -1092,6 +1418,14 @@ pub fn editor_state_json_to_plain_text(editor_state_json: &str) -> Result<String
         .join("\n"))
 }
 
+fn is_reference_definition_line(line: &str) -> bool {
+    let t = line.trim_start();
+    t.starts_with('[')
+        && t[1..]
+            .find("]:")
+            .is_some_and(|idx| idx > 0 && !t[1..1 + idx].contains('\n'))
+}
+
 /// Convert bare URLs and email addresses outside fenced code blocks, inline code,
 /// and existing Markdown links into sanitized Markdown links.
 pub fn auto_link_markdown(markdown: &str) -> (String, Vec<String>) {
@@ -1099,14 +1433,14 @@ pub fn auto_link_markdown(markdown: &str) -> (String, Vec<String>) {
     let mut detected = Vec::new();
     let mut in_code_fence = false;
 
-    for line in markdown.lines() {
+    for line in markdown.split('\n') {
         let trimmed = line.trim();
         if trimmed.starts_with("```") {
             in_code_fence = !in_code_fence;
             out_lines.push(line.to_owned());
             continue;
         }
-        if in_code_fence {
+        if in_code_fence || is_reference_definition_line(line) {
             out_lines.push(line.to_owned());
             continue;
         }
@@ -1124,18 +1458,26 @@ pub async fn auto_link_markdown_with_matchers(
     markdown: &str,
     matchers: &[AutoLinkMatcher],
 ) -> (String, Vec<String>) {
+    let (linked, entries) = auto_link_markdown_with_matchers_attrs(markdown, matchers).await;
+    (linked, entries.into_iter().map(|(url, _)| url).collect())
+}
+
+pub(crate) async fn auto_link_markdown_with_matchers_attrs(
+    markdown: &str,
+    matchers: &[AutoLinkMatcher],
+) -> (String, Vec<(String, Option<AutoLinkAttributes>)>) {
     let mut out_lines = Vec::new();
     let mut detected = Vec::new();
     let mut in_code_fence = false;
 
-    for line in markdown.lines() {
+    for line in markdown.split('\n') {
         let trimmed = line.trim();
         if trimmed.starts_with("```") {
             in_code_fence = !in_code_fence;
             out_lines.push(line.to_owned());
             continue;
         }
-        if in_code_fence {
+        if in_code_fence || is_reference_definition_line(line) {
             out_lines.push(line.to_owned());
             continue;
         }
@@ -1165,10 +1507,23 @@ fn utf16_to_byte_offset(s: &str, utf16_offset: usize) -> Option<usize> {
     }
 }
 
+fn scan_angle_autolink(rest: &str) -> Option<usize> {
+    if !rest.starts_with('<') {
+        return None;
+    }
+    let close = rest[1..].find('>')?;
+    let inner = &rest[1..1 + close];
+    if !inner.is_empty() && !inner.contains(char::is_whitespace) && (inner.contains("://") || inner.contains('@')) {
+        Some(1 + close + 1)
+    } else {
+        None
+    }
+}
+
 async fn auto_link_line_with_matchers(
     line: &str,
     matchers: &[AutoLinkMatcher],
-) -> (String, Vec<String>) {
+) -> (String, Vec<(String, Option<AutoLinkAttributes>)>) {
     let mut out = String::with_capacity(line.len());
     let mut urls = Vec::new();
     let mut i = 0;
@@ -1176,14 +1531,15 @@ async fn auto_link_line_with_matchers(
     while i < line.len() {
         let rest = &line[i..];
 
-        if rest.starts_with('[')
-            && let Some(cb) = rest[1..].find(']')
-            && rest[1 + cb + 1..].starts_with('(')
-            && let Some(cp) = rest[1 + cb + 2..].find(')')
-        {
-            let end = 1 + cb + 2 + cp + 1;
-            out.push_str(&rest[..end]);
-            i += end;
+        if let Some((_, _, consumed)) = scan_markdown_link(rest) {
+            out.push_str(&rest[..consumed]);
+            i += consumed;
+            continue;
+        }
+
+        if let Some(consumed) = scan_angle_autolink(rest) {
+            out.push_str(&rest[..consumed]);
+            i += consumed;
             continue;
         }
 
@@ -1196,7 +1552,7 @@ async fn auto_link_line_with_matchers(
             continue;
         }
 
-        let seg_end = rest.find(['[', '`']).unwrap_or(rest.len());
+        let seg_end = rest.find(['[', '`', '<']).unwrap_or(rest.len());
         let segment = if seg_end == 0 {
             let ch = rest.chars().next().unwrap();
             out.push(ch);
@@ -1209,7 +1565,8 @@ async fn auto_link_line_with_matchers(
         let mut cursor = 0usize;
         while cursor < segment.len() {
             let slice = &segment[cursor..];
-            let mut earliest: Option<(usize, usize, String, String)> = None;
+            let mut earliest: Option<(usize, usize, String, String, Option<AutoLinkAttributes>)> =
+                None;
             for matcher in matchers {
                 if let Ok(Some(found)) = matcher.call(SharedString::from(slice.to_owned())).await {
                     let start_u16 = found.index as usize;
@@ -1227,27 +1584,26 @@ async fn auto_link_line_with_matchers(
                         continue;
                     }
                     let candidate_url = found.url.to_string();
-                    if !validate_url(&candidate_url) {
+                    let Some(safe_url) = sanitize_link_target(&candidate_url) else {
                         continue;
-                    }
-                    let safe_url = sanitize_url(&candidate_url);
+                    };
                     let raw_text = if found.text.is_empty() {
                         slice[start_b..end_b].to_owned()
                     } else {
                         found.text.to_string()
                     };
                     if earliest.as_ref().is_none_or(|(best_s, ..)| start_b < *best_s) {
-                        earliest = Some((start_b, end_b, raw_text, safe_url));
+                        earliest = Some((start_b, end_b, raw_text, safe_url, found.attributes));
                     }
                 }
             }
-            let Some((start_b, end_b, raw_text, safe_url)) = earliest else {
+            let Some((start_b, end_b, raw_text, safe_url, attrs)) = earliest else {
                 out.push_str(slice);
                 break;
             };
             out.push_str(&slice[..start_b]);
             out.push_str(&format!("[{raw_text}]({safe_url})"));
-            urls.push(safe_url);
+            urls.push((safe_url, attrs));
             cursor += end_b;
         }
 
@@ -1265,14 +1621,15 @@ fn auto_link_line(line: &str) -> (String, Vec<String>) {
     while i < line.len() {
         let rest = &line[i..];
 
-        if rest.starts_with('[')
-            && let Some(cb) = rest[1..].find(']')
-            && rest[1 + cb + 1..].starts_with('(')
-            && let Some(cp) = rest[1 + cb + 2..].find(')')
-        {
-            let end = 1 + cb + 2 + cp + 1;
-            out.push_str(&rest[..end]);
-            i += end;
+        if let Some((_, _, consumed)) = scan_markdown_link(rest) {
+            out.push_str(&rest[..consumed]);
+            i += consumed;
+            continue;
+        }
+
+        if let Some(consumed) = scan_angle_autolink(rest) {
+            out.push_str(&rest[..consumed]);
+            i += consumed;
             continue;
         }
 
@@ -1285,7 +1642,7 @@ fn auto_link_line(line: &str) -> (String, Vec<String>) {
             continue;
         }
 
-        let seg_end = rest.find(['[', '`']).unwrap_or(rest.len());
+        let seg_end = rest.find(['[', '`', '<']).unwrap_or(rest.len());
         let segment = if seg_end == 0 {
             let ch = rest.chars().next().unwrap();
             out.push(ch);
@@ -1302,6 +1659,42 @@ fn auto_link_line(line: &str) -> (String, Vec<String>) {
     }
 
     (out, urls)
+}
+
+/// Extracts all sanitized link target URLs currently present in Markdown links `[label](url)`.
+pub(crate) fn extract_markdown_link_urls(markdown: &str) -> Vec<String> {
+    let mut urls = Vec::new();
+    let mut in_code_fence = false;
+    for line in markdown.split('\n') {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            in_code_fence = !in_code_fence;
+            continue;
+        }
+        if in_code_fence {
+            continue;
+        }
+        let mut i = 0;
+        while i < line.len() {
+            let rest = &line[i..];
+            if rest.starts_with('`')
+                && let Some(end) = rest[1..].find('`')
+            {
+                i += 1 + end + 1;
+                continue;
+            }
+            if let Some((_, url, consumed)) = scan_markdown_link(rest) {
+                if let Some(safe) = sanitize_link_target(url) {
+                    urls.push(safe);
+                }
+                i += consumed;
+                continue;
+            }
+            let ch = rest.chars().next().unwrap();
+            i += ch.len_utf8();
+        }
+    }
+    urls
 }
 
 fn linkify_plain_segment(segment: &str) -> (String, Vec<String>) {

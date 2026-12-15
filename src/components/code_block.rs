@@ -424,9 +424,12 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                     .border_1()
                     .rounded(theme::radius_element())
                     .border_color(theme::border())
-                    .bg(color(
-                        effective_syntax_theme(props.syntax_theme).as_ref(),
-                        "background",
+                    .bg(resolve_media_color(
+                        color(
+                            effective_syntax_theme(props.syntax_theme).as_ref(),
+                            "background",
+                        ),
+                        media_side.get(),
                     ));
             }
             style
@@ -543,7 +546,7 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                                 move || label(&props).unwrap_or_else(|| code_label().into());
                             let content = view().child(dynamic(move || {
                                 let code = view().child(dynamic(move || {
-                                    body(&props, &lines.get(), &painted.get())
+                                    body(&props, &lines.get(), &painted.get(), media_side.get())
                                 }));
                                 if props.is_wrapped.get() {
                                     return code;
@@ -688,9 +691,15 @@ fn effective_syntax_theme(
         .or_else(super::syntax_theme::current_syntax_theme)
 }
 
-fn body(props: &CodeBlockProps, rows: &[Row], tokens: &[TokenLine]) -> View {
+fn body(
+    props: &CodeBlockProps,
+    rows: &[Row],
+    tokens: &[TokenLine],
+    side: Option<super::media_theme::ResolvedMediaSide>,
+) -> View {
     let theme = effective_syntax_theme(props.syntax_theme);
     let theme = theme.as_ref();
+    let tok_color = |key: &str| resolve_media_color(color(theme, key), side);
     let size = if props.size.get() == CodeBlockSize::Sm {
         12.
     } else {
@@ -728,9 +737,12 @@ fn body(props: &CodeBlockProps, rows: &[Row], tokens: &[TokenLine]) -> View {
             .px(px(16.))
             .min_h(px(size * 1.45));
         if highlight.contains(&(number as f64)) {
-            line = line.bg(theme::adaptive(
-                "astryx-accent-muted",
-                AdaptiveColor::rgb(0xd4d4d4, 0x474747),
+            line = line.bg(resolve_media_color(
+                theme::adaptive(
+                    "astryx-accent-muted",
+                    AdaptiveColor::rgb(0xd4d4d4, 0x474747),
+                ),
+                side,
             ));
         } else if let Some(key) = match row.kind {
             RowKind::Added => Some("added"),
@@ -738,7 +750,7 @@ fn body(props: &CodeBlockProps, rows: &[Row], tokens: &[TokenLine]) -> View {
             RowKind::Header => Some("diff-header"),
             _ => None,
         } {
-            line = line.bg(color(theme, key));
+            line = line.bg(tok_color(key));
         }
         if numbers {
             line = line.child(
@@ -754,7 +766,7 @@ fn body(props: &CodeBlockProps, rows: &[Row], tokens: &[TokenLine]) -> View {
                                 style.text_right()
                             }
                         })
-                        .text_color(color(theme, marker_color))
+                        .text_color(tok_color(marker_color))
                         .selectable(false),
                 ),
             );
@@ -766,21 +778,18 @@ fn body(props: &CodeBlockProps, rows: &[Row], tokens: &[TokenLine]) -> View {
                     .me(px(8.))
                     .font_family("monospace")
                     .text_size(px(size))
-                    .text_color(color(theme, marker_color))
+                    .text_color(tok_color(marker_color))
                     .selectable(false),
             );
         }
         let mut content = text("")
             .font_family("monospace")
             .text_size(px(size))
-            .text_color(color(
-                theme,
-                if row.kind == RowKind::Header {
-                    "punctuation"
-                } else {
-                    "variable"
-                },
-            ));
+            .text_color(tok_color(if row.kind == RowKind::Header {
+                "punctuation"
+            } else {
+                "variable"
+            }));
         if wrapped {
             content = content.flex_1().min_w(px(0.)).whitespace_normal();
         } else {
@@ -809,7 +818,7 @@ fn body(props: &CodeBlockProps, rows: &[Row], tokens: &[TokenLine]) -> View {
                 content = content.child(text(row.text[previous..start].to_owned()));
             }
             content = content.child(
-                text(row.text[start..end].to_owned()).text_color(color(theme, &token.r#type)),
+                text(row.text[start..end].to_owned()).text_color(tok_color(&token.r#type)),
             );
             previous = end;
         }

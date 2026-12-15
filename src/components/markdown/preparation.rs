@@ -143,10 +143,17 @@ pub(super) fn finish_document(
         next_key: 0,
     };
     state.blocks(&mut document.blocks);
-    prepare_blocks(&mut document.blocks, heading_offset, fade, 0);
+    let mut link_key = 0_u32;
+    prepare_blocks(&mut document.blocks, heading_offset, fade, 0, &mut link_key);
     for footnote in &mut document.footnotes {
         state.blocks(&mut footnote.children);
-        prepare_blocks(&mut footnote.children, heading_offset, fade, 0);
+        prepare_blocks(
+            &mut footnote.children,
+            heading_offset,
+            fade,
+            0,
+            &mut link_key,
+        );
     }
 }
 
@@ -155,17 +162,18 @@ fn prepare_blocks(
     heading_offset: u8,
     fade: &mut FadeCursor<'_>,
     list_depth: usize,
+    link_key: &mut u32,
 ) {
     for block in blocks {
         match block {
-            Block::Paragraph { content, .. } => prepare_inlines(content, fade, false),
+            Block::Paragraph { content, .. } => prepare_inlines(content, fade, false, link_key),
             Block::Heading {
                 level,
                 content,
                 anchor,
                 ..
             } => {
-                prepare_inlines(content, fade, false);
+                prepare_inlines(content, fade, false, link_key);
                 let label: String = content.iter().map(Inline::plain_text).collect();
                 let mut heading = CustomNode::new(HEADING_NODE)
                     .with_attribute("level", (*level + heading_offset).min(6).to_string())
@@ -177,7 +185,7 @@ fn prepare_blocks(
                 *block = Block::Custom(heading);
             }
             Block::Blockquote { children, .. } => {
-                prepare_blocks(children, heading_offset, fade, list_depth)
+                prepare_blocks(children, heading_offset, fade, list_depth, link_key)
             }
             Block::List {
                 ordered,
@@ -186,7 +194,13 @@ fn prepare_blocks(
                 items,
             } => {
                 for item in items.iter_mut() {
-                    prepare_blocks(&mut item.children, heading_offset, fade, list_depth + 1);
+                    prepare_blocks(
+                        &mut item.children,
+                        heading_offset,
+                        fade,
+                        list_depth + 1,
+                        link_key,
+                    );
                 }
                 let list_block = Block::List {
                     ordered: *ordered,
@@ -201,7 +215,7 @@ fn prepare_blocks(
             }
             Block::Table(table) => {
                 for cell in table.head.iter_mut().chain(table.rows.iter_mut().flatten()) {
-                    prepare_inlines(&mut cell.content, fade, false);
+                    prepare_inlines(&mut cell.content, fade, false, link_key);
                 }
                 let mut node = CustomNode::new(TABLE_NODE);
                 node.children.push(Block::Table(std::mem::take(table)));
@@ -209,7 +223,7 @@ fn prepare_blocks(
             }
             Block::Custom(node) => match node.name.as_str() {
                 "astryx-custom-heading" => {
-                    prepare_inlines(&mut node.content, fade, false);
+                    prepare_inlines(&mut node.content, fade, false, link_key);
                     let raw_level = node
                         .attributes
                         .get("level")
@@ -222,11 +236,17 @@ fn prepare_blocks(
                     node.text = node.content.iter().map(Inline::plain_text).collect();
                 }
                 "astryx-paragraph" => {
-                    prepare_inlines(&mut node.content, fade, false);
+                    prepare_inlines(&mut node.content, fade, false, link_key);
                     node.text = node.content.iter().map(Inline::plain_text).collect();
                 }
                 "astryx-blockquote" => {
-                    prepare_blocks(&mut node.children, heading_offset, fade, list_depth);
+                    prepare_blocks(
+                        &mut node.children,
+                        heading_offset,
+                        fade,
+                        list_depth,
+                        link_key,
+                    );
                     node.text = Document::new(node.children.clone()).plain_text();
                 }
                 _ => {}
@@ -237,7 +257,12 @@ fn prepare_blocks(
     }
 }
 
-fn prepare_inlines(inlines: &mut Vec<Inline>, fade: &mut FadeCursor<'_>, link: bool) {
+fn prepare_inlines(
+    inlines: &mut Vec<Inline>,
+    fade: &mut FadeCursor<'_>,
+    link: bool,
+    link_key: &mut u32,
+) {
     let animate = fade.animating();
     let mut decorated = Vec::new();
     for inline in inlines.iter_mut() {
@@ -251,9 +276,13 @@ fn prepare_inlines(inlines: &mut Vec<Inline>, fade: &mut FadeCursor<'_>, link: b
         }
         match inline {
             Inline::Link { url, content, .. } => {
-                prepare_inlines(content, fade, true);
+                prepare_inlines(content, fade, true, link_key);
                 if let Some(href) = destination(url, &["http", "https", "mailto", "tel"]) {
-                    let mut link = CustomNode::new(LINK_NODE).with_attribute("href", href);
+                    let k = *link_key;
+                    *link_key += 1;
+                    let mut link = CustomNode::new(LINK_NODE)
+                        .with_attribute("href", href)
+                        .with_attribute("key", k.to_string());
                     link.text = content.iter().map(Inline::plain_text).collect();
                     link.content = std::mem::take(content);
                     *inline = Inline::Custom(link);
@@ -262,9 +291,12 @@ fn prepare_inlines(inlines: &mut Vec<Inline>, fade: &mut FadeCursor<'_>, link: b
                 }
             }
             Inline::FootnoteReference { label, index } => {
+                let k = *link_key;
+                *link_key += 1;
                 let number = format!("[{index}]");
                 let mut link = CustomNode::new(LINK_NODE)
                     .with_attribute("href", format!("#footnote-{label}"))
+                    .with_attribute("key", k.to_string())
                     .with_text(number.clone());
                 link.content = vec![Inline::text(number)];
                 *inline = Inline::Custom(link);
@@ -280,7 +312,7 @@ fn prepare_inlines(inlines: &mut Vec<Inline>, fade: &mut FadeCursor<'_>, link: b
             }
             Inline::Strong { content }
             | Inline::Emphasis { content }
-            | Inline::Strikethrough { content } => prepare_inlines(content, fade, link),
+            | Inline::Strikethrough { content } => prepare_inlines(content, fade, link, link_key),
             _ => {}
         }
         if animate {

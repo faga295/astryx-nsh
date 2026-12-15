@@ -43,6 +43,16 @@ fn citation_border() -> AdaptiveColor {
     }
 }
 
+fn is_renderable_icon(icon: &NodeContent) -> bool {
+    match icon {
+        NodeContent::Empty => false,
+        NodeContent::Bool(b) => *b,
+        NodeContent::Text(s) => !s.is_empty(),
+        NodeContent::List(items) => items.iter().any(is_renderable_icon),
+        _ => true,
+    }
+}
+
 /// An inline source reference, optionally linked to its document.
 #[component]
 pub fn Citation(props: CitationProps, cx: Scope<NoEvent>) -> impl IntoElement {
@@ -67,7 +77,8 @@ pub fn Citation(props: CitationProps, cx: Scope<NoEvent>) -> impl IntoElement {
             return false;
         }
         let source = props.source.get();
-        source.icon.is_some() || source.src.is_some()
+        source.icon.as_ref().is_some_and(is_renderable_icon)
+            || source.src.as_ref().is_some_and(|s| !s.is_empty())
     };
 
     let surface = move |is_linked: bool| {
@@ -105,6 +116,7 @@ pub fn Citation(props: CitationProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 } else {
                     let s = s
                         .h(px(20.))
+                        .ms(px(2.))
                         .max_w(px(180.))
                         .overflow_hidden()
                         .rounded(theme::radius_element())
@@ -125,14 +137,14 @@ pub fn Citation(props: CitationProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     return None;
                 }
                 let source = props.source.get();
-                let logo = match source.icon {
+                let logo = match source.icon.filter(is_renderable_icon) {
                     Some(NodeContent::Text(url)) => {
                         image(ImageSrc::from(source.src.unwrap_or(url)))
                             .size(px(12.))
                             .into_element()
                     }
                     Some(icon) => icon.render(cx.__host(), "icon"),
-                    None => image(ImageSrc::from(source.src?))
+                    None => image(ImageSrc::from(source.src.filter(|s| !s.is_empty())?))
                         .size(px(12.))
                         .into_element(),
                 };
@@ -165,12 +177,20 @@ pub fn Citation(props: CitationProps, cx: Scope<NoEvent>) -> impl IntoElement {
         if is_linked {
             base.cursor(Cursor::Pointer)
                 .hover(move |s| {
-                    if numbered() {
-                        s.bg(move || theme::button_hover(accent_muted()))
-                    } else {
-                        s.bg(move || theme::button_hover(interaction::transparent_fill()))
-                            .text_color(theme::foreground)
-                    }
+                    s.bg(move || {
+                        if numbered() {
+                            theme::button_hover(accent_muted())
+                        } else {
+                            theme::button_hover(interaction::transparent_fill())
+                        }
+                    })
+                    .text_color(move || {
+                        if numbered() {
+                            theme::secondary_foreground()
+                        } else {
+                            theme::foreground()
+                        }
+                    })
                 })
                 .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
         } else {

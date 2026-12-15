@@ -447,17 +447,16 @@ mount(() => {
     app.wait_for("role:button[Undo]")?;
     app.wait_for("text:5 / 5")?;
 
-    // Toggle Bold and verify aria-pressed + HTML output
+    // Toggle Bold and verify aria-pressed + HTML output; plain-text maxLength count stays 5 / 5
     app.press("role:button[Bold]")?;
-    app.wait_for("text:9 / 5")?;
+    app.press("role:button[ReadHTML]")?;
+    app.wait_for("text:html=<p><strong>Hello</strong></p>")?;
+    app.wait_for("text:5 / 5")?;
     let bold_a11y = app
         .screen()
         .accessibility(Some("role:button[Bold]"))?
         .expect("bold button");
     assert_eq!(bold_a11y.pressed, Some(Checked::True));
-
-    app.press("role:button[ReadHTML]")?;
-    app.wait_for("text:html=<p><strong>Hello</strong></p>")?;
 
     // Reactive visibility flag hides Undo button
     app.press("role:button[ToggleUndo]")?;
@@ -470,5 +469,390 @@ mount(() => {
     // Custom matcher converts BUG-42 and passes (url, prevUrl) to onChange
     app.type_text("Spec Editor", "See BUG-42 ")?;
     app.wait_for("text:auto=null->https://bugs.example.com/42")?;
+    Ok(())
+}
+
+#[test]
+fn stage2_rich_text_core_handles_code_highlight_tab_combined_formats_nested_lists_and_escaped_tables()
+{
+    // 1) Real Lexical JSON with code-highlight + linebreak + tab must not drop code
+    let lexical_code = r#"{"root":{"type":"root","version":1,"children":[{"type":"code","language":"ts","version":1,"children":[{"type":"code-highlight","text":"const secret = 42;","version":1},{"type":"linebreak","version":1},{"type":"tab","text":"\t","version":1},{"type":"code-highlight","text":"return secret;","version":1}]}]}}"#;
+    let md_from_code = editor_state_json_to_markdown_strict(lexical_code).expect("valid code json");
+    assert!(
+        md_from_code.contains("const secret = 42;") && md_from_code.contains("\treturn secret;"),
+        "expected code-highlight and tab preserved in markdown, got: {md_from_code}"
+    );
+    let html_from_code = editor_state_json_to_html(lexical_code).expect("html from code");
+    assert!(
+        html_from_code.contains("const secret = 42;") && html_from_code.contains("\treturn secret;"),
+        "expected code-highlight and tab preserved in html, got: {html_from_code}"
+    );
+
+    // 2) Combined inline bitmasks (Bold+Italic, Bold+Underline) roundtrip cleanly
+    let combo_json = markdown_to_editor_state_json("***Hello*** and <u>**World**</u>");
+    let combo_html = editor_state_json_to_html(&combo_json).expect("combo html");
+    assert!(
+        combo_html.contains("<em><strong>Hello</strong></em>")
+            || combo_html.contains("<strong><em>Hello</em></strong>"),
+        "expected nested bold+italic HTML, got: {combo_html}"
+    );
+    assert!(
+        combo_html.contains("<u><strong>World</strong></u>"),
+        "expected nested bold+underline HTML, got: {combo_html}"
+    );
+
+    // 3) Links with formatted children, balanced parentheses, and relative paths
+    let link_json = markdown_to_editor_state_json(
+        "[**bold**](https://en.wikipedia.org/wiki/Rust_(programming_language)) and [Docs](/docs/relative)",
+    );
+    let link_html = editor_state_json_to_html(&link_json).expect("link html");
+    assert!(
+        link_html.contains("href=\"https://en.wikipedia.org/wiki/Rust_(programming_language)\"")
+            && link_html.contains("><strong>bold</strong></a>")
+            && link_html.contains("href=\"/docs/relative\""),
+        "expected formatted link + parens URL + relative link, got: {link_html}"
+    );
+
+    // 4) Nested lists preserve hierarchy in JSON, Markdown, and HTML
+    let nested_md = "- Parent\n  - Child A\n  - Child B";
+    let nested_json = markdown_to_editor_state_json(nested_md);
+    let nested_html = editor_state_json_to_html(&nested_json).expect("nested html");
+    assert!(
+        nested_html.contains("<li>Parent<ul><li>Child A</li><li>Child B</li></ul></li>"),
+        "expected nested <ul> inside parent <li>, got: {nested_html}"
+    );
+    let nested_rt = editor_state_json_to_markdown_strict(&nested_json).expect("nested md");
+    assert!(
+        nested_rt.contains("- Parent\n  - Child A\n  - Child B"),
+        "expected indented nested markdown roundtrip, got: {nested_rt}"
+    );
+
+    // 5) Escaped pipes `\|` in table cells must not split into extra columns
+    let table_md = "| Expr | Desc |\n| --- | --- |\n| a \\| b | union |";
+    let table_json = markdown_to_editor_state_json(table_md);
+    let table_html = editor_state_json_to_html(&table_json).expect("table html");
+    assert!(
+        table_html.contains("<td>a | b</td><td>union</td>"),
+        "expected escaped pipe preserved in single cell, got: {table_html}"
+    );
+
+    // 6) auto_link_markdown preserves trailing newline and skips angle-bracket / reference defs
+    let (linked_nl, _) = astryx_nsh::auto_link_markdown("https://astryx.dev\n");
+    assert!(
+        linked_nl.ends_with('\n'),
+        "auto_link_markdown must preserve trailing newline, got: {linked_nl:?}"
+    );
+    let (no_double, _) = astryx_nsh::auto_link_markdown(
+        "[See [v1] docs](https://astryx.dev)\n<https://astryx.dev>\n[ref]: https://astryx.dev",
+    );
+    assert_eq!(
+        no_double,
+        "[See [v1] docs](https://astryx.dev)\n<https://astryx.dev>\n[ref]: https://astryx.dev"
+    );
+}
+
+#[test]
+fn stage2_rich_text_view_renders_code_highlight_nested_lists_relative_links_and_group_table()
+-> Result<(), String> {
+    let source = r#"
+import { mount, View, Text } from 'nsh';
+import { RichTextView } from 'astryx-nsh/native';
+
+const doc = JSON.stringify({
+  root: {
+    type: 'root',
+    version: 1,
+    children: [
+      {
+        type: 'code',
+        language: 'ts',
+        version: 1,
+        children: [
+          { type: 'code-highlight', text: 'const secret = 42;', version: 1 },
+          { type: 'linebreak', version: 1 },
+          { type: 'tab', text: '\t', version: 1 },
+          { type: 'code-highlight', text: 'return secret;', version: 1 },
+        ],
+      },
+      {
+        type: 'paragraph',
+        version: 1,
+        children: [
+          {
+            type: 'link',
+            url: '/docs/relative',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            version: 1,
+            children: [{ type: 'text', text: 'Relative Guide', format: 0, version: 1 }],
+          },
+        ],
+      },
+      {
+        type: 'list',
+        listType: 'bullet',
+        start: 1,
+        version: 1,
+        children: [
+          {
+            type: 'listitem',
+            value: 1,
+            version: 1,
+            children: [
+              { type: 'text', text: 'Outer', format: 0, version: 1 },
+              {
+                type: 'list',
+                listType: 'bullet',
+                start: 1,
+                version: 1,
+                children: [
+                  {
+                    type: 'listitem',
+                    value: 1,
+                    version: 1,
+                    children: [{ type: 'text', text: 'Inner', format: 0, version: 1 }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        type: 'table',
+        version: 1,
+        children: [
+          {
+            type: 'tablerow',
+            version: 1,
+            children: [
+              {
+                type: 'tablecell',
+                headerState: 1,
+                version: 1,
+                children: [{ type: 'paragraph', version: 1, children: [{ type: 'text', text: 'Col', format: 0, version: 1 }] }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+});
+
+mount(() => View({
+  children: [
+    RichTextView({ value: doc }),
+    Text({ children: 'RTV_S2_READY' }),
+  ],
+}));
+"#;
+
+    let (mut app, _) = js_app(source, false)?;
+    app.wait_for("text:RTV_S2_READY")?;
+    app.wait_for("text:const secret = 42;")?;
+    app.wait_for("role:link[Relative Guide]")?;
+    app.wait_for("text:Outer")?;
+    app.wait_for("text:Inner")?;
+    // Table wrapper uses role="group", never adding a spurious role="region" landmark
+    assert!(app.screen().accessibility(Some("role:region[Table]"))?.is_none());
+    assert!(app.screen().accessibility(Some("role:group[Table]"))?.is_some());
+    Ok(())
+}
+
+#[test]
+fn stage2_rich_text_editor_block_prefix_cmd_k_popover_autolink_clear_and_shortcuts()
+-> Result<(), String> {
+    let source = r##"
+import { mount, View, Text, signal } from 'nsh';
+import {
+  RichTextEditor,
+  RichTextEditorToolbar,
+  RichTextEditorAutoLinkPlugin,
+  Button,
+} from 'astryx-nsh/native';
+
+mount(() => {
+  const mdOut = signal('');
+  const jsonOut = signal('');
+  const autoLog = signal([]);
+  let h1 = null;
+  let h2 = null;
+
+  return View({
+    children: [
+      RichTextEditor({
+        label: 'MainEditor',
+        defaultValue: '# Hello',
+        handleRef: h => { h1 = h; },
+        toolbar: RichTextEditorToolbar({ hasNewTabLinks: true }),
+        plugins: RichTextEditorAutoLinkPlugin({
+          openInNewTab: false,
+          onChange: (url, prev) => autoLog.set([...autoLog(), `${prev ?? 'null'}->${url ?? 'null'}`]),
+        }),
+      }),
+      RichTextEditor({
+        label: 'PlainEditor',
+        hasMarkdownShortcuts: false,
+        defaultValue: '# NotHeading',
+        handleRef: h => { h2 = h; },
+      }),
+      Button({ label: 'Snap', onClick: () => {
+        if (h1 && h2) {
+          mdOut.set(h1.getMarkdown());
+          jsonOut.set(`${h1.getJson()}|PLAIN=${h2.getJson()}`);
+        }
+      }}),
+      Button({ label: 'FocusMain', onClick: () => h1 && h1.focus() }),
+      Button({ label: 'ClearMain', onClick: () => h1 && h1.clear() }),
+      Text({ get children() { return `md=${mdOut()}`; } }),
+      Text({ get children() { return `log=${autoLog().join(',')}`; } }),
+      Text({ get children() { return `plainHeading=${jsonOut().includes('"text":"# NotHeading"') && !jsonOut().includes('"type":"heading","version":1}]}')}`; } }),
+    ],
+  });
+});
+"##;
+
+    let (mut app, _) = js_app(source, false)?;
+    app.wait_for("role:button[Bold]")?;
+
+    // 1) Bold on `# Hello` preserves `# ` heading prefix, toggling again cleanly unwraps to `# Hello`
+    app.press("role:button[Bold]")?;
+    app.press("role:button[Snap]")?;
+    app.wait_for("text:md=# **Hello**")?;
+    app.press("role:button[Bold]")?;
+    app.press("role:button[Snap]")?;
+    app.wait_for("text:md=# Hello")?;
+    app.wait_for("text:plainHeading=true")?;
+
+    // 2) Focusing editor and pressing Cmd+K opens non-modal sibling link dialog
+    app.press("role:button[FocusMain]")?;
+    app.press_key("cmd+k")?;
+    app.wait_for("role:dialog[Insert link]")?;
+    app.type_text("Link URL", "https://astryx.dev")?;
+    app.press_key("return")?;
+    app.press("role:button[Snap]")?;
+    app.wait_for("text:md=# Hello [https://astryx.dev](https://astryx.dev)")?;
+
+    // 3) AutoLink clear fires onChange(null, prevUrl)
+    app.press("role:button[ClearMain]")?;
+    app.type_text("MainEditor", "https://example.com ")?;
+    app.wait_for("text:log=null->https://example.com")?;
+    app.press("role:button[ClearMain]")?;
+    app.wait_for("text:log=null->https://example.com,https://example.com->null")?;
+    Ok(())
+}
+
+#[test]
+fn stage2_markdown_custom_code_languages_inline_paragraph_and_duplicate_slots() -> Result<(), String>
+{
+    let source = r#"
+import { mount, View, Text } from 'nsh';
+import { Markdown } from 'astryx-nsh/native';
+
+const customLang = {
+  name: 'My Custom DSL',
+  identifiers: ['mydsl'],
+  fileExtensions: [],
+  fileNames: [],
+  painter() {
+    return {
+      kind: 'grammar',
+      grammar: {
+        patterns: [{ type: 'keyword', regex: /\bship\b/ }],
+        defaultType: 'plain',
+      },
+    };
+  },
+};
+
+mount(() => View({
+  children: [
+    Markdown({
+      codeLanguages: [customLang],
+      children: '```mydsl\nship now\n```',
+    }),
+    Markdown({
+      display: 'inline',
+      components: {
+        paragraph: props => Text({ children: `P:${props.children}` }),
+      },
+      children: 'InlineVisible',
+    }),
+    Markdown({
+      citationStyle: 'label',
+      sources: {
+        doc: { title: 'Spec', url: 'https://astryx.dev', icon: Text({ children: 'IC_DOC' }) },
+        ref2: { title: 'Guide', url: 'https://astryx.dev/g', icon: Text({ children: 'IC_REF' }) },
+      },
+      components: {
+        link: props => Text({ children: `LK:${props.children}` }),
+      },
+      children: 'A [doc] and B [doc] and C [ref2] plus [Same](https://astryx.dev) and [Same](https://astryx.dev)',
+    }),
+  ],
+}));
+"#;
+
+    let (mut app, _) = js_app(source, false)?;
+    // Full display name preserved (not truncated to "My") and custom keyword highlighted (#6b187c)
+    app.wait_for("text:My Custom DSL")?;
+    app.wait_for("text:ship now")?;
+    app.wait(std::time::Duration::from_millis(50))?;
+    let kw_style = app.screen().span_style("text:ship")?;
+    assert_eq!(kw_style.color, Color::rgba(0x6b, 0x18, 0x7c, 0xff));
+
+    // display="inline" + components.paragraph is not blank
+    app.wait_for("text:InlineVisible")?;
+
+    // Repeated citation icon does not collide/vanish (stays mounted), distinct source icons both mount,
+    // and repeated identical custom links both mount without key collision.
+    app.wait_for("text:IC_DOC")?;
+    app.wait_for("text:IC_REF")?;
+    let texts = app.screen().texts();
+    let lk_count = texts.iter().filter(|t| **t == "LK:Same").count();
+    assert_eq!(lk_count, 2, "expected both repeated custom links, got texts={texts:?}");
+    Ok(())
+}
+
+#[test]
+fn stage2_code_block_media_theme_dark_switches_background_tokens_and_header_together()
+-> Result<(), String> {
+    let source = r#"
+import { mount, View, Text } from 'nsh';
+import { CodeBlock, MediaTheme } from 'astryx-nsh/native';
+
+mount(() => View({
+  children: [
+    MediaTheme({
+      mode: 'dark',
+      children: [
+        CodeBlock({
+          testID: 'dark-media-cb',
+          title: 'media.ts',
+          language: 'ts',
+          code: 'const v = 1;',
+        }),
+      ],
+    }),
+    Text({ children: 'MEDIA_CB_READY' }),
+  ],
+}));
+"#;
+
+    let (mut app, _) = js_app(source, false)?;
+    app.wait_for("text:MEDIA_CB_READY")?;
+    app.wait_for("text:media.ts — ts")?;
+    app.wait_for("text:const v = 1;")?;
+    let cb_bg = app
+        .screen()
+        .view_style("id:dark-media-cb")?
+        .and_then(|s| s.background_color);
+    let header_fg = app.screen().span_style("text:media.ts — ts")?.color;
+    let kw_fg = app.screen().span_style("text:const")?.color;
+    // All three switch together to dark palette (#111111 bg, #b9b9b9 comment, #efa8ff keyword)
+    assert_eq!(cb_bg, Some(0x1111_11ff));
+    assert_eq!(header_fg, Color::rgba(0xb9, 0xb9, 0xb9, 0xff));
+    assert_eq!(kw_fg, Color::rgba(0xef, 0xa8, 0xff, 0xff));
     Ok(())
 }
