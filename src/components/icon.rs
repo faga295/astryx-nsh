@@ -203,13 +203,13 @@ pub struct ThemeIconRequest {
 
 #[derive(Clone, Copy)]
 pub(crate) struct RowExpandRenderer {
-    pub host: NodeId,
+    pub host: Memo<NodeId>,
     pub render: Prop<Option<crate::ContentRenderer<bool>>>,
 }
 
 #[derive(Clone, Copy)]
 struct ThemeIconContext {
-    host: NodeId,
+    host: Memo<NodeId>,
     custom_icons: Prop<Vec<SharedString>>,
     render_icon: Prop<Option<crate::ContentRenderer<ThemeIconRequest>>>,
 }
@@ -245,6 +245,8 @@ pub fn ComponentIconProvider(
     props: ComponentIconProviderProps,
     cx: Scope<NoEvent>,
 ) -> impl IntoElement {
+    let outer_theme_icons = use_context::<ThemeIconContext>();
+    let outer_row_expand = use_context::<RowExpandRenderer>();
     let outer_icon = crate::theme::icon_foreground_inheritance();
     // Theme replacement icons (renderIcon / renderRowExpand) execute under
     // ComponentIconProvider's JS host, always mounted inside an outer Icon or
@@ -253,14 +255,54 @@ pub fn ComponentIconProvider(
     // regular children below.
     crate::theme::enable_icon_foreground_inheritance();
     provide_context(RestoredInheritance(outer_icon));
+    let own_render_icon = props.render_icon;
+    let own_render_row = props.render_row_expand;
+    let own_custom_icons = props.custom_icons;
+    let render_icon = Prop::bind(move || {
+        own_render_icon
+            .get()
+            .or_else(|| outer_theme_icons.and_then(|ctx| ctx.render_icon.get()))
+    });
+    let custom_icons = Prop::bind(move || {
+        if own_render_icon.get().is_some() {
+            own_custom_icons.get()
+        } else {
+            outer_theme_icons
+                .map(|ctx| ctx.custom_icons.get())
+                .unwrap_or_default()
+        }
+    });
+    let icon_host = computed(move || {
+        if own_render_icon.get().is_some() {
+            cx.__host()
+        } else {
+            outer_theme_icons
+                .map(|ctx| ctx.host.get())
+                .unwrap_or_else(|| cx.__host())
+        }
+    });
+    let render_row_expand = Prop::bind(move || {
+        own_render_row
+            .get()
+            .or_else(|| outer_row_expand.and_then(|ctx| ctx.render.get()))
+    });
+    let row_host = computed(move || {
+        if own_render_row.get().is_some() {
+            cx.__host()
+        } else {
+            outer_row_expand
+                .map(|ctx| ctx.host.get())
+                .unwrap_or_else(|| cx.__host())
+        }
+    });
     provide_context(ThemeIconContext {
-        host: cx.__host(),
-        custom_icons: props.custom_icons,
-        render_icon: props.render_icon,
+        host: icon_host,
+        custom_icons,
+        render_icon,
     });
     provide_context(RowExpandRenderer {
-        host: cx.__host(),
-        render: props.render_row_expand,
+        host: row_host,
+        render: render_row_expand,
     });
     component_icon_children().child(props.children)
 }
@@ -304,7 +346,7 @@ pub fn Icon(props: IconProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .get()
                         .iter()
                         .any(|custom| custom == &name)
-                        .then(|| ctx.render_icon.get().map(|render| (ctx.host, render)))
+                        .then(|| ctx.render_icon.get().map(|render| (ctx.host.get(), render)))
                         .flatten()
                 });
                 if let Some((provider_host, render)) = themed {

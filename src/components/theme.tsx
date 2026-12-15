@@ -400,18 +400,32 @@ export interface ThemeProps<V extends string = never> {
  * token overrides within this subtree.
  */
 export function Theme<V extends string = never>(props: ThemeProps<V>): JSX.Element {
-  return (
+  const activeTheme = () => props.theme != null && runtimeFor(props.theme) != null;
+  const themed = (child: JSX.Element | null | undefined) => (
     <NativeTheme
       mode={props.mode ?? "system"}
       tokens={(props.theme?.tokens ?? {}) as NativeThemeTokens}
     >
       <ComponentIconProvider
-        customIcons={[...customIconsFor(props.theme)]}
-        renderIcon={(request) => () => runtimeFor(props.theme)?.renderIcon(request) ?? null}
-        renderRowExpand={(expanded) => () => runtimeFor(props.theme)?.renderRowExpand(expanded) ?? null}
+        customIcons={activeTheme() ? [...customIconsFor(props.theme)] : []}
+        renderIcon={
+          activeTheme()
+            ? (request) => () => runtimeFor(props.theme)?.renderIcon(request) ?? null
+            : undefined
+        }
+        renderRowExpand={
+          activeTheme()
+            ? (expanded) => () => runtimeFor(props.theme)?.renderRowExpand(expanded) ?? null
+            : undefined
+        }
       >
-        {props.children}
+        {child}
       </ComponentIconProvider>
     </NativeTheme>
   );
+  const children = props.children;
+  const items = Array.isArray(children) ? children : children == null ? [] : [children];
+  if (items.length === 0) return themed(null);
+  if (items.length === 1) return themed(items[0]);
+  return items.map((child) => themed(child)) as unknown as JSX.Element;
 }

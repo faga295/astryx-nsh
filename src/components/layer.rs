@@ -219,7 +219,7 @@ pub fn NativeLayerSurface(
 ) -> impl IntoElement {
     crate::theme::restore_icon_foreground_inheritance(None);
     super::media_theme::reset_media_theme_scope();
-    provide_context(None::<super::selectable_card::SelectableCardGroupContext>);
+    super::selectable_card::reset_selectable_card_group();
     let entered = signal(false);
     effect(move || {
         if props.is_open.get() {

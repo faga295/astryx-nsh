@@ -150,7 +150,7 @@ impl DetailRow {
                     )
                     .child(dynamic(move || {
                         if let Some((provider_host, render)) =
-                            theme.and_then(|p| p.render.get().map(|r| (p.host, r)))
+                            theme.and_then(|p| p.render.get().map(|r| (p.host.get(), r)))
                         {
                             render.render_snapshot(provider_host, key.clone(), open())
                         } else {

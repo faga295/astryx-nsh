@@ -3,7 +3,7 @@ use super::{
     field::local,
     interaction::{self, DisabledTabStop, FocusRingTone},
     link::{LinkClick, LinkRenderHost, LinkRenderProps, anchor_rel},
-    selectable_card::{SelectableCardGroupContext, SelectableCardGroupType},
+    selectable_card::{SelectableCardGroupType, use_selectable_card_group},
 };
 use crate::{
     ButtonClickEvent, ButtonClickHandler, ButtonElevation, CardVariant, CodeBlockLength,
@@ -179,7 +179,7 @@ pub fn SelectableCard(
     let hovered = signal(false);
     let pressed = signal(false);
     let proxy_focused = signal(false);
-    let group = use_context::<SelectableCardGroupContext>();
+    let group = use_selectable_card_group();
     let node = element_ref();
     let selected_group = group.clone();
     let selected = computed(move || {

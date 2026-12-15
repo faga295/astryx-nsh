@@ -1,6 +1,6 @@
 //! Avatar-first annotation anchor for a single thread or a grouped set of threads.
 use super::{
-    field::{effective_rtl, inline_row, tip},
+    field::{effective_rtl, tip},
     interaction::{self, DisabledTabStop, InteractiveChromeOptions},
 };
 use crate::{
@@ -245,32 +245,8 @@ pub fn CommentPin(props: CommentPinProps) -> impl IntoElement {
                 } else {
                     0
                 };
-                let rtl = effective_rtl();
                 let mut group = crate::avatar_group().size(avatar_size);
-                let overflow = || {
-                    let icon = crate::icon("moreHorizontal")
-                        .size(size().overflow_icon())
-                        .color(crate::IconColor::Secondary);
-                    crate::avatar_group_overflow()
-                        .count(overflow_count as i32)
-                        .children(Some(NodeContent::element(
-                            view()
-                                .absolute()
-                                .inset(px(0.))
-                                .items_center()
-                                .justify_center()
-                                .child(icon),
-                        )))
-                };
-                let mut order: Vec<&CommentUser> = if rtl {
-                    visible.iter().rev().collect()
-                } else {
-                    visible.iter().collect()
-                };
-                if rtl && overflow_count > 0 {
-                    group = group.child(overflow());
-                }
-                for participant in order.drain(..) {
+                for participant in &visible {
                     group = group.child(
                         crate::avatar()
                             .name(participant.name.clone())
@@ -279,8 +255,22 @@ pub fn CommentPin(props: CommentPinProps) -> impl IntoElement {
                             .tooltip(AvatarTooltip::Enabled(false)),
                     );
                 }
-                if !rtl && overflow_count > 0 {
-                    group = group.child(overflow());
+                if overflow_count > 0 {
+                    let icon = crate::icon("moreHorizontal")
+                        .size(size().overflow_icon())
+                        .color(crate::IconColor::Secondary);
+                    group = group.child(
+                        crate::avatar_group_overflow()
+                            .count(overflow_count as i32)
+                            .children(Some(NodeContent::element(
+                                view()
+                                    .absolute()
+                                    .inset(px(0.))
+                                    .items_center()
+                                    .justify_center()
+                                    .child(icon),
+                            ))),
+                    );
                 }
                 return group.into_element();
             }
@@ -303,7 +293,6 @@ pub fn CommentPin(props: CommentPinProps) -> impl IntoElement {
                 .gap(px(4.))
                 .pe(px(4.))
                 .accessibility_elements_hidden(true)
-                .style_with(move |s| inline_row(s, effective_rtl()))
                 .child(when(is_grouped, move || {
                     text(move || thread_count().to_string())
                         .tabular_nums()
@@ -321,6 +310,13 @@ pub fn CommentPin(props: CommentPinProps) -> impl IntoElement {
         view()
             .relative()
             .flex_row()
+            .direction(move || {
+                if effective_rtl() {
+                    LayoutDirection::Rtl
+                } else {
+                    LayoutDirection::Ltr
+                }
+            })
             .items_center()
             .justify_center()
             .flex_shrink_0()
@@ -353,13 +349,10 @@ pub fn CommentPin(props: CommentPinProps) -> impl IntoElement {
                 let h = size().height().0;
                 let face = size().face().0;
                 let padding = ((h - face) / 2.0 - 1.0).max(0.0);
-                let mut s = inline_row(
-                    theme::transition_colors(s, theme::MotionSpec::FAST)
-                        .h(px(h))
-                        .min_w(px(h))
-                        .p(px(padding)),
-                    rtl,
-                );
+                let mut s = theme::transition_colors(s, theme::MotionSpec::FAST)
+                    .h(px(h))
+                    .min_w(px(h))
+                    .p(px(padding));
                 if rtl {
                     s = s.rounded_br(px(2.));
                 } else {

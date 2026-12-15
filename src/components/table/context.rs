@@ -53,6 +53,7 @@ pub(crate) fn reset_table_context() {
     crate::theme::reset_foreground_override();
     crate::theme::restore_icon_foreground_inheritance(None);
     crate::components::media_theme::reset_media_theme_scope();
+    crate::components::selectable_card::reset_selectable_card_group();
 }
 
 #[derive(Clone, Debug, PartialEq, Props)]
@@ -65,6 +66,8 @@ struct LayerScopeProps {
     reset_media: Prop<bool>,
     #[prop(default)]
     reset_top_nav_slot: Prop<bool>,
+    #[prop(default)]
+    reset_selectable_group: Prop<bool>,
     content: Prop<Option<crate::NodeContent>>,
 }
 
@@ -83,6 +86,9 @@ fn LayerScope(props: LayerScopeProps) -> impl IntoElement {
     if props.reset_top_nav_slot.get_untracked() {
         crate::components::app_shell::reset_app_shell_top_nav_slot();
     }
+    if props.reset_selectable_group.get_untracked() {
+        crate::components::selectable_card::reset_selectable_card_group();
+    }
     match props.content.get_untracked() {
         Some(crate::NodeContent::Native(render)) => render(),
         _ => view().into_element(),
@@ -98,12 +104,14 @@ pub(crate) fn layer_content<E: IntoElement>(render: impl Fn() -> E + 'static) ->
         || crate::theme::icon_foreground_inheritance().is_some();
     let has_media = crate::components::media_theme::has_media_theme_scope();
     let has_top_nav = crate::components::app_shell::has_app_shell_top_nav_slot();
-    if has_table || has_fg || has_media || has_top_nav {
+    let has_selectable_group = crate::components::selectable_card::use_selectable_card_group().is_some();
+    if has_table || has_fg || has_media || has_top_nav || has_selectable_group {
         layer_scope()
             .reset_table(has_table)
             .reset_foreground(has_fg)
             .reset_media(has_media)
             .reset_top_nav_slot(has_top_nav)
+            .reset_selectable_group(has_selectable_group)
             .content(Some(crate::NodeContent::new(render)))
             .into_element()
     } else {

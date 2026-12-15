@@ -293,8 +293,7 @@ pub fn Theme(props: ThemeProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     theme::reset_foreground_override();
     theme::restore_icon_foreground_inheritance(None);
     theme::enable_surface_foreground_inheritance();
-    let in_padded_container =
-        use_context::<super::scrollable_area::ContainerPadding>().is_some();
+    let in_padded_container = super::scrollable_area::use_container_padding().is_some();
     let stack = if in_padded_container {
         None
     } else {
@@ -307,8 +306,6 @@ pub fn Theme(props: ThemeProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                 super::stack::StackDirection::Vertical => s.flex_col(),
             };
             s = s.gap(stack.gap.get().points());
-        } else {
-            s = s.flex_row();
         }
         s.text_color(theme::foreground)
     });

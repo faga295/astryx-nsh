@@ -1,10 +1,10 @@
 //! Shared clear (✕) button for clearable inputs and custom input surfaces.
 use super::{
     field::{local, tip},
-    interaction::{self, FocusRingTone, InteractiveChromeOptions},
+    interaction::{self, InteractiveChromeOptions},
 };
 use crate::{ButtonClickHandler, IconColor, IconSize};
-use nsh_core::{PointerEvents, prelude::*};
+use nsh_core::prelude::*;
 
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct InputClearButtonProps {
@@ -42,40 +42,16 @@ pub(super) fn render_clear_button(
             EdgeInsets::all(px(2.))
         }
     };
-    // The pointer target stays non-focusable so a tap or click never steals
-    // an active field's focus (matching upstream's prevented pointerdown /
-    // mousedown). A full-size keyboard proxy sits inside it with pointer
-    // events disabled, giving Tab/Enter/Space a focusable, pressable stop.
-    let key_proxy = view()
-        .absolute()
-        .inset(px(0.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .focusable(true)
-        .pointer_events(PointerEvents::None)
-        .role(AccessibilityRole::None)
-        .rounded(move || crate::theme::radius_inner())
-        .focus_visible(|s| {
-            interaction::focus_ring_style(s, FocusRingTone::Accent)
-        })
-        .on_press(move |press: &PressEvent| {
-            super::interactive_card::activate(
-                *press,
-                click_handler.get_untracked(),
-                None,
-            );
-        })
-        .child(icon);
-    interaction::interactive_chrome(
+    let key_proxy = interaction::interactive_chrome(
         view()
-            .relative()
+            .absolute()
+            .inset(px(0.))
+            .flex()
+            .items_center()
+            .justify_center()
             .role(AccessibilityRole::Button)
             .label(label)
-            .focusable(false)
-            .w(px(20.))
-            .h(px(20.))
-            .flex_shrink_0()
+            .focusable(true)
             .rounded(move || crate::theme::radius_inner())
             .hit_slop(hit_slop)
             .tooltip(tip(move || local("Clear", "清除").into()))
@@ -86,11 +62,23 @@ pub(super) fn render_clear_button(
                     None,
                 );
             })
-            .child(key_proxy),
+            .child(icon),
         || true,
         interaction::transparent_fill,
         InteractiveChromeOptions::default(),
-    )
+    );
+    let root = view()
+        .relative()
+        .w(px(20.))
+        .h(px(20.))
+        .flex_shrink_0()
+        .cursor(nsh_core::Cursor::Pointer)
+        .rounded(move || crate::theme::radius_inner())
+        .hit_slop(hit_slop)
+        .child(key_proxy);
+    interaction::non_button_pointer_activate(root, || false, move |press| {
+        super::interactive_card::activate(*press, click_handler.get_untracked(), None);
+    })
 }
 
 /// The clear button the built-in inputs use, for a custom input that needs the

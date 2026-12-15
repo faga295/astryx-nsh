@@ -5,7 +5,7 @@ use super::{
     interaction,
     selectable_card::{
         SelectableCardGroupContext, SelectableCardGroupOrientation, SelectableCardGroupState,
-        SelectableCardGroupType, SelectableCardGroupValue,
+        SelectableCardGroupType, SelectableCardGroupValue, provide_selectable_card_group,
     },
 };
 use nsh_core::{
@@ -55,7 +55,7 @@ pub fn SelectableCardGroup(
         props.is_disabled,
         emit,
     );
-    provide_context(SelectableCardGroupContext::new(state.clone()));
+    provide_selectable_card_group(SelectableCardGroupContext::new(state.clone()));
 
     let nav = state.clone();
     effect(move || {

@@ -9,7 +9,7 @@
       "keyboard": "Theme is a theme scope container and does not intercept keyboard focus or activation from its children.",
       "notes": [
         "mode accepts light, dark, or system (default). Nested Theme providers merge token overrides over their parent; a nested mode=system follows the page/system scheme instead of an outer forced mode.",
-        "defineTheme({ name, tokens, icons, componentIcons }) keeps existing custom icon and table-row-expand slot support and adds optional tokens: CSS custom property names such as --color-accent, --color-background-surface, --radius-container, or astryx-* aliases, with a string value or [light, dark] pair. Rust uses theme_provider().mode(ThemeMode::...).tokens(theme_tokens([...])). The root Theme also syncs browser chrome in TSX."
+        "defineTheme({ name, tokens, icons, componentIcons }) keeps existing custom icon and table-row-expand slot support and adds optional tokens: CSS custom property names such as --color-accent, --color-background-surface, --radius-container, or astryx-* aliases, with a string value or [light, dark] pair. Rust uses theme_provider().mode(ThemeMode::...).tokens(theme_tokens([...]))."
       ]
     },
     "zh": {

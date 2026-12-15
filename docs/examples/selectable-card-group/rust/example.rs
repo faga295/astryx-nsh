@@ -1,5 +1,5 @@
 use astryx_nsh::{
-    NodeContent, SelectableCardGroupOrientation, SelectableCardGroupType, SelectableCardGroupValue,
+    NodeContent, SelectableCardGroupType, SelectableCardGroupValue,
     StackDirection, TextColor, TextType, heading, selectable_card, selectable_card_group, stack,
     text,
 };

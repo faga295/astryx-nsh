@@ -397,3 +397,15 @@ impl std::ops::Deref for SelectableCardGroupContext {
         &self.0
     }
 }
+
+pub(crate) fn provide_selectable_card_group(ctx: SelectableCardGroupContext) {
+    provide_context(Some(ctx));
+}
+
+pub(crate) fn reset_selectable_card_group() {
+    provide_context(None::<SelectableCardGroupContext>);
+}
+
+pub(crate) fn use_selectable_card_group() -> Option<SelectableCardGroupContext> {
+    use_context::<Option<SelectableCardGroupContext>>().flatten()
+}

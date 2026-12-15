@@ -90,11 +90,18 @@ pub struct MediaThemeProps {
     pub fallback: Prop<MediaThemeFallback>,
     /// Subtree rendered inside this media theme scope.
     pub children: Prop<Children>,
+    /// Reset selection-group context for floating portal content.
+    #[doc(hidden)]
+    #[prop(default)]
+    pub reset_selectable_group: Prop<bool>,
 }
 
 /// Applies high-contrast inverted surface tokens without remounting children on mode switches.
 #[component]
 pub fn MediaTheme(props: MediaThemeProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    if props.reset_selectable_group.get_untracked() {
+        super::selectable_card::reset_selectable_card_group();
+    }
     let ancestor = current_media_scope();
     let resolved = computed(move || match props.mode.get() {
         MediaThemeMode::Dark => Some(ResolvedMediaSide::Dark),
