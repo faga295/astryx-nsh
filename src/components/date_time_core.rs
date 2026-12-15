@@ -1,11 +1,246 @@
 //! Shared date, calendar grid, time, and datetime domain logic.
 use super::field::local;
+use crate::SyncCallbackProp;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Weekday};
 use chrono_tz::Tz;
 use nsh_core::{
-    element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes, locale_settings},
+    element::{JsHost, JsIn, JsKind, JsOwned, JsValue, PropError, TsTypes, locale_settings},
     prelude::*,
 };
+
+fn is_zh_locale() -> bool {
+    let active = super::i18n::current_locale();
+    active
+        .split(['-', '_'])
+        .next()
+        .is_some_and(|p| p.eq_ignore_ascii_case("zh"))
+}
+
+/// Controlled vs uncontrolled prop wrapper. Preserves `T | null` in TypeScript
+/// while distinguishing omitted/`undefined` (`Uncontrolled`) from explicit `null` (`Controlled(None)`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum ControlledValue<T> {
+    #[default]
+    Uncontrolled,
+    Controlled(Option<T>),
+}
+
+impl<T> ControlledValue<T> {
+    pub fn is_controlled(&self) -> bool {
+        matches!(self, Self::Controlled(_))
+    }
+
+    pub fn into_option(self) -> Option<T> {
+        match self {
+            Self::Controlled(v) => v,
+            Self::Uncontrolled => None,
+        }
+    }
+}
+
+impl<T> From<Option<T>> for ControlledValue<T> {
+    fn from(value: Option<T>) -> Self {
+        Self::Controlled(value)
+    }
+}
+
+impl From<SharedString> for ControlledValue<SharedString> {
+    fn from(value: SharedString) -> Self {
+        Self::Controlled(Some(value))
+    }
+}
+
+impl From<&str> for ControlledValue<SharedString> {
+    fn from(value: &str) -> Self {
+        Self::Controlled(Some(value.to_owned().into()))
+    }
+}
+
+impl From<String> for ControlledValue<SharedString> {
+    fn from(value: String) -> Self {
+        Self::Controlled(Some(value.into()))
+    }
+}
+
+impl From<DateRange> for ControlledValue<DateRange> {
+    fn from(value: DateRange) -> Self {
+        Self::Controlled(Some(value))
+    }
+}
+
+impl<T: JsValue> JsValue for ControlledValue<T> {
+    fn ts_type(types: &mut TsTypes) -> String {
+        format!("{} | null", T::ts_type(types))
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        match value.kind() {
+            JsKind::Undefined => Ok(Self::Uncontrolled),
+            JsKind::Null => Ok(Self::Controlled(None)),
+            _ => T::from_js(value).map(|v| Self::Controlled(Some(v))),
+        }
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self {
+            Self::Uncontrolled => Ok(JsOwned::new(host, host.undefined())),
+            Self::Controlled(None) => Ok(JsOwned::new(host, host.null())),
+            Self::Controlled(Some(v)) => v.to_js(host),
+        }
+    }
+}
+
+/// Calendar date marshaled to JavaScript as a local-midnight native `Date` for
+/// `dateConstraints` callbacks (matching upstream `plainDateToDate` across all timezones/DST).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConstraintDate {
+    pub date: NaiveDate,
+}
+
+impl ConstraintDate {
+    pub fn from_naive(date: NaiveDate) -> Self {
+        Self { date }
+    }
+}
+
+impl JsValue for ConstraintDate {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "Date".into()
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        if value.host().date(value.raw()).is_none() {
+            return Err(value.expected("a Date"));
+        }
+        let year = super::js_method::invoke(value, "getFullYear", vec![])?
+            .get()
+            .as_number()
+            .ok_or_else(|| value.expected("a valid Date"))? as i32;
+        let month = super::js_method::invoke(value, "getMonth", vec![])?
+            .get()
+            .as_number()
+            .ok_or_else(|| value.expected("a valid Date"))? as u32
+            + 1;
+        let day = super::js_method::invoke(value, "getDate", vec![])?
+            .get()
+            .as_number()
+            .ok_or_else(|| value.expected("a valid Date"))? as u32;
+        let date = NaiveDate::from_ymd_opt(year, month, day)
+            .ok_or_else(|| value.expected("a valid Date"))?;
+        Ok(Self { date })
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        let js_date = JsOwned::new(host, host.new_date(0.0)?);
+        let zero_args = |h: &'a dyn JsHost| -> Result<Vec<JsOwned<'a>>, PropError> {
+            Ok(vec![
+                0.0_f64.to_js(h)?,
+                0.0_f64.to_js(h)?,
+                0.0_f64.to_js(h)?,
+                0.0_f64.to_js(h)?,
+            ])
+        };
+        super::js_method::invoke(js_date.get(), "setHours", zero_args(host)?)?;
+        let year = (self.date.year() as f64).to_js(host)?;
+        let month = (self.date.month0() as f64).to_js(host)?;
+        let day = (self.date.day() as f64).to_js(host)?;
+        super::js_method::invoke(js_date.get(), "setFullYear", vec![year, month, day])?;
+        super::js_method::invoke(js_date.get(), "setHours", zero_args(host)?)?;
+        Ok(js_date)
+    }
+}
+
+/// Single-owner controlled/uncontrolled value helper shared across Calendar and Date/Time inputs.
+pub(crate) struct ControlledState<T: Clone + PartialEq + 'static> {
+    prop: Prop<ControlledValue<T>>,
+    internal: Signal<Option<T>>,
+    was_controlled: Signal<bool>,
+}
+
+impl<T: Clone + PartialEq + 'static> Clone for ControlledState<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> Copy for ControlledState<T> {}
+
+impl<T: Clone + PartialEq + 'static> ControlledState<T> {
+    pub fn new(
+        prop: Prop<ControlledValue<T>>,
+        default_value: Prop<Option<T>>,
+        on_external_change: impl Fn() + Copy + 'static,
+    ) -> Self {
+        let internal = signal(default_value.get_untracked());
+        let was_controlled = signal(prop.get_untracked().is_controlled());
+        let init = stored(false);
+        effect(move || {
+            let next = prop.get();
+            let is_first = !init.replace(true);
+            match next {
+                ControlledValue::Controlled(_) => {
+                    if !was_controlled.get_untracked() {
+                        was_controlled.set(true);
+                    }
+                    if internal.get_untracked().is_some() {
+                        internal.set(None);
+                    }
+                }
+                ControlledValue::Uncontrolled => {
+                    if was_controlled.get_untracked() && internal.get_untracked().is_some() {
+                        internal.set(None);
+                    }
+                }
+            }
+            if !is_first {
+                on_external_change();
+            }
+        });
+        Self {
+            prop,
+            internal,
+            was_controlled,
+        }
+    }
+
+    pub fn get(&self) -> Option<T> {
+        match self.prop.get() {
+            ControlledValue::Controlled(v) => v,
+            ControlledValue::Uncontrolled => {
+                if self.was_controlled.get() {
+                    None
+                } else {
+                    self.internal.get()
+                }
+            }
+        }
+    }
+
+    pub fn is_controlled_untracked(&self) -> bool {
+        self.prop.get_untracked().is_controlled() || self.was_controlled.get_untracked()
+    }
+
+    pub fn commit_internal(&self, next: Option<T>) {
+        if !self.is_controlled_untracked() {
+            self.internal.set(next);
+        }
+    }
+}
+
+/// Custom date constraint predicate. Returning `false` disables the date.
+pub type DateConstraint = SyncCallbackProp<ConstraintDate, bool>;
+
+/// Evaluates all `dateConstraints` predicates for `date`. Returns `false` if any predicate
+/// rejects the date.
+pub(crate) async fn date_passes_constraints(constraints: &[DateConstraint], date: NaiveDate) -> bool {
+    let arg = ConstraintDate::from_naive(date);
+    for constraint in constraints {
+        if let Ok(false) = constraint.call(arg).await {
+            return false;
+        }
+    }
+    true
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, JsObject)]
 pub struct DateRange {
@@ -159,11 +394,40 @@ pub fn parse_flexible_date(input: &str) -> Option<NaiveDate> {
     None
 }
 
+pub(crate) fn is_complete_date_text(input: &str) -> bool {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    // ISO / slash / dot YMD: require 4-digit year and 2-digit day so "2026-04-1" does not flash mid-typing.
+    for sep in ['-', '/', '.'] {
+        let parts: Vec<&str> = trimmed.split(sep).collect();
+        if parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())) {
+            if parts[0].len() == 4 && parts[1].len() <= 2 && parts[2].len() == 2 {
+                return true;
+            }
+            if parts[0].len() <= 2 && parts[1].len() <= 2 && parts[2].len() == 4 {
+                return true;
+            }
+            return false;
+        }
+    }
+    // CJK format "YYYY年M月D日": complete when ending with 日 and 4-digit year.
+    if trimmed.ends_with('日') && trimmed.contains('年') && trimmed.contains('月') {
+        let year_part = trimmed.split('年').next().unwrap_or_default();
+        return year_part.len() == 4 && year_part.chars().all(|c| c.is_ascii_digit());
+    }
+    // Named-month text ("Apr 15, 2026", "15 Apr 2026"): require a 4-digit year token.
+    trimmed
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|tok| tok.len() == 4 && tok.chars().all(|c| c.is_ascii_digit()))
+}
+
 pub fn format_date_display(date: NaiveDate, format: DateInputFormat) -> SharedString {
     if format == DateInputFormat::SystemDate {
         return format_iso_date(date);
     }
-    let is_zh = nsh_core::element::locale().language() == "zh";
+    let is_zh = is_zh_locale();
     if is_zh {
         let wd = zh_weekday_short(date.weekday());
         return match format {
@@ -209,7 +473,7 @@ pub fn format_range_display(range: &DateRange, today: NaiveDate) -> SharedString
         return format!("{} - {}", range.start, range.end).into();
     };
     let same_this_year = start.year() == end.year() && start.year() == today.year();
-    let is_zh = nsh_core::element::locale().language() == "zh";
+    let is_zh = is_zh_locale();
     let fmt = |d: NaiveDate| {
         if is_zh {
             if same_this_year {
@@ -331,7 +595,7 @@ pub fn build_month_weeks(
 }
 
 pub fn month_title(year: i32, month: u32) -> SharedString {
-    if nsh_core::element::locale().language() == "zh" {
+    if is_zh_locale() {
         format!("{year}年{month}月").into()
     } else {
         format!("{} {year}", en_month_long(month)).into()
@@ -339,7 +603,7 @@ pub fn month_title(year: i32, month: u32) -> SharedString {
 }
 
 pub fn weekday_headers(week_starts_on: u8) -> [(SharedString, SharedString); 7] {
-    const EN_SHORT: [&str; 7] = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+    const EN_SHORT: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const EN_LONG: [&str; 7] = [
         "Sunday",
         "Monday",
@@ -359,7 +623,7 @@ pub fn weekday_headers(week_starts_on: u8) -> [(SharedString, SharedString); 7] 
         "星期五",
         "星期六",
     ];
-    let is_zh = nsh_core::element::locale().language() == "zh";
+    let is_zh = is_zh_locale();
     let start = (week_starts_on % 7) as usize;
     std::array::from_fn(|i| {
         let idx = (start + i) % 7;
@@ -533,6 +797,72 @@ pub fn parse_flexible_time(input: &str) -> Option<NaiveTime> {
     NaiveTime::from_hms_opt(hour, minute, second)
 }
 
+pub(crate) fn is_complete_time_text(
+    input: &str,
+    hour_format: TimeHourFormat,
+    has_seconds: bool,
+) -> bool {
+    let raw = input.trim();
+    if raw.is_empty() {
+        return false;
+    }
+    let upper = raw.to_ascii_uppercase();
+    let (has_meridiem, body) = if let Some(b) = upper.strip_suffix("AM") {
+        (true, b.trim())
+    } else if let Some(b) = upper.strip_suffix("PM") {
+        (true, b.trim())
+    } else {
+        (false, upper.as_str())
+    };
+    let parts: Vec<&str> = body.split(':').collect();
+    match parts.as_slice() {
+        [h] if h.len() == 4 && h.chars().all(|c| c.is_ascii_digit()) => {
+            if has_seconds {
+                return false;
+            }
+            match hour_format {
+                TimeHourFormat::H12 => {
+                    has_meridiem || h[..2].parse::<u32>().is_ok_and(|n| n == 0 || n >= 13)
+                }
+                TimeHourFormat::H24 => true,
+            }
+        }
+        [h] if has_meridiem && !h.is_empty() && h.chars().all(|c| c.is_ascii_digit()) => {
+            !has_seconds
+        }
+        [h, m]
+            if !h.is_empty()
+                && h.len() <= 2
+                && m.len() == 2
+                && h.chars().all(|c| c.is_ascii_digit())
+                && m.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            if has_seconds {
+                return false;
+            }
+            match hour_format {
+                TimeHourFormat::H12 => has_meridiem || h.parse::<u32>().is_ok_and(|n| n == 0 || n >= 13),
+                TimeHourFormat::H24 => true,
+            }
+        }
+        [h, m, s]
+            if !h.is_empty()
+                && h.len() <= 2
+                && m.len() == 2
+                && s.len() == 2
+                && h.chars().all(|c| c.is_ascii_digit())
+                && m.chars().all(|c| c.is_ascii_digit())
+                && s.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            match hour_format {
+                TimeHourFormat::H12 => has_meridiem || h.parse::<u32>().is_ok_and(|n| n == 0 || n >= 13),
+                TimeHourFormat::H24 => true,
+            }
+        }
+        _ => false,
+    }
+}
+
 pub fn is_time_in_range(time: NaiveTime, min: Option<NaiveTime>, max: Option<NaiveTime>) -> bool {
     if let Some(lo) = min
         && time < lo
@@ -559,6 +889,9 @@ pub fn adjust_time(
     } else {
         let lo = min.map_or(0, |t| t.num_seconds_from_midnight() as i64);
         let hi = max.map_or(86_399, |t| t.num_seconds_from_midnight() as i64);
+        if lo > hi {
+            return time;
+        }
         total_secs.clamp(lo, hi)
     };
     NaiveTime::from_num_seconds_from_midnight_opt(candidate_secs as u32, 0).unwrap_or(time)
@@ -609,6 +942,7 @@ pub fn format_iso_datetime(dt: NaiveDateTime, has_seconds: bool) -> SharedString
 pub fn date_error_message(kind: &str) -> SharedString {
     match kind {
         "outOfRange" => local("Date is outside the allowed range", "日期超出允许范围").into(),
+        "unavailable" => local("Date is not available", "该日期不可选").into(),
         "unreadable" => local("Enter a valid date", "请输入有效日期").into(),
         _ => local("Invalid date", "日期无效").into(),
     }

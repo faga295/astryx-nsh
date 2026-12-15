@@ -275,8 +275,8 @@ mount(() => {
     app.wait_for("March 2026")?;
     app.wait_for("April 2026")?;
     let apr_header = app.screen().layout("text:April 2026")?.unwrap().bounds;
-    // March 2026 starts on Sunday Mar 1 -> 1 Tab on Previous month + 30 Tabs to reach Mar 30
-    for _ in 0..31 {
+    // APG roving tabindex: Tab 1 -> Previous month, Tab 2 -> March 30 (single active day stop in March grid)
+    for _ in 0..2 {
         app.press_key("tab")?;
     }
     app.clear_commands();
