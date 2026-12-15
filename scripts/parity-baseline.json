@@ -9,7 +9,6 @@
     "ListInput",
     "Resizable",
     "SelectableCardGroup",
-    "SnapPaging",
-    "TransferList"
+    "SnapPaging"
   ]
 }

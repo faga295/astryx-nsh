@@ -192,8 +192,17 @@ impl JsValue for BottomSheetSnapPoint {
     }
 }
 
+/// Internal coordination context supplied by `BottomSheetSwitcher`.
+#[derive(Clone, Copy)]
+pub(super) struct BottomSheetSwitcherContext {
+    pub active: Prop<Option<SharedString>>,
+    pub metadata: Signal<std::collections::HashMap<SharedString, (DialogPurpose, SharedString)>>,
+}
+
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct BottomSheetProps {
+    /// Whether the sheet is open. Defaults to false; coordinated sheets follow their switcher.
+    #[prop(default)]
     pub is_open: Prop<bool>,
     pub label: Prop<SharedString>,
     pub children: Prop<Children>,
@@ -208,6 +217,8 @@ pub struct BottomSheetProps {
     pub has_scrim: Prop<bool>,
     /// Optional element to receive focus when the sheet finishes closing.
     pub final_focus_ref: Prop<Option<BottomSheetFocusRef>>,
+    /// Stable identifier used when coordinated by a `BottomSheetSwitcher`.
+    pub sheet_id: Prop<Option<SharedString>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Event)]
@@ -219,6 +230,51 @@ pub enum BottomSheetEvent {
 /// Bottom-anchored modal or non-modal sheet supporting snap points, drag dismissal, and purpose-based close rules.
 #[component]
 pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl IntoElement {
+    let mut props = props;
+    let switcher = use_context::<BottomSheetSwitcherContext>();
+    let coordinated = computed(move || {
+        switcher.is_some()
+            && props
+                .sheet_id
+                .get()
+                .is_some_and(|id| !id.as_ref().is_empty())
+    });
+    if let Some(ctx) = switcher {
+        let original_open = props.is_open;
+        let original_scrim = props.has_scrim;
+        let original_sheet_id = props.sheet_id;
+        let original_purpose = props.purpose;
+        let original_label = props.label;
+        effect(move || {
+            let Some(id) = original_sheet_id
+                .get()
+                .filter(|id| !id.as_ref().is_empty())
+            else {
+                return;
+            };
+            let purpose = original_purpose.get();
+            let label = original_label.get();
+            ctx.metadata.update(|map| {
+                map.insert(id.clone(), (purpose, label));
+            });
+        });
+        props.is_open = Prop::bind(move || {
+            match original_sheet_id.get().filter(|id| !id.as_ref().is_empty()) {
+                Some(id) => ctx.active.get().as_ref() == Some(&id),
+                None => original_open.get(),
+            }
+        });
+        props.has_scrim = Prop::bind(move || {
+            if original_sheet_id
+                .get()
+                .is_some_and(|id| !id.as_ref().is_empty())
+            {
+                false
+            } else {
+                original_scrim.get()
+            }
+        });
+    }
     let announcements = super::announcements::Announcements::provide_modal(move || {
         props.is_open.get() && props.has_scrim.get()
     });
@@ -645,6 +701,10 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                         ))
                         .child(panel())
                         .child(announcements.region())
+                        .into_element()
+                } else if coordinated.get() {
+                    panel()
+                        .accessibility_elements_hidden(move || !props.is_open.get())
                         .into_element()
                 } else {
                     nsh_core::element::overlay()

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx MarkdownPluginNodeRenderer",
+  "id": "dev.astryx.nsh.markdown-plugin-node-renderer",
+  "rust": "../../settings",
+  "root": "MarkdownPluginNodeRendererExample"
+}

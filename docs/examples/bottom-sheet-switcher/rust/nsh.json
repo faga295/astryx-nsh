@@ -1,0 +1,6 @@
+{
+  "name": "Astryx BottomSheetSwitcher",
+  "id": "dev.astryx.nsh.bottom-sheet-switcher",
+  "rust": "../../settings",
+  "root": "BottomSheetSwitcherExample"
+}

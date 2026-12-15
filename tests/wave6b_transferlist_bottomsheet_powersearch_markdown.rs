@@ -1,0 +1,481 @@
+#![cfg(not(target_arch = "wasm32"))]
+
+//! Wave 6-B regression tests for TransferList/TransferListSelector (#143),
+//! BottomSheetSwitcher (#145), PowerSearchToken/PowerSearchFilterEditor (#147),
+//! and MarkdownPluginNodeRenderer (#148).
+
+use astryx_nsh::{
+    CallbackProp, MarkdownExtensionNode, MarkdownExtensionProps, MarkdownPlugin, MarkdownPlugins,
+    PowerSearchConfig, PowerSearchField, PowerSearchFilter, PowerSearchFilterValue,
+    PowerSearchOperator, PowerSearchOperatorValue, TransferListOption, TransferListReorderMove,
+    TransferListReorderable, SyncCallbackProp, UiAction, markdown_plugin_node_renderer,
+    power_search_token, text, transfer_list,
+};
+use nsh_core::{
+    platform::{ColorScheme, Idiom, Os},
+    prelude::*,
+};
+use nsh_engine::{Bundle, EngineConfig};
+use nsh_testing::{Headless, windowed_root};
+use std::time::Duration;
+
+fn start_js(source: &str, dark: bool, size: (f32, f32)) -> Result<Headless, String> {
+    let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
+    config.ui_sets = vec![astryx_nsh::registry()];
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.environment.window = Size::new(px(size.0), px(size.1));
+    config.viewport = Size::new(px(size.0), px(size.1));
+    config.environment.color_scheme = if dark {
+        ColorScheme::Dark
+    } else {
+        ColorScheme::Light
+    };
+    Headless::start(config).map_err(|e| e.to_string())
+}
+
+#[test]
+fn issue_143_transfer_list_moves_searches_reorders_and_respects_constraints() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { TransferList } from 'astryx-nsh/native';
+mount(() => {
+  const value = signal(['name', 'status']);
+  const options = [
+    { value: 'name', label: 'Name', group: 'Core', isTransferDisabled: true, disabledMessage: 'Name is required.' },
+    { value: 'status', label: 'Status', group: 'Core' },
+    { value: 'owner', label: 'Owner', description: 'Assigned owner', group: 'People' },
+    { value: 'team', label: 'Team', group: 'People' },
+  ];
+  return View({
+    style: { padding: 16, width: 720 },
+    children: [
+      TransferList({
+        label: 'Visible columns',
+        options,
+        get value() { return value(); },
+        onChange: next => value.set(next),
+        selectedLabel: 'Visible columns',
+        availableLabel: 'Available columns',
+        hasSearch: true,
+        hasSelectAll: true,
+        hasClear: true,
+        reorderable: {
+          onReorder: ({ key, to }) => {
+            const next = value().filter(item => item !== key);
+            next.splice(to, 0, key);
+            value.set(next);
+          },
+          isReorderable: key => key !== 'name',
+        },
+      }),
+      Text({ testID: 'summary', get children() { return value().join(','); } }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(source, false, (760., 640.))?;
+    app.wait_for("role:button[Add Owner]")?;
+    app.wait_for("text:name,status")?;
+    app.wait(Duration::from_millis(200))?;
+
+    app.press("role:button[Add Owner]")?;
+    app.wait_for("text:name,status,owner")?;
+
+    app.press("role:button[Move up Owner]")?;
+    app.wait_for("text:name,owner,status")?;
+
+    app.press("role:button[Remove Status]")?;
+    app.wait_for("text:name,owner")?;
+
+    app.type_text("role:search[Search Visible columns]", "team")?;
+    app.wait_for("text:Team")?;
+
+    app.press("role:button[Clear]")?;
+    app.wait_for("text:name")?;
+    assert!(!app.screen().shows("name,owner"), "clear must remove editable selected values");
+    Ok(())
+}
+
+#[test]
+fn issue_143_transfer_list_selector_stages_draft_and_applies_or_cancels() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { TransferListSelector } from 'astryx-nsh/native';
+mount(() => {
+  const value = signal(['name', 'status']);
+  const options = [
+    { value: 'name', label: 'Name' },
+    { value: 'status', label: 'Status' },
+    { value: 'owner', label: 'Owner' },
+    { value: 'team', label: 'Team' },
+  ];
+  return View({
+    style: { padding: 16, width: 480 },
+    children: [
+      TransferListSelector({
+        label: 'Visible fields',
+        options,
+        get value() { return value(); },
+        onChange: next => value.set(next),
+        commitBehavior: 'staged',
+        hasSelectAll: true,
+        hasClear: true,
+      }),
+      Text({ testID: 'summary', get children() { return value().join(','); } }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(source, false, (520., 640.))?;
+    app.wait_for("role:combobox[Visible fields]")?;
+    app.wait_for("text:name,status")?;
+
+    app.press("role:combobox[Visible fields]")?;
+    app.wait_for("role:button[Add Team]")?;
+    app.press("role:button[Add Team]")?;
+    app.wait_for("role:button[Remove Team]")?;
+    // Staged draft does not commit until Apply.
+    assert!(app.screen().shows("name,status"));
+    assert!(!app.screen().shows("name,status,team"));
+
+    app.press("role:button[Cancel]")?;
+    app.wait_for_gone("role:button[Add Team]", Duration::from_millis(500))?;
+    assert!(!app.screen().shows("Remove Team"));
+
+    app.press("role:combobox[Visible fields]")?;
+    app.wait_for("role:button[Add Owner]")?;
+    app.press("role:button[Add Owner]")?;
+    app.wait_for("role:button[Remove Owner]")?;
+    app.press("role:button[Apply]")?;
+    app.wait_for("text:name,status,owner")?;
+    app.wait_for_gone("role:button[Add Owner]", Duration::from_millis(500))?;
+    Ok(())
+}
+
+#[test]
+fn issue_145_bottom_sheet_switcher_presents_one_dialog_and_hands_off_steps() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { BottomSheet, BottomSheetSwitcher, Button } from 'astryx-nsh/native';
+mount(() => {
+  const active = signal(null);
+  return View({
+    style: { width: 700, height: 500 },
+    children: [
+      Button({ label: 'Start setup', onClick: () => active.set('details') }),
+      Text({ testID: 'state', get children() { return active() ?? 'closed'; } }),
+      BottomSheetSwitcher({
+        get activeSheet() { return active(); },
+        onActiveSheetChange: next => active.set(next),
+        hasScrim: true,
+        children: [
+          BottomSheet({
+            sheetId: 'details', label: 'Setup details', height: 'hug',
+            children: View({ children: [Text({ children: 'First step' }), Button({ label: 'Next step', onClick: () => active.set('preferences') })] }),
+          }),
+          BottomSheet({
+            sheetId: 'preferences', label: 'Choose preferences', height: 'hug',
+            children: View({ children: [Text({ children: 'Second step' }), Button({ label: 'Finish step', onClick: () => active.set(null) })] }),
+          }),
+        ],
+      }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(source, false, (760., 600.))?;
+    app.wait_for("text:closed")?;
+    app.press("role:button[Start setup]")?;
+    app.wait_for("text:First step")?;
+    app.wait(Duration::from_millis(80))?;
+    assert_eq!(app.screen().count("role:dialog")?, 1, "switcher must own a single dialog");
+
+    app.press("role:button[Next step]")?;
+    app.wait_for("text:Second step")?;
+    app.wait(Duration::from_millis(80))?;
+    assert_eq!(app.screen().count("role:dialog")?, 1, "handoff must keep a single dialog");
+
+    app.press("role:button[Finish step]")?;
+    app.wait(Duration::from_millis(450))?;
+    app.wait_for("text:closed")?;
+    assert!(!app.screen().shows("Second step"));
+    Ok(())
+}
+
+#[test]
+fn issue_147_power_search_token_and_filter_editor_public_components() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { PowerSearchFilterEditor, PowerSearchToken } from 'astryx-nsh/native';
+mount(() => {
+  const status = signal('Ready');
+  const operator = { key: 'is', label: 'is', value: { type: 'string' } };
+  const field = { key: 'status', label: 'Status', defaultOperator: 'is', operators: [operator] };
+  const config = { name: 'TokenDemo', fields: [field] };
+  const filter = { field: 'status', operator: 'is', value: { type: 'string', value: 'open' } };
+  return View({
+    style: { padding: 16, width: 480 },
+    children: [
+      PowerSearchToken({
+        config, filter, field, operator, maxLength: 60,
+        onClick: () => status.set('Activated'),
+        onRemove: () => status.set('Removed'),
+        isDisabled: false,
+      }),
+      Text({ testID: 'status', get children() { return status(); } }),
+      PowerSearchFilterEditor({
+        config,
+        filter,
+        mode: 'edit',
+        onSave: next => status.set(next ? 'Saved' : 'Deleted'),
+        onCancel: () => status.set('Cancelled'),
+        saveButtonLabel: 'Save',
+      }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(source, false, (520., 640.))?;
+    app.wait_for("role:button[Status: is open]")?;
+    app.wait_for("role:button[Save]")?;
+    app.press("role:button[Status: is open]")?;
+    app.wait_for("text:Activated")?;
+    app.press("role:button[Remove Status: is open]")?;
+    app.wait_for("text:Removed")?;
+    app.press("role:button[Save]")?;
+    app.wait_for("text:Saved")?;
+    app.press("role:button[Delete]")?;
+    app.wait_for("text:Deleted")?;
+    Ok(())
+}
+
+#[test]
+fn issue_147_rust_power_search_token_and_filter_editor_builders() -> Result<(), String> {
+    #[component]
+    fn Scene() -> impl IntoElement {
+        let operator = PowerSearchOperator {
+            key: "is".into(),
+            label: Some("is".into()),
+            value: PowerSearchOperatorValue {
+                r#type: "string".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let field = PowerSearchField {
+            key: "status".into(),
+            label: "Status".into(),
+            default_operator: Some("is".into()),
+            operators: vec![operator.clone()],
+            ..Default::default()
+        };
+        let config = PowerSearchConfig {
+            name: "TokenDemo".into(),
+            content_search_field_key: None,
+            fields: vec![field.clone()],
+        };
+        let filter = PowerSearchFilter {
+            field: "status".into(),
+            operator: "is".into(),
+            value: PowerSearchFilterValue::string("open"),
+            is_read_only: None,
+        };
+        let state = signal(SharedString::from("Ready"));
+        let clicked = state;
+        let removed = state;
+        let saved = state;
+        let cancelled = state;
+        view().p(px(16.)).gap(px(8.)).child(
+            power_search_token()
+                .config(config.clone())
+                .filter(filter.clone())
+                .field(field.clone())
+                .operator(operator.clone())
+                .max_length(60u32)
+                .on_click(Some(UiAction::new(move || {
+                    clicked.set(SharedString::from("Activated"));
+                })))
+                .on_remove(Some(UiAction::new(move || {
+                    removed.set(SharedString::from("Removed"));
+                })))
+                .is_disabled(false),
+        )
+        .child(
+            astryx_nsh::power_search_filter_editor()
+                .config(config)
+                .filter(astryx_nsh::PowerSearchPartialFilter {
+                    field: "status".into(),
+                    operator: Some("is".into()),
+                    value: Some(PowerSearchFilterValue::string("open")),
+                })
+                .mode(astryx_nsh::PowerSearchEditorMode::Edit)
+                .on_save(Some(SyncCallbackProp::new(
+                    move |next: Option<PowerSearchFilter>| {
+                        saved.set(SharedString::from(if next.is_some() { "Saved" } else { "Deleted" }));
+                    },
+                )))
+                .on_cancel(Some(UiAction::new(move || {
+                    cancelled.set(SharedString::from("Cancelled"));
+                })))
+                .save_button_label(Some("Save".into())),
+        )
+        .child(text(move || state.get().to_string()))
+    }
+
+    let mut config = EngineConfig::new(windowed_root::<Scene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.viewport = Size::new(px(520.), px(640.));
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+    app.wait_for("role:button[Status: is open]")?;
+    app.press("role:button[Status: is open]")?;
+    app.wait_for("text:Activated")?;
+    app.press("role:button[Remove Status: is open]")?;
+    app.wait_for("text:Removed")?;
+    app.press("role:button[Save]")?;
+    app.wait_for("text:Saved")?;
+    Ok(())
+}
+
+#[test]
+fn issue_148_markdown_plugin_node_renderer_matches_markdown_render_and_fallbacks()
+-> Result<(), String> {
+    let source = r#"
+import { mount, View, Text } from 'nsh';
+import { MarkdownPluginNodeRenderer } from 'astryx-nsh/native';
+const BRAND = Symbol.for('@astryxdesign/core/MarkdownPluginEntry');
+const definition = Object.freeze({
+  name: 'probe',
+  apiVersion: 1,
+  renderers: {
+    badge: {
+      render: ({ node }) => Text({ children: 'Custom node:' + (node.source ?? node.data.label) }),
+      toText: node => 'probe ' + node.data.label,
+    },
+  },
+});
+const plugin = Object.freeze({
+  name: 'probe',
+  apiVersion: 1,
+  [BRAND]: Object.freeze({ kind: '@astryxdesign/core/MarkdownPluginEntry', apiVersion: 1, definition }),
+});
+mount(() => View({
+  style: { padding: 16 },
+  children: [
+    MarkdownPluginNodeRenderer({
+      plugins: [plugin],
+      node: { type: 'extension', plugin: 'probe', name: 'badge', display: 'block', source: 'Ready', data: { label: 'Ready' } },
+    }),
+    MarkdownPluginNodeRenderer({
+      plugins: [plugin],
+      node: { type: 'extension', plugin: 'probe', name: 'badge', display: 'block', data: { label: 'TextOnly' } },
+    }),
+    MarkdownPluginNodeRenderer({
+      plugins: [plugin],
+      node: { type: 'extension', plugin: 'missing', name: 'badge', display: 'block', source: 'Fallback source', data: {} },
+    }),
+  ],
+}));
+"#;
+    let mut app = start_js(source, false, (520., 400.))?;
+    app.wait_for("text:Custom node:Ready")?;
+    app.wait_for("text:Custom node:TextOnly")?;
+    app.wait_for("text:Fallback source")?;
+    Ok(())
+}
+
+#[test]
+fn issue_148_rust_markdown_plugin_renderer_builder() -> Result<(), String> {
+    #[component]
+    fn Scene() -> impl IntoElement {
+        let plugin = MarkdownPlugin::transform("probe", CallbackProp::sync(|(ast, _)| ast))
+            .with_renderer("badge", |props: &MarkdownExtensionProps| {
+                let source = props
+                    .node
+                    .get("source")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or_default();
+                text(format!("Custom node:{source}")).into_element()
+            })
+            .with_text_renderer("badge", |node| {
+                let label = node
+                    .get("data")
+                    .and_then(|data| data.get("label"))
+                    .and_then(|value| value.as_str())
+                    .unwrap_or_default();
+                SharedString::from(format!("probe {label}"))
+            });
+        view().p(px(16.)).gap(px(8.)).child(
+            markdown_plugin_node_renderer()
+                .plugins(MarkdownPlugins(vec![plugin]))
+                .node(MarkdownExtensionNode::new(
+                    "probe",
+                    "badge",
+                    "block",
+                    Some(SharedString::from("Ready")),
+                )),
+        )
+    }
+
+    let mut config = EngineConfig::new(windowed_root::<Scene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.viewport = Size::new(px(520.), px(400.));
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+    app.wait_for("text:Custom node:Ready")?;
+    Ok(())
+}
+
+#[test]
+fn issue_143_rust_transfer_list_builder_smoke() -> Result<(), String> {
+    let mut config = EngineConfig::new(windowed_root::<Scene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.viewport = Size::new(px(720.), px(640.));
+
+    #[component]
+    fn Scene() -> impl IntoElement {
+        let value = signal(vec![SharedString::from("name")]);
+        let reorderable = TransferListReorderable::new(SyncCallbackProp::new(
+            move |mv: TransferListReorderMove| {
+                let mut next: Vec<SharedString> = value
+                    .get_untracked()
+                    .into_iter()
+                    .filter(|item| item != &mv.key)
+                    .collect();
+                next.insert((mv.to as usize).min(next.len()), mv.key.clone());
+                value.set(next);
+            },
+        ));
+        view().p(px(16.)).child(
+            transfer_list()
+                .label("Visible columns")
+                .options(vec![
+                    TransferListOption {
+                        value: "name".into(),
+                        label: "Name".into(),
+                        ..Default::default()
+                    },
+                    TransferListOption {
+                        value: "owner".into(),
+                        label: "Owner".into(),
+                        ..Default::default()
+                    },
+                ])
+                .value(value)
+                .on_change(Some(SyncCallbackProp::new(
+                    move |next: Vec<SharedString>| value.set(next),
+                )))
+                .reorderable(Some(reorderable))
+                .has_select_all(true)
+                .has_clear(true),
+        )
+    }
+
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+    app.wait_for("role:button[Add Owner]")?;
+    app.press("role:button[Add Owner]")?;
+    app.wait_for("role:button[Remove Owner]")?;
+    Ok(())
+}
