@@ -100,7 +100,7 @@ mount(() => View({children: [
     )?;
     app.wait_for("2:05")?;
     app.wait_for("2m 5s")?;
-    app.wait_for("1h 1m")?;
+    app.wait_for("1h 01m")?;
     Ok(())
 }
 

@@ -2,9 +2,7 @@
   "schemaVersion": 1,
   "notes": "Tracked pre-existing parity violations from Foundation #156. Downstream component PRs should shrink these lists toward zero and verify with `scripts/parity-check --strict --components <slug,...>`.",
   "darkBlackText": [],
-  "noPointer": [
-    "tree-list"
-  ],
+  "noPointer": [],
   "focusableOptions": [],
   "upstreamNonHookCatalogGaps": [
     "CommentPin",

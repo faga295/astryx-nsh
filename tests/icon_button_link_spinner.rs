@@ -50,11 +50,19 @@ fn rust_keyboard_roles_disabled_focus_and_cancelled_navigation() -> Result<(), S
         app.screen()
             .accessibility(Some("role:link[Archive]"))?
             .unwrap()
-            .disabled
+            .description
+            .unwrap_or_default()
+            .contains("Disabled")
     );
     app.press_key("tab")?;
     app.press_key("space")?;
     app.wait_for("Clicks 1")?;
+    // Disabled links stay in Tab order, announce Disabled, and block activation.
+    app.press_key("tab")?;
+    app.press_key("space")?;
+    app.press_key("return")?;
+    assert!(app.screen().texts().contains(&"Clicks 1"));
+    assert!(app.screen().opened_urls().is_empty());
     app.press_key("tab")?;
     app.press_key("space")?;
     assert!(app.screen().texts().contains(&"Clicks 1"));

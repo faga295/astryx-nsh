@@ -5,12 +5,12 @@ use super::{
     callback::CallbackProp,
     chat::visible,
     list_swipe::{ItemSwipeActions, ItemSwipeBehavior, ListItemKey, Swipe},
-    node_content::NodeContent,
+    node_content::{NodeContent, RetainedJsValue, retain_js_value},
 };
 use crate::{ListDensity, ListItemAlign, theme};
 use nsh_core::{
-    AccessibilityCurrent, WebElement,
-    element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes},
+    AccessibilityCurrent, LineHeight, WebElement,
+    element::{JsHost, JsIn, JsKind, JsOwned, JsValue, NodeRef, PropError, TsTypes},
     open_url::check_url,
     prelude::*,
 };
@@ -67,6 +67,122 @@ pub enum ItemAs {
     Span,
 }
 
+type ResolvedItemSlot = std::rc::Rc<std::cell::RefCell<Option<NodeRef>>>;
+
+struct ItemRefResolve {
+    source: RetainedJsValue,
+    slot: ResolvedItemSlot,
+}
+
+impl JsValue for ItemRefResolve {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "void".into()
+    }
+    fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
+        Err(v.expected("an item target resolution"))
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        if let Ok(root) = self.source.to_js(host) {
+            let target = if let Ok(current) = root.get().field("current")
+                && !matches!(current.get().kind(), JsKind::Undefined | JsKind::Null)
+            {
+                current
+            } else {
+                root
+            };
+            *self.slot.borrow_mut() = NodeRef::from_js(target.get()).ok();
+        }
+        Ok(JsOwned::new(host, host.undefined()))
+    }
+}
+
+#[derive(Clone)]
+struct DeferredItemRef {
+    source: RetainedJsValue,
+    trigger: CallbackProp<ItemRefResolve>,
+}
+
+impl PartialEq for DeferredItemRef {
+    fn eq(&self, other: &Self) -> bool {
+        self.source == other.source
+    }
+}
+
+impl std::fmt::Debug for DeferredItemRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeferredItemRef")
+            .field("source", &self.source)
+            .finish()
+    }
+}
+
+/// A caller ref pointing at the nested control that owns the row action.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemInteractiveRef {
+    node: Option<NodeRef>,
+    deferred: Option<DeferredItemRef>,
+}
+
+impl ItemInteractiveRef {
+    fn from_target(value: JsIn<'_>, target: JsIn<'_>) -> Option<NodeRef> {
+        let _ = value;
+        if matches!(target.kind(), JsKind::Undefined | JsKind::Null) {
+            None
+        } else {
+            NodeRef::from_js(target).ok()
+        }
+    }
+
+    fn resolve_later(&self, out: Signal<Option<NodeRef>>) {
+        if let Some(deferred) = self.deferred.clone() {
+            spawn(async move {
+                let slot: ResolvedItemSlot = std::rc::Rc::new(std::cell::RefCell::new(None));
+                let _ = deferred
+                    .trigger
+                    .call(ItemRefResolve {
+                        source: deferred.source,
+                        slot: slot.clone(),
+                    })
+                    .await;
+                let resolved = slot.borrow_mut().take();
+                let _ = out.try_set(resolved);
+            });
+        }
+    }
+}
+
+impl JsValue for ItemInteractiveRef {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "{ current: ViewRef | null } | ViewRef".into()
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        let is_ref_box = value.field("current").is_ok();
+        let deferred = if is_ref_box {
+            let source = retain_js_value(value)?;
+            let dispatch = JsOwned::new(value.host(), value.host().new_function(Box::new(|| {}))?);
+            let trigger = CallbackProp::from_js(dispatch.get())?;
+            Some(DeferredItemRef { source, trigger })
+        } else {
+            None
+        };
+        let node = if is_ref_box {
+            value
+                .field("current")
+                .ok()
+                .and_then(|current| Self::from_target(value, current.get()))
+        } else {
+            Self::from_target(value, value)
+        };
+        Ok(Self { node, deferred })
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self.node {
+            Some(node) => node.to_js(host),
+            None => Option::<NodeRef>::None.to_js(host),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct ItemProps {
     /// HTML root tag on web targets. Defaults to div.
@@ -99,6 +215,9 @@ pub struct ItemProps {
     /// Click handler giving the row button semantics.
     #[prop(rename = "onClick")]
     pub click_handler: Prop<Option<ButtonClickHandler>>,
+    /// Ref to a nested control that owns the action; row surface clicks delegate to it.
+    #[prop(rename = "interactiveRef")]
+    pub interactive_ref: Prop<Option<ItemInteractiveRef>>,
     /// Destination URL giving the row link semantics.
     pub href: Prop<Option<SharedString>>,
     /// Browsing-context target hint for href.
@@ -152,17 +271,22 @@ fn item_padding(density: ItemDensity) -> (Points, Points) {
 fn render_text_slot(
     content: NodeContent,
     lines: Option<u32>,
-    inline: bool,
+    size: f32,
+    leading: f32,
     host: nsh_core::NodeId,
     key: &str,
 ) -> AnyElement {
     match content {
         NodeContent::Text(value) => {
-            let max_lines = lines.unwrap_or(if inline { 1 } else { 0 });
+            let max_lines = lines.unwrap_or(1);
             super::text::text()
                 .content(value)
                 .max_lines(max_lines)
                 .text_type(super::text::TextType::Inherit)
+                .style_with(move |s| {
+                    s.text_size(px(size))
+                        .line_height(LineHeight::Points(px(leading)))
+                })
                 .into_element()
         }
         other => other.render(host, key),
@@ -182,7 +306,20 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let disabled = move || props.is_disabled.get();
     let selected = move || props.is_selected.get();
     let highlighted = move || props.is_highlighted.get();
-    let interactive = move || props.click_handler.get().is_some() || href.get().is_some();
+    let delegate = move || props.interactive_ref.get().is_some();
+    let target_ref = signal(props.interactive_ref.get_untracked().and_then(|r| r.node));
+    effect(move || {
+        if let Some(resolved) = props.interactive_ref.get() {
+            if let Some(node) = resolved.node {
+                target_ref.try_set(Some(node));
+            } else {
+                after_answer(move || resolved.resolve_later(target_ref));
+            }
+        } else {
+            target_ref.try_set(None);
+        }
+    });
+    let interactive = move || props.click_handler.get().is_some() || href.get().is_some() || delegate();
 
     let label_ref = element_ref();
     let description_ref = element_ref();
@@ -199,11 +336,21 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
 
     let fill = move || {
         if selected() {
-            theme::adaptive("astryx-accent-muted", theme::neutral())
+            theme::adaptive("astryx-accent-muted", AdaptiveColor::rgb(0xd4d4d4, 0x474747))
         } else if highlighted() {
             theme::button_hover(AdaptiveColor::TRANSPARENT)
         } else {
             AdaptiveColor::TRANSPARENT
+        }
+    };
+    let desc_color = move || {
+        if selected() {
+            theme::adaptive(
+                "astryx-item-selected-text-secondary",
+                AdaptiveColor::rgb(0x474747, 0xc6c6c6),
+            )
+        } else {
+            theme::secondary_foreground()
         }
     };
 
@@ -221,6 +368,8 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
         let effective_role = move || {
             if let Some(role) = props.role.get() {
                 role
+            } else if delegate() {
+                AccessibilityRole::Group
             } else if href.get().is_some() {
                 AccessibilityRole::Link
             } else if props.click_handler.get().is_some() {
@@ -244,7 +393,7 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .gap(px(8.))
             .py(move || item_padding(props.density.get()).0)
             .px(move || item_padding(props.density.get()).1)
-            .rounded(px(6.))
+            .rounded(theme::radius_element())
             .text_color(theme::foreground)
             .bg(fill)
             .role(effective_role)
@@ -283,10 +432,53 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
             })
             .style_when(disabled, |s| s.opacity(0.5))
             .when(action, |v| {
+                if delegate() {
+                    return v
+                        .focusable(false)
+                        .disabled(disabled)
+                        .style_with(|s| {
+                            theme::transition_colors(
+                                s,
+                                theme::MotionSpec::new(
+                                    theme::DURATION_FAST_MIN,
+                                    theme::EASE_STANDARD,
+                                ),
+                            )
+                        })
+                        .style_when(move || !disabled(), |s| s.cursor_pointer())
+                        .hover(move |s| {
+                            s.bg(move || {
+                                if disabled() {
+                                    fill()
+                                } else {
+                                    theme::button_hover(fill())
+                                }
+                            })
+                        })
+                        .active(move |s| {
+                            s.bg(move || {
+                                if disabled() {
+                                    fill()
+                                } else {
+                                    theme::button_pressed(fill())
+                                }
+                            })
+                        })
+                        .on_press(move |_: &PressEvent| {});
+                }
                 v.on_focus(refresh_label)
                     .focusable(true)
                     .disabled(disabled)
                     .__link_href(move || (!disabled()).then(|| href.get()).flatten())
+                    .style_with(|s| {
+                        theme::transition_colors(
+                            s,
+                            theme::MotionSpec::new(
+                                theme::DURATION_FAST_MIN,
+                                theme::EASE_STANDARD,
+                            ),
+                        )
+                    })
                     .style_when(move || !disabled(), |s| s.cursor_pointer())
                     .hover(move |s| {
                         s.bg(move || {
@@ -339,6 +531,23 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         }
                     })
             })
+            .child(when(delegate, move || {
+                view()
+                    .size(px(0.))
+                    .invisible()
+                    .pointer_events(PointerEvents::None)
+                    .accessibility_elements_hidden(true)
+                    .test_id("astryx-item-delegate")
+                    .child(dynamic(move || {
+                        let target = target_ref.get().map_or(0, |node| node.0);
+                        let disabled_flag = if disabled() { 1 } else { 0 };
+                        view()
+                            .size(px(0.))
+                            .test_id(&format!(
+                                "astryx-item-delegate-target:{target}:{disabled_flag}"
+                            ))
+                    }))
+            }))
             .child(when(
                 move || props.marker.get().as_ref().is_some_and(visible),
                 move || {
@@ -381,13 +590,15 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         view()
                             .element_ref(&label_ref)
                             .text_size(px(14.))
+                            .line_height(LineHeight::Points(px(20.)))
                             .style_when(move || inline, |s| s.flex_shrink_0())
                             .on_layout(move |_: &Bounds<Points>| refresh_label())
                             .child(dynamic(move || {
                                 render_text_slot(
                                     props.label.get(),
                                     props.label_lines.get(),
-                                    inline,
+                                    14.,
+                                    20.,
                                     host,
                                     "label",
                                 )
@@ -399,7 +610,8 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             view()
                                 .element_ref(&description_ref)
                                 .text_size(px(12.))
-                                .text_color(theme::secondary_foreground)
+                                .line_height(LineHeight::Points(px(20.)))
+                                .text_color(desc_color)
                                 .style_when(move || inline, |s| s.flex_shrink(1_f32).min_w(px(0.)))
                                 .on_layout(move |_: &Bounds<Points>| refresh_label())
                                 .child(dynamic(move || {
@@ -407,7 +619,8 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                         render_text_slot(
                                             desc,
                                             props.description_lines.get(),
-                                            inline,
+                                            12.,
+                                            20.,
                                             host,
                                             "description",
                                         )

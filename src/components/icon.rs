@@ -95,9 +95,9 @@ pub enum IconColor {
 impl IconColor {
     pub(crate) fn resolve(self) -> Option<AdaptiveColor> {
         let (token, light, dark) = match self {
-            Self::Primary => ("astryx-icon-primary", 0x000000, 0xffffff),
-            Self::Secondary | Self::Tertiary => ("astryx-icon-secondary", 0x6a6a6a, 0x9e9e9e),
-            Self::Disabled => ("astryx-icon-disabled", 0x919191, 0x525252),
+            Self::Primary => return Some(crate::theme::foreground()),
+            Self::Secondary | Self::Tertiary => return Some(crate::theme::icon_secondary()),
+            Self::Disabled => return Some(crate::theme::text_disabled()),
             Self::Accent => return Some(crate::theme::accent()),
             Self::Info => ("astryx-icon-info", 0x0067ce, 0xa1caff),
             Self::Success => ("astryx-icon-success", 0x2f7d33, 0x90ca90),
@@ -141,10 +141,47 @@ impl nsh_core::element::IntoProp<Option<IconColor>, InheritedIconColor> for Reac
     }
 }
 
+/// A semantic icon name or caller-supplied SVG content.
+#[derive(Clone, Debug, PartialEq)]
+pub enum IconSource {
+    Name(SharedString),
+    Content(NodeContent),
+}
+impl Default for IconSource {
+    fn default() -> Self {
+        Self::Name(SharedString::default())
+    }
+}
+impl nsh_core::element::JsValue for IconSource {
+    fn ts_type(types: &mut nsh_core::element::TsTypes) -> String {
+        format!("{} | JSX.Element", SharedString::ts_type(types))
+    }
+    fn from_js(
+        value: nsh_core::element::JsIn<'_>,
+    ) -> Result<Self, nsh_core::element::PropError> {
+        if value.kind() == nsh_core::element::JsKind::String {
+            return SharedString::from_js(value).map(Self::Name);
+        }
+        NodeContent::from_js(value).map(Self::Content)
+    }
+    fn to_js<'a>(
+        &self,
+        host: &'a dyn nsh_core::element::JsHost,
+    ) -> Result<nsh_core::element::JsOwned<'a>, nsh_core::element::PropError> {
+        match self {
+            Self::Name(name) => name.to_js(host),
+            Self::Content(content) => content.to_js(host),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct IconProps {
-    /// Neutral icon name, for example `chevronDown`, `info` or `close`.
-    pub icon: Prop<SharedString>,
+    /// Neutral icon name, for example `chevronDown`, `info` or `close`, or an SVG component.
+    #[prop(rename = "icon")]
+    pub icon_source: Prop<IconSource>,
+    /// Alternate theme glyph artwork, such as `filled`.
+    pub variant: Prop<Option<SharedString>>,
     /// Defaults to the icon slot size or medium (20 points) outside a button.
     pub size: Prop<Option<IconSize>>,
     /// Defaults to the surrounding text color.
@@ -161,6 +198,7 @@ pub(super) struct IconSlotSize(pub Memo<IconSize>);
 pub struct ThemeIconRequest {
     pub name: SharedString,
     pub size: IconSize,
+    pub variant: Option<SharedString>,
 }
 
 #[derive(Clone, Copy)]
@@ -228,6 +266,17 @@ pub fn ComponentIconProvider(
 }
 
 /// A named Neutral icon painted with the inherited text color.
+impl IconElement {
+    /// Set the icon from a semantic name or any prop producing one.
+    pub fn icon<M>(
+        self,
+        name: impl nsh_core::element::IntoProp<SharedString, M>,
+    ) -> Self {
+        let source = name.into_prop().map(IconSource::Name);
+        self.icon_source(Prop::from(source))
+    }
+}
+
 #[component]
 pub fn Icon(props: IconProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let icon_id = cx.__host();
@@ -244,38 +293,59 @@ pub fn Icon(props: IconProps, cx: Scope<NoEvent>) -> impl IntoElement {
     };
     let label = move || props.label.get().unwrap_or_default();
     dynamic(move || {
-        let name = props.icon.get();
+        let source = props.icon_source.get();
+        let variant = props.variant.get();
         let current_size = size();
-        let themed = theme_icons.and_then(|ctx| {
-            ctx.custom_icons
-                .get()
-                .iter()
-                .any(|custom| custom == &name)
-                .then(|| ctx.render_icon.get().map(|render| (ctx.host, render)))
-                .flatten()
-        });
-        let artwork = if let Some((provider_host, render)) = themed {
-            Some(render.render_snapshot(
-                provider_host,
-                format!("theme-icon:{icon_id}:{name}:{current_size:?}"),
-                ThemeIconRequest {
-                    name: name.clone(),
-                    size: current_size,
-                },
-            ))
-        } else {
-            named_svg(&name).map(|svg| {
-                svg.size(relative(1.))
+        let mut themed_custom = false;
+        let artwork = match source {
+            IconSource::Name(name) => {
+                let themed = theme_icons.and_then(|ctx| {
+                    ctx.custom_icons
+                        .get()
+                        .iter()
+                        .any(|custom| custom == &name)
+                        .then(|| ctx.render_icon.get().map(|render| (ctx.host, render)))
+                        .flatten()
+                });
+                if let Some((provider_host, render)) = themed {
+                    themed_custom = true;
+                    Some(render.render_snapshot(
+                        provider_host,
+                        format!("theme-icon:{icon_id}:{name}:{variant:?}:{current_size:?}"),
+                        ThemeIconRequest {
+                            name: name.clone(),
+                            size: current_size,
+                            variant: variant.clone(),
+                        },
+                    ))
+                } else {
+                    named_svg(&name).map(|svg| {
+                        svg.size(relative(1.))
+                            .accessibility_elements_hidden(true)
+                            .into_element()
+                    })
+                }
+            }
+            IconSource::Content(content) => Some(
+                view()
+                    .size(relative(1.))
                     .accessibility_elements_hidden(true)
-                    .into_element()
-            })
+                    .child(content.render(icon_id, "icon-content"))
+                    .into_element(),
+            ),
         };
         artwork.map(|art| {
-            view()
-                .size(move || size().points())
+            let root = view()
                 .flex_shrink_0()
                 .items_center()
-                .justify_center()
+                .justify_center();
+            let root = if themed_custom {
+                root.min_w(move || size().points())
+                    .min_h(move || size().points())
+            } else {
+                root.size(move || size().points())
+            };
+            root
                 .style_with(move |style| match props.color.get() {
                     Some(IconColor::Inherit) => style,
                     Some(color) => match color.resolve() {
@@ -359,6 +429,7 @@ fn named_svg(name: &str) -> Option<Svg> {
         "wrench" => include_str!("icons/wrench.svg"),
         "stop" => include_str!("icons/square.svg"),
         "microphone" => include_str!("icons/mic.svg"),
+        "drag" => include_str!("icons/grip-vertical.svg"),
         "undo" => include_str!("icons/undo-2.svg"),
         "redo" => include_str!("icons/redo-2.svg"),
         "star" => include_str!("icons/star.svg"),

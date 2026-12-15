@@ -1,3 +1,4 @@
+import "./components/web-attributes";
 import {
   BaseTypeahead as BaseField,
   type BaseTypeaheadProps as ControlledBaseProps,
@@ -614,6 +615,7 @@ export type {
   TextType,
   TextWeight,
   TextWrap,
+  WordBreak,
   ThumbnailProps,
   ThumbnailRemoveOn,
   TimeHourFormat,

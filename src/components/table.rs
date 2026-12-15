@@ -42,10 +42,13 @@ pub use sticky::*;
 mod tree;
 pub use tree::*;
 mod virtualization;
-use super::field::local;
+use super::field::{effective_rtl, inline_row, local};
+use super::section::apply_border_inline;
+use super::scrollable_area::{use_container_block_bleed, use_container_padding};
 use crate::{NodeContent, theme};
 pub use data::*;
 use nsh_core::prelude::*;
+use std::collections::HashMap;
 pub use virtualization::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, PropEnum)]
@@ -165,62 +168,84 @@ impl Appearance {
 
     fn height(self) -> Points {
         px(match self.density.get() {
-            TableDensity::Compact => 32.,
-            TableDensity::Balanced => 44.,
-            TableDensity::Spacious => 56.,
+            TableDensity::Compact => 28.,
+            TableDensity::Balanced => 36.,
+            TableDensity::Spacious => 44.,
         })
     }
 }
-fn row(style: Appearance) -> nsh_core::element::View {
+fn row_styled(
+    style: Appearance,
+    is_header: bool,
+    base_fill: impl Fn() -> AdaptiveColor + Copy + 'static,
+) -> nsh_core::element::View {
     view()
         .role(AccessibilityRole::Row)
-        .flex_row()
+        .style_with(|s| inline_row(s, effective_rtl()))
         .min_w(px(0.))
         .min_h(move || style.height())
-        .border_color(theme::border)
+        .bg(move || base_fill())
         .style_when(
-            move || {
-                matches!(
-                    style.dividers.get(),
-                    TableDividers::Rows | TableDividers::Grid
-                )
-            },
-            |s| s.border_b_1(),
+            move || style.hover.get() && !is_header,
+            |s| theme::transition_colors(s, theme::MotionSpec::FAST),
         )
         .hover(move |s| {
             s.bg(move || {
-                if style.hover.get() {
-                    theme::neutral()
+                if style.hover.get() && !is_header {
+                    theme::button_hover(base_fill())
                 } else {
-                    AdaptiveColor::TRANSPARENT
+                    base_fill()
                 }
             })
         })
 }
-fn cell(
+
+fn row(style: Appearance) -> nsh_core::element::View {
+    row_styled(style, false, || AdaptiveColor::TRANSPARENT)
+}
+
+fn cell_styled<B, C>(
     style: Appearance,
     heading: bool,
     width: Option<TableColumnWidth>,
     align: TableColumnAlign,
-) -> nsh_core::element::View {
+    bottom_border: B,
+    column_divider: C,
+) -> nsh_core::element::View
+where
+    B: Fn() -> bool + Copy + 'static,
+    C: Fn() -> bool + Copy + 'static,
+{
     let body = view()
         .role(if heading {
             AccessibilityRole::ColumnHeader
         } else {
             AccessibilityRole::Cell
         })
-        .text_color(theme::foreground)
+        .text_size(px(14.))
+        .line_height(nsh_core::LineHeight::Points(px(20.)))
+        .style_with(move |s| {
+            if heading {
+                s.font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme::secondary_foreground())
+            } else {
+                s.text_color(theme::foreground())
+            }
+        })
         .px(move || px(style.cell_inset()))
         .py(move || px(style.cell_inset() - 4.))
-        .style_when(
-            move || {
-                matches!(
-                    style.dividers.get(),
-                    TableDividers::Columns | TableDividers::Grid
-                )
-            },
-            |s| s.border_r_1().border_color(theme::border),
-        )
+        .style_with(move |s| {
+            let mut s = if bottom_border() {
+                s.border_b_1().border_color(theme::border)
+            } else {
+                s
+            };
+            if column_divider() {
+                s = apply_border_inline(s, px(0.), px(1.), effective_rtl())
+                    .border_color(theme::border);
+            }
+            s
+        })
         .style_with(move |s| match style.vertical.get() {
             TableVerticalAlign::Middle => s.justify_center(),
             TableVerticalAlign::Top => s.justify_start(),
@@ -240,6 +265,7 @@ fn cell(
         None => body.flex_1().min_w(px(DEFAULT_FLEXIBLE_COLUMN_MIN_WIDTH)),
     }
 }
+
 /// A semantic table rendered from explicit sections or records and column definitions.
 #[component]
 pub fn Table(props: TableProps, cx: Scope<NoEvent>) -> impl IntoElement {
@@ -255,6 +281,12 @@ fn table_view(props: HostTableProps, cx: Scope<NoEvent>) -> impl IntoElement {
     };
     let row_windowed = signal(false);
     context::install(&props, row_windowed);
+    provide_context(TableRowOrder {
+        refs: signal(Vec::new()),
+        body_order: signal(HashMap::new()),
+        last: signal(None),
+        generation: signal(0_u64),
+    });
     let style = Appearance {
         density: props.density,
         dividers: props.dividers,
@@ -453,15 +485,30 @@ fn table_content(
         let header_key = tree_key.clone();
         let has_detail = detail_plugin.is_some();
         let resize_surface = columns.resize_surface();
-        let mut head = row(style);
+        let column_count = columns.len();
+        let mut head = row_styled(style, true, || AdaptiveColor::TRANSPARENT);
         if let Some((_, hover)) = resize_surface {
             head = head
                 .on_mouse_enter(move |_: &MouseEvent| hover.set(true))
                 .on_mouse_leave(move |_: &MouseEvent| hover.set(false));
         }
-        let head = head.children(columns.cells(true, None, move |col| {
+        let head = head.children(columns.cells(true, None, move |index, col| {
             let align = col.align.unwrap_or_default();
-            let mut header_cell = cell(style, true, col.width.clone(), align);
+            let has_column_divider = move || {
+                index + 1 < column_count
+                    && matches!(
+                        style.dividers.get(),
+                        TableDividers::Columns | TableDividers::Grid
+                    )
+            };
+            let mut header_cell = cell_styled(
+                style,
+                true,
+                col.width.clone(),
+                align,
+                || true,
+                has_column_divider,
+            );
             let content = if has_detail && col.key.as_ref() == detail::KEY {
                 header_cell = header_cell
                     .px(px(0.))
@@ -507,6 +554,35 @@ fn table_content(
                 None => content,
             };
             let header_cell = header_cell.child(line);
+            let sort_key = col.sortable.as_ref().and_then(|s| s.key(&col.key));
+            let sort_config = sort;
+            let header_cell = if let Some(sort_key) = sort_key {
+                let sort_key = stored(sort_key);
+                header_cell.child(dynamic(move || {
+                    let state = sort_config.with(|cfg| {
+                        let Some(cfg) = cfg.as_ref() else {
+                            return "none";
+                        };
+                        let key = sort_key.get();
+                        cfg.sort
+                            .iter()
+                            .find(|entry| entry.sort_key == key)
+                            .map(|entry| match entry.direction {
+                                TableSortDirection::Ascending => "ascending",
+                                TableSortDirection::Descending => "descending",
+                            })
+                            .unwrap_or("none")
+                    });
+                    view()
+                        .size(px(0.))
+                        .invisible()
+                        .pointer_events(PointerEvents::None)
+                        .accessibility_elements_hidden(true)
+                        .test_id(&format!("astryx-sort:{state}"))
+                }))
+            } else {
+                header_cell
+            };
             match &col.render_header_below {
                 Some(below) => header_cell.child(view().w_full().child(below.render_value(
                     host,
@@ -525,13 +601,33 @@ fn table_content(
                            row_data: &DataRow,
                            numbers: Option<row_index::RowNumbers>,
                            branch: Option<tree::TreeRow>,
-                           detail: Option<detail::DetailRow>| {
+                           detail: Option<detail::DetailRow>,
+                           last_row: bool| {
             let id = row_data.id.clone();
             if let (Some(plugin), Some(header)) = (grouped.get(), &row_data.item.group_header) {
                 return plugin.row(header, &id, style, viewport, host);
             }
             let item = row_data.item.clone();
-            let body = row(style).key(id.clone());
+            let tree_key = tree_key.clone();
+            let bound = selection.as_ref().map(|plugin| {
+                selection::RowSelection::bind(plugin, item.clone(), host, &id)
+            });
+            let selected = bound.as_ref().map(|(selection, _)| *selection);
+            let highlight = selected.map(|s| s.highlighted);
+            let striped_now = striped;
+            let base_fill = move || {
+                if highlight.is_some_and(|s| s.get()) {
+                    selection::highlight_color()
+                } else if striped_now.get() && index % 2 == 1 {
+                    theme::adaptive(
+                        "astryx-background-muted",
+                        AdaptiveColor::rgb(0xf1f1f1, 0x1b1b1b),
+                    )
+                } else {
+                    AdaptiveColor::TRANSPARENT
+                }
+            };
+            let body = row_styled(style, false, base_fill).key(id.clone());
             let body = if let Some(branch) = &branch {
                 branch.attach(body, tree, item.clone(), host)
             } else {
@@ -542,34 +638,35 @@ fn table_content(
             } else {
                 body
             };
-            let tree_key = tree_key.clone();
-            let (body, selected) = if let Some(plugin) = &selection {
-                let (selected, observer) =
-                    selection::RowSelection::bind(plugin, item.clone(), host, &id);
-                (body.child(observer), Some(selected))
+            let body = if let Some((_, observer)) = bound {
+                body.child(observer)
             } else {
-                (body, None)
+                body
             };
-            let highlight = selected.map(|s| s.highlighted);
             let on_select = selection.as_ref().map(|p| p.on_select_item.clone());
-            body.style_when(
-                move || striped.get() && index % 2 == 1,
-                |s| s.bg(theme::neutral),
-            )
-            .accessibility_state(move || nsh_core::AccessibilityState {
+            body.accessibility_state(move || nsh_core::AccessibilityState {
                 selected: selected.is_some_and(|s| s.state.with(|v| v.selected)),
                 ..Default::default()
             })
-            .style_when(
-                move || highlight.is_some_and(|s| s.get()),
-                |s| s.bg(selection::highlight_color),
-            )
-            .children(columns.cells(false, highlight, move |col| {
-                let mut body_cell = cell(
+            .children(columns.cells(false, highlight, move |index, col| {
+                let has_column_divider = move || {
+                    index + 1 < column_count
+                        && matches!(
+                            style.dividers.get(),
+                            TableDividers::Columns | TableDividers::Grid
+                        )
+                };
+                let has_row_divider = move || {
+                    !last_row
+                        && matches!(style.dividers.get(), TableDividers::Rows | TableDividers::Grid)
+                };
+                let mut body_cell = cell_styled(
                     style,
                     false,
                     col.width.clone(),
                     col.align.unwrap_or_default(),
+                    has_row_divider,
+                    has_column_divider,
                 );
                 let value = if col.key.as_ref() == detail::KEY
                     && let Some(detail) = detail
@@ -640,8 +737,9 @@ fn table_content(
                     dynamic(move || {
                         let index = at.index();
                         records.with(|(rows, _)| {
+                            let last_row = index + 1 == rows.len();
                             rows.get(index)
-                                .map(|r| render(index, r, numbers, None, None).min_h(pitch))
+                                .map(|r| render(index, r, numbers, None, None, last_row).min_h(pitch))
                         })
                     })
                 },
@@ -678,8 +776,9 @@ fn table_content(
                         {
                             let (detail, observer) =
                                 detail::DetailRow::bind(plugin, &row.item, host, &row.id);
-                            let body =
-                                render(i, row, numbers, branch, Some(detail)).child(observer);
+                            let last_row = i + 1 == rows.len();
+                            let body = render(i, row, numbers, branch, Some(detail), last_row)
+                                .child(observer);
                             children.push(detail.menu(body));
                             children.push(detail.panel(
                                 plugin,
@@ -689,7 +788,10 @@ fn table_content(
                                 i + 1 == rows.len(),
                             ));
                         } else {
-                            children.push(render(i, row, numbers, branch, None).into_element());
+                            let last_row = i + 1 == rows.len();
+                            children.push(
+                                render(i, row, numbers, branch, None, last_row).into_element(),
+                            );
                         }
                     }
                     children
@@ -737,13 +839,33 @@ fn table_content(
             .scroll(table_width, props.label, block, content)
             .into_element()
     };
+    let container_inline = use_context::<super::list::ListContainerPadding>();
+    let bleed_ref = element_ref();
+    let outer_padding = use_container_padding();
+    let bleed = use_container_block_bleed(outer_padding, bleed_ref, || true);
     view()
+        .element_ref(&bleed_ref)
+        .on_layout(move |_: &Bounds<Points>| bleed.note_layout())
         .role(move || {
             if loading.marker.with(Option::is_some) {
                 AccessibilityRole::None
             } else {
                 AccessibilityRole::Table
             }
+        })
+        .style_with(move |s| {
+            if let Some(padding) = container_inline {
+                let start = padding.inline(true).0;
+                let end = padding.inline(false).0;
+                let rtl = effective_rtl();
+                if rtl {
+                    return s.ml(px(-end)).mr(px(-start));
+                }
+                if start > 0. || end > 0. {
+                    return s.ml(px(-start)).mr(px(-end));
+                }
+            }
+            s
         })
         .child(plugin_observers)
         .child(tree.observer(props.data, cx.__host()))
@@ -805,8 +927,81 @@ macro_rules! section {
     };
 }
 section!(TableHeader, TableHeaderProps);
-section!(TableBody, TableBodyProps);
-section!(TableFooter, TableFooterProps);
+#[derive(Clone, Copy)]
+struct TableRowOrder {
+    refs: Signal<Vec<(nsh_core::NodeId, ElementRef, bool)>>,
+    body_order: Signal<HashMap<nsh_core::NodeId, u32>>,
+    last: Signal<Option<nsh_core::NodeId>>,
+    generation: Signal<u64>,
+}
+impl TableRowOrder {
+    fn refresh(self) {
+        self.generation.update(|current| *current += 1);
+        let generation = self.generation.get_untracked();
+        let references = self.refs.get();
+        spawn(async move {
+            let mut measured = Vec::with_capacity(references.len());
+            for (id, reference, becomes_body) in references {
+                if reference.node().is_none() {
+                    continue;
+                }
+                if let Some(found) = reference.measure().await {
+                    measured.push((id, becomes_body, found));
+                }
+            }
+            if self.generation.get_untracked() != generation {
+                return;
+            }
+            measured.sort_by(|(_, _, a), (_, _, b)| {
+                a.page
+                    .y
+                    .0
+                    .total_cmp(&b.page.y.0)
+                    .then_with(|| a.page.x.0.total_cmp(&b.page.x.0))
+            });
+            let last = measured.last().map(|(id, _, _)| *id);
+            let body_order = measured
+                .iter()
+                .filter(|(_, is_body, _)| *is_body)
+                .enumerate()
+                .map(|(index, (id, _, _))| (*id, index as u32))
+                .collect();
+            self.last.try_set(last);
+            self.body_order.try_set(body_order);
+        });
+    }
+}
+#[derive(Clone, Copy)]
+struct TableRowMeta {
+    is_last: Memo<bool>,
+}
+#[derive(Clone, Copy)]
+struct TableInFooter;
+#[derive(Clone, Debug, PartialEq, Props)]
+pub struct TableBodyProps {
+    pub children: Prop<NodeContent>,
+}
+#[component]
+pub fn TableBody(props: TableBodyProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    view()
+        .role(AccessibilityRole::RowGroup)
+        .child(dynamic(move || {
+            props.children.get().render(cx.__host(), "children")
+        }))
+}
+#[derive(Clone, Debug, PartialEq, Props)]
+pub struct TableFooterProps {
+    pub children: Prop<NodeContent>,
+}
+#[component]
+pub fn TableFooter(props: TableFooterProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    provide_context(TableInFooter);
+    view()
+        .role(AccessibilityRole::RowGroup)
+        .child(dynamic(move || {
+            props.children.get().render(cx.__host(), "children")
+        }))
+}
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct TableRowProps {
     pub children: Prop<NodeContent>,
@@ -815,8 +1010,60 @@ pub struct TableRowProps {
 }
 #[component]
 pub fn TableRow(props: TableRowProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    row(appearance())
-        .style_when(props.is_header_row, |s| s.font_weight(FontWeight::SEMIBOLD))
+    let style = appearance();
+    let host = cx.__host();
+    let is_header = props.is_header_row.get();
+    let in_footer = use_context::<TableInFooter>().is_some();
+    let is_body = !is_header && !in_footer;
+    let order = use_context::<TableRowOrder>();
+    let row_ref = element_ref();
+    if let Some(areas) = order {
+        areas.refs.update(|refs| refs.push((host, row_ref, is_body)));
+        cleanup(move || {
+            if let Some(mut refs) = areas.refs.try_get() {
+                refs.retain(|(id, _, _)| *id != host);
+                let _ = areas.refs.try_set(refs);
+            }
+            if let Some(mut body_order) = areas.body_order.try_get() {
+                body_order.remove(&host);
+                let _ = areas.body_order.try_set(body_order);
+            }
+        });
+    }
+    let body_index = move || {
+        order
+            .and_then(|areas| areas.body_order.get().get(&host).copied())
+            .unwrap_or(0)
+    };
+    let is_last = computed(move || order.is_some_and(|areas| areas.last.get() == Some(host)));
+    provide_context(TableRowMeta { is_last });
+    let context = use_table_context();
+    let striped = if is_header {
+        Prop::from(false)
+    } else {
+        Prop::bind(move || context.get().is_some_and(|value| value.is_striped))
+    };
+    let base_fill = move || {
+        if !is_header && striped.get() && body_index() % 2 == 1 {
+            theme::adaptive(
+                "astryx-background-muted",
+                AdaptiveColor::rgb(0xf1f1f1, 0x1b1b1b),
+            )
+        } else {
+            AdaptiveColor::TRANSPARENT
+        }
+    };
+    row_styled(style, is_header, base_fill)
+        .element_ref(&row_ref)
+        .on_layout(move |_: &nsh_core::geometry::Bounds<Points>| {
+            if let Some(areas) = order {
+                areas.refresh();
+            }
+        })
+        .style_when(is_header, |s| {
+            s.font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme::secondary_foreground())
+        })
         .child(dynamic(move || {
             props.children.get().render(cx.__host(), "children")
         }))
@@ -829,9 +1076,25 @@ pub struct TableCellProps {
 }
 #[component]
 pub fn TableCell(props: TableCellProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    cell(appearance(), false, None, TableColumnAlign::Start)
-        .flex_grow(move || props.col_span.get().max(1) as f32)
-        .child(super::chat::slot(props.children, cx.__host(), "children"))
+    let style = appearance();
+    let row = use_context::<TableRowMeta>();
+    let bottom_border = move || {
+        matches!(style.dividers.get(), TableDividers::Rows | TableDividers::Grid)
+            && row.is_none_or(|meta| !meta.is_last.get())
+    };
+    let column_divider = move || {
+        matches!(style.dividers.get(), TableDividers::Columns | TableDividers::Grid)
+    };
+    cell_styled(
+        style,
+        false,
+        None,
+        TableColumnAlign::Start,
+        bottom_border,
+        column_divider,
+    )
+    .flex_grow(move || props.col_span.get().max(1) as f32)
+    .child(super::chat::slot(props.children, cx.__host(), "children"))
 }
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct TableHeaderCellProps {
@@ -839,7 +1102,19 @@ pub struct TableHeaderCellProps {
 }
 #[component]
 pub fn TableHeaderCell(props: TableHeaderCellProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    cell(appearance(), true, None, TableColumnAlign::Start)
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(super::chat::slot(props.children, cx.__host(), "children"))
+    let style = appearance();
+    cell_styled(
+        style,
+        true,
+        None,
+        TableColumnAlign::Start,
+        || true,
+        move || matches!(
+            style.dividers.get(),
+            TableDividers::Columns | TableDividers::Grid
+        ),
+    )
+    .font_weight(FontWeight::SEMIBOLD)
+    .text_color(theme::secondary_foreground())
+    .child(super::chat::slot(props.children, cx.__host(), "children"))
 }
