@@ -10,7 +10,6 @@ export const guides = {
 
 export const supportSamples = {
   Blank: "examples/blank/App.tsx",
-  Theme: "examples/theme/App.tsx",
 };
 
 const examplePath = z.string().regex(/^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/);

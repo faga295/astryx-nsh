@@ -16,6 +16,7 @@ pub use components::banner::{
 };
 pub use components::blockquote::*;
 pub use components::bottom_sheet::*;
+pub use components::bottom_sheet_switcher::*;
 pub use components::breadcrumbs::*;
 pub use components::button::{
     Button, ButtonClickEvent, ButtonClickHandler, ButtonElement, ButtonElevation, ButtonEvent,
@@ -45,6 +46,7 @@ pub use components::checkbox::{
 pub use components::checkbox_list::*;
 pub use components::checkbox_types::*;
 pub use components::citation::*;
+pub use components::comment_pin::*;
 pub use components::code::{Code, CodeColor, CodeDirection, CodeElement, CodeProps, CodeSize};
 pub use components::code_block::languages as code_languages;
 pub use components::code_block::tokenizer::*;
@@ -106,6 +108,7 @@ pub use components::icon::{
 pub use components::icon_button::{IconButton, IconButtonElement, IconButtonProps};
 pub use components::indicator::*;
 pub use components::info_tip::*;
+pub use components::input_clear_button::*;
 pub use components::input_group::{
     InputGroup, InputGroupElement, InputGroupProps, InputGroupSize, InputGroupText,
     InputGroupTextElement, InputGroupTextProps, input_group, input_group_text,
@@ -139,10 +142,12 @@ pub use components::markdown::{
     MarkdownElement, MarkdownEvent, MarkdownHeadingLevel, MarkdownLinkDecision, MarkdownProps,
     OutlineItem, ParseOutlineFromMarkdownOptions, parse_outline_from_markdown,
 };
+pub use components::markdown_plugin_node_renderer::*;
 pub use components::markdown_plugins::{
-    MarkdownCodeLanguage, MarkdownCodeLanguages, MarkdownCodeToken, MarkdownInlineMatchProps,
-    MarkdownInlinePlugin, MarkdownInlinePlugins, MarkdownMatch, MarkdownMatchEnd, MarkdownPlugin,
-    MarkdownPlugins, MarkdownTokenizerInput, MarkdownTransformContext,
+    MarkdownCodeLanguage, MarkdownCodeLanguages, MarkdownCodeToken, MarkdownExtensionProps,
+    MarkdownInlineMatchProps, MarkdownInlinePlugin, MarkdownInlinePlugins, MarkdownMatch,
+    MarkdownMatchEnd, MarkdownPlugin, MarkdownPlugins, MarkdownTokenizerInput,
+    MarkdownTransformContext,
 };
 pub use components::markdown_renderers::*;
 pub use components::media_theme::*;
@@ -186,6 +191,8 @@ pub use components::scrollable_area::{
 };
 pub use components::search_source::*;
 pub use components::section::*;
+pub use components::selectable_card::*;
+pub use components::selectable_card_group::*;
 pub use components::segmented_control::*;
 pub use components::selector::*;
 pub use components::side_nav::*;
@@ -213,12 +220,15 @@ pub use components::text::{
     TextTruncateTooltip, TextType, TextWeight, TextWrap, ThemedTextColor,
 };
 pub use components::text_entry::*;
+pub use components::theme_provider::*;
 pub use components::thumbnail::*;
 pub use components::time_input::*;
 pub use components::timer::*;
 pub use components::timestamp::*;
 pub use components::toast::*;
 pub use components::toggle_button::*;
+pub use components::transfer_list::*;
+pub use components::transfer_list_selector::*;
 pub use components::token::*;
 pub use components::tokenizer::*;
 pub use components::top_nav::*;
@@ -282,6 +292,11 @@ pub fn visually_hidden<M>(children: impl IntoProp<NodeContent, M>) -> VisuallyHi
 /// Inline source code with rich or plain children.
 pub fn code<M>(children: impl IntoProp<NodeContent, M>) -> CodeElement {
     components::code::code().children(children)
+}
+
+/// Scoped theme provider (color mode and token overrides).
+pub fn theme_provider() -> ThemeElement {
+    components::theme_provider::theme()
 }
 
 /// A labeled button, secondary and medium by default.
@@ -430,6 +445,10 @@ fn native(registry: &mut Registry) {
         .register::<ProgressBar>()
         .register::<FileInput>()
         .register::<Citation>()
+        .register::<CommentPin>()
+        .register::<InputClearButton>()
+        .register::<SelectableCardGroup>()
+        .register::<Theme>()
         .register::<Avatar>()
         .register::<components::avatar::AvatarLinkContent>()
         .register::<AvatarStatusDot>()
@@ -446,6 +465,9 @@ fn native(registry: &mut Registry) {
         .register::<Step>()
         .register::<Slider>()
         .register::<BottomSheet>()
+        .register::<BottomSheetSwitcher>()
+        .register::<TransferList>()
+        .register::<TransferListSelector>()
         .register::<Lightbox>()
         .class::<ComplexSelectorHandle>()
         .register::<ComplexSelector>()
@@ -540,6 +562,8 @@ fn native(registry: &mut Registry) {
         .register::<TableFooter>()
         .class::<PowerSearchCustomEditorProps>()
         .register::<PowerSearch>()
+        .register::<PowerSearchToken>()
+        .register::<PowerSearchFilterEditor>()
         .register::<Kbd>()
         .register::<MoreMenu>()
         .register::<Heading>()
@@ -612,6 +636,7 @@ fn native(registry: &mut Registry) {
         .register::<List>()
         .register::<ListItem>()
         .register::<Markdown>()
+        .register::<MarkdownPluginNodeRenderer>()
         .register::<Popover>()
         .register::<ResizeHandle>()
         .register::<ScrollableArea>()

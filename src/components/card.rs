@@ -347,7 +347,7 @@ pub(super) fn card_surface(
     provide_surface_background(card_surface_bg);
     let root = view()
         .min_w(px(0.))
-        .rounded(theme::radius_container())
+        .rounded(move || theme::radius_container())
         .overflow_hidden()
         .bg(move || variant.get().fill())
         .style_with(move |s| {

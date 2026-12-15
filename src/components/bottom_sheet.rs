@@ -5,12 +5,12 @@ use super::{
     js_method,
     node_content::retain_js_value,
 };
-use crate::{CodeBlockLength, DialogPurpose, SpacingStep, theme};
+use crate::{CodeBlockLength, DialogPurpose, SpacingStep, UiAction, theme};
 use nsh_core::{
     element::{JsHost, JsIn, JsKind, JsOwned, PropError, TsTypes, set_timeout},
     prelude::*,
 };
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 struct FocusInvoke {
     source: super::node_content::RetainedJsValue,
@@ -192,8 +192,18 @@ impl JsValue for BottomSheetSnapPoint {
     }
 }
 
+/// Internal coordination context supplied by `BottomSheetSwitcher`.
+#[derive(Clone)]
+pub(super) struct BottomSheetSwitcherContext {
+    pub active: Prop<Option<SharedString>>,
+    pub metadata: Signal<std::collections::HashMap<SharedString, (DialogPurpose, SharedString)>>,
+    pub dismiss: UiAction,
+}
+
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct BottomSheetProps {
+    /// Whether the sheet is open. Defaults to false; coordinated sheets follow their switcher.
+    #[prop(default)]
     pub is_open: Prop<bool>,
     pub label: Prop<SharedString>,
     pub children: Prop<Children>,
@@ -208,6 +218,8 @@ pub struct BottomSheetProps {
     pub has_scrim: Prop<bool>,
     /// Optional element to receive focus when the sheet finishes closing.
     pub final_focus_ref: Prop<Option<BottomSheetFocusRef>>,
+    /// Stable identifier used when coordinated by a `BottomSheetSwitcher`.
+    pub sheet_id: Prop<Option<SharedString>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Event)]
@@ -219,6 +231,58 @@ pub enum BottomSheetEvent {
 /// Bottom-anchored modal or non-modal sheet supporting snap points, drag dismissal, and purpose-based close rules.
 #[component]
 pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl IntoElement {
+    let mut props = props;
+    let switcher = use_context::<Option<BottomSheetSwitcherContext>>().flatten();
+    let switcher_for_focus = switcher.clone();
+    // Nested sheets inside sheet content act as standalone sheets.
+    provide_context(None::<BottomSheetSwitcherContext>);
+    let has_switcher = switcher.is_some();
+    let coordinated = computed(move || {
+        has_switcher
+            && props
+                .sheet_id
+                .get()
+                .is_some_and(|id| !id.as_ref().is_empty())
+    });
+    if let Some(ctx) = switcher.clone() {
+        let original_open = props.is_open;
+        let original_scrim = props.has_scrim;
+        let original_sheet_id = props.sheet_id;
+        let original_purpose = props.purpose;
+        let original_label = props.label;
+        let register_ctx = ctx.clone();
+        effect(move || {
+            let ctx = register_ctx.clone();
+            let Some(id) = original_sheet_id
+                .get()
+                .filter(|id| !id.as_ref().is_empty())
+            else {
+                return;
+            };
+            let purpose = original_purpose.get();
+            let label = original_label.get();
+            ctx.metadata.update(|map| {
+                map.insert(id.clone(), (purpose, label));
+            });
+        });
+        let open_ctx = ctx.clone();
+        props.is_open = Prop::bind(move || {
+            match original_sheet_id.get().filter(|id| !id.as_ref().is_empty()) {
+                Some(id) => open_ctx.active.get().as_ref() == Some(&id),
+                None => original_open.get(),
+            }
+        });
+        props.has_scrim = Prop::bind(move || {
+            if original_sheet_id
+                .get()
+                .is_some_and(|id| !id.as_ref().is_empty())
+            {
+                false
+            } else {
+                original_scrim.get()
+            }
+        });
+    }
     let announcements = super::announcements::Announcements::provide_modal(move || {
         props.is_open.get() && props.has_scrim.get()
     });
@@ -238,6 +302,24 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
     };
     let scroll_ref = element_ref();
     let content_ref = element_ref();
+    let panel_ref = element_ref();
+    let was_panel_open = stored(props.is_open.get_untracked());
+    {
+        let is_open = props.is_open;
+        let coord = coordinated;
+        effect(move || {
+            let open = is_open.get();
+            let previous = was_panel_open.replace(open);
+            if coord.get() && open && !previous {
+                let target = panel_ref;
+                after_answer(move || {
+                    if is_open.get_untracked() {
+                        target.focus();
+                    }
+                });
+            }
+        });
+    }
     let layout_tick = signal(0_u64);
     let scroll_content_height = signal(0_f32);
     let inline_pad = computed(padding);
@@ -288,7 +370,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
         }
         if open {
             is_rendered.set(true);
-            if reduce_motion() && is_desktop() {
+            if coordinated.get_untracked() || (reduce_motion() && is_desktop()) {
                 presented.set(true);
             } else {
                 presented.set(false);
@@ -304,7 +386,15 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             drag_offset.set(0.);
             drag_start_y.replace(None);
             dragging.set(false);
+            let focus_ctx = switcher_for_focus.clone();
             let restore_final_focus = move || {
+                if coordinated.get_untracked()
+                    && focus_ctx
+                        .as_ref()
+                        .is_some_and(|ctx| ctx.active.get_untracked().is_some())
+                {
+                    return;
+                }
                 if !props.is_open.get_untracked()
                     && let Some(target) = props.final_focus_ref.get_untracked()
                 {
@@ -350,12 +440,22 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
         }
     });
 
-    let cancel = move || {
-        if props.is_open.get_untracked() && props.purpose.get_untracked() != DialogPurpose::Required
-        {
+    let dismiss_sheet: Rc<dyn Fn()> = Rc::new(move || {
+        if coordinated.get_untracked() {
+            if let Some(ctx) = switcher.as_ref() {
+                ctx.dismiss.call();
+            }
+        } else {
             cx.emit(BottomSheetEvent::OpenChange(false));
         }
-    };
+    });
+    let dismiss_for_cancel = dismiss_sheet.clone();
+    let cancel_action: Rc<dyn Fn()> = Rc::new(move || {
+        if props.is_open.get_untracked() && props.purpose.get_untracked() != DialogPurpose::Required
+        {
+            dismiss_for_cancel.as_ref()();
+        }
+    });
 
     let base_max_height = move || {
         let vh = window().height.0.max(320.);
@@ -372,6 +472,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
     };
 
     let panel = move || {
+        let dismiss_on_release = dismiss_sheet.clone();
         let can_drag = move || {
             props.purpose.get() == DialogPurpose::Info || !props.snap_points.get().is_empty()
         };
@@ -439,7 +540,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                         && ((current_h <= min_snap + 1.0 && delta > 80.)
                             || target_h < min_snap - 80.)
                     {
-                        cx.emit(BottomSheetEvent::OpenChange(false));
+                        dismiss_on_release.as_ref()();
                         return;
                     }
                     if let Some(&nearest) = candidates.iter().min_by(|a, b| {
@@ -448,7 +549,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                         active_snap.set(Some(nearest));
                     }
                 } else if delta > 80. && props.purpose.get_untracked() == DialogPurpose::Info {
-                    cx.emit(BottomSheetEvent::OpenChange(false));
+                    dismiss_on_release.as_ref()();
                 }
             })
             .on_responder_terminate(move |_: &ResponderEvent| {
@@ -476,6 +577,13 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             .bottom(px(0.))
             .items_center()
             .pointer_events(PointerEvents::BoxNone)
+            .z_index(move || {
+                if coordinated.get() {
+                    if props.is_open.get() { 2 } else { 1 }
+                } else {
+                    0
+                }
+            })
             .child(
                 view()
                     .w_full()
@@ -487,9 +595,12 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                     .border_l(px(1.))
                     .border_r(px(1.))
                     .border_color(theme::border)
+                    .element_ref(&panel_ref)
                     .role(AccessibilityRole::Group)
+                    .label(props.label)
                     .on_press(|| {})
-                    .focusable(false)
+                    .disabled(move || coordinated.get() && !props.is_open.get())
+                    .focusable(move || coordinated.get())
                     .style_with(move |s| {
                         let mut s = ButtonElevation::High.style(s);
                         let vh = window().height.0.max(320.);
@@ -569,6 +680,8 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
     when(
         move || is_rendered.get(),
         move || {
+            let cancel_action = cancel_action.clone();
+            let panel = panel.clone();
             dynamic(move || {
                 let role = move || {
                     if props.has_scrim.get() && props.purpose.get() == DialogPurpose::Required {
@@ -585,7 +698,10 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                         .close_on_escape(false)
                         .close_on_backdrop_press(false)
                         .close_on_swipe(false)
-                        .on_cancel(cancel)
+                        .on_cancel({
+                            let c = cancel_action.clone();
+                            move || c.as_ref()()
+                        })
                         .pointer_events(move || {
                             if props.is_open.get() {
                                 PointerEvents::Auto
@@ -646,6 +762,10 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                         .child(panel())
                         .child(announcements.region())
                         .into_element()
+                } else if coordinated.get() {
+                    panel()
+                        .accessibility_elements_hidden(move || !props.is_open.get())
+                        .into_element()
                 } else {
                     nsh_core::element::overlay()
                         .absolute()
@@ -654,11 +774,15 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                         .accessibility_elements_hidden(move || !props.is_open.get())
                         .label(props.label)
                         .role(role)
-                        .on_cancel(cancel)
+                        .on_cancel({
+                            let c = cancel_action.clone();
+                            move || c.as_ref()()
+                        })
                         .child(panel())
                         .into_element()
                 }
             })
         },
     )
+    .into_element()
 }

@@ -3,15 +3,21 @@ import {
   ComponentIconProvider,
   Icon,
   MediaTheme as NativeMediaTheme,
+  Theme as NativeTheme,
   type IconSize,
   type MediaThemeFallback as NativeMediaThemeFallback,
   type MediaThemeMode as NativeMediaThemeMode,
   type MediaThemeProps as NativeMediaThemeProps,
+  type ThemeMode as NativeThemeMode,
+  type ThemeTokens as NativeThemeTokens,
 } from "astryx-nsh/native";
 
 export type MediaThemeFallback = NativeMediaThemeFallback;
 export type MediaThemeMode = NativeMediaThemeMode;
 export type MediaThemeProps = NativeMediaThemeProps;
+export type ThemeMode = NativeThemeMode;
+export type ThemeTokenValue = string | readonly [string, string];
+export type ThemeTokenMap = Readonly<Record<string, ThemeTokenValue>>;
 
 type DetectedMediaSide = "dark" | "light" | null;
 let nextMediaThemeDomId = 0;
@@ -300,12 +306,12 @@ export type ComponentIconMap<V extends string = never> = {
 
 export interface IconTheme<V extends string = string> {
   name: string;
+  /** Scoped theme token overrides: color strings or `[light, dark]` pairs. */
+  tokens?: ThemeTokenMap;
   iconVariants?: readonly V[];
   icons?: Partial<Record<IconName, JSX.Element | ((request: IconRequest<V>) => JSX.Element)>>;
   componentIcons?: ComponentIconMap<V>;
 }
-
-const themeRuntime = Symbol("astryx-theme");
 
 interface ThemeRuntime {
   readonly customIcons: readonly IconName[];
@@ -313,7 +319,20 @@ interface ThemeRuntime {
   renderRowExpand(expanded: boolean): JSX.Element;
 }
 
-export function defineTheme<const V extends string = never>(theme: IconTheme<V>) {
+const themeRuntimes = new WeakMap<object, ThemeRuntime>();
+
+function runtimeFor(theme: unknown): ThemeRuntime | undefined {
+  return theme != null && typeof theme === "object" ? themeRuntimes.get(theme) : undefined;
+}
+
+function customIconsFor(theme: unknown): readonly IconName[] {
+  return runtimeFor(theme)?.customIcons ?? [];
+}
+
+/** A theme object created by `defineTheme()`. */
+export type DefinedTheme<V extends string = string> = IconTheme<V>;
+
+export function defineTheme<const V extends string = never>(theme: IconTheme<V>): DefinedTheme<V> {
   const icons = theme.icons;
   const customIcons = icons
     ? iconNames.filter((name) => Object.hasOwn(icons, name) && icons[name] !== undefined)
@@ -326,7 +345,9 @@ export function defineTheme<const V extends string = never>(theme: IconTheme<V>)
         : null,
     renderRowExpand: (expanded) => rowExpandIcon(theme, expanded),
   };
-  return { ...theme, [themeRuntime]: runtime };
+  const defined: DefinedTheme<V> = { ...theme };
+  themeRuntimes.set(defined, runtime);
+  return defined;
 }
 
 function renderArtwork<V extends string>(
@@ -365,15 +386,46 @@ function rowExpandIcon<V extends string>(theme: IconTheme<V>, expanded: boolean)
   return renderArtwork(theme, name, size, (request?.variant ?? undefined) as V | undefined);
 }
 
-/** Supply custom icon and component slot artwork within this subtree. */
-export function Theme(props: { theme: { readonly [themeRuntime]: ThemeRuntime }; children?: JSX.Element }) {
-  return (
-    <ComponentIconProvider
-      customIcons={[...props.theme[themeRuntime].customIcons]}
-      renderIcon={(request) => () => props.theme[themeRuntime].renderIcon(request)}
-      renderRowExpand={(expanded) => () => props.theme[themeRuntime].renderRowExpand(expanded)}
+export interface ThemeProps<V extends string = never> {
+  /** Theme object from `defineTheme()`. Its tokens and icons apply to this subtree. */
+  theme: DefinedTheme<V> | null;
+  /** Scoped color mode. Defaults to `"system"`. */
+  mode?: ThemeMode;
+  /** Content rendered with this theme. */
+  children?: JSX.Element;
+}
+
+/**
+ * Supply custom icon and component slot artwork, scoped color mode, and theme
+ * token overrides within this subtree.
+ */
+export function Theme<V extends string = never>(props: ThemeProps<V>): JSX.Element {
+  const activeTheme = () => props.theme != null && runtimeFor(props.theme) != null;
+  const themed = (child: JSX.Element | null | undefined) => (
+    <NativeTheme
+      mode={props.mode ?? "system"}
+      tokens={(props.theme?.tokens ?? {}) as NativeThemeTokens}
     >
-      {props.children}
-    </ComponentIconProvider>
+      <ComponentIconProvider
+        customIcons={activeTheme() ? [...customIconsFor(props.theme)] : []}
+        renderIcon={
+          activeTheme()
+            ? (request) => () => runtimeFor(props.theme)?.renderIcon(request) ?? null
+            : undefined
+        }
+        renderRowExpand={
+          activeTheme()
+            ? (expanded) => () => runtimeFor(props.theme)?.renderRowExpand(expanded) ?? null
+            : undefined
+        }
+      >
+        {child}
+      </ComponentIconProvider>
+    </NativeTheme>
   );
+  const children = props.children;
+  const items = Array.isArray(children) ? children : children == null ? [] : [children];
+  if (items.length === 0) return themed(null);
+  if (items.length === 1) return themed(items[0]);
+  return items.map((child) => themed(child)) as unknown as JSX.Element;
 }

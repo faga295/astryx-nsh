@@ -3,6 +3,7 @@ use super::{
     field::local,
     interaction::{self, DisabledTabStop, FocusRingTone},
     link::{LinkClick, LinkRenderHost, LinkRenderProps, anchor_rel},
+    selectable_card::{SelectableCardGroupType, use_selectable_card_group},
 };
 use crate::{
     ButtonClickEvent, ButtonClickHandler, ButtonElevation, CardVariant, CodeBlockLength,
@@ -12,6 +13,7 @@ use nsh_core::{
     AccessibilityState, Checked, PointerEvents, element::open_url, keymap::Keystroke,
     open_url::check_url, prelude::*,
 };
+use std::rc::Rc;
 
 fn border_emphasized() -> AdaptiveColor {
     theme::adaptive(
@@ -49,7 +51,7 @@ fn clickable_card_keys(is_link: bool) -> KeyCapture {
 fn hover_press_overlay(
     hovered: Signal<bool>,
     pressed: Signal<bool>,
-    disabled: Prop<bool>,
+    disabled: Memo<bool>,
 ) -> View {
     view()
         .absolute()
@@ -57,7 +59,7 @@ fn hover_press_overlay(
         .right(px(0.))
         .bottom(px(0.))
         .left(px(0.))
-        .rounded(theme::radius_container())
+        .rounded(move || theme::radius_container())
         .pointer_events(PointerEvents::None)
         .style_with(move |s| {
             let bg = if disabled.get() {
@@ -95,6 +97,7 @@ macro_rules! card_props {
                 pressed: Signal<bool>,
                 proxy_focused: Signal<bool>,
                 host: nsh_core::NodeId,
+                disabled: Memo<bool>,
             ) -> (View, AnyElement) {
                 super::app_shell::reset_app_shell_top_nav_slot();
                 let scroll_ref = element_ref();
@@ -112,7 +115,6 @@ macro_rules! card_props {
                     false,
                 );
                 let (width, height, max_width) = (self.width, self.height, self.max_width);
-                let disabled = self.is_disabled;
                 let fixed = computed(move || height.get().and_then(|v| v.length()).is_some());
                 let content = card_content_viewport(
                     fixed,
@@ -159,7 +161,10 @@ macro_rules! card_props {
     }
 }
 
-card_props!(SelectableCardProps, pub is_selected: Prop<bool>,);
+card_props!(SelectableCardProps,
+    #[prop(default)] pub is_selected: Prop<bool>,
+    pub value: Prop<Option<SharedString>>,
+);
 #[derive(Debug, Clone, PartialEq, Event)]
 pub enum SelectableCardEvent {
     #[args(event)]
@@ -174,73 +179,176 @@ pub fn SelectableCard(
     let hovered = signal(false);
     let pressed = signal(false);
     let proxy_focused = signal(false);
-    let disabled = move || props.is_disabled.get();
-    let toggle = move || {
-        if !props.is_disabled.get_untracked() {
-            cx.emit(SelectableCardEvent::Change(
-                !props.is_selected.get_untracked(),
-            ));
+    let group = use_selectable_card_group();
+    let node = element_ref();
+    let selected_group = group.clone();
+    let selected = computed(move || {
+        if let (Some(ctx), Some(value)) = (selected_group.as_ref(), props.value.get()) {
+            ctx.is_selected(value.as_ref())
+        } else {
+            props.is_selected.get()
         }
-    };
-
-    let proxy = interaction::guarded_key_down(
-        interaction::guarded_press(
-            interaction::apply_disabled_contract_with_keys(
-                view()
-                    .absolute()
-                    .top(px(0.))
-                    .left(px(0.))
-                    .w(px(1.))
-                    .h(px(1.))
-                    .overflow_hidden()
-                    .opacity(0.)
-                    .role(AccessibilityRole::Checkbox)
-                    .label(props.label)
-                    .optional_accessibility_description(move || {
-                        interaction::disabled_accessibility_description(disabled(), None, None)
-                    })
-                    .accessibility_state(move || AccessibilityState {
-                        checked: Some(if props.is_selected.get() {
-                            Checked::True
-                        } else {
-                            Checked::False
-                        }),
-                        ..Default::default()
-                    })
-                    .on_focus(move || proxy_focused.set(true))
-                    .on_blur(move || proxy_focused.set(false)),
-                disabled,
-                DisabledTabStop::Focusable,
-                selectable_card_keys,
-            ),
-            disabled,
-            move |_| toggle(),
-        ),
-        disabled,
-        move |event: &KeyEvent| {
-            if event.repeat {
+    });
+    let is_member = computed(move || props.value.get().is_some());
+    let disabled_group = group.clone();
+    let disabled = computed(move || {
+        props.is_disabled.get()
+            || (is_member.get()
+                && disabled_group
+                    .as_ref()
+                    .is_some_and(|ctx| ctx.is_disabled.get()))
+    });
+    let radio_group = group.clone();
+    let is_radio = computed(move || {
+        is_member.get()
+            && radio_group
+                .as_ref()
+                .is_some_and(|ctx| ctx.kind.get() != SelectableCardGroupType::Multiple)
+    });
+    let member_key = group
+        .as_ref()
+        .map(|ctx| ctx.register(node, props.value, selected, disabled));
+    let value_prop = props.value;
+    let activate: Rc<dyn Fn(bool, bool)> = {
+        let group = group.clone();
+        let node = node;
+        let selected = selected;
+        let disabled = disabled;
+        let signal_emit = cx;
+        Rc::new(move |allow_clear: bool, focus_self: bool| {
+            if disabled.get_untracked() {
                 return;
             }
-            if interaction::is_activation_key(event.key.as_ref()) {
-                toggle();
+            if let (Some(ctx), Some(value)) = (group.as_ref(), value_prop.get_untracked()) {
+                if focus_self
+                    && let Some(key) = member_key
+                {
+                    ctx.focus(key);
+                }
+                ctx.activate(value.as_ref(), allow_clear);
+                if focus_self {
+                    after_answer(move || node.focus());
+                }
+            } else {
+                signal_emit.emit(SelectableCardEvent::Change(!selected.get_untracked()));
             }
-        },
+        })
+    };
+    let stop_group = group.clone();
+    let is_stop = move || match (stop_group.as_ref(), member_key) {
+        (Some(ctx), Some(key)) if is_member.get() && !ctx.is_multiple() => {
+            ctx.tab_stop.get() == Some(key)
+        }
+        _ => true,
+    };
+    let key_activate = activate.clone();
+    effect(move || {
+        if !proxy_focused.get() {
+            return;
+        }
+        // Focus' own bindings take Enter/Space before the platform presses
+        // the control, so singleClearable can clear on Space/pointer but never
+        // on Enter.
+        for (key, allow_clear) in [
+            ("space", true),
+            ("shift+space", true),
+            ("enter", false),
+            ("shift+enter", false),
+        ] {
+            let key_activate = key_activate.clone();
+            on_key_with(
+                key,
+                KeyOptions {
+                    for_focus: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    if disabled.get_untracked() {
+                        return;
+                    }
+                    key_activate(allow_clear, false);
+                },
+            );
+        }
+    });
+    let focus_group = group.clone();
+    let blur_group = group.clone();
+    let pointer_activate = activate.clone();
+
+    let base = view()
+        .element_ref(&node)
+        .absolute()
+        .top(px(0.))
+        .left(px(0.))
+        .w(px(1.))
+        .h(px(1.))
+        .overflow_hidden()
+        .opacity(0.)
+        .role(move || {
+            if is_radio.get() {
+                AccessibilityRole::Radio
+            } else {
+                AccessibilityRole::Checkbox
+            }
+        })
+        .label(props.label)
+        .optional_accessibility_description(move || {
+            interaction::disabled_accessibility_description(disabled.get(), None, None)
+        })
+        .accessibility_state(move || AccessibilityState {
+            checked: Some(if selected.get() {
+                Checked::True
+            } else {
+                Checked::False
+            }),
+            ..Default::default()
+        })
+        .on_focus(move || {
+            proxy_focused.set(true);
+            if is_member.get()
+                && let (Some(ctx), Some(key)) = (focus_group.as_ref(), member_key)
+            {
+                ctx.focus(key);
+            }
+        })
+        .on_blur(move || {
+            proxy_focused.set(false);
+            if is_member.get()
+                && let (Some(ctx), Some(key)) = (blur_group.as_ref(), member_key)
+            {
+                ctx.blur(key);
+            }
+        });
+
+    let proxy = interaction::guarded_press(
+        interaction::apply_disabled_contract_with_keys(
+            base,
+            move || disabled.get(),
+            DisabledTabStop::Focusable,
+            selectable_card_keys,
+        )
+        .focusable(is_stop),
+        move || disabled.get(),
+        move |_| activate(true, true),
     );
 
-    let (root, content) = props.surface(hovered, pressed, proxy_focused, cx.__host());
-    let card = interaction::non_button_pointer_activate(root, disabled, move |_| toggle());
+    let (root, content) = props.surface(hovered, pressed, proxy_focused, cx.__host(), disabled);
+    let card = interaction::non_button_pointer_activate(root, move || disabled.get(), move |_| {
+        pointer_activate(true, true)
+    });
     card.style_with(move |s| {
         let s = theme::transition_surface(s, theme::MotionSpec::FAST);
-        if props.is_selected.get() {
+        if selected.get() {
             let ring = props.variant.get().selected_border();
             s.border_color(ring).inset_ring(px(2.)).inset_ring_color(ring)
         } else {
             s
         }
     })
+    .style_when(move || disabled.get(), |s| s.opacity(0.5).cursor(Cursor::Default))
     .child(proxy)
     .child(content)
-    .child(hover_press_overlay(hovered, pressed, props.is_disabled))
+    .child(hover_press_overlay(hovered, pressed, disabled))
 }
 
 card_props!(ClickableCardProps,
@@ -255,6 +363,7 @@ pub fn ClickableCard(props: ClickableCardProps, cx: Scope<NoEvent>) -> impl Into
     let pressed = signal(false);
     let proxy_focused = signal(false);
     let disabled = move || props.is_disabled.get();
+    let surface_disabled = computed(move || props.is_disabled.get());
     let destination = computed(move || props.href.get().filter(|v| super::valid_destination(v)));
     let opens_new_tab = computed(move || {
         destination.get().is_some()
@@ -400,7 +509,8 @@ pub fn ClickableCard(props: ClickableCardProps, cx: Scope<NoEvent>) -> impl Into
         .into_element()
     });
 
-    let (root, content) = props.surface(hovered, pressed, proxy_focused, cx.__host());
+    let (root, content) = props
+        .surface(hovered, pressed, proxy_focused, cx.__host(), surface_disabled);
     let card = interaction::non_button_pointer_activate(root, disabled, move |press| fire(*press));
     card.style_with(move |s| {
         let s = theme::transition_colors(s, theme::MotionSpec::FAST);
@@ -412,7 +522,7 @@ pub fn ClickableCard(props: ClickableCardProps, cx: Scope<NoEvent>) -> impl Into
     })
     .child(proxy)
     .child(content)
-    .child(hover_press_overlay(hovered, pressed, props.is_disabled))
+    .child(hover_press_overlay(hovered, pressed, surface_disabled))
 }
 
 pub(super) fn activate(

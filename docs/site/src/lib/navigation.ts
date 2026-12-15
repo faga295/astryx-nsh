@@ -9,7 +9,7 @@ export const components = loadCatalog(root);
 export const pages = [...components, ...Object.values(guides)];
 export type Page = (typeof pages)[number];
 
-export const samples = ["Blank", ...components.map(({ id }) => id), "Theme"];
+export const samples = Array.from(new Set(["Blank", ...components.map(({ id }) => id), "Theme"]));
 
 export function pagePath(locale: Locale, slug: string) {
   return (locale === "en" ? "en/" : "") + slug;
@@ -54,6 +54,12 @@ const componentGroups: ReadonlyArray<{
     labelZh: "头像",
     members: ["Avatar", "AvatarGroup", "AvatarGroupOverflow", "AvatarStatusDot"],
   },
+  {
+    id: "bottom-sheet",
+    label: "Bottom Sheet",
+    labelZh: "底部抽屉",
+    members: ["BottomSheet", "BottomSheetSwitcher"],
+  },
   { id: "breadcrumbs", label: "Breadcrumbs", labelZh: "面包屑", members: ["Breadcrumbs", "BreadcrumbItem"] },
   {
     id: "button",
@@ -61,7 +67,7 @@ const componentGroups: ReadonlyArray<{
     labelZh: "按钮",
     members: ["Button", "ButtonGroup", "IconButton", "ToggleButton", "ToggleButtonGroup"],
   },
-  { id: "card", label: "Card", labelZh: "卡片", members: ["Card", "ClickableCard", "SelectableCard"] },
+  { id: "card", label: "Card", labelZh: "卡片", members: ["Card", "ClickableCard", "SelectableCard", "SelectableCardGroup"] },
   {
     id: "chat",
     label: "Chat",
@@ -133,7 +139,7 @@ const componentGroups: ReadonlyArray<{
     id: "field",
     label: "Field",
     labelZh: "表单字段",
-    members: ["Field", "FieldLabel", "FieldStatus", "InputGroup", "InputGroupText"],
+    members: ["Field", "FieldLabel", "FieldStatus", "InputClearButton", "InputGroup", "InputGroupText"],
   },
   {
     id: "indicator",
@@ -201,10 +207,22 @@ const componentGroups: ReadonlyArray<{
     members: ["SegmentedControl", "SegmentedControlItem"],
   },
   {
+    id: "markdown",
+    label: "Markdown",
+    labelZh: "Markdown",
+    members: ["Markdown", "MarkdownPluginNodeRenderer"],
+  },
+  {
+    id: "power-search",
+    label: "Power Search",
+    labelZh: "高级搜索",
+    members: ["PowerSearch", "PowerSearchFilterEditor", "PowerSearchToken"],
+  },
+  {
     id: "selector",
     label: "Selector",
     labelZh: "选择器",
-    members: ["ComplexSelector", "MultiSelector", "Selector", "SelectorOption"],
+    members: ["ComplexSelector", "MultiSelector", "Selector", "SelectorOption", "TransferList", "TransferListSelector"],
   },
   { id: "stepper", label: "Stepper", labelZh: "步骤条", members: ["Step", "Stepper"] },
   {
@@ -240,6 +258,7 @@ const componentGroups: ReadonlyArray<{
       "LinkProvider",
       "MediaTheme",
       "SyntaxTheme",
+      "Theme",
       "createAnimator",
       "createDragToSnapPoints",
       "createPanGesture",

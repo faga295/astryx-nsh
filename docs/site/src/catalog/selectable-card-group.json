@@ -1,0 +1,24 @@
+{
+  "id": "SelectableCardGroup",
+  "slug": "selectable-card-group/",
+  "rustExample": "examples/selectable-card-group/rust/example.rs",
+  "tsxExample": "examples/selectable-card-group/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Coordinate SelectableCard children as a single-choice radio group or a multi-choice checkbox group. Each card takes a value instead of isSelected and onChange; the group supplies input type, name, selection, disabled state, and arrow-key navigation.",
+      "keyboard": "In single and singleClearable modes the group is one Tab stop: arrow keys, Home, and End move focus and select an enabled card while skipping disabled cards. Space or Enter selects; in singleClearable mode a pointer press, tap, or Space on the chosen card clears it while Enter never clears. Multiple mode behaves as a named checkbox group where each card is its own Tab stop and toggles with Space or Enter.",
+      "notes": [
+        "type defaults to single (radio group). Use singleClearable to allow clearing the selected value to null, or multiple for an array of values and a role=group checkbox group.",
+        "orientation accepts horizontal (wrapping rows, default) or vertical (single column). isDisabled disables every card while keeping them focusable and announcing disabled. The group composes Field for its visible label and description, which remain accessible when isLabelHidden hides them."
+      ]
+    },
+    "zh": {
+      "description": "将 SelectableCard 子项组织为单选按钮组或多选复选框组。每张卡片使用 value 替代 isSelected 和 onChange；组提供输入类型、名称、选择状态、禁用状态以及方向键导航。",
+      "keyboard": "单选的 single 与 singleClearable 模式下，整组只有一个 Tab 停靠点：方向键、Home 与 End 在可用卡片间移动并选中，跳过禁用卡片。空格或 Enter 选中；singleClearable 模式下用指针点按、轻触或空格点击已选卡片可清除选择，Enter 不会清除。multiple 模式表现为命名复选框组，每张卡片各自是一个 Tab 停靠点，可用空格或 Enter 切换。",
+      "notes": [
+        "type 默认是 single（单选按钮组）。使用 singleClearable 可将选中值清除为 null；使用 multiple 传入值数组并渲染 role=group 的复选框组。",
+        "orientation 支持 horizontal（换行排列，默认）或 vertical（单列堆叠）。isDisabled 禁用所有卡片，同时保持它们可聚焦并播报禁用状态。该组组合 Field 实现可见标签与说明，即使 isLabelHidden 隐藏标签，读屏仍可访问。"
+      ]
+    }
+  }
+}

@@ -1,5 +1,11 @@
 import { computed, effect } from "nsh";
-import { PowerSearch as NativePowerSearch, type PowerSearchOperator, type PowerSearchProps } from "astryx-nsh/native";
+import {
+  PowerSearch as NativePowerSearch,
+  PowerSearchFilterEditor,
+  PowerSearchToken,
+  type PowerSearchOperator,
+  type PowerSearchProps,
+} from "astryx-nsh/native";
 
 declare const process: { env?: { NODE_ENV?: string } } | undefined;
 const warned = new Set<string>();
@@ -31,13 +37,16 @@ export function PowerSearch(props: PowerSearchProps) {
   return <NativePowerSearch {...props} startIcon={start()} endContent={end()} />;
 }
 
+export { PowerSearchFilterEditor, PowerSearchToken };
 export { createPowerSearchConfig, usePowerSearchConfig } from "./power_search/config";
 export type { FieldDefinition, InferData } from "./power_search/config";
 export type {
-  PowerSearchChangeType, PowerSearchComponentOverride, PowerSearchConfig, PowerSearchCustomEditorProps,
-  PowerSearchEditorProps, PowerSearchField, PowerSearchFilter, PowerSearchFilterValue, PowerSearchHandle,
+  PowerSearchChangeType, PowerSearchComponentOverride, PowerSearchConfig,
+  PowerSearchCustomEditorProps, PowerSearchEditorMode, PowerSearchEditorProps, PowerSearchField,
+  PowerSearchFilter, PowerSearchFilterEditorProps, PowerSearchFilterValue, PowerSearchHandle,
   PowerSearchOperator, PowerSearchOperatorValue, PowerSearchPartialFilter, PowerSearchPresentation,
-  PowerSearchProps, PowerSearchTokenProps, FieldSize as PowerSearchSize,
+  PowerSearchProps, PowerSearchTokenOverrideProps, PowerSearchTokenProps,
+  FieldSize as PowerSearchSize,
 } from "astryx-nsh/native";
 
 export function resolveOperatorLabel(

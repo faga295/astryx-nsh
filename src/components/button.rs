@@ -10,7 +10,7 @@ use nsh_core::element::{
 use nsh_core::{
     AccessibilityState, BoxShadow, Color, LineHeight,
     element::{
-        Animation, StyleRefinement, Timing, dark, measure_text, open_url, os, reduce_motion,
+        Animation, StyleRefinement, Timing, measure_text, open_url, os, reduce_motion,
     },
     open_url::check_url,
     platform::Os,
@@ -216,7 +216,7 @@ impl ButtonElevation {
             Self::Med => ((2.0, 4.0, 13, 89), (4.0, 12.0, 26, 128), 31),
             Self::High => ((4.0, 6.0, 26, 128), (12.0, 24.0, 38, 179), 38),
         };
-        let dark = dark();
+        let dark = crate::theme::is_dark();
         let shadow = |(offset, blur, light_alpha, dark_alpha)| BoxShadow {
             offset_x: px(0.0),
             offset_y: px(offset),

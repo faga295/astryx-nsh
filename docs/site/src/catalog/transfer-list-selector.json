@@ -1,0 +1,16 @@
+{
+  "id": "TransferListSelector",
+  "slug": "transfer-list-selector/",
+  "rustExample": "examples/transfer-list-selector/rust/example.rs",
+  "tsxExample": "examples/transfer-list-selector/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Selector field whose popover hosts a TransferList, committing changes immediately by default or through a staged Apply and Cancel draft.",
+      "keyboard": "Activate the trigger or press ArrowDown to open the popover. Escape closes the popover and discards an unapplied staged draft."
+    },
+    "zh": {
+      "description": "选择器字段，弹层内承载 TransferList，默认立即提交更改，也可通过暂存模式配合应用和取消按钮提交草稿。",
+      "keyboard": "激活触发器或按向下方向键打开弹层，按 Escape 可关闭弹层并丢弃尚未应用的暂存草稿。"
+    }
+  }
+}

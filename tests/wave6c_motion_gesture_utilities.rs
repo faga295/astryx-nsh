@@ -14,7 +14,7 @@ use astryx_nsh::{
     create_reorderable, create_swipe, list, list_item, text,
 };
 use nsh_core::{
-    element::{set_timeout, timer},
+    element::set_timeout,
     platform::{Idiom, Os},
     prelude::*,
 };
@@ -587,23 +587,27 @@ fn RustUtilityScene() -> impl IntoElement {
             drag.settle_to(2);
             let shifted = drag.clone();
             set_timeout(Duration::from_millis(60), move || {
-                shifted.set_snap_points(vec![0.0, 100.0, 250.0]);
-            });
-            let probe = drag.clone();
-            spawn(async move {
-                timer(Duration::from_millis(100)).await;
-                let tracked = probe.position();
-                let native = probe.animated_value().value().await;
-                let diff = (tracked - native).abs();
-                state.set(
-                    if diff < 20.0 {
-                        "reaim-moving-ok".to_owned()
-                    } else {
-                        format!("reaim-moving-bad {tracked:.1}/{native:.1}")
-                    }
-                    .into(),
-                );
-                probe.cancel();
+                let current = shifted.position();
+                // Re-aim at a point just ahead of the on-screen value: an
+                // inherited release velocity carries the panel several
+                // pixels in the next few milliseconds, while a zeroed
+                // tracking velocity would barely move.
+                shifted.set_snap_points(vec![0.0, current + 0.5]);
+                let p0 = shifted.position();
+                let probe = shifted.clone();
+                set_timeout(Duration::from_millis(8), move || {
+                    let p1 = probe.position();
+                    let moved = (p1 - p0).abs();
+                    state.set(
+                        if moved > 1.0 {
+                            "reaim-moving-ok".to_owned()
+                        } else {
+                            format!("reaim-moving-bad {moved:.3} {p0:.2}/{p1:.2}")
+                        }
+                        .into(),
+                    );
+                    probe.cancel();
+                });
             });
         }
     };

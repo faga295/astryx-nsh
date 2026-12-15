@@ -13,7 +13,7 @@ use nsh_core::{
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
-pub struct PowerSearchTokenProps {
+pub struct PowerSearchTokenOverrideProps {
     pub config: PowerSearchConfig,
     pub filter: PowerSearchFilter,
     pub field: PowerSearchField,
@@ -28,7 +28,7 @@ pub struct PowerSearchTokenProps {
     pub timezone_id: Option<SharedString>,
 }
 
-#[derive(Clone, Debug, PartialEq, JsObject)]
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
 pub struct PowerSearchPartialFilter {
     pub field: SharedString,
     pub operator: Option<SharedString>,
@@ -39,6 +39,11 @@ pub struct PowerSearchPartialFilter {
 pub enum PowerSearchEditorMode {
     Create,
     Edit,
+}
+impl Default for PowerSearchEditorMode {
+    fn default() -> Self {
+        Self::Create
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -84,7 +89,7 @@ pub struct PowerSearchEditorProps {
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
 pub struct PowerSearchComponentOverride {
     #[prop(rename = "Token")]
-    pub token: Option<ContentRenderer<PowerSearchTokenProps>>,
+    pub token: Option<ContentRenderer<PowerSearchTokenOverrideProps>>,
     #[prop(rename = "Editor")]
     pub editor: Option<ContentRenderer<PowerSearchEditorProps>>,
 }

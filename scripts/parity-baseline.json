@@ -5,11 +5,8 @@
   "noPointer": [],
   "focusableOptions": [],
   "upstreamNonHookCatalogGaps": [
-    "CommentPin",
     "ListInput",
     "Resizable",
-    "SelectableCardGroup",
-    "SnapPaging",
-    "TransferList"
+    "SnapPaging"
   ]
 }
