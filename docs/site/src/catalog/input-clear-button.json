@@ -1,0 +1,24 @@
+{
+  "id": "InputClearButton",
+  "slug": "input-clear-button/",
+  "rustExample": "examples/input-clear-button/rust/example.rs",
+  "tsxExample": "examples/input-clear-button/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Render the shared clear (✕) action used by clearable inputs and custom fields. It is a compact 20px ghost button with a decorative secondary close icon, localized \"Clear\" tooltip, and caller-supplied contextual accessible label.",
+      "keyboard": "Tab focuses the clear button; Enter and Space activate it. Pointer down keeps focus in the input while still allowing a tap to clear.",
+      "notes": [
+        "label is the contextual accessible name, such as \"Clear Search\". The visible tooltip is always the localized generic \"Clear\", so the accessible name carries the field context without repeating long copy.",
+        "The glyph is decorative and resolved through the icon registry, so a custom registerIcons() close glyph or a theme component override applies automatically. Configure hit slop or compose the button inside custom input chrome."
+      ]
+    },
+    "zh": {
+      "description": "渲染可清除输入框与自定义字段共用的清除（✕）操作。它是一个紧凑的 20px 幽灵按钮，包含装饰性的次级关闭图标、本地化的“清除”提示，以及调用方提供的上下文无障碍名称。",
+      "keyboard": "Tab 聚焦清除按钮；Enter 与空格激活。指针按下时会保持输入框焦点，同时仍允许轻触清除。",
+      "notes": [
+        "label 是上下文无障碍名称，例如“清除搜索”。可见提示始终为本地化的通用“清除”，因此长字段上下文由无障碍名称承载，而不会重复冗长提示。",
+        "图标为装饰性并通过图标注册表解析，因此自定义 registerIcons() 的关闭图标或主题组件覆盖会自动生效。可配置点击热区，并将其组合进自定义输入框外观中。"
+      ]
+    }
+  }
+}

@@ -71,6 +71,7 @@ pub struct OverlayProps {
 
 #[component]
 pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    super::selectable_card::reset_selectable_card_group();
     let outer_media = use_context::<super::media_theme::MediaThemeScope>();
     if props.scrim_host.get_untracked() {
         let side = computed(move || match props.scrim.get() {

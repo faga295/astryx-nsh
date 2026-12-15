@@ -26,7 +26,11 @@ export function wrapMediaScope(
   if (Array.isArray(value)) {
     return value.map((item) => wrapMediaScope(item, mode));
   }
-  return <MediaTheme mode={mode()}>{value}</MediaTheme>;
+  return (
+    <MediaTheme mode={mode()} resetSelectableGroup>
+      {value}
+    </MediaTheme>
+  );
 }
 
 const OFF_MODE = (): MediaThemeMode => "off";

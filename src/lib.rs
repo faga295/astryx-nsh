@@ -45,6 +45,7 @@ pub use components::checkbox::{
 pub use components::checkbox_list::*;
 pub use components::checkbox_types::*;
 pub use components::citation::*;
+pub use components::comment_pin::*;
 pub use components::code::{Code, CodeColor, CodeDirection, CodeElement, CodeProps, CodeSize};
 pub use components::code_block::languages as code_languages;
 pub use components::code_block::tokenizer::*;
@@ -105,6 +106,7 @@ pub use components::icon::{
 pub use components::icon_button::{IconButton, IconButtonElement, IconButtonProps};
 pub use components::indicator::*;
 pub use components::info_tip::*;
+pub use components::input_clear_button::*;
 pub use components::input_group::{
     InputGroup, InputGroupElement, InputGroupProps, InputGroupSize, InputGroupText,
     InputGroupTextElement, InputGroupTextProps, input_group, input_group_text,
@@ -185,6 +187,8 @@ pub use components::scrollable_area::{
 };
 pub use components::search_source::*;
 pub use components::section::*;
+pub use components::selectable_card::*;
+pub use components::selectable_card_group::*;
 pub use components::segmented_control::*;
 pub use components::selector::*;
 pub use components::side_nav::*;
@@ -212,6 +216,7 @@ pub use components::text::{
     TextTruncateTooltip, TextType, TextWeight, TextWrap, ThemedTextColor,
 };
 pub use components::text_entry::*;
+pub use components::theme_provider::*;
 pub use components::thumbnail::*;
 pub use components::time_input::*;
 pub use components::timer::*;
@@ -283,6 +288,11 @@ pub fn visually_hidden<M>(children: impl IntoProp<NodeContent, M>) -> VisuallyHi
 /// Inline source code with rich or plain children.
 pub fn code<M>(children: impl IntoProp<NodeContent, M>) -> CodeElement {
     components::code::code().children(children)
+}
+
+/// Scoped theme provider (color mode and token overrides).
+pub fn theme_provider() -> ThemeElement {
+    components::theme_provider::theme()
 }
 
 /// A labeled button, secondary and medium by default.
@@ -427,6 +437,10 @@ fn native(registry: &mut Registry) {
         .register::<ProgressBar>()
         .register::<FileInput>()
         .register::<Citation>()
+        .register::<CommentPin>()
+        .register::<InputClearButton>()
+        .register::<SelectableCardGroup>()
+        .register::<Theme>()
         .register::<Avatar>()
         .register::<components::avatar::AvatarLinkContent>()
         .register::<AvatarStatusDot>()

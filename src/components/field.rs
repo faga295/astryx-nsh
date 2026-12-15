@@ -276,27 +276,11 @@ pub(super) fn input_clear_button(
     label: impl Fn() -> String + Copy + 'static,
     on_clear: impl Fn() + Copy + 'static,
 ) -> View {
-    interaction::interactive_chrome(
-        view()
-            .role(AccessibilityRole::Button)
-            .focusable(true)
-            .w(px(20.))
-            .h(px(20.))
-            .flex_shrink_0()
-            .items_center()
-            .justify_center()
-            .rounded(theme::radius_inner)
-            .label(label)
-            .tooltip(tip(move || local("Clear", "清除").into()))
-            .on_press(move || on_clear())
-            .child(
-                crate::icon("close")
-                    .size(IconSize::Sm)
-                    .color(IconColor::Secondary),
-            ),
-        || true,
-        interaction::transparent_fill,
-        InteractiveChromeOptions::default(),
+    let handler = crate::ButtonClickHandler::new(move |_| on_clear());
+    super::input_clear_button::render_clear_button(
+        move || SharedString::from(label()),
+        Prop::new(Some(handler)),
+        Prop::new(None),
     )
 }
 

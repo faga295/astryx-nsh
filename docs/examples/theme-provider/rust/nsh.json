@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Theme Provider",
+  "id": "dev.astryx.nsh.theme.provider",
+  "rust": "../../settings",
+  "root": "ThemeProviderExample"
+}
