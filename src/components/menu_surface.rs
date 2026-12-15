@@ -5,7 +5,7 @@ use crate::theme;
 use nsh_base::OpenChangeReason;
 use nsh_core::{
     RevealOptions, ScrollAlignment,
-    element::{KeyOptions, OrderWatch, Style, layout_rtl, modal, watch_order},
+    element::{KeyOptions, OrderWatch, Style, modal, watch_order},
     keymap::When,
     prelude::*,
     time::{Instant, now},
@@ -337,11 +337,7 @@ impl MenuSurfaceContext {
         });
         let availability = self.clone();
         effect(move || {
-            let disabled = disabled();
-            if disabled && availability.0.current.get_untracked() == Some(id) {
-                availability.0.current.set(None);
-                availability.0.pending.set(Some(false));
-            }
+            let _ = disabled();
             if availability.0.pending.get().is_some() {
                 let ready = availability.clone();
                 after_answer(move || ready.flush_pending());
@@ -640,7 +636,11 @@ impl MenuSurfaceContext {
                 }
                 let menu = context.clone();
                 on_key_with(
-                    if layout_rtl() { "left" } else { "right" },
+                    if super::field::effective_rtl() {
+                        "left"
+                    } else {
+                        "right"
+                    },
                     KeyOptions {
                         when: When::NotEditing,
                         repeat: false,
@@ -651,7 +651,11 @@ impl MenuSurfaceContext {
                 if context.0.parent.is_some() {
                     let menu = context.clone();
                     on_key_with(
-                        if layout_rtl() { "right" } else { "left" },
+                        if super::field::effective_rtl() {
+                            "right"
+                        } else {
+                            "left"
+                        },
                         KeyOptions {
                             when: When::NotEditing,
                             repeat: false,

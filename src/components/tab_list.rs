@@ -1,7 +1,7 @@
 //! Controlled navigation strips and panel tabs.
 use super::{
     collection_focus::{CollectionFocus, bind, reveal},
-    field::{effective_rtl, inline_row},
+    field::{effective_rtl, inline_row, local},
     interaction::{self, FocusRingTone, InteractiveChromeOptions},
     menu_surface::{MenuRow, MenuSurfaceContext},
 };
@@ -152,9 +152,9 @@ impl TabListContextValue {
         });
     }
 
-    fn surface(
+    fn surface_view(
         &self,
-        node: ElementRef,
+        base: View,
         selected: Memo<bool>,
         disabled: impl Fn() -> bool + Copy + 'static,
     ) -> View {
@@ -162,8 +162,7 @@ impl TabListContextValue {
         let enabled = move || !disabled();
         theme::enable_icon_foreground_inheritance();
         interaction::interactive_chrome(
-            self.focus
-                .row(node)
+            base
                 .relative()
                 .style_with(|s| inline_row(s, effective_rtl()))
                 .items_center()
@@ -226,6 +225,15 @@ impl TabListContextValue {
                 focus_ring: FocusRingTone::Accent,
             },
         )
+    }
+
+    fn surface(
+        &self,
+        node: ElementRef,
+        selected: Memo<bool>,
+        disabled: impl Fn() -> bool + Copy + 'static,
+    ) -> View {
+        self.surface_view(self.focus.row(node), selected, disabled)
     }
 }
 pub fn use_tab_list_context() -> TabListContextValue {
@@ -334,12 +342,12 @@ pub fn TabList(props: TabListProps) -> impl IntoElement {
             .on_layout(move |b: &Bounds<Points>| content_width.set(b.size.width.0))
             .child(props.children)
     };
-    let arrow = move |end: bool| {
+    let arrow = move |is_right: bool| {
         when(
             move || {
                 scrolling.get()
                     && nsh_core::element::idiom() == nsh_core::platform::Idiom::Desktop
-                    && if end {
+                    && if is_right {
                         offset.get() + width.get() + 1. < content_width.get()
                     } else {
                         offset.get() > 1.
@@ -353,15 +361,14 @@ pub fn TabList(props: TabListProps) -> impl IntoElement {
                         TabListSize::Lg => 36.,
                     })
                 };
-                let physical_right = move || end != effective_rtl();
                 let scroll_delta = move || {
                     let step = 0.8 * width.get();
-                    if end { step } else { -step }
+                    if is_right { step } else { -step }
                 };
                 view()
                     .absolute()
                     .style_with(move |s| {
-                        if physical_right() {
+                        if is_right {
                             s.right(px(0.))
                         } else {
                             s.left(px(0.))
@@ -384,30 +391,29 @@ pub fn TabList(props: TabListProps) -> impl IntoElement {
                             .text_color(theme::foreground)
                             .role(AccessibilityRole::Button)
                             .focusable(false)
-                            .label(if end { "Scroll right" } else { "Scroll left" })
+                            .label(if is_right {
+                                local("Scroll right", "向右滚动")
+                            } else {
+                                local("Scroll left", "向左滚动")
+                            })
                             .on_press(move || {
+                                let max_x = (content_width.get_untracked() - width.get_untracked())
+                                    .max(0.);
+                                let target_x = (offset.get_untracked() + scroll_delta())
+                                    .clamp(0., max_x);
                                 viewport.scroll_to(
-                                    nsh_core::geometry::point(
-                                        px((offset.get() + scroll_delta()).max(0.)),
-                                        px(0.),
-                                    ),
+                                    nsh_core::geometry::point(px(target_x), px(0.)),
                                     !reduce_motion(),
                                 )
                             })
                             .child(
-                                view()
-                                    .items_center()
-                                    .justify_center()
-                                    .style_when(effective_rtl, |s| s.scale_x(-1.0))
-                                    .child(
-                                        crate::icon(if end {
-                                            "chevronRight"
-                                        } else {
-                                            "chevronLeft"
-                                        })
-                                        .size(IconSize::Sm)
-                                        .color(IconColor::Inherit),
-                                    ),
+                                crate::icon(if is_right {
+                                    "chevronRight"
+                                } else {
+                                    "chevronLeft"
+                                })
+                                .size(IconSize::Sm)
+                                .color(IconColor::Inherit),
                             ),
                         || true,
                         theme::surface,
@@ -512,6 +518,7 @@ pub struct TabProps {
 /// An individual destination or panel selector inside a TabList.
 #[component]
 pub fn Tab(props: TabProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    super::link::provide_link_render_host(cx.__host());
     let ctx = use_tab_list_context();
     let selected = computed(move || ctx.value.get() == props.value.get());
     let node = ctx.stop(selected, computed(move || props.is_disabled.get()));
@@ -524,57 +531,18 @@ pub fn Tab(props: TabProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let nav = move || ctx.pattern.get() == TabListPattern::Nav;
     let panel =
         super::tab_panel::panel_target(cx.__host(), props.panel_id, computed(move || !nav()));
-    let tab_focus_ctx = ctx.clone();
-    let tab_view = ctx
-        .surface(node, selected, move || props.is_disabled.get())
-        .accessibility_controls(move || panel.get())
-        .role(move || {
-            if !nav() {
-                AccessibilityRole::Tab
-            } else if href.get().is_some() {
-                AccessibilityRole::Link
-            } else {
-                AccessibilityRole::Button
-            }
-        })
-        .label(props.label)
-        .disabled(props.is_disabled)
-        .__link_href(move || href.get().filter(|_| !props.is_disabled.get()))
-        .accessibility_state(move || AccessibilityState {
-            disabled: props.is_disabled.get(),
-            selected: !nav() && selected.get(),
-            current: (nav() && selected.get()).then_some(AccessibilityCurrent::True),
-            ..Default::default()
-        })
-        .on_press(move |press: &PressEvent| {
-            if props.is_disabled.get_untracked() {
-                return;
-            }
-            tab_focus_ctx.focus_clicked(node);
-            let select = ctx.change;
-            let value = props.value.get_untracked();
-            let href = href.get_untracked();
-            let activate = move || {
-                select.get_untracked().notify(value);
-                if let Some(url) = href
-                    && nsh_core::open_url::check_url(&url).is_ok()
-                {
-                    drop(open_url(url.to_string()));
-                }
-            };
-            if let Some(handler) = props.click_handler.get_untracked() {
-                let event = ButtonClickEvent::new(*press);
-                let handled = event.dispatch_to(&handler);
-                spawn(async move {
-                    if handled.await.is_ok() && !event.action_prevented() {
-                        activate();
-                    }
-                });
-            } else {
-                activate();
-            }
-        })
-        .child(dynamic(move || {
+    let use_custom_link = computed(move || {
+        matches!(
+            crate::use_link_component(props.link_as.get()),
+            LinkComponentType::Custom(_)
+        ) && href.get().is_some()
+            && !props.is_disabled.get()
+    });
+    provide_context(super::breadcrumbs::BreadcrumbCurrent(computed(move || {
+        (nav() && selected.get()).then_some(AccessibilityCurrent::True)
+    })));
+    let make_inner = move |base: View| {
+        base.child(dynamic(move || {
             selected
                 .get()
                 .then(|| props.selected_icon.get())
@@ -591,19 +559,105 @@ pub fn Tab(props: TabProps, cx: Scope<NoEvent>) -> impl IntoElement {
             cx.__host(),
             "tab-end",
             |v| v,
-        ));
-    if props.link_as.get_untracked().is_some()
-        && let Some(dest) = href.get_untracked().filter(|_| !props.is_disabled.get_untracked())
-    {
-        crate::link(NodeContent::element(tab_view))
-            .href(Some(LinkDestination::Path(dest)))
-            .link_as(props.link_as)
-            .click_handler(props.click_handler)
-            .has_underline(false)
+        ))
+    };
+    dynamic(move || {
+        if use_custom_link.get() {
+            let select = ctx.change;
+            let focus_ctx = ctx.clone();
+            interaction::non_button_pointer_activate(
+                ctx.surface_view(view(), selected, move || props.is_disabled.get())
+                    .child(dynamic(move || {
+                        selected
+                            .get()
+                            .then(|| props.selected_icon.get())
+                            .flatten()
+                            .or_else(|| props.icon.get())
+                            .map(|icon| icon.render(cx.__host(), "tab-icon"))
+                    }))
+                    .child(
+                        crate::link(move || {
+                            if props.is_label_hidden.get() {
+                                NodeContent::Empty
+                            } else {
+                                NodeContent::Text(props.label.get())
+                            }
+                        })
+                        .href(move || href.get().map(LinkDestination::Path))
+                        .link_as(props.link_as)
+                        .click_handler(props.click_handler)
+                        .label(move || Some(props.label.get()))
+                        .has_underline(false),
+                    )
+                    .child(NodeContent::place(
+                        props.end_content,
+                        cx.__host(),
+                        "tab-end",
+                        |v| v,
+                    )),
+                move || props.is_disabled.get(),
+                move |_| {
+                    focus_ctx.focus_clicked(node);
+                    let value = props.value.get_untracked();
+                    select.get_untracked().notify(value);
+                },
+            )
             .into_element()
-    } else {
-        tab_view.into_element()
-    }
+        } else {
+            let tab_focus_ctx = ctx.clone();
+            make_inner(
+                ctx.surface(node, selected, move || props.is_disabled.get())
+                    .accessibility_controls(move || panel.get())
+                    .role(move || {
+                        if !nav() {
+                            AccessibilityRole::Tab
+                        } else if href.get().is_some() {
+                            AccessibilityRole::Link
+                        } else {
+                            AccessibilityRole::Button
+                        }
+                    })
+                    .label(props.label)
+                    .disabled(props.is_disabled)
+                    .__link_href(move || href.get().filter(|_| !props.is_disabled.get()))
+                    .accessibility_state(move || AccessibilityState {
+                        disabled: props.is_disabled.get(),
+                        selected: !nav() && selected.get(),
+                        current: (nav() && selected.get()).then_some(AccessibilityCurrent::True),
+                        ..Default::default()
+                    })
+                    .on_press(move |press: &PressEvent| {
+                        if props.is_disabled.get_untracked() {
+                            return;
+                        }
+                        tab_focus_ctx.focus_clicked(node);
+                        let select = ctx.change;
+                        let value = props.value.get_untracked();
+                        let href = href.get_untracked();
+                        let activate = move || {
+                            select.get_untracked().notify(value);
+                            if let Some(url) = href
+                                && nsh_core::open_url::check_url(&url).is_ok()
+                            {
+                                drop(open_url(url.to_string()));
+                            }
+                        };
+                        if let Some(handler) = props.click_handler.get_untracked() {
+                            let event = ButtonClickEvent::new(*press);
+                            let handled = event.dispatch_to(&handler);
+                            spawn(async move {
+                                if handled.await.is_ok() && !event.action_prevented() {
+                                    activate();
+                                }
+                            });
+                        } else {
+                            activate();
+                        }
+                    }),
+            )
+            .into_element()
+        }
+    })
 }
 impl TabElement {
     /// Observe activation before the strip changes its controlled value.
@@ -740,6 +794,9 @@ fn TabMenuOptionRow(props: TabMenuOptionRowProps, cx: Scope<NoEvent>) -> impl In
 pub fn TabMenu(props: TabMenuProps, cx: Scope<NoEvent>) -> impl IntoElement {
     use super::dropdown_menu::*;
     let host = cx.__host();
+    let outer_media = super::media_theme::current_media_scope();
+    super::media_theme::reset_media_theme_scope();
+    theme::enable_icon_foreground_inheritance();
     provide_context(NotifyOnReselect);
     let ctx = use_tab_list_context();
     let choice = computed(move || {
@@ -756,36 +813,51 @@ pub fn TabMenu(props: TabMenuProps, cx: Scope<NoEvent>) -> impl IntoElement {
         let toggle = trigger.on_click.clone();
         let focus_ctx = ctx.clone();
         let is_open = trigger.is_menu_open;
-        ctx.surface(node, selected, || false)
-            .role(AccessibilityRole::Button)
-            .label(move || choice.get().map_or_else(|| props.label.get(), |o| o.label))
-            .accessibility_state(AccessibilityState {
-                expanded: Some(is_open),
-                has_popup: true,
-                ..Default::default()
-            })
-            .on_press(move |event: &PressEvent| {
-                focus_ctx.focus_clicked(node);
-                toggle.call_event(Some(DropdownMenuTriggerEvent {
-                    default_prevented: false,
-                    detail: Some(event.clicks as f64),
+        let pattern = ctx.pattern;
+        let nav = move || pattern.get() == TabListPattern::Nav;
+        let surface_ctx = ctx.clone();
+        let outer_media = outer_media.clone();
+        super::media_theme::restore_media_theme_scope(outer_media, move || {
+            surface_ctx
+                .surface(node, selected, || false)
+                .role(move || {
+                    if nav() {
+                        AccessibilityRole::Button
+                    } else {
+                        AccessibilityRole::Tab
+                    }
+                })
+                .label(move || choice.get().map_or_else(|| props.label.get(), |o| o.label))
+                .accessibility_state(move || AccessibilityState {
+                    expanded: Some(is_open),
+                    has_popup: true,
+                    selected: !nav() && selected.get(),
+                    current: (nav() && selected.get()).then_some(AccessibilityCurrent::True),
+                    ..Default::default()
+                })
+                .on_press(move |event: &PressEvent| {
+                    focus_ctx.focus_clicked(node);
+                    toggle.call_event(Some(DropdownMenuTriggerEvent {
+                        default_prevented: false,
+                        detail: Some(event.clicks as f64),
+                    }))
+                })
+                .child(text(move || {
+                    choice.get().map_or_else(|| props.label.get(), |o| o.label)
                 }))
-            })
-            .child(text(move || {
-                choice.get().map_or_else(|| props.label.get(), |o| o.label)
-            }))
-            .child(
-                view()
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_center()
-                    .style_with(move |s| theme::chevron_rotation(s, is_open))
-                    .child(
-                        crate::icon("chevronDown")
-                            .size(IconSize::Sm)
-                            .color(IconColor::Inherit),
-                    ),
-            )
+                .child(
+                    view()
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .style_with(move |s| theme::chevron_rotation(s, is_open))
+                        .child(
+                            crate::icon("chevronDown")
+                                .size(IconSize::Sm)
+                                .color(IconColor::Inherit),
+                        ),
+                )
+        })
     };
     dropdown_menu().render_trigger(render).child(
         view()

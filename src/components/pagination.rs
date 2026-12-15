@@ -2,7 +2,7 @@ use super::{
     action_lifecycle::OptimisticAction,
     breadcrumbs::BreadcrumbCurrent,
     collection_focus::{self, CollectionFocus},
-    field::{effective_rtl, local},
+    field::{effective_rtl, inline_row, local},
     interaction::{self, FocusRingTone, InteractiveChromeOptions},
     theme_variant::theme_variant,
 };
@@ -174,9 +174,262 @@ pub enum PaginationEvent {
     PageSizeChange(u32),
 }
 
+#[derive(Clone, Debug, PartialEq, Props)]
+struct PaginationNavButtonProps {
+    target: Prop<u32>,
+    available: Prop<bool>,
+    accessible_label: Prop<SharedString>,
+    icon_name: Prop<SharedString>,
+    is_disabled: Prop<bool>,
+    size: Prop<PaginationSize>,
+    get_page_href: Prop<Option<SyncCallbackProp<(u32, Option<u32>), SharedString>>>,
+    href_page_size: Prop<Option<u32>>,
+    link_as: Prop<Option<LinkComponentType>>,
+    on_navigate: Prop<Option<SyncCallbackProp<u32>>>,
+}
+
+#[component]
+fn PaginationNavButton(props: PaginationNavButtonProps) -> impl IntoElement {
+    let disabled = computed(move || props.is_disabled.get() || !props.available.get());
+    let resolved_href = signal(None::<SharedString>);
+    let href_gen = stored(0u64);
+    effect(move || {
+        let ticket = href_gen.get().wrapping_add(1);
+        href_gen.replace(ticket);
+        let is_off = disabled.get();
+        let target = props.target.get();
+        let page_size = props.href_page_size.get();
+        let getter = props.get_page_href.get();
+        if is_off {
+            resolved_href.set(None);
+            return;
+        }
+        let Some(get_href) = getter else {
+            resolved_href.set(None);
+            return;
+        };
+        let res = get_href.call((target, page_size));
+        spawn(async move {
+            let next = match res.await {
+                Ok(url) if super::valid_destination(&url) => Some(url),
+                _ => None,
+            };
+            if href_gen.get() == ticket {
+                resolved_href.try_set(next);
+            }
+        });
+    });
+    let button_size = move || match props.size.get() {
+        PaginationSize::Sm => ButtonSize::Sm,
+        PaginationSize::Md => ButtonSize::Md,
+    };
+    crate::button(props.accessible_label)
+        .variant(ButtonVariant::Ghost)
+        .size(button_size)
+        .is_icon_only(true)
+        .is_disabled(disabled)
+        .icon(Some(NodeContent::new(move || {
+            view()
+                .items_center()
+                .justify_center()
+                .style_when(effective_rtl, |s| s.scale_x(-1.0))
+                .child(crate::icon(props.icon_name).size(IconSize::Sm))
+        })))
+        .href(move || resolved_href.get())
+        .link_as(props.link_as)
+        .on_click(move || {
+            let target = props.target.get_untracked();
+            if let Some(cb) = props.on_navigate.get_untracked() {
+                let _ = cb.call(target);
+            }
+        })
+}
+
+#[derive(Clone, Debug, PartialEq, Props)]
+struct PaginationPageButtonProps {
+    page: Prop<u32>,
+    active: Prop<bool>,
+    is_disabled: Prop<bool>,
+    size: Prop<PaginationSize>,
+    get_page_href: Prop<Option<SyncCallbackProp<(u32, Option<u32>), SharedString>>>,
+    href_page_size: Prop<Option<u32>>,
+    link_as: Prop<Option<LinkComponentType>>,
+    on_navigate: Prop<Option<SyncCallbackProp<u32>>>,
+}
+
+#[component]
+fn PaginationPageButton(props: PaginationPageButtonProps) -> impl IntoElement {
+    let resolved_href = signal(None::<SharedString>);
+    let href_gen = stored(0u64);
+    effect(move || {
+        let ticket = href_gen.get().wrapping_add(1);
+        href_gen.replace(ticket);
+        let is_off = props.is_disabled.get();
+        let page = props.page.get();
+        let page_size = props.href_page_size.get();
+        let getter = props.get_page_href.get();
+        if is_off {
+            resolved_href.set(None);
+            return;
+        }
+        let Some(get_href) = getter else {
+            resolved_href.set(None);
+            return;
+        };
+        let res = get_href.call((page, page_size));
+        spawn(async move {
+            let next = match res.await {
+                Ok(url) if super::valid_destination(&url) => Some(url),
+                _ => None,
+            };
+            if href_gen.get() == ticket {
+                resolved_href.try_set(next);
+            }
+        });
+    });
+
+    provide_context(BreadcrumbCurrent(computed(move || {
+        props.active.get().then_some(AccessibilityCurrent::Page)
+    })));
+
+    let is_sm = move || props.size.get() == PaginationSize::Sm;
+    let min_dim = move || px(if is_sm() { 28. } else { 32. });
+    let go_label = move || {
+        let p = props.page.get();
+        localized(format!("Go to page {p}"), format!("跳转到第 {p} 页"))
+    };
+    let fill = move || {
+        if props.active.get() {
+            theme::neutral()
+        } else {
+            interaction::transparent_fill()
+        }
+    };
+    let enabled = move || !props.is_disabled.get();
+    let use_custom_link = computed(move || {
+        matches!(
+            crate::use_link_component(props.link_as.get()),
+            LinkComponentType::Custom(_)
+        ) && !props.is_disabled.get()
+            && resolved_href.get().is_some()
+    });
+
+    dynamic(move || {
+        if use_custom_link.get() {
+            interaction::interactive_chrome(
+                interaction::non_button_pointer_activate(
+                    view()
+                        .min_w(min_dim)
+                        .h(min_dim)
+                        .px(px(8.))
+                        .rounded(theme::radius_element)
+                        .items_center()
+                        .justify_center()
+                        .bg(fill)
+                        .child(
+                            crate::link(move || {
+                                NodeContent::Text(props.page.get().to_string().into())
+                            })
+                            .label(move || Some(go_label()))
+                            .href(move || resolved_href.get().map(LinkDestination::Path))
+                            .link_as(props.link_as)
+                            .has_underline(false),
+                        ),
+                    move || props.is_disabled.get(),
+                    move |_| {
+                        let p = props.page.get_untracked();
+                        if let Some(cb) = props.on_navigate.get_untracked() {
+                            let _ = cb.call(p);
+                        }
+                    },
+                ),
+                || true,
+                fill,
+                InteractiveChromeOptions::default(),
+            )
+            .into_element()
+        } else {
+            interaction::interactive_chrome(
+                view()
+                    .role(move || {
+                        if enabled() && resolved_href.get().is_some() {
+                            AccessibilityRole::Link
+                        } else {
+                            AccessibilityRole::Button
+                        }
+                    })
+                    .label(go_label)
+                    .disabled(props.is_disabled)
+                    .focusable(enabled)
+                    .__link_href(move || enabled().then(|| resolved_href.get()).flatten())
+                    .accessibility_state(move || AccessibilityState {
+                        current: props.active.get().then_some(AccessibilityCurrent::Page),
+                        ..Default::default()
+                    })
+                    .min_w(min_dim)
+                    .h(min_dim)
+                    .px(px(8.))
+                    .rounded(theme::radius_element)
+                    .items_center()
+                    .justify_center()
+                    .bg(fill)
+                    .no_underline()
+                    .style_with(move |s| {
+                        let s = theme::transition_colors(s, theme::MotionSpec::FAST);
+                        if props.is_disabled.get() {
+                            s.opacity(0.5).text_color(theme::text_disabled())
+                        } else {
+                            s.text_color(theme::foreground())
+                        }
+                    })
+                    .on_press(move |press: &PressEvent| {
+                        if props.is_disabled.get_untracked() {
+                            return;
+                        }
+                        if let Some(url) = resolved_href.get_untracked()
+                            && press.modifiers != Default::default()
+                        {
+                            let _ = open_url(url.to_string());
+                            return;
+                        }
+                        let p = props.page.get_untracked();
+                        if let Some(cb) = props.on_navigate.get_untracked() {
+                            let _ = cb.call(p);
+                        }
+                        if let Some(url) = resolved_href.get_untracked()
+                            && nsh_core::open_url::check_url(&url).is_ok()
+                        {
+                            let _ = open_url(url.to_string());
+                        }
+                    })
+                    .child(
+                        text(move || props.page.get().to_string())
+                            .text_size(move || px(if is_sm() { 12. } else { 14. }))
+                            .style_with(move |s| {
+                                s.font_weight(if props.active.get() {
+                                    FontWeight::MEDIUM
+                                } else {
+                                    FontWeight::NORMAL
+                                })
+                            }),
+                    ),
+                enabled,
+                fill,
+                InteractiveChromeOptions {
+                    overlay: true,
+                    press_scale: true,
+                    focus_ring: FocusRingTone::Accent,
+                },
+            )
+            .into_element()
+        }
+    })
+}
+
 /// Standalone pagination controls supporting page buttons, count, compact, dots, input, and cursor modes.
 #[component]
 pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl IntoElement {
+    super::link::provide_link_render_host(cx.__host());
     let lifecycle = OptimisticAction::<u32>::new();
     let optimistic_page = computed(move || lifecycle.value(|| props.page.get().max(1)));
     let resolved_page_size = computed(move || props.page_size.get().unwrap_or(10).max(1));
@@ -244,10 +497,6 @@ pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl In
         }
     };
 
-    let button_size = move || match props.size.get() {
-        PaginationSize::Sm => ButtonSize::Sm,
-        PaginationSize::Md => ButtonSize::Md,
-    };
     let nav_label = move || -> SharedString {
         props
             .label
@@ -255,41 +504,7 @@ pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl In
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| local("Pagination", "分页").into())
     };
-
-    let make_nav_button = move |target: u32,
-                                available: bool,
-                                accessible_label: SharedString,
-                                icon_name: &'static str| {
-        let disabled = props.is_disabled.get_untracked() || !available;
-        let resolved_href = signal(None::<SharedString>);
-        if !disabled
-            && let Some(get_href) = props.get_page_href.get_untracked()
-        {
-            let res = get_href.call((target, href_page_size.get_untracked()));
-            spawn(async move {
-                if let Ok(url) = res.await
-                    && super::valid_destination(&url)
-                {
-                    resolved_href.set(Some(url));
-                }
-            });
-        }
-        crate::button(accessible_label)
-            .variant(ButtonVariant::Ghost)
-            .size(button_size)
-            .is_icon_only(true)
-            .is_disabled(disabled)
-            .icon(Some(NodeContent::new(move || {
-                view()
-                    .items_center()
-                    .justify_center()
-                    .style_when(effective_rtl, |s| s.scale_x(-1.0))
-                    .child(crate::icon(icon_name).size(IconSize::Sm))
-            })))
-            .href(move || resolved_href.get())
-            .link_as(props.link_as)
-            .on_click(move || navigate(target))
-    };
+    let on_navigate_cb = SyncCallbackProp::new(move |next: u32| navigate(next));
 
     let dots_focus = CollectionFocus::new();
     let dots_nav = dots_focus.clone();
@@ -300,7 +515,26 @@ pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl In
         let rtl = effective_rtl();
         let bind_dir = |key: &'static str, step_key: &'static str| {
             let nav = dots_nav.clone();
-            collection_focus::bind(key, move || nav.step(step_key, true));
+            collection_focus::bind(key, move || {
+                let rows = nav.enabled();
+                let Some(at) = rows
+                    .iter()
+                    .position(|s| Some(*s) == nav.focused.get_untracked())
+                else {
+                    return;
+                };
+                let len = rows.len();
+                let next_idx = match step_key {
+                    "home" => 0,
+                    "end" => len - 1,
+                    "previous" => (at + len - 1) % len,
+                    _ => (at + 1) % len,
+                };
+                let target = rows[next_idx];
+                nav.take(target);
+                target.focus();
+                after_answer(move || target.focus());
+            });
         };
         bind_dir("left", if rtl { "next" } else { "previous" });
         bind_dir("right", if rtl { "previous" } else { "next" });
@@ -312,8 +546,13 @@ pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl In
         move || !hidden.get(),
         move || {
             let dots_focus = dots_focus.clone();
+            let on_navigate_first = on_navigate_cb.clone();
+            let on_navigate_prev = on_navigate_cb.clone();
+            let on_navigate_pages = on_navigate_cb.clone();
+            let on_navigate_next = on_navigate_cb.clone();
+            let on_navigate_last = on_navigate_cb.clone();
             view()
-                .flex_row()
+                .style_with(|s| inline_row(s, effective_rtl()))
                 .flex_wrap()
                 .items_center()
                 .justify_between()
@@ -322,49 +561,69 @@ pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl In
                 .label(nav_label)
                 .child(
                     view()
-                        .flex_row()
+                        .style_with(|s| inline_row(s, effective_rtl()))
                         .flex_wrap()
                         .items_center()
                         .gap(px(4.))
-                        .child(dynamic(move || {
-                            if !show_first_last.get() {
-                                return view().into_element();
-                            }
-                            make_nav_button(
-                                1,
-                                has_previous.get(),
-                                local("First page", "第一页").into(),
-                                "chevronsLeft",
-                            )
-                            .into_element()
-                        }))
-                        .child(dynamic(move || {
-                            let s = step.get();
-                            let prev_label = if s > 1 {
-                                localized(format!("Go back {s} pages"), format!("向前翻 {s} 页"))
-                            } else {
-                                local("Previous page", "上一页").into()
-                            };
-                            let target = optimistic_page.get().saturating_sub(s).max(1);
-                            make_nav_button(target, has_previous.get(), prev_label, "chevronLeft")
-                                .into_element()
-                        }))
+                        .child(when(
+                            move || show_first_last.get(),
+                            move || {
+                                pagination_nav_button()
+                                    .target(1)
+                                    .available(has_previous)
+                                    .accessible_label(local("First page", "第一页"))
+                                    .icon_name("chevronsLeft")
+                                    .is_disabled(props.is_disabled)
+                                    .size(props.size)
+                                    .get_page_href(props.get_page_href)
+                                    .href_page_size(href_page_size)
+                                    .link_as(props.link_as)
+                                    .on_navigate(Some(on_navigate_first.clone()))
+                            },
+                        ))
+                        .child(
+                            pagination_nav_button()
+                                .target(move || optimistic_page.get().saturating_sub(step.get()).max(1))
+                                .available(has_previous)
+                                .accessible_label(move || {
+                                    let s = step.get();
+                                    if s > 1 {
+                                        localized(
+                                            format!("Go back {s} pages"),
+                                            format!("向前翻 {s} 页"),
+                                        )
+                                    } else {
+                                        local("Previous page", "上一页").into()
+                                    }
+                                })
+                                .icon_name("chevronLeft")
+                                .is_disabled(props.is_disabled)
+                                .size(props.size)
+                                .get_page_href(props.get_page_href)
+                                .href_page_size(href_page_size)
+                                .link_as(props.link_as)
+                                .on_navigate(Some(on_navigate_prev.clone())),
+                        )
                         .child(dynamic(move || {
                             let variant = props.variant.get();
-                            let current = optimistic_page.get();
-                            let total = total_pages.get();
-                            let is_sm = props.size.get() == PaginationSize::Sm;
+                            let dots_focus = dots_focus.clone();
+                            let on_navigate_pages = on_navigate_pages.clone();
                             match variant {
-                                PaginationVariant::Pages => {
-                                    let Some(total) = total else {
+                                PaginationVariant::Pages => dynamic(move || {
+                                    let Some(total) = total_pages.get() else {
                                         return view().into_element();
                                     };
+                                    let current = optimistic_page.get();
+                                    let is_sm = props.size.get() == PaginationSize::Sm;
                                     let items = generate_page_range(
                                         current,
                                         total,
                                         props.sibling_count.get(),
                                     );
-                                    let mut row = view().flex_row().items_center().gap(px(4.));
+                                    let mut row = view()
+                                        .style_with(|s| inline_row(s, effective_rtl()))
+                                        .items_center()
+                                        .gap(px(4.));
                                     for item in items {
                                         match item {
                                             PageRangeItem::Ellipsis => {
@@ -393,343 +652,196 @@ pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl In
                                                 );
                                             }
                                             PageRangeItem::Page(p) => {
-                                                let active = p == current;
-                                                let disabled = props.is_disabled.get();
-                                                let min_dim = if is_sm { 28. } else { 32. };
-                                                let go_label = localized(
-                                                    format!("Go to page {p}"),
-                                                    format!("跳转到第 {p} 页"),
-                                                );
-                                                let resolved_href = signal(None::<SharedString>);
-                                                if !disabled
-                                                    && let Some(get_href) =
-                                                        props.get_page_href.get_untracked()
-                                                {
-                                                    let res = get_href
-                                                        .call((p, href_page_size.get_untracked()));
-                                                    spawn(async move {
-                                                        if let Ok(url) = res.await
-                                                            && super::valid_destination(&url)
-                                                        {
-                                                            resolved_href.set(Some(url));
-                                                        }
-                                                    });
-                                                }
-                                                let custom_link_as = props.link_as.get();
-                                                let page_el = if custom_link_as.is_some()
-                                                    && !disabled
-                                                    && resolved_href.get().is_some()
-                                                {
-                                                    provide_context(BreadcrumbCurrent(computed(
-                                                        move || {
-                                                            active.then_some(
-                                                                AccessibilityCurrent::Page,
-                                                            )
-                                                        },
-                                                    )));
-                                                    let fill = move || {
-                                                        if active {
-                                                            theme::neutral()
-                                                        } else {
-                                                            interaction::transparent_fill()
-                                                        }
-                                                    };
-                                                    let inner = interaction::interactive_chrome(
-                                                        view()
-                                                            .min_w(px(min_dim))
-                                                            .h(px(min_dim))
-                                                            .px(px(8.))
-                                                            .rounded(theme::radius_element)
-                                                            .items_center()
-                                                            .justify_center()
-                                                            .bg(fill)
-                                                            .child(
-                                                                text(p.to_string())
-                                                                    .text_size(px(if is_sm {
-                                                                        12.
-                                                                    } else {
-                                                                        14.
-                                                                    }))
-                                                                    .font_weight(if active {
-                                                                        FontWeight::MEDIUM
-                                                                    } else {
-                                                                        FontWeight::NORMAL
-                                                                    })
-                                                                    .text_color(theme::foreground),
-                                                            ),
-                                                        || true,
-                                                        fill,
-                                                        InteractiveChromeOptions::default(),
-                                                    );
-                                                    crate::link(NodeContent::element(inner))
-                                                        .label(Some(go_label))
-                                                        .href(move || {
-                                                            resolved_href
-                                                                .get()
-                                                                .map(LinkDestination::Path)
-                                                        })
+                                                row = row.child(
+                                                    pagination_page_button()
+                                                        .page(p)
+                                                        .active(move || optimistic_page.get() == p)
+                                                        .is_disabled(props.is_disabled)
+                                                        .size(props.size)
+                                                        .get_page_href(props.get_page_href)
+                                                        .href_page_size(href_page_size)
                                                         .link_as(props.link_as)
-                                                        .has_underline(false)
-                                                        .on_click(move |_| navigate(p))
-                                                        .into_element()
-                                                } else {
-                                                    let fill = move || {
-                                                        if active {
-                                                            theme::neutral()
-                                                        } else {
-                                                            interaction::transparent_fill()
-                                                        }
-                                                    };
-                                                    let enabled =
-                                                        move || !props.is_disabled.get();
-                                                    let btn = interaction::interactive_chrome(
-                                                        view()
-                                                            .role(move || {
-                                                                if enabled()
-                                                                    && resolved_href
-                                                                        .get()
-                                                                        .is_some()
-                                                                {
-                                                                    AccessibilityRole::Link
-                                                                } else {
-                                                                    AccessibilityRole::Button
-                                                                }
-                                                            })
-                                                            .label(go_label)
-                                                            .disabled(props.is_disabled)
-                                                            .focusable(enabled)
-                                                            .__link_href(move || {
-                                                                enabled()
-                                                                    .then(|| resolved_href.get())
-                                                                    .flatten()
-                                                            })
-                                                            .accessibility_state(move || {
-                                                                AccessibilityState {
-                                                                    current: active.then_some(
-                                                                        AccessibilityCurrent::Page,
-                                                                    ),
-                                                                    ..Default::default()
-                                                                }
-                                                            })
-                                                            .min_w(px(min_dim))
-                                                            .h(px(min_dim))
-                                                            .px(px(8.))
-                                                            .rounded(theme::radius_element)
-                                                            .items_center()
-                                                            .justify_center()
-                                                            .bg(fill)
-                                                            .no_underline()
-                                                            .style_with(move |s| {
-                                                                let s = theme::transition_colors(
-                                                                    s,
-                                                                    theme::MotionSpec::FAST,
-                                                                );
-                                                                if props.is_disabled.get() {
-                                                                    s.opacity(0.5).text_color(
-                                                                        theme::text_disabled(),
-                                                                    )
-                                                                } else {
-                                                                    s.text_color(
-                                                                        theme::foreground(),
-                                                                    )
-                                                                }
-                                                            })
-                                                            .on_press(move |press: &PressEvent| {
-                                                                if props.is_disabled.get_untracked()
-                                                                {
-                                                                    return;
-                                                                }
-                                                                if let Some(url) =
-                                                                    resolved_href.get_untracked()
-                                                                    && press.modifiers
-                                                                        != Default::default()
-                                                                {
-                                                                    let _ =
-                                                                        open_url(url.to_string());
-                                                                    return;
-                                                                }
-                                                                navigate(p);
-                                                                if let Some(url) =
-                                                                    resolved_href.get_untracked()
-                                                                    && nsh_core::open_url::check_url(
-                                                                        &url,
-                                                                    )
-                                                                    .is_ok()
-                                                                {
-                                                                    let _ =
-                                                                        open_url(url.to_string());
-                                                                }
-                                                            })
-                                                            .child(
-                                                                text(p.to_string())
-                                                                    .text_size(px(if is_sm {
-                                                                        12.
-                                                                    } else {
-                                                                        14.
-                                                                    }))
-                                                                    .font_weight(if active {
-                                                                        FontWeight::MEDIUM
-                                                                    } else {
-                                                                        FontWeight::NORMAL
-                                                                    }),
-                                                            ),
-                                                        enabled,
-                                                        fill,
-                                                        InteractiveChromeOptions {
-                                                            overlay: true,
-                                                            press_scale: true,
-                                                            focus_ring: FocusRingTone::Accent,
-                                                        },
-                                                    );
-                                                    btn.into_element()
-                                                };
-                                                row = row.child(page_el);
+                                                        .on_navigate(Some(on_navigate_pages.clone())),
+                                                );
                                             }
                                         }
                                     }
                                     row.into_element()
-                                }
-                                PaginationVariant::Count => {
-                                    let Some(items) = props.total_items.get() else {
-                                        return view().into_element();
-                                    };
-                                    let ps = resolved_page_size.get();
-                                    let start = (current - 1) * ps + 1;
-                                    let end = (current * ps).min(items);
-                                    view()
-                                        .style_when(props.is_disabled, |s| s.opacity(0.5))
-                                        .child(
-                                            crate::text(localized(
-                                                format!("{start}-{end} of {items}"),
-                                                format!("第 {start}-{end} 项，共 {items} 项"),
-                                            ))
-                                            .text_type(TextType::Body)
-                                            .size(Some(TextSize::Small))
-                                            .color(Some(TextColor::Secondary)),
-                                        )
-                                        .into_element()
-                                }
-                                PaginationVariant::Compact => {
-                                    let Some(total) = total else {
-                                        return view().into_element();
-                                    };
-                                    view()
-                                        .style_when(props.is_disabled, |s| s.opacity(0.5))
-                                        .child(
-                                            crate::text(localized(
-                                                format!("Page {current} of {total}"),
-                                                format!("第 {current} 页 / 共 {total} 页"),
-                                            ))
-                                            .text_type(TextType::Body)
-                                            .size(Some(TextSize::Small))
-                                            .color(Some(TextColor::Secondary)),
-                                        )
-                                        .into_element()
-                                }
+                                })
+                                .into_element(),
+                                PaginationVariant::Count => when(
+                                    move || props.total_items.get().is_some(),
+                                    move || {
+                                        view()
+                                            .style_when(props.is_disabled, |s| s.opacity(0.5))
+                                            .child(
+                                                crate::text(move || {
+                                                    let items =
+                                                        props.total_items.get().unwrap_or(0);
+                                                    let ps = resolved_page_size.get();
+                                                    let current = optimistic_page.get();
+                                                    let start = (current - 1) * ps + 1;
+                                                    let end = (current * ps).min(items);
+                                                    localized(
+                                                        format!("{start}-{end} of {items}"),
+                                                        format!(
+                                                            "第 {start}-{end} 项，共 {items} 项"
+                                                        ),
+                                                    )
+                                                })
+                                                .text_type(TextType::Body)
+                                                .size(Some(TextSize::Small))
+                                                .color(Some(TextColor::Secondary)),
+                                            )
+                                    },
+                                )
+                                .into_element(),
+                                PaginationVariant::Compact => when(
+                                    move || total_pages.get().is_some(),
+                                    move || {
+                                        view()
+                                            .style_when(props.is_disabled, |s| s.opacity(0.5))
+                                            .child(
+                                                crate::text(move || {
+                                                    let current = optimistic_page.get();
+                                                    let total = total_pages.get().unwrap_or(1);
+                                                    localized(
+                                                        format!("Page {current} of {total}"),
+                                                        format!("第 {current} 页 / 共 {total} 页"),
+                                                    )
+                                                })
+                                                .text_type(TextType::Body)
+                                                .size(Some(TextSize::Small))
+                                                .color(Some(TextColor::Secondary)),
+                                            )
+                                    },
+                                )
+                                .into_element(),
                                 PaginationVariant::Dots => {
-                                    let Some(total) = total else {
-                                        return view().into_element();
-                                    };
-                                    let mut row = view()
-                                        .flex_row()
+                                    let dots_focus = dots_focus.clone();
+                                    view()
+                                        .style_with(|s| inline_row(s, effective_rtl()))
                                         .items_center()
                                         .gap(px(4.))
                                         .role(AccessibilityRole::Radiogroup)
-                                        .label(local("Page indicators", "页码指示点"));
-                                    for p in 1..=total {
-                                        let selected =
-                                            computed(move || optimistic_page.get() == p);
-                                        let disabled = computed(move || props.is_disabled.get());
-                                        let node = dots_focus.register(selected, disabled);
-                                        let dot_size = if is_sm { 6. } else { 8. };
-                                        let dot_focus = dots_focus.clone();
-                                        let dot = interaction::interactive_cursor(
-                                            dots_focus
-                                                .row(node)
-                                                .size(px(dot_size))
-                                                .rounded_full()
-                                                .disabled(props.is_disabled)
-                                                .style_with(move |s| {
-                                                    let s = theme::transition_colors(
-                                                        s,
-                                                        theme::MotionSpec::FAST,
-                                                    )
-                                                    .bg(if selected.get() {
-                                                        theme::accent()
+                                        .label(local("Page indicators", "页码指示点"))
+                                        .child(each(
+                                            move || {
+                                                let total = total_pages.get().unwrap_or(0);
+                                                (1..=total).collect::<Vec<u32>>()
+                                            },
+                                            |p| *p,
+                                            move |p_sig, _| {
+                                                let p = p_sig.get_untracked();
+                                                let selected =
+                                                    computed(move || optimistic_page.get() == p);
+                                                let disabled =
+                                                    computed(move || props.is_disabled.get());
+                                                let node = dots_focus.register(selected, disabled);
+                                                let dot_size = move || {
+                                                    px(if props.size.get() == PaginationSize::Sm {
+                                                        6.
                                                     } else {
-                                                        theme::neutral()
-                                                    });
-                                                    if props.is_disabled.get() {
-                                                        s.opacity(0.5)
-                                                    } else {
-                                                        s
-                                                    }
-                                                })
-                                                .focus_visible(|s| {
-                                                    interaction::focus_ring_style(
-                                                        s,
-                                                        FocusRingTone::Accent,
-                                                    )
-                                                })
-                                                .role(AccessibilityRole::Radio)
-                                                .accessibility_state(move || AccessibilityState {
-                                                    checked: Some(if selected.get() {
-                                                        nsh_core::Checked::True
-                                                    } else {
-                                                        nsh_core::Checked::False
-                                                    }),
-                                                    ..Default::default()
-                                                })
-                                                .label(localized(
-                                                    format!("Go to page {p}"),
-                                                    format!("跳转到第 {p} 页"),
-                                                ))
-                                                .on_focus(move || {
-                                                    if !props.is_disabled.get_untracked()
-                                                        && optimistic_page.get_untracked() != p
-                                                    {
-                                                        navigate(p);
-                                                    }
-                                                })
-                                                .on_press(move |_: &PressEvent| {
-                                                    if !props.is_disabled.get_untracked() {
-                                                        dot_focus.go(node);
-                                                        navigate(p);
-                                                    }
-                                                }),
-                                            move || !props.is_disabled.get(),
-                                        );
-                                        row = row.child(dot);
-                                    }
-                                    row.into_element()
+                                                        8.
+                                                    })
+                                                };
+                                                let dot_focus = dots_focus.clone();
+                                                interaction::interactive_cursor(
+                                                    dots_focus
+                                                        .row(node)
+                                                        .size(dot_size)
+                                                        .rounded_full()
+                                                        .disabled(props.is_disabled)
+                                                        .style_with(move |s| {
+                                                            let s = theme::transition_colors(
+                                                                s,
+                                                                theme::MotionSpec::FAST,
+                                                            )
+                                                            .bg(if selected.get() {
+                                                                theme::accent()
+                                                            } else {
+                                                                theme::neutral()
+                                                            });
+                                                            if props.is_disabled.get() {
+                                                                s.opacity(0.5)
+                                                            } else {
+                                                                s
+                                                            }
+                                                        })
+                                                        .focus_visible(|s| {
+                                                            interaction::focus_ring_style(
+                                                                s,
+                                                                FocusRingTone::Accent,
+                                                            )
+                                                        })
+                                                        .role(AccessibilityRole::Radio)
+                                                        .accessibility_state(move || {
+                                                            AccessibilityState {
+                                                                checked: Some(if selected.get() {
+                                                                    nsh_core::Checked::True
+                                                                } else {
+                                                                    nsh_core::Checked::False
+                                                                }),
+                                                                ..Default::default()
+                                                            }
+                                                        })
+                                                        .label(localized(
+                                                            format!("Go to page {p}"),
+                                                            format!("跳转到第 {p} 页"),
+                                                        ))
+                                                        .on_focus(move || {
+                                                            if !props.is_disabled.get_untracked()
+                                                                && optimistic_page.get_untracked()
+                                                                    != p
+                                                            {
+                                                                navigate(p);
+                                                            }
+                                                        })
+                                                        .on_press(move |_: &PressEvent| {
+                                                            if !props.is_disabled.get_untracked() {
+                                                                dot_focus.take(node);
+                                                                after_answer(move || node.focus());
+                                                                navigate(p);
+                                                            }
+                                                        }),
+                                                    move || !props.is_disabled.get(),
+                                                )
+                                            },
+                                        ))
+                                        .into_element()
                                 }
                                 PaginationVariant::Input => {
-                                    let noun = props
-                                        .page_label
-                                        .get()
-                                        .filter(|s| !s.trim().is_empty())
-                                        .unwrap_or_else(|| local("Page", "第").into());
-                                    let mut row = view()
-                                        .flex_row()
+                                    let is_sm = move || props.size.get() == PaginationSize::Sm;
+                                    view()
+                                        .style_with(|s| inline_row(s, effective_rtl()))
                                         .items_center()
                                         .gap(px(4.))
                                         .child(
-                                            text(noun)
-                                                .text_size(px(if is_sm { 12. } else { 14. }))
-                                                .text_color(theme::secondary_foreground)
-                                                .style_when(props.is_disabled, |s| s.opacity(0.5)),
+                                            text(move || {
+                                                props
+                                                    .page_label
+                                                    .get()
+                                                    .filter(|s| !s.trim().is_empty())
+                                                    .unwrap_or_else(|| local("Page", "第").into())
+                                            })
+                                            .text_size(move || px(if is_sm() { 12. } else { 14. }))
+                                            .text_color(theme::secondary_foreground)
+                                            .style_when(props.is_disabled, |s| s.opacity(0.5)),
                                         )
                                         .child(
                                             crate::number_input()
                                                 .label(local("Go to page", "跳转到页码"))
                                                 .is_label_hidden(true)
-                                                .value(Some(current as f64))
+                                                .value(move || Some(optimistic_page.get() as f64))
                                                 .min(Some(1.))
-                                                .max(total.map(|t| t as f64))
+                                                .max(move || total_pages.get().map(|t| t as f64))
                                                 .step(1.)
                                                 .has_number_steppers(false)
                                                 .width(Some(px(64.).into()))
-                                                .is_disabled(props.is_disabled)
+                                                .is_disabled(move || {
+                                                    props.is_disabled.get()
+                                                        || total_pages.get().is_none()
+                                                })
                                                 .on_change(move |v: &Option<f64>| {
                                                     if let Some(v) = *v
                                                         && v.is_finite()
@@ -740,49 +852,69 @@ pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl In
                                                         }
                                                     }
                                                 }),
-                                        );
-                                    if let Some(total) = total {
-                                        row = row.child(
-                                            text(format!("/ {total}"))
-                                                .text_size(px(if is_sm { 12. } else { 14. }))
+                                        )
+                                        .child(when(
+                                            move || total_pages.get().is_some(),
+                                            move || {
+                                                text(move || {
+                                                    format!(
+                                                        "/ {}",
+                                                        total_pages.get().unwrap_or(1)
+                                                    )
+                                                })
+                                                .text_size(move || {
+                                                    px(if is_sm() { 12. } else { 14. })
+                                                })
                                                 .text_color(theme::secondary_foreground)
-                                                .style_when(props.is_disabled, |s| s.opacity(0.5)),
-                                        );
-                                    }
-                                    row.into_element()
+                                                .style_when(props.is_disabled, |s| s.opacity(0.5))
+                                            },
+                                        ))
+                                        .into_element()
                                 }
                                 PaginationVariant::None | PaginationVariant::Custom(_) => {
                                     view().into_element()
                                 }
                             }
                         }))
-                        .child(dynamic(move || {
-                            let s = step.get();
-                            let next_label = if s > 1 {
-                                localized(
-                                    format!("Go forward {s} pages"),
-                                    format!("向后翻 {s} 页"),
-                                )
-                            } else {
-                                local("Next page", "下一页").into()
-                            };
-                            let target = optimistic_page.get().saturating_add(s);
-                            make_nav_button(target, has_next.get(), next_label, "chevronRight")
-                                .into_element()
-                        }))
-                        .child(dynamic(move || {
-                            if !show_first_last.get() {
-                                return view().into_element();
-                            }
-                            let last = total_pages.get().unwrap_or(1);
-                            make_nav_button(
-                                last,
-                                has_next.get(),
-                                local("Last page", "最后一页").into(),
-                                "chevronsRight",
-                            )
-                            .into_element()
-                        })),
+                        .child(
+                            pagination_nav_button()
+                                .target(move || optimistic_page.get().saturating_add(step.get()))
+                                .available(has_next)
+                                .accessible_label(move || {
+                                    let s = step.get();
+                                    if s > 1 {
+                                        localized(
+                                            format!("Go forward {s} pages"),
+                                            format!("向后翻 {s} 页"),
+                                        )
+                                    } else {
+                                        local("Next page", "下一页").into()
+                                    }
+                                })
+                                .icon_name("chevronRight")
+                                .is_disabled(props.is_disabled)
+                                .size(props.size)
+                                .get_page_href(props.get_page_href)
+                                .href_page_size(href_page_size)
+                                .link_as(props.link_as)
+                                .on_navigate(Some(on_navigate_next.clone())),
+                        )
+                        .child(when(
+                            move || show_first_last.get(),
+                            move || {
+                                pagination_nav_button()
+                                    .target(move || total_pages.get().unwrap_or(1))
+                                    .available(has_next)
+                                    .accessible_label(local("Last page", "最后一页"))
+                                    .icon_name("chevronsRight")
+                                    .is_disabled(props.is_disabled)
+                                    .size(props.size)
+                                    .get_page_href(props.get_page_href)
+                                    .href_page_size(href_page_size)
+                                    .link_as(props.link_as)
+                                    .on_navigate(Some(on_navigate_last.clone()))
+                            },
+                        )),
                 )
                 .child(when(
                     move || !props.page_size_options.get().is_empty(),
@@ -803,7 +935,7 @@ pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl In
                                 .collect::<Vec<_>>()
                         });
                         view()
-                            .flex_row()
+                            .style_with(|s| inline_row(s, effective_rtl()))
                             .items_center()
                             .gap(px(8.))
                             .child(

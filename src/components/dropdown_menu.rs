@@ -1,6 +1,6 @@
 use super::{
     callback::{CallbackProp, SyncCallbackProp},
-    field::effective_rtl,
+    field::{effective_rtl, inline_row},
     interaction::{self, FocusRingTone},
     menu_surface::{
         MenuRow, MenuSurfaceContext, MenuSurfaceOptions, menu_row_visibility, render_menu_surface,
@@ -16,7 +16,7 @@ use nsh_base::OpenChangeReason;
 use nsh_core::element::{JsHost, JsIn, JsOwned, JsValue, PropError, Settles, TsTypes};
 use nsh_core::{Checked, LineHeight, NodeId};
 use nsh_core::{
-    element::{Renderer, Style, StyleRefinement, layout_rtl},
+    element::{Renderer, Style, StyleRefinement},
     keymap::When,
     prelude::*,
 };
@@ -325,7 +325,9 @@ fn render_dropdown_menu(
         }
     });
     let trigger_context = context.clone();
-    let trigger = dynamic(move || {
+    let trigger_host = super::media_theme::restore_media_theme_scope(outer_media, move || {
+        let trigger_context = trigger_context.clone();
+        let trigger = dynamic(move || {
         if let Some(render) = props.render_trigger.get() {
             let click_context = trigger_context.clone();
             let next = !open.get();
@@ -407,6 +409,11 @@ fn render_dropdown_menu(
                 .map(|button| button.is_disabled)
                 .unwrap_or_else(|| props.disabled.get())
         };
+        let show_pressed_tint = matches!(
+            config.variant,
+            ButtonVariant::Ghost | ButtonVariant::Secondary
+        );
+        let is_fill_width = matches!(config.width, Some(DefiniteLength::Fraction(_)));
         let trigger_btn = button(config.label)
             .element_ref(&anchor)
             .on_layout(move |bounds: &Bounds<Points>| {
@@ -470,13 +477,17 @@ fn render_dropdown_menu(
             });
         view()
             .relative()
+            .when(!is_fill_width, |v| v.self_start())
             .child(menu_trigger_accessibility().is_open(open).children(trigger_btn))
             .child(when(
-                move || open.get(),
-                || {
+                move || open.get() && show_pressed_tint && trigger_width.get().0 > 0.,
+                move || {
                     view()
                         .absolute()
-                        .inset_0()
+                        .top(px(0.))
+                        .bottom(px(0.))
+                        .left(px(0.))
+                        .w(move || trigger_width.get())
                         .rounded(theme::radius_element)
                         .bg(|| theme::button_pressed(interaction::transparent_fill()))
                         .pointer_events(PointerEvents::None)
@@ -484,8 +495,7 @@ fn render_dropdown_menu(
                 },
             ))
             .into_element()
-    });
-    let trigger_host = super::media_theme::restore_media_theme_scope(outer_media, move || {
+        });
         view()
             .style_when(
                 move || !outer_surface && !outer_icon.is_some_and(|flag| flag.get()),
@@ -510,7 +520,7 @@ fn render_dropdown_menu(
                             parent_panel: None,
                             sheet,
                             drill_in: false,
-                            placement: props.placement.get().physical(layout_rtl()),
+                            placement: props.placement.get().physical(effective_rtl()),
                             align: props.alignment.get().unwrap_or_else(|| props.align.get()),
                             offset: px(6.),
                             margin: px(8.),
@@ -716,8 +726,7 @@ pub enum DropdownMenuItemEvent {
 }
 
 fn row_style(style: StyleRefinement, size: FieldSize) -> StyleRefinement {
-    let base = style
-        .flex_row()
+    let base = inline_row(style, effective_rtl())
         .items_center()
         .w_full()
         .gap(px(8.0))

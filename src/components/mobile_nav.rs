@@ -1,7 +1,7 @@
 //! Full-height slide-out navigation drawer and responsive toggle button for mobile viewports.
 use super::{
     app_shell::use_app_shell_mobile,
-    field::{effective_rtl, local},
+    field::{effective_rtl, inline_row, local},
     interaction::{self, FocusRingTone, InteractiveChromeOptions},
     node_content::NodeContent,
 };
@@ -21,6 +21,7 @@ struct MobileNavBinding {
     drawer: Vec<(NodeId, ElementRef)>,
     toggles: Vec<(NodeId, ElementRef, Signal<Option<ElementRef>>)>,
     last_opener: Option<ElementRef>,
+    toggle_left_half: Vec<(ElementRef, bool)>,
 }
 
 impl MobileNavBinding {
@@ -37,10 +38,13 @@ thread_local! {
         RefCell::default();
 }
 
-fn binding_key(nav_id: SharedString) -> Option<(EngineId, SharedString)> {
+fn binding_key(nav_id: SharedString, host: Option<NodeId>) -> Option<(EngineId, SharedString)> {
     let engine = engine_id()?;
     let key = if nav_id.is_empty() {
-        SharedString::new_static("__default_mobile_nav__")
+        match host {
+            Some(id) => SharedString::from(format!("__standalone_mobile_nav_{id:?}__")),
+            None => SharedString::new_static("__default_mobile_nav__"),
+        }
     } else {
         nav_id
     };
@@ -48,7 +52,7 @@ fn binding_key(nav_id: SharedString) -> Option<(EngineId, SharedString)> {
 }
 
 fn register_drawer(host: NodeId, nav_id: SharedString, node: ElementRef) {
-    let Some(key) = binding_key(nav_id) else {
+    let Some(key) = binding_key(nav_id, Some(host)) else {
         return;
     };
     MOBILE_NAV_LINKS.with_borrow_mut(|links| {
@@ -75,7 +79,7 @@ fn register_toggle(
     toggle_node: ElementRef,
     drawer_target: Signal<Option<ElementRef>>,
 ) {
-    let Some(key) = binding_key(nav_id) else {
+    let Some(key) = binding_key(nav_id, None) else {
         return;
     };
     MOBILE_NAV_LINKS.with_borrow_mut(|links| {
@@ -87,6 +91,7 @@ fn register_toggle(
         MOBILE_NAV_LINKS.with_borrow_mut(|links| {
             if let Some(entry) = links.get_mut(&key) {
                 entry.toggles.retain(|(id, _, _)| *id != host);
+                entry.toggle_left_half.retain(|(n, _)| *n != toggle_node);
                 if entry.last_opener == Some(toggle_node) {
                     entry.last_opener = None;
                 }
@@ -98,8 +103,26 @@ fn register_toggle(
     });
 }
 
+fn record_toggle_position(nav_id: SharedString, toggle_node: ElementRef, left_half: bool) {
+    let Some(key) = binding_key(nav_id, None) else {
+        return;
+    };
+    MOBILE_NAV_LINKS.with_borrow_mut(|links| {
+        let entry = links.entry(key).or_default();
+        if let Some(slot) = entry
+            .toggle_left_half
+            .iter_mut()
+            .find(|(n, _)| *n == toggle_node)
+        {
+            slot.1 = left_half;
+        } else {
+            entry.toggle_left_half.push((toggle_node, left_half));
+        }
+    });
+}
+
 fn record_opener(nav_id: SharedString, toggle_node: ElementRef) {
-    let Some(key) = binding_key(nav_id) else {
+    let Some(key) = binding_key(nav_id, None) else {
         return;
     };
     MOBILE_NAV_LINKS.with_borrow_mut(|links| {
@@ -107,13 +130,25 @@ fn record_opener(nav_id: SharedString, toggle_node: ElementRef) {
     });
 }
 
-fn resolve_opener(nav_id: SharedString) -> Option<ElementRef> {
-    let key = binding_key(nav_id)?;
+fn resolve_opener(nav_id: SharedString, host: NodeId) -> (Option<ElementRef>, Option<bool>) {
+    let Some(key) = binding_key(nav_id, Some(host)) else {
+        return (None, None);
+    };
     MOBILE_NAV_LINKS.with_borrow(|links| {
-        let entry = links.get(&key)?;
-        entry
+        let Some(entry) = links.get(&key) else {
+            return (None, None);
+        };
+        let opener = entry
             .last_opener
-            .or_else(|| entry.toggles.first().map(|(_, node, _)| *node))
+            .or_else(|| entry.toggles.first().map(|(_, node, _)| *node));
+        let cached_left = opener.and_then(|node| {
+            entry
+                .toggle_left_half
+                .iter()
+                .find(|(n, _)| *n == node)
+                .map(|(_, left)| *left)
+        });
+        (opener, cached_left)
     })
 }
 
@@ -157,6 +192,7 @@ pub enum MobileNavEvent {
 #[component]
 pub fn MobileNav(props: MobileNavProps, cx: Scope<MobileNavEvent>) -> impl IntoElement {
     let host = cx.__host();
+    super::media_theme::reset_media_theme_scope();
     let shell = use_app_shell_mobile();
     let drawer_ref = element_ref();
     let nav_id = shell.mobile_nav_id;
@@ -198,52 +234,73 @@ pub fn MobileNav(props: MobileNavProps, cx: Scope<MobileNavEvent>) -> impl IntoE
 
     effect(move || {
         let open = is_open();
+        let side = props.side.get();
         let prev = was_open.replace(open);
         let ticket = anim_gen.get().wrapping_add(1);
         anim_gen.replace(ticket);
         if open {
             let current_nav_id = nav_id.get();
-            let opener = resolve_opener(current_nav_id);
+            let (opener, cached_left) = resolve_opener(current_nav_id, host);
             captured_opener.replace(opener);
-            if props.side.get_untracked() == MobileNavSide::Auto {
-                if let Some(trigger) = opener {
+            let show_now = move || {
+                mounted.set(true);
+                if reduce_motion() {
+                    visible.set(true);
+                } else {
+                    after_render(move || {
+                        if anim_gen.get() == ticket {
+                            visible.set(true);
+                        }
+                    });
+                }
+            };
+            if side == MobileNavSide::Auto {
+                if let Some(left) = cached_left {
+                    auto_left.set(Some(left));
+                    show_now();
+                } else if let Some(trigger) = opener {
                     spawn(async move {
                         let vw = window().width.0;
-                        if let Some(bounds) = trigger.measure().await
+                        let measured = if let Some(bounds) = trigger.measure().await
                             && vw > 0.0
                         {
                             let center_x = bounds.page.x.0 + bounds.frame.size.width.0 * 0.5;
-                            auto_left.set(Some(center_x < vw * 0.5));
+                            Some(center_x < vw * 0.5)
                         } else {
-                            auto_left.set(None);
+                            None
+                        };
+                        if anim_gen.get() == ticket {
+                            auto_left.set(measured);
+                            show_now();
                         }
                     });
                 } else {
                     auto_left.set(None);
+                    show_now();
                 }
-            }
-            mounted.set(true);
-            if reduce_motion() {
-                visible.set(true);
             } else {
-                after_render(move || {
-                    if anim_gen.get() == ticket {
-                        visible.set(true);
-                    }
-                });
+                show_now();
             }
         } else {
             visible.set(false);
-            if prev && let Some(opener) = captured_opener.replace(None) {
-                opener.focus_back(drawer_ref);
-            }
+            let restore_opener = if prev {
+                captured_opener.replace(None)
+            } else {
+                None
+            };
             if reduce_motion() {
                 mounted.set(false);
+                if let Some(opener) = restore_opener {
+                    after_answer(move || opener.focus_back(drawer_ref));
+                }
             } else {
                 spawn(async move {
                     timer(Duration::from_millis(theme::DURATION_MEDIUM as u64)).await;
                     if anim_gen.get() == ticket {
                         mounted.set(false);
+                        if let Some(opener) = restore_opener {
+                            after_answer(move || opener.focus_back(drawer_ref));
+                        }
                     }
                 });
             }
@@ -284,6 +341,13 @@ pub fn MobileNav(props: MobileNavProps, cx: Scope<MobileNavEvent>) -> impl IntoE
             view()
                 .absolute()
                 .inset_0()
+                .pointer_events(move || {
+                    if visible.get() {
+                        PointerEvents::Auto
+                    } else {
+                        PointerEvents::None
+                    }
+                })
                 .bg(AdaptiveColor::rgb(0, 0).opacity(0.45))
                 .style_with(move |s| {
                     theme::transition_opacity(s, theme::MotionSpec::MEDIUM).opacity(
@@ -305,6 +369,7 @@ pub fn MobileNav(props: MobileNavProps, cx: Scope<MobileNavEvent>) -> impl IntoE
             .flex_1()
             .child(backdrop)
             .child(super::table::layer_content(move || {
+                super::top_nav::provide_drawer_top_nav_mode();
                 let panel_id = panel_id.clone();
                 let panel_surface = interaction::non_button_pointer_activate(
                     view()
@@ -313,6 +378,13 @@ pub fn MobileNav(props: MobileNavProps, cx: Scope<MobileNavEvent>) -> impl IntoE
                         .absolute()
                         .top(px(0.0))
                         .bottom(px(0.0))
+                        .pointer_events(move || {
+                            if visible.get() {
+                                PointerEvents::Auto
+                            } else {
+                                PointerEvents::None
+                            }
+                        })
                         .style_with(move |s| {
                             let left = is_left();
                             let s = if left {
@@ -340,7 +412,7 @@ pub fn MobileNav(props: MobileNavProps, cx: Scope<MobileNavEvent>) -> impl IntoE
                 panel_surface
                     .child(
                         view()
-                            .flex_row()
+                            .style_with(|s| inline_row(s, effective_rtl()))
                             .items_center()
                             .min_h(px(48.0))
                             .px(px(8.0))
@@ -445,6 +517,22 @@ pub fn MobileNavToggle(props: MobileNavToggleProps, cx: Scope<NoEvent>) -> impl 
                     .justify_center()
                     .text_color(theme::foreground)
                     .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
+                    .on_layout(move |_: &Bounds<Points>| {
+                        let current_nav_id = nav_id.get();
+                        spawn(async move {
+                            let vw = window().width.0;
+                            if let Some(bounds) = toggle_ref.measure().await
+                                && vw > 0.0
+                            {
+                                let center_x = bounds.page.x.0 + bounds.frame.size.width.0 * 0.5;
+                                record_toggle_position(
+                                    current_nav_id,
+                                    toggle_ref,
+                                    center_x < vw * 0.5,
+                                );
+                            }
+                        });
+                    })
                     .on_press(move |press: &PressEvent| {
                         record_opener(nav_id.get(), toggle_ref);
                         shell.toggle_mobile_nav();

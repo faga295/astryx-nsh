@@ -513,3 +513,220 @@ mount(() => {
 
     Ok(())
 }
+
+#[test]
+fn stage2_pagination_as_get_page_href_no_loop_and_dots_continuous_arrows() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { Pagination } from 'astryx-nsh/native';
+
+function CustomLink(props) {
+  return View({
+    testID: `custom:${String(props.href)}`,
+    role: 'link',
+    label: `custom:${String(props.href)}`,
+    children: [Text({ children: `custom(${String(props.href)}):${String(props.children ?? '')}` })]
+  });
+}
+
+mount(() => {
+  const pagesPage = signal(1);
+  const dotsPage = signal(1);
+  const disabled = signal(false);
+  return View({
+    style: { padding: 16, gap: 16 },
+    children: [
+      Pagination({
+        label: 'Custom href pagination',
+        variant: 'pages',
+        get page() { return pagesPage(); },
+        totalPages: 4,
+        get isDisabled() { return disabled(); },
+        getPageHref: (p) => `/items?page=${p}`,
+        as: CustomLink,
+        onChange: (p) => pagesPage.set(p)
+      }),
+      Pagination({
+        label: 'Dots nav',
+        variant: 'dots',
+        get page() { return dotsPage(); },
+        totalPages: 4,
+        onChange: (p) => dotsPage.set(p)
+      }),
+      Text({ get children() { return `Dots=${dotsPage()}`; } }),
+    ]
+  });
+});
+"#;
+    let (mut app, _) = start_js(source, false, (640., 400.))?;
+    // CustomLink mounts cleanly without infinite loop
+    app.wait_for("custom(/items?page=2):2")?;
+    // Dots variant keeps radio items mounted across continuous ArrowRight presses
+    app.press("role:radio[Go to page 1]")?;
+    app.press_key("right")?;
+    app.wait_for("Dots=2")?;
+    app.press_key("right")?;
+    app.wait_for("Dots=3")?;
+    Ok(())
+}
+
+#[test]
+fn stage2_top_nav_mobile_drawer_shows_items_and_no_duplicate_toggle() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import { AppShell, MobileNav, TopNav, TopNavHeading, TopNavItem } from 'astryx-nsh/native';
+
+mount(() => View({
+  style: { width: 375, height: 600 },
+  children: [
+    AppShell({
+      topNav: TopNav({
+        label: 'ShellTopNav',
+        heading: TopNavHeading({ heading: 'Brand' }),
+        children: [TopNavItem({ label: 'Pricing', href: '/pricing' })]
+      }),
+      children: View({})
+    }),
+    MobileNav({
+      isOpen: false,
+      header: 'Standalone',
+      children: TopNav({
+        label: 'StandaloneDrawerTopNav',
+        startContent: [TopNavItem({ label: 'Billing', href: '/billing' })]
+      })
+    })
+  ]
+}));
+"#;
+    let (mut app, _) = start_js(source, false, (375., 600.))?;
+    app.wait_for("role:navigation[ShellTopNav]")?;
+    // AppShell already renders "Navigation menu"; TopNav MobileBar must not render a duplicate "Open navigation" toggle
+    assert!(
+        !app.screen().shows("role:button[Open navigation]"),
+        "TopNav MobileBar must not duplicate AppShell's mobile toggle button"
+    );
+    app.press("role:button[Navigation menu]")?;
+    app.wait_for("role:button[Close menu]")?;
+    // Opening AppShell mobile drawer renders TopNav in Drawer mode so Pricing is visible
+    app.wait_for("role:link[Pricing]")?;
+    Ok(())
+}
+
+#[test]
+fn stage2_side_nav_rail_width_and_single_owner_link_provider() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { LinkProvider, SideNav, SideNavItem, TabList, Tab } from 'astryx-nsh/native';
+
+function RouterLink(props) {
+  return View({
+    testID: `router:${String(props.href)}`,
+    role: 'link',
+    label: `router:${String(props.href)}`,
+    style: { width: '100%' },
+    children: [Text({ children: `router(${String(props.href)}):${String(props.children ?? '')}` })]
+  });
+}
+
+mount(() => {
+  const tab = signal('docs');
+  return View({
+    style: { width: 640, padding: 12, gap: 12 },
+    children: [
+      LinkProvider({
+        component: RouterLink,
+        children: [
+          SideNav({
+            collapsible: { isCollapsed: true },
+            children: SideNavItem({
+              label: 'Projects',
+              icon: 'box',
+              href: '/projects',
+              children: SideNavItem({ label: 'Alpha', icon: 'home' })
+            })
+          }),
+          SideNav({
+            children: SideNavItem({ label: 'Dashboard', icon: 'home', href: '/dashboard' })
+          }),
+          TabList({
+            get value() { return tab(); },
+            onChange: (next) => tab.set(next),
+            children: [
+              Tab({ value: 'docs', label: 'Docs', href: '/docs' }),
+              Tab({ value: 'api', label: 'API', href: '/api' })
+            ]
+          })
+        ]
+      })
+    ]
+  });
+});
+"#;
+    let (mut app, _) = start_js(source, false, (680., 520.))?;
+    app.wait_for("id:router:/projects")?;
+    let rail_item = app
+        .screen()
+        .layout("id:router:/projects")?
+        .expect("rail routed SideNavItem must mount");
+    assert!(
+        rail_item.bounds.size.width.0 >= 28.0,
+        "48px collapsed rail SideNavItem with children must NOT be crushed to 0px, got {:?}",
+        rail_item.bounds
+    );
+    let expanded_item = app
+        .screen()
+        .layout("id:router:/dashboard")?
+        .expect("expanded routed SideNavItem must mount");
+    assert!(
+        expanded_item.bounds.size.width.0 >= 180.0,
+        "expanded routed SideNavItem must keep flex_1 width, got {:?}",
+        expanded_item.bounds
+    );
+    // Tab under LinkProvider uses custom RouterLink with single link role
+    app.wait_for("id:router:/docs")?;
+    assert!(
+        !app.screen().shows("role:link[Docs]"),
+        "Tab routed through LinkProvider must not render a nested inner role:link"
+    );
+    Ok(())
+}
+
+#[test]
+fn stage2_top_nav_menu_does_not_hijack_external_input_typing() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { TextInput, TopNav, TopNavMenu } from 'astryx-nsh/native';
+
+mount(() => {
+  const query = signal('');
+  return View({
+    style: { width: 640, padding: 12, gap: 12 },
+    children: [
+      TopNav({
+        startContent: TopNavMenu({
+          label: 'Tools',
+          items: [
+            { title: 'Alpha', description: 'First tool' },
+            { title: 'Beta', description: 'Second tool' }
+          ]
+        })
+      }),
+      TextInput({
+        label: 'Search box',
+        get value() { return query(); },
+        onChange: (v) => query.set(v)
+      }),
+      Text({ get children() { return `Query=${query()}`; } })
+    ]
+  });
+});
+"#;
+    let (mut app, _) = start_js(source, false, (680., 400.))?;
+    app.wait_for("role:button[Tools]")?;
+    app.press("role:button[Tools]")?;
+    app.wait_for("role:menu[Tools]")?;
+    // Focus external TextInput while TopNavMenu is open and type 'a' (matches 'Alpha')
+    app.type_text("role:textbox[Search box]", "a")?;
+    app.wait_for("Query=a")?;
+    Ok(())
+}

@@ -281,5 +281,53 @@ with sync_playwright() as pw:
     )
     assert svg_rect["w"] == 20 and svg_rect["h"] == 20, f"NavIcon inner icon must be 20x20: {svg_rect}"
 
+    # 13) Stage 2 [B-02]/[B-03]: SideNavHeading & TopNavHeading stay closed after Escape/replica close while hovered, and preserve trigger icons
+    for slug in ("en/nav-heading-menu/", "en/top-nav-heading/"):
+        goto_page(page, slug)
+        trigger = stage.locator("[role=button][aria-haspopup]").first
+        expect(trigger).to_be_visible()
+        trigger.hover()
+        trigger.click()
+        expect(page.locator("[role=menu]").first).to_be_visible()
+        # Keep pointer hovering over heading area, press Escape -> must NOT zombie-reopen after 300ms
+        page.keyboard.press("Escape")
+        expect(page.locator("[role=menu]")).to_have_count(0)
+        page.wait_for_timeout(320)
+        expect(page.locator("[role=menu]")).to_have_count(0)
+        # Reopen and click replica close button -> must stay closed after 320ms
+        page.mouse.move(5, 5)
+        page.wait_for_timeout(50)
+        trigger.click()
+        expect(page.locator("[role=menu]").first).to_be_visible()
+        replica = page.locator("[role=button][aria-label*='Close menu']").first
+        expect(replica).to_be_visible()
+        replica.click()
+        expect(page.locator("[role=menu]")).to_have_count(0)
+        page.wait_for_timeout(320)
+        expect(page.locator("[role=menu]")).to_have_count(0)
+
+    # 14) Stage 2 [B-04]: MoreMenu 32x32 open pressed overlay must NOT stretch wider than the trigger button
+    goto_page(page, "en/more-menu/")
+    more_btn = stage.locator("[role=button]").first
+    expect(more_btn).to_be_visible()
+    more_btn.click()
+    expect(page.locator("[role=menu]").first).to_be_visible()
+    overlay_widths = more_btn.evaluate(
+        """btn => {
+            const br = btn.getBoundingClientRect();
+            const parent = btn.parentElement;
+            const pr = parent ? parent.getBoundingClientRect() : br;
+            const sibMax = parent ? Math.max(...Array.from(parent.children).map(c => c.getBoundingClientRect().width)) : br.width;
+            return { btnW: Math.round(br.width), parentW: Math.round(pr.width), sibMax: Math.round(sibMax) };
+        }"""
+    )
+    assert overlay_widths["parentW"] <= overlay_widths["btnW"] + 2, (
+        f"MoreMenu trigger wrapper must not stretch beyond button width: {overlay_widths}"
+    )
+    assert overlay_widths["sibMax"] <= overlay_widths["btnW"] + 2, (
+        f"MoreMenu open overlay must not exceed button width: {overlay_widths}"
+    )
+    page.keyboard.press("Escape")
+
     browser.close()
     print("Wave 4-B navigation & menus Playwright parity checks passed.")

@@ -1114,7 +1114,13 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                         .absolute()
                                         .top(px(0.))
                                         .bottom(px(0.))
-                                        .left(px(10.))
+                                        .style_with(|s| {
+                                            if effective_rtl() {
+                                                s.right(px(10.))
+                                            } else {
+                                                s.left(px(10.))
+                                            }
+                                        })
                                         .w(px(4.))
                                     },
                                 ))
