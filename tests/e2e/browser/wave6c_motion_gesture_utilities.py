@@ -185,6 +185,19 @@ with sync_playwright() as pw:
     page.wait_for_timeout(300)
     reset_box = card.bounding_box()
     assert reset_box and abs(reset_box["x"] - before["x"]) < 2, (before, reset_box)
+    # A decay started mid-spring coasts from the on-screen position rather
+    # than jumping back to rest or ahead to the spring target.
+    stage.get_by_role("button", name="Animate").click()
+    page.wait_for_timeout(120)
+    mid = card.bounding_box()
+    assert mid and mid["x"] > before["x"] + 1, (before, mid)
+    stage.get_by_role("button", name="Fling").click()
+    page.wait_for_timeout(30)
+    after_fling = card.bounding_box()
+    assert after_fling and after_fling["x"] >= mid["x"] - 3, (mid, after_fling)
+    expect_text(stage, "Coast ended", timeout=12000)
+    stage.get_by_role("button", name="Reset").click()
+    expect_text(stage, "At rest")
     assert_stage_ok(page, "create-animator")
 
     # ---------------------------------------------------------------------

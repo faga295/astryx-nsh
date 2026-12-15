@@ -9,13 +9,14 @@
 //! snap point when a release moves back toward where the drag began.
 
 use super::callback::CallbackProp;
-use super::utility_support::{AnimatedValueHandle, dev_warn, finite_f32};
+use super::utility_support::{AnimatedValueHandle, SpringCurve, dev_warn, finite_f32};
 use nsh_core::{
     element::{
-        AnimatedValue as CoreAnimatedValue, JsObject, PropEnum, Spring, Easing,
-        is_desktop, reduce_motion, spawn,
+        AnimatedValue as CoreAnimatedValue, Easing, JsObject, PropEnum, Spring, reduce_motion,
+        spawn,
     },
     prelude::*,
+    time::Instant,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -68,9 +69,24 @@ pub struct DragToSnapPoints {
     state: Rc<RefCell<SnapState>>,
 }
 
+#[derive(Debug, Clone, Copy)]
+enum SnapMotion {
+    Rest(f32),
+    Spring(SpringCurve),
+}
+
+impl SnapMotion {
+    fn sample(&self, now: Instant) -> (f32, f32) {
+        match self {
+            Self::Rest(value) => (*value, 0.0),
+            Self::Spring(curve) => curve.sample(now),
+        }
+    }
+}
+
 struct SnapState {
     target_index: usize,
-    current: f32,
+    motion: SnapMotion,
     start_value: f32,
     start_index: usize,
     dragging: bool,
@@ -80,11 +96,7 @@ struct SnapState {
 }
 
 fn sorted_snap_points(points: &[f32]) -> Vec<f32> {
-    let usable: Vec<f32> = points
-        .iter()
-        .copied()
-        .filter_map(finite_f32)
-        .collect();
+    let usable: Vec<f32> = points.iter().copied().filter_map(finite_f32).collect();
     if usable.len() < points.len() {
         dev_warn(
             "createDragToSnapPoints",
@@ -119,15 +131,15 @@ fn release_index(
     let mut index = nearest_index(points, position);
     if velocity.abs() >= flick_threshold {
         if velocity > 0.0 {
-            if let Some(next) = points.iter().position(|point| *point > position) {
-                if next > index {
-                    index = next;
-                }
-            }
-        } else if let Some(next) = points.iter().rposition(|point| *point < position) {
-            if next < index {
+            if let Some(next) = points.iter().position(|point| *point > position)
+                && next > index
+            {
                 index = next;
             }
+        } else if let Some(next) = points.iter().rposition(|point| *point < position)
+            && next < index
+        {
+            index = next;
         }
     }
     if velocity != 0.0
@@ -138,14 +150,15 @@ fn release_index(
     index
 }
 
-/// iOS-style rubber-band resistance for drag overflow past a bound.
+/// iOS-style rubber-band resistance for drag overflow past a bound:
+/// `b = (1 - 1 / (x * c / d + 1)) * d` with UIKit's coefficient 0.55.
 fn rubber_band(overshoot: f32, dimension: f32) -> f32 {
-    if dimension <= 0.0 {
+    if dimension <= 0.0 || overshoot == 0.0 {
         return 0.0;
     }
-    let coefficient = 0.55;
-    let c = dimension * coefficient;
-    (1.0 - 1.0 / (overshoot.abs() * c / dimension + 1.0)) * c * overshoot.signum()
+    let x = overshoot.abs();
+    let banded = (1.0 - 1.0 / ((x * 0.55) / dimension + 1.0)) * dimension;
+    if overshoot < 0.0 { -banded } else { banded }
 }
 
 fn apply_bounds(points: &[f32], position: f32, resistance: bool) -> f32 {
@@ -164,25 +177,32 @@ fn apply_bounds(points: &[f32], position: f32, resistance: bool) -> f32 {
     }
 }
 
+fn settle_spring(velocity: f32) -> Spring {
+    Spring {
+        stiffness: 385.5,
+        damping: 33.8,
+        mass: 1.0,
+        velocity: if velocity != 0.0 { Some(velocity) } else { None },
+        frame_rate: None,
+    }
+}
+
 impl DragToSnapPoints {
-    fn refresh(&self) {
-        let (points, position, velocity) = {
-            let points = self.points.borrow();
-            let state = self.state.borrow();
-            let target = points.get(state.target_index).copied().unwrap_or(0.0);
-            (points.clone(), target, 0.0)
-        };
-        let _ = (points, position, velocity);
+    fn position_now(&self, now: Instant) -> f32 {
+        self.state.borrow().motion.sample(now).0
     }
 
     fn report_settle(&self, index: usize, generation: u64) {
         let callback = self.on_settle.clone();
+        let this = self.clone();
         spawn(async move {
+            if this.state.borrow().destroyed || this.state.borrow().generation != generation {
+                return;
+            }
             if let Err(error) = callback.call(index as i32).await {
                 dev_warn("createDragToSnapPoints", &error);
             }
         });
-        let _ = generation;
     }
 
     fn settle(&self, index: usize, velocity: f32, touch_release: bool) {
@@ -191,36 +211,34 @@ impl DragToSnapPoints {
             return;
         }
         let target = points[index];
-        let (destroyed, generation) = {
+        let release_velocity = if velocity.is_finite() { velocity } else { 0.0 };
+        let now = Instant::now();
+        let from = self.position_now(now);
+        let generation = {
             let mut state = self.state.borrow_mut();
             if state.destroyed {
                 return;
             }
             state.target_index = index;
-            state.current = target;
-            state.generation = state.generation.wrapping_add(1);
             state.dragging = false;
-            (state.destroyed, state.generation)
+            state.generation = state.generation.wrapping_add(1);
+            state.generation
         };
-        if destroyed {
-            return;
-        }
-        let reduced = reduce_motion();
-        if reduced {
+        if reduce_motion() {
+            self.state.borrow_mut().motion = SnapMotion::Rest(target);
             self.value.set(target);
-            let cross_fade = touch_release && !is_desktop();
-            if cross_fade {
+            if touch_release {
                 self.opacity.set(0.0);
-                let end = self
-                    .opacity
-                    .timing(1.0, 180.0, Easing::EaseOut);
+                let end = self.opacity.timing(1.0, 180.0, Easing::EaseOut);
                 let this = self.clone();
                 spawn(async move {
-                    end.await;
-                    if !this.state.borrow().destroyed {
+                    let finished = end.await;
+                    let expired = {
+                        let state = this.state.borrow();
+                        !finished || state.destroyed || state.generation != generation
+                    };
+                    if !expired {
                         this.opacity.set(1.0);
-                    }
-                    if this.state.borrow().generation == generation {
                         this.report_settle(index, generation);
                     }
                 });
@@ -231,23 +249,27 @@ impl DragToSnapPoints {
             return;
         }
         self.opacity.set(1.0);
-        let spring = Spring::new(320.0).damping_ratio(0.86);
-        let end = if velocity == 0.0 {
-            self.value.spring(target, spring)
-        } else {
-            self.value.spring(
+        let spring = settle_spring(release_velocity);
+        {
+            let mut state = self.state.borrow_mut();
+            state.motion = SnapMotion::Spring(SpringCurve::from_spring(
+                from,
                 target,
-                Spring {
-                    velocity: Some(velocity),
-                    ..spring
-                },
-            )
-        };
+                release_velocity,
+                now,
+                &spring,
+            ));
+        }
+        let end = self.value.spring(target, spring);
         let this = self.clone();
         spawn(async move {
-            let arrived = end.await;
-            if arrived && this.state.borrow().generation == generation && !this.state.borrow().destroyed
-            {
+            let finished = end.await;
+            let expired = {
+                let state = this.state.borrow();
+                !finished || state.destroyed || state.generation != generation
+            };
+            if !expired {
+                this.state.borrow_mut().motion = SnapMotion::Rest(target);
                 this.report_settle(index, generation);
             }
         });
@@ -283,15 +305,20 @@ impl DragToSnapPoints {
         if points.is_empty() {
             return;
         }
-        let mut state = self.state.borrow_mut();
-        if state.destroyed {
-            return;
+        let now = Instant::now();
+        let caught = self.position_now(now);
+        {
+            let mut state = self.state.borrow_mut();
+            if state.destroyed {
+                return;
+            }
+            state.generation = state.generation.wrapping_add(1);
+            state.start_index = state.target_index.min(points.len() - 1);
+            state.start_value = caught;
+            state.motion = SnapMotion::Rest(caught);
+            state.dragging = true;
         }
-        state.generation = state.generation.wrapping_add(1);
-        self.value.stop();
-        state.start_index = state.target_index.min(points.len() - 1);
-        state.start_value = state.current;
-        state.dragging = true;
+        self.value.set(caught);
     }
 
     /// Draws the element at the drag's start plus `translation`. Native pan
@@ -302,14 +329,16 @@ impl DragToSnapPoints {
         if points.is_empty() {
             return;
         }
-        let mut state = self.state.borrow_mut();
-        if state.destroyed || !state.dragging {
-            return;
-        }
-        let raw = state.start_value + translation;
-        let position = apply_bounds(&points, raw, state.rubber_band);
-        state.current = position;
-        drop(state);
+        let position = {
+            let mut state = self.state.borrow_mut();
+            if state.destroyed || !state.dragging {
+                return;
+            }
+            let raw = state.start_value + translation;
+            let position = apply_bounds(&points, raw, state.rubber_band);
+            state.motion = SnapMotion::Rest(position);
+            position
+        };
         self.value.set(position);
     }
 
@@ -320,36 +349,33 @@ impl DragToSnapPoints {
         if points.is_empty() {
             return;
         }
-        let (position, start, start_index, rubber_band, destroyed) = {
+        let now = Instant::now();
+        let (position, start_value) = {
             let mut state = self.state.borrow_mut();
             if state.destroyed {
                 return;
             }
             if !state.dragging {
-                state.start_value = state.current;
+                let caught = state.motion.sample(now).0;
+                state.start_value = caught;
                 state.start_index = state.target_index.min(points.len() - 1);
             }
             let raw = state.start_value + translation;
             let position = apply_bounds(&points, raw, state.rubber_band);
-            state.current = position;
+            state.motion = SnapMotion::Rest(position);
             state.dragging = false;
-            (
-                position,
-                state.start_value,
-                state.start_index,
-                state.rubber_band,
-                state.destroyed,
-            )
+            (position, state.start_value)
         };
-        let _ = rubber_band;
-        if destroyed || points.is_empty() {
-            return;
-        }
-        let start_point = points[start_index.min(points.len() - 1)];
-        let _ = start;
-        let index = release_index(&points, position, velocity, self.flick_threshold, start_point);
+        let release_velocity = if velocity.is_finite() { velocity } else { 0.0 };
+        let index = release_index(
+            &points,
+            position,
+            release_velocity,
+            self.flick_threshold,
+            start_value,
+        );
         self.value.set(position);
-        self.settle(index, velocity, true);
+        self.settle(index, release_velocity, true);
     }
 
     /// Cancels a drag in progress and settles back on the snap point it
@@ -376,23 +402,60 @@ impl DragToSnapPoints {
     }
 
     /// Replaces the snap points (for a layout change), keeping the nearest
-    /// snapped index.
+    /// snapped index. An in-flight settle re-aims at the nearest new point.
     pub fn set_snap_points(&self, snap_points: Vec<f32>) {
         if self.state.borrow().destroyed {
             return;
         }
+        let now = Instant::now();
+        let (dragging, in_flight, start_point, heading) = {
+            let state = self.state.borrow();
+            let pts = self.points.borrow();
+            let in_flight = !state.dragging && matches!(state.motion, SnapMotion::Spring(_));
+            (
+                state.dragging,
+                in_flight,
+                state.dragging.then(|| pts[state.start_index.min(pts.len().saturating_sub(1))]),
+                in_flight.then(|| pts[state.target_index.min(pts.len().saturating_sub(1))]),
+            )
+        };
         let sorted = sorted_snap_points(&snap_points);
-        let mut points = self.points.borrow_mut();
-        *points = sorted;
-        let mut state = self.state.borrow_mut();
-        if points.is_empty() {
-            state.target_index = 0;
-            state.generation = state.generation.wrapping_add(1);
-            self.value.stop();
+        *self.points.borrow_mut() = sorted;
+        if self.points.borrow().is_empty() {
+            let position = self.position_now(now);
+            {
+                let mut state = self.state.borrow_mut();
+                state.target_index = 0;
+                state.generation = state.generation.wrapping_add(1);
+                state.dragging = false;
+                state.motion = SnapMotion::Rest(position);
+            }
+            self.value.set(position);
+            self.opacity.set(1.0);
             return;
         }
-        let position = state.current;
-        state.target_index = nearest_index(&points, position);
+        if in_flight && heading.is_some() {
+            let next = {
+                let points = self.points.borrow();
+                nearest_index(&points, heading.unwrap_or(0.0))
+            };
+            self.settle(next, 0.0, false);
+            return;
+        }
+        let anchor = if dragging {
+            start_point.unwrap_or_else(|| self.state.borrow().start_value)
+        } else {
+            self.position_now(now)
+        };
+        let next = {
+            let points = self.points.borrow();
+            nearest_index(&points, anchor)
+        };
+        let mut state = self.state.borrow_mut();
+        state.target_index = next;
+        if dragging {
+            state.start_index = next;
+        }
     }
 
     /// The dragged element's offset value, bound to its translation.
@@ -434,7 +497,7 @@ impl DragToSnapPoints {
     /// Where the element is on screen now, along the axis.
     #[getter]
     pub fn position(&self) -> f32 {
-        self.state.borrow().current
+        self.position_now(Instant::now())
     }
 
     /// Whether a drag is in progress.
@@ -445,14 +508,20 @@ impl DragToSnapPoints {
 
     /// Removes every listener and stops the element where it is.
     pub fn destroy(&self) {
-        let mut state = self.state.borrow_mut();
-        if state.destroyed {
-            return;
-        }
-        state.destroyed = true;
-        state.dragging = false;
-        state.generation = state.generation.wrapping_add(1);
-        self.value.stop();
+        let now = Instant::now();
+        let position = {
+            let mut state = self.state.borrow_mut();
+            if state.destroyed {
+                return;
+            }
+            state.destroyed = true;
+            state.dragging = false;
+            state.generation = state.generation.wrapping_add(1);
+            let position = state.motion.sample(now).0;
+            state.motion = SnapMotion::Rest(position);
+            position
+        };
+        self.value.set(position);
         self.opacity.stop();
     }
 }
@@ -485,13 +554,6 @@ impl DragToSnapPoints {
     }
 }
 
-impl DragToSnapPoints {
-    #[allow(dead_code)]
-    fn unused_refresh(&self) {
-        self.refresh();
-    }
-}
-
 /// Lets a drag move an element along `axis` and settles it on `snapPoints` at
 /// the release, then calls `onSettle(index)`.
 pub fn create_drag_to_snap_points(options: DragToSnapPointsOptions) -> DragToSnapPoints {
@@ -521,7 +583,7 @@ pub fn create_drag_to_snap_points(options: DragToSnapPointsOptions) -> DragToSna
         opacity,
         state: Rc::new(RefCell::new(SnapState {
             target_index,
-            current: 0.0,
+            motion: SnapMotion::Rest(0.0),
             start_value: 0.0,
             start_index: target_index,
             dragging: false,

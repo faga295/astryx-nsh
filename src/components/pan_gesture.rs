@@ -12,7 +12,6 @@ use super::callback::SyncCallbackProp;
 use super::utility_support::{call_sync, dev_warn};
 use nsh_core::{element::{JsObject, PropEnum}, prelude::*, time::Instant};
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::rc::Rc;
 
 /// The default travel that begins a pan, matching UIKit's
@@ -96,6 +95,100 @@ struct Sample {
     y: f32,
 }
 
+/// iOS's measured pan velocity filter over the newest moved samples.
+#[derive(Debug, Default)]
+struct VelocityTrackerState {
+    newest: Option<Sample>,
+    moved: Vec<Sample>,
+    moves: usize,
+    pan_x: f32,
+    pan_y: f32,
+}
+
+impl VelocityTrackerState {
+    fn reset(&mut self) {
+        self.newest = None;
+        self.moved.clear();
+        self.moves = 0;
+        self.pan_x = 0.0;
+        self.pan_y = 0.0;
+    }
+
+    fn add(&mut self, x: f32, y: f32, time: f64) {
+        let time = if time.is_finite() { time } else { 0.0 };
+        if self.newest.is_some_and(|newest| time < newest.time) {
+            return;
+        }
+        self.newest = Some(Sample { time, x, y });
+        let last = self.moved.last().copied();
+        if let Some(last) = last
+            && last.x == x
+            && last.y == y
+        {
+            return;
+        }
+        let sample = Sample { time, x, y };
+        if let Some(last) = last {
+            if time == last.time {
+                if let Some(slot) = self.moved.last_mut() {
+                    *slot = sample;
+                }
+            } else {
+                self.moved.push(sample);
+                if self.moved.len() > 3 {
+                    self.moved.remove(0);
+                }
+                self.moves += 1;
+            }
+        } else {
+            self.moved.push(sample);
+        }
+        let (pan_x, pan_y) = pan_velocity(&self.moved);
+        self.pan_x = pan_x;
+        self.pan_y = pan_y;
+    }
+
+    fn pan(&self, axis: Option<PanAxis>) -> PanPoint {
+        filter_point(self.pan_x, self.pan_y, axis)
+    }
+
+    fn release_velocity(&self, release_time: f64, axis: Option<PanAxis>) -> PanPoint {
+        let last = self.moved.last();
+        if self.moves < 2 || !last.is_some_and(|sample| release_time - sample.time <= 40.0) {
+            return PanPoint::default();
+        }
+        self.pan(axis)
+    }
+}
+
+fn pair_velocity(start: Sample, end: Sample) -> (f32, f32) {
+    let dt = end.time - start.time;
+    if dt <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let dt = dt as f32;
+    (
+        (end.x - start.x) / dt * 1000.0,
+        (end.y - start.y) / dt * 1000.0,
+    )
+}
+
+fn pan_velocity(moved: &[Sample]) -> (f32, f32) {
+    let n = moved.len();
+    if n < 2 {
+        return (0.0, 0.0);
+    }
+    let current = pair_velocity(moved[n - 2], moved[n - 1]);
+    if n == 2 {
+        return current;
+    }
+    let previous = pair_velocity(moved[n - 3], moved[n - 2]);
+    (
+        0.2 * current.0 + 0.8 * previous.0,
+        0.2 * current.1 + 0.8 * previous.1,
+    )
+}
+
 struct PanState {
     pressed: bool,
     began: bool,
@@ -108,9 +201,8 @@ struct PanState {
     travel_x: f32,
     travel_y: f32,
     filter_axis: Option<PanAxis>,
-    samples: VecDeque<Sample>,
+    tracker: VelocityTrackerState,
     started: Instant,
-    last_time: f64,
 }
 
 impl PanState {
@@ -122,7 +214,7 @@ impl PanState {
         self.pressed = false;
         self.began = false;
         self.failed = false;
-        self.samples.clear();
+        self.tracker.reset();
         self.travel_x = 0.0;
         self.travel_y = 0.0;
         self.filter_axis = None;
@@ -149,35 +241,6 @@ fn filter_point(x: f32, y: f32, axis: Option<PanAxis>) -> PanPoint {
     }
 }
 
-fn velocity_from_samples(
-    samples: &VecDeque<Sample>,
-    now: f64,
-    axis: Option<PanAxis>,
-) -> PanPoint {
-    let Some(newest) = samples.back() else {
-        return PanPoint::default();
-    };
-    if samples.len() < 2 || now - newest.time > 100.0 {
-        return PanPoint::default();
-    }
-    let mut oldest = newest;
-    for sample in samples.iter().rev() {
-        if newest.time - sample.time <= 100.0 {
-            oldest = sample;
-        } else {
-            break;
-        }
-    }
-    let dt = newest.time - oldest.time;
-    if dt < 1.0 {
-        return PanPoint::default();
-    }
-    let dt = dt as f32;
-    let vx = (newest.x - oldest.x) / dt * 1000.0;
-    let vy = (newest.y - oldest.y) / dt * 1000.0;
-    filter_point(vx, vy, axis)
-}
-
 impl PanGesture {
     fn emit(&self, event: PanGestureEvent) {
         if let Err(error) = call_sync(&self.on_pan, event) {
@@ -188,21 +251,6 @@ impl PanGesture {
     fn time_or_elapsed(&self, state: &PanState, time: Option<f64>) -> f64 {
         time.filter(|value| value.is_finite())
             .unwrap_or_else(|| state.elapsed(Instant::now()))
-    }
-
-    fn push_sample(state: &mut PanState, time: f64, x: f32, y: f32) {
-        // Keep timestamps monotonic if an event source pauses/restarts.
-        let time = if time.is_finite() { time } else { state.last_time };
-        state.last_time = time;
-        state.samples.push_back(Sample { time, x, y });
-        while state.samples.len() > 16 {
-            state.samples.pop_front();
-        }
-        // Keep a short window for release stillness and velocity.
-        let cutoff = time - 400.0;
-        while state.samples.len() > 2 && state.samples.front().is_some_and(|s| s.time < cutoff) {
-            state.samples.pop_front();
-        }
     }
 }
 
@@ -226,9 +274,9 @@ impl PanGesture {
         state.travel_y = 0.0;
         state.filter_axis = self.axis;
         state.started = Instant::now();
-        state.last_time = 0.0;
+        state.tracker.reset();
         let stamp = self.time_or_elapsed(&state, time);
-        PanGesture::push_sample(&mut state, stamp, x, y);
+        state.tracker.add(x, y, stamp);
     }
 
     /// Reports a pointer movement to `(x, y)`. The pan claims at the
@@ -241,7 +289,7 @@ impl PanGesture {
                 return;
             }
             let stamp = self.time_or_elapsed(&state, time);
-            PanGesture::push_sample(&mut state, stamp, x, y);
+            state.tracker.add(x, y, stamp);
             state.last_x = x;
             state.last_y = y;
             let dx = x - state.origin_x;
@@ -249,47 +297,50 @@ impl PanGesture {
             if !state.began {
                 let threshold = self.hysteresis.max(0.0);
                 let ratio = self.axis_ratio.max(0.0001);
-                let mut begin = false;
-                let mut fail = false;
-                match self.axis.or(state.filter_axis) {
-                    Some(PanAxis::X) => {
-                        if dx.abs() >= threshold && dx.abs() >= dy.abs() * ratio {
-                            begin = true;
-                        } else if dy.abs() >= threshold && dx.abs() < dy.abs() * ratio {
-                            fail = true;
-                        }
-                    }
-                    Some(PanAxis::Y) => {
-                        if dy.abs() >= threshold && dy.abs() >= dx.abs() * ratio {
-                            begin = true;
-                        } else if dx.abs() >= threshold && dy.abs() < dx.abs() * ratio {
-                            fail = true;
-                        }
-                    }
-                    None => {
-                        if dx.abs() >= threshold || dy.abs() >= threshold {
-                            begin = true;
-                            if self.lock_axis {
-                                state.filter_axis = Some(if dx.abs() >= dy.abs() {
-                                    PanAxis::X
-                                } else {
-                                    PanAxis::Y
-                                });
-                            }
-                        }
-                    }
+                if dx.abs().max(dy.abs()) < threshold {
+                    return;
                 }
-                if fail {
+                let (begin, mut filter_axis) = match self.axis.or(state.filter_axis) {
+                    Some(PanAxis::X) => (dx.abs() > ratio * dy.abs(), Some(PanAxis::X)),
+                    Some(PanAxis::Y) => (dy.abs() > ratio * dx.abs(), Some(PanAxis::Y)),
+                    None => {
+                        let mut axis = state.filter_axis;
+                        if self.lock_axis && axis.is_none() {
+                            axis = Some(if dx.abs() >= dy.abs() {
+                                PanAxis::X
+                            } else {
+                                PanAxis::Y
+                            });
+                        }
+                        (true, axis)
+                    }
+                };
+                if !begin {
                     state.failed = true;
                     return;
                 }
-                if !begin {
-                    return;
+                if filter_axis.is_none() {
+                    filter_axis = self.axis;
                 }
+                state.filter_axis = filter_axis;
                 state.began = true;
-                state.travel_x = dx;
-                state.travel_y = dy;
-                let translation = filter_point(0.0, 0.0, state.filter_axis.or(self.axis));
+                let swallowed_x = if dx == 0.0 {
+                    0.0
+                } else {
+                    dx.signum() * dx.abs().min(threshold)
+                };
+                let swallowed_y = if dy == 0.0 {
+                    0.0
+                } else {
+                    dy.signum() * dy.abs().min(threshold)
+                };
+                state.travel_x = swallowed_x;
+                state.travel_y = swallowed_y;
+                let translation = filter_point(
+                    dx - swallowed_x,
+                    dy - swallowed_y,
+                    state.filter_axis.or(self.axis),
+                );
                 let event = PanGestureEvent {
                     state: PanGestureState::Began,
                     translation,
@@ -299,19 +350,24 @@ impl PanGesture {
             } else {
                 let tx = dx - state.travel_x;
                 let ty = dy - state.travel_y;
-                let translation = filter_point(tx, ty, state.filter_axis.or(self.axis));
-                let velocity =
-                    velocity_from_samples(&state.samples, stamp, state.filter_axis.or(self.axis));
+                let translation =
+                    filter_point(tx, ty, state.filter_axis.or(self.axis));
+                let velocity = state.tracker.pan(state.filter_axis.or(self.axis));
                 let event = PanGestureEvent {
                     state: PanGestureState::Changed,
                     translation,
                     velocity,
                 };
-                (false, true, PanGestureEvent {
-                    state: PanGestureState::Began,
-                    translation: PanPoint::default(),
-                    velocity: PanPoint::default(),
-                }, Some(event))
+                (
+                    false,
+                    true,
+                    PanGestureEvent {
+                        state: PanGestureState::Began,
+                        translation: PanPoint::default(),
+                        velocity: PanPoint::default(),
+                    },
+                    Some(event),
+                )
             }
         };
         if emit_began {
@@ -341,7 +397,9 @@ impl PanGesture {
                 PanPoint::default()
             };
             let velocity = if began {
-                velocity_from_samples(&state.samples, stamp, state.filter_axis.or(self.axis))
+                state
+                    .tracker
+                    .release_velocity(stamp, state.filter_axis.or(self.axis))
             } else {
                 PanPoint::default()
             };
@@ -471,9 +529,8 @@ pub fn create_pan_gesture(options: PanGestureOptions) -> PanGesture {
             travel_x: 0.0,
             travel_y: 0.0,
             filter_axis: options.axis,
-            samples: VecDeque::new(),
+            tracker: VelocityTrackerState::default(),
             started: Instant::now(),
-            last_time: 0.0,
         })),
     }
 }

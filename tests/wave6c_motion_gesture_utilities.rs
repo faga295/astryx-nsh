@@ -14,6 +14,7 @@ use astryx_nsh::{
     create_reorderable, create_swipe, list, list_item, text,
 };
 use nsh_core::{
+    element::set_timeout,
     platform::{Idiom, Os},
     prelude::*,
 };
@@ -66,7 +67,7 @@ mount(() => {
     Button({label: 'End drag', onClick: () => pan.end(40)}),
     Button({label: 'Cancel drag', onClick: () => { pan.start(10, 10, 0); pan.moveTo(40, 10, 24); pan.cancel(); }}),
     Button({label: 'Destroy pan', onClick: () => { pan.start(0, 0, 0); pan.moveTo(40, 0, 16); pan.destroy(); }}),
-    Button({label: 'Reset pan', onClick: () => { pan.start(0, 0, 0); pan.moveTo(10, 0, 8); pan.moveTo(60, 0, 24); pan.moveTo(10, 0, 40); pan.end(32); }}),
+    Button({label: 'Reset pan', onClick: () => { pan.start(0, 0, 0); pan.moveTo(10, 0, 8); pan.moveTo(60, 0, 24); pan.moveTo(10, 0, 40); pan.end(44); }}),
     Text({get children() { return `log ${log()}`; }}),
   ]});
 });
@@ -80,15 +81,50 @@ mount(() => {
     app.wait(Duration::from_millis(30))?;
     assert!(app.screen().shows("log idle"), "x-axis pan ignores vertical drag");
     app.press("Claim drag")?;
-    app.wait_for("log began:0:0")?;
+    app.wait_for("log began:20:0")?;
     app.press("Continue drag")?;
-    wait_until(&mut app, "log changed:50:4000")?;
+    wait_until(&mut app, "log changed:70:6625")?;
     app.press("End drag")?;
-    wait_until(&mut app, "log ended:50:4000")?;
+    wait_until(&mut app, "log ended:70:6625")?;
     app.press("Cancel drag")?;
-    wait_until(&mut app, "log cancelled:0:0")?;
+    wait_until(&mut app, "log cancelled:20:0")?;
+    app.press("Reset pan")?;
+    wait_until(&mut app, "log ended:0:1875")?;
     app.press("Destroy pan")?;
-    wait_until(&mut app, "log cancelled:0:0")?;
+    wait_until(&mut app, "log cancelled:30:0")?;
+    Ok(())
+}
+
+#[test]
+fn js_pan_gesture_axis_ratio_fails_diagonal_drag_at_hysteresis() -> Result<(), String> {
+    let source = r#"
+import {mount, signal, View, Text} from 'nsh';
+import {Button, createPanGesture} from 'astryx-nsh/native';
+mount(() => {
+  const log = signal('idle');
+  const pan = createPanGesture({
+    axis: 'x',
+    axisRatio: 2,
+    hysteresis: 10,
+    onPan: event => log.set(`${event.state}:${Math.round(event.translation.x)}`),
+  });
+  return View({children: [
+    Button({label: 'Diagonal start', onClick: () => pan.start(0, 0, 0)}),
+    Button({label: 'Diagonal move', onClick: () => pan.moveTo(12, 8, 10)}),
+    Button({label: 'Diagonal follow-up', onClick: () => pan.moveTo(120, 0, 20)}),
+    Text({get children() { return `log ${log()}`; }}),
+  ]});
+});
+"#;
+    let mut app = start_js(source)?;
+    app.wait_for("log idle")?;
+    app.press("Diagonal start")?;
+    app.press("Diagonal move")?;
+    app.wait(Duration::from_millis(30))?;
+    assert!(app.screen().shows("log idle"), "diagonal drag fails the x-axis ratio");
+    app.press("Diagonal follow-up")?;
+    app.wait(Duration::from_millis(30))?;
+    assert!(app.screen().shows("log idle"), "a failed pan stays failed");
     Ok(())
 }
 
@@ -201,6 +237,43 @@ mount(() => {
     Ok(())
 }
 
+#[test]
+fn rust_reorderable_crosses_middle_fixed_item_and_ignores_zero_move() -> Result<(), String> {
+    let moved = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(String, i64)>::new()));
+    let moved_cb = moved.clone();
+    let reorder = create_reorderable(ReorderableOptions {
+        keys: Some(vec![
+            ReorderKey::from("a"),
+            ReorderKey::from("pinned"),
+            ReorderKey::from("b"),
+        ]),
+        on_reorder: SyncCallbackProp::sync(move |mv: ReorderMove| {
+            moved_cb.borrow_mut().push((mv.key.to_string(), mv.to));
+        }),
+        is_reorderable: Some(SyncCallbackProp::sync(|key: ReorderKey| {
+            key != ReorderKey::from("pinned")
+        })),
+        handle: None,
+    });
+    reorder.begin_drag(ReorderKey::from("a"));
+    reorder.drag_to(2);
+    assert_eq!(
+        reorder.preview(),
+        vec![
+            ReorderKey::from("pinned"),
+            ReorderKey::from("b"),
+            ReorderKey::from("a"),
+        ]
+    );
+    reorder.drop();
+    assert_eq!(moved.borrow().as_slice(), &[("a".to_owned(), 2)]);
+    reorder.start(ReorderKey::from("b"));
+    let before = reorder.status();
+    reorder.move_by(0);
+    assert_eq!(reorder.status(), before, "move_by(0) is a no-op");
+    Ok(())
+}
+
 // -------------------------------------------------------------------------
 // Rust constructor parity
 // -------------------------------------------------------------------------
@@ -218,6 +291,28 @@ fn RustUtilityScene() -> impl IntoElement {
             drag_settled_cb.set(format!("drag-settled {index}").into());
         }),
         rubber_band: Some(true),
+    });
+    let rubber_settled = signal(SharedString::from("rubber-none"));
+    let rubber_cb = rubber_settled;
+    let rubber = create_drag_to_snap_points(DragToSnapPointsOptions {
+        axis: SnapAxis::Y,
+        snap_points: vec![0.0, 400.0],
+        flick_threshold: None,
+        on_settle: CallbackProp::sync(move |index: i32| {
+            rubber_cb.set(format!("rubber-settled {index}").into());
+        }),
+        rubber_band: Some(true),
+    });
+    let reaim_settled = signal(SharedString::from("reaim-none"));
+    let reaim_cb = reaim_settled;
+    let reaim = create_drag_to_snap_points(DragToSnapPointsOptions {
+        axis: SnapAxis::Y,
+        snap_points: vec![0.0, 120.0, 240.0],
+        flick_threshold: None,
+        on_settle: CallbackProp::sync(move |index: i32| {
+            reaim_cb.set(format!("reaim-settled {index}").into());
+        }),
+        rubber_band: None,
     });
     let pan = create_pan_gesture(PanGestureOptions {
         axis: Some(PanAxis::X),
@@ -265,6 +360,7 @@ fn RustUtilityScene() -> impl IntoElement {
     });
 
     let state = signal(SharedString::from("rust-ready"));
+    let spring_probe = signal(SharedString::from("spring-probe-none"));
     let set_animator = {
         let animator = animator.clone();
         let drag = drag.clone();
@@ -343,6 +439,88 @@ fn RustUtilityScene() -> impl IntoElement {
         }
     };
 
+    let rubber_probe = {
+        let drag = rubber.clone();
+        let state = state;
+        move || {
+            drag.begin();
+            drag.move_to(410.0);
+            let position = drag.position();
+            drag.cancel();
+            state.set(format!("rubber {:.2}", position).into());
+        }
+    };
+    let catch_settle = {
+        let drag = drag.clone();
+        let state = state;
+        move || {
+            drag.settle_to(2);
+            let drag = drag.clone();
+            set_timeout(Duration::from_millis(60), move || {
+                drag.begin();
+                drag.move_to(0.0);
+                let position = drag.position();
+                drag.cancel();
+                let result = if position < 200.0 { "catch-ok" } else { "catch-jump" };
+                state.set(result.into());
+            });
+        }
+    };
+    let reaim_probe = {
+        let drag = reaim.clone();
+        move || {
+            drag.settle_to(2);
+            drag.set_snap_points(vec![0.0, 100.0]);
+        }
+    };
+    let shift_opacity = {
+        let animator = animator.clone();
+        let state = state;
+        move || {
+            animator.set(AnimatorValues {
+                opacity: Some(0.2),
+                ..Default::default()
+            });
+            animator.shift(AnimatorValues {
+                opacity: Some(0.9),
+                ..Default::default()
+            });
+            let snap = animator.get();
+            state.set(format!("opacity-clamped {:.1}", snap.opacity).into());
+        }
+    };
+    let shift_spring = {
+        let animator = animator.clone();
+        let state = state;
+        let probe = spring_probe;
+        move || {
+            let anim = animator.clone();
+            let done_state = state;
+            spawn(async move {
+                anim.animate_async(
+                    AnimatorValues {
+                        y: Some(100.0),
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .await;
+                let snap = anim.get();
+                done_state.set(format!("spring-done {:.0}", snap.y).into());
+            });
+            let shifted = animator.clone();
+            set_timeout(Duration::from_millis(60), move || {
+                shifted.shift(AnimatorValues {
+                    y: Some(-600.0),
+                    ..Default::default()
+                });
+                let snap = shifted.get();
+                let result = if snap.y < -100.0 { "spring-shifted-ok" } else { "spring-shift-bad" };
+                probe.set(result.into());
+            });
+        }
+    };
+
     view()
         .p(px(24.))
         .child(
@@ -357,7 +535,15 @@ fn RustUtilityScene() -> impl IntoElement {
         .child(button_label("Settle drag", settle_drag))
         .child(button_label("Animate animator", animate_animator))
         .child(button_label("Decay animator", decay_animator))
+        .child(button_label("Rubber probe", rubber_probe))
+        .child(button_label("Catch settle", catch_settle))
+        .child(button_label("Reaim drag", reaim_probe))
+        .child(button_label("Shift opacity", shift_opacity))
+        .child(button_label("Shift spring", shift_spring))
         .child(text(move || drag_settled.get()))
+        .child(text(move || rubber_settled.get()))
+        .child(text(move || reaim_settled.get()))
+        .child(text(move || spring_probe.get()))
         .child(text(move || state.get()))
 }
 
@@ -382,5 +568,18 @@ fn rust_constructors_construct_and_expose_state() -> Result<(), String> {
     wait_until(&mut app, "animator-arrived")?;
     app.press("Decay animator")?;
     wait_until(&mut app, "animator-coasted")?;
+    app.press("Rubber probe")?;
+    wait_until(&mut app, "rubber 405.43")?;
+    wait_until(&mut app, "rubber-settled 0")?;
+    app.press("Catch settle")?;
+    wait_until(&mut app, "catch-ok")?;
+    wait_until(&mut app, "drag-settled 2")?;
+    app.press("Reaim drag")?;
+    wait_until(&mut app, "reaim-settled 1")?;
+    app.press("Shift opacity")?;
+    wait_until(&mut app, "opacity-clamped 1.0")?;
+    app.press("Shift spring")?;
+    wait_until(&mut app, "spring-shifted-ok")?;
+    wait_until(&mut app, "spring-done 100")?;
     Ok(())
 }

@@ -6,15 +6,21 @@
 //! `bind_translate_y`, `bind_scale`, `bind_rotate` and `bind_opacity`.
 
 use super::utility_support::{
-    AllAnimationEnds, AnimatedValueHandle, DECAY_FACTOR, REST, decay_rest, dev_warn, finite_f32,
+    AnimatedValueHandle, DECAY_FACTOR, DecayCurve, REST, SpringCurve, dev_warn, finite_f32,
     is_unit_channel,
 };
 use nsh_core::{
-    element::{AnimatedValue as CoreAnimatedValue, JsObject, PropEnum, Spring, reduce_motion},
+    element::{
+        AnimatedValue as CoreAnimatedValue, JsObject, PropEnum, Spring, reduce_motion, spawn,
+    },
     prelude::*,
+    time::Instant,
 };
 use std::cell::RefCell;
+use std::future::Future;
+use std::pin::Pin;
 use std::rc::Rc;
+use std::task::{Context, Poll, Waker};
 
 /// A channel the animator drives. `x` and `y` translate in points, `scale`
 /// scales about the transform origin (1 is its size), `rotate` turns in
@@ -77,7 +83,6 @@ impl AnimatorValues {
         .filter_map(|(index, value)| value.and_then(finite_f32).map(|v| (index, v)))
         .collect()
     }
-
 }
 
 /// Every channel's current value or velocity, as `get` and `getVelocity`
@@ -112,17 +117,85 @@ pub struct CreateAnimatorOptions {
     pub initial: Option<AnimatorValues>,
 }
 
+#[derive(Debug, Clone, Copy)]
+enum Motion {
+    Rest(f32),
+    Spring(SpringCurve),
+    Decay(DecayCurve),
+}
+
+impl Motion {
+    fn sample(&self, now: Instant) -> (f32, f32) {
+        match self {
+            Self::Rest(value) => (*value, 0.0),
+            Self::Spring(curve) => curve.sample(now),
+            Self::Decay(curve) => curve.sample(now),
+        }
+    }
+}
+
+struct CallState {
+    active: bool,
+    remaining: usize,
+    waker: Option<Waker>,
+}
+
+type CallRef = Rc<RefCell<CallState>>;
+
+fn resolve_call(call: &CallRef) {
+    let mut state = call.borrow_mut();
+    if state.active {
+        state.active = false;
+        if let Some(waker) = state.waker.take() {
+            waker.wake();
+        }
+    }
+}
+
+fn finish_channel(call: &CallRef, index: usize) {
+    let mut state = call.borrow_mut();
+    if !state.active {
+        return;
+    }
+    state.remaining = state.remaining.saturating_sub(1);
+    if state.remaining == 0 {
+        state.active = false;
+        if let Some(waker) = state.waker.take() {
+            waker.wake();
+        }
+    }
+    let _ = index;
+}
+
+struct CallWait {
+    call: CallRef,
+}
+
+impl Future for CallWait {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        let mut state = self.call.borrow_mut();
+        if !state.active {
+            Poll::Ready(())
+        } else {
+            state.waker = Some(cx.waker().clone());
+            Poll::Pending
+        }
+    }
+}
+
 struct AnimatorState {
-    current: [f32; 5],
-    velocity: [f32; 5],
+    motions: [Motion; 5],
     offset: [f32; 5],
-    generation: u64,
+    owners: [Option<CallRef>; 5],
+    tokens: [u64; 5],
     destroyed: bool,
 }
 
 /// The handle `createAnimator` returns. Bind its channel values to a view
-/// and drive it with `animate`, `decay`, `set`, `shift`, `stop` and
-/// `destroy`.
+/// and drive them with `animate`, `decay`, `set`, `shift`, `get`, `stop`
+/// and `destroy`.
 #[class(interface)]
 #[derive(Clone)]
 pub struct Animator {
@@ -131,15 +204,13 @@ pub struct Animator {
 }
 
 impl Animator {
-    fn snapshot(&self) -> AnimatorSnapshot {
-        let state = self.state.borrow();
-        let current = state.current;
+    fn snapshot(&self, source: [f32; 5]) -> AnimatorSnapshot {
         AnimatorSnapshot {
-            x: current[0],
-            y: current[1],
-            scale: current[2],
-            rotate: current[3],
-            opacity: current[4],
+            x: source[0],
+            y: source[1],
+            scale: source[2],
+            rotate: source[3],
+            opacity: source[4],
         }
     }
 
@@ -149,107 +220,217 @@ impl Animator {
         self.values[channel.index()]
     }
 
+    fn take_over(&self, index: usize) {
+        let previous = self.state.borrow_mut().owners[index].take();
+        if let Some(call) = previous {
+            resolve_call(&call);
+        }
+    }
+
+    fn start_spring(
+        &self,
+        index: usize,
+        from: f32,
+        to: f32,
+        velocity: f32,
+        now: Instant,
+        spring: Spring,
+        owner: Option<CallRef>,
+    ) {
+        let (token, offset) = {
+            let mut state = self.state.borrow_mut();
+            state.owners[index] = owner.clone();
+            state.tokens[index] = state.tokens[index].wrapping_add(1);
+            state.motions[index] =
+                Motion::Spring(SpringCurve::from_spring(from, to, velocity, now, &spring));
+            (state.tokens[index], state.offset[index])
+        };
+        let end = self.values[index].spring(to - offset, spring);
+        let state = self.state.clone();
+        spawn(async move {
+            let finished = end.await;
+            if finished {
+                let changed = {
+                    let mut current = state.borrow_mut();
+                    if current.tokens[index] == token {
+                        current.motions[index] = Motion::Rest(to);
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if changed {
+                    if let Some(call) = owner {
+                        finish_channel(&call, index);
+                    }
+                }
+            }
+        });
+    }
+
+    fn start_decay(
+        &self,
+        index: usize,
+        from: f32,
+        velocity: f32,
+        now: Instant,
+        clamp: Option<(f32, f32)>,
+        owner: Option<CallRef>,
+    ) {
+        let (token, offset) = {
+            let mut state = self.state.borrow_mut();
+            state.owners[index] = owner.clone();
+            state.tokens[index] = state.tokens[index].wrapping_add(1);
+            state.motions[index] =
+                Motion::Decay(DecayCurve::new(from, velocity, now, clamp));
+            (state.tokens[index], state.offset[index])
+        };
+        let end = match clamp {
+            Some(_) => self.values[index].decay_within(
+                Some(velocity),
+                DECAY_FACTOR,
+                (-offset, 1.0 - offset),
+                0.0,
+            ),
+            None => self.values[index].decay(Some(velocity), DECAY_FACTOR),
+        };
+        let state = self.state.clone();
+        spawn(async move {
+            let finished = end.await;
+            if finished {
+                let changed = {
+                    let mut current = state.borrow_mut();
+                    if current.tokens[index] == token {
+                        let rest = match current.motions[index] {
+                            Motion::Decay(curve) => curve.rest(),
+                            _ => from + velocity / 2.0,
+                        };
+                        current.motions[index] = Motion::Rest(rest);
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if changed {
+                    if let Some(call) = owner {
+                        finish_channel(&call, index);
+                    }
+                }
+            }
+        });
+    }
+
     fn begin_animate(
         &self,
         target: AnimatorValues,
         options: Option<AnimatorAnimateOptions>,
-    ) -> AllAnimationEnds {
+    ) -> Option<CallWait> {
         let entries = target.entries();
-        let (destroyed, offsets) = {
-            let state = self.state.borrow();
-            (state.destroyed, state.offset)
-        };
+        let (destroyed, now) = (self.state.borrow().destroyed, Instant::now());
         if destroyed || entries.is_empty() {
-            return AllAnimationEnds::new(Vec::new());
+            return None;
         }
         let velocities = options
             .and_then(|options| options.velocity)
             .map(|velocity| velocity.entries())
             .unwrap_or_default();
-        let reduced = reduce_motion();
-        {
-            let mut state = self.state.borrow_mut();
-            state.generation = state.generation.wrapping_add(1);
-            for (index, value) in &entries {
-                state.current[*index] = *value;
-                if let Some(v) = velocities
-                    .iter()
-                    .find(|(i, _)| i == index)
-                    .map(|(_, v)| *v)
-                {
-                    state.velocity[*index] = v;
-                }
+        if reduce_motion() {
+            for (index, value) in entries {
+                self.take_over(index);
+                let offset = {
+                    let mut state = self.state.borrow_mut();
+                    state.tokens[index] = state.tokens[index].wrapping_add(1);
+                    state.owners[index] = None;
+                    state.motions[index] = Motion::Rest(value);
+                    state.offset[index]
+                };
+                self.values[index].set(value - offset);
             }
+            return None;
         }
-        if reduced {
-            let mut state = self.state.borrow_mut();
-            for (index, value) in &entries {
-                self.values[*index].set(*value - offsets[*index]);
-                state.velocity[*index] = 0.0;
-            }
-            return AllAnimationEnds::new(Vec::new());
-        }
-        let mut ends = Vec::new();
+        let call = Rc::new(RefCell::new(CallState {
+            active: true,
+            remaining: entries.len(),
+            waker: None,
+        }));
         for (index, value) in entries {
-            let start_velocity = velocities
+            let (from, current_velocity) = self.state.borrow().motions[index].sample(now);
+            let velocity = velocities
                 .iter()
-                .find(|(i, _)| *i == index)
-                .map(|(_, v)| *v);
+                .find(|(candidate, _)| *candidate == index)
+                .map_or(current_velocity, |(_, v)| *v);
+            self.take_over(index);
             let spring = Spring {
-                velocity: start_velocity,
+                velocity: Some(velocity),
                 ..Default::default()
             };
-            let end = self.values[index].spring(value - offsets[index], spring);
-            ends.push(end);
+            self.start_spring(index, from, value, velocity, now, spring, Some(call.clone()));
         }
-        AllAnimationEnds::new(ends)
+        Some(CallWait { call })
     }
 
-    fn begin_decay(&self, velocity: AnimatorValues) -> AllAnimationEnds {
+    fn begin_decay(&self, velocity: AnimatorValues) -> Option<CallWait> {
         let entries = velocity.entries();
-        let destroyed = self.state.borrow().destroyed;
+        let (destroyed, now, reduced) = (
+            self.state.borrow().destroyed,
+            Instant::now(),
+            reduce_motion(),
+        );
         if destroyed || entries.is_empty() {
-            return AllAnimationEnds::new(Vec::new());
+            return None;
         }
-        let reduced = reduce_motion();
-        let (offsets, currents) = {
-            let mut state = self.state.borrow_mut();
-            state.generation = state.generation.wrapping_add(1);
-            (state.offset, state.current)
-        };
-        let mut ends = Vec::new();
+        let mut active = Vec::new();
         for (index, v0) in entries {
-            self.state.borrow_mut().velocity[index] = v0;
-            if reduced && index != 0 && index != 1 {
-                let mut rest = decay_rest(currents[index], v0);
-                if is_unit_channel(index) {
-                    rest = rest.clamp(0.0, 1.0);
-                }
-                self.values[index].set(rest - offsets[index]);
-                let mut state = self.state.borrow_mut();
-                state.current[index] = rest;
-                state.velocity[index] = 0.0;
+            let (from, _) = self.state.borrow().motions[index].sample(now);
+            if reduced && !is_translate(index) {
+                self.take_over(index);
+                let bounds = if is_unit_channel(index) {
+                    Some((0.0, 1.0))
+                } else {
+                    None
+                };
+                let rest = super::utility_support::decay_rest(from, v0);
+                let rest = match bounds {
+                    Some((lo, hi)) => rest.clamp(lo, hi),
+                    None => rest,
+                };
+                let offset = {
+                    let mut state = self.state.borrow_mut();
+                    state.tokens[index] = state.tokens[index].wrapping_add(1);
+                    state.owners[index] = None;
+                    state.motions[index] = Motion::Rest(rest);
+                    state.offset[index]
+                };
+                self.values[index].set(rest - offset);
                 continue;
             }
-            let end = if is_unit_channel(index) {
-                self.values[index].decay_within(
-                    Some(v0),
-                    DECAY_FACTOR,
-                    (-offsets[index], 1.0 - offsets[index]),
-                    0.0,
-                )
-            } else {
-                self.values[index].decay(Some(v0), DECAY_FACTOR)
-            };
-            let mut rest = decay_rest(currents[index], v0);
-            if is_unit_channel(index) {
-                rest = rest.clamp(0.0, 1.0);
-            }
-            self.state.borrow_mut().current[index] = rest;
-            ends.push(end);
+            active.push((index, from, v0));
         }
-        AllAnimationEnds::new(ends)
+        if active.is_empty() {
+            return None;
+        }
+        let call = Rc::new(RefCell::new(CallState {
+            active: true,
+            remaining: active.len(),
+            waker: None,
+        }));
+        for (index, from, v0) in active {
+            self.take_over(index);
+            let bounds = is_unit_channel(index).then_some((0.0, 1.0));
+            self.start_decay(index, from, v0, now, bounds, Some(call.clone()));
+        }
+        Some(CallWait { call })
     }
+
+    async fn wait(call: Option<CallWait>) {
+        if let Some(wait) = call {
+            wait.await;
+        }
+    }
+}
+
+fn is_translate(index: usize) -> bool {
+    index == 0 || index == 1
 }
 
 #[class]
@@ -262,15 +443,9 @@ impl Animator {
         target: AnimatorValues,
         options: Option<AnimatorAnimateOptions>,
     ) -> Later<()> {
-        let settle = self.begin_animate(target, options);
-        let state = self.state.clone();
-        let generation = self.state.borrow().generation;
+        let wait = self.begin_animate(target, options);
         Later::new(async move {
-            settle.await;
-            let mut state = state.borrow_mut();
-            if state.generation == generation {
-                state.velocity = [0.0; 5];
-            }
+            Animator::wait(wait).await;
             Ok::<(), String>(())
         })
     }
@@ -278,91 +453,169 @@ impl Animator {
     /// Coasts the given channels from a release velocity, slowing as a scroll
     /// view's momentum does. Opacity stops at 0 or 1.
     pub fn decay(&self, velocity: AnimatorValues) -> Later<()> {
-        let settle = self.begin_decay(velocity);
-        let state = self.state.clone();
-        let generation = self.state.borrow().generation;
+        let wait = self.begin_decay(velocity);
         Later::new(async move {
-            settle.await;
-            let mut state = state.borrow_mut();
-            if state.generation == generation {
-                state.velocity = [0.0; 5];
-            }
+            Animator::wait(wait).await;
             Ok::<(), String>(())
         })
     }
 
     /// Puts the given channels at these values at once, ending their motion.
     pub fn set(&self, values: AnimatorValues) {
-        let mut state = self.state.borrow_mut();
-        if state.destroyed {
-            return;
-        }
-        state.generation = state.generation.wrapping_add(1);
         for (index, value) in values.entries() {
+            self.take_over(index);
+            let mut state = self.state.borrow_mut();
+            if state.destroyed {
+                return;
+            }
+            state.tokens[index] = state.tokens[index].wrapping_add(1);
+            state.motions[index] = Motion::Rest(value);
+            state.offset[index] = 0.0;
             self.values[index].flatten_offset();
             self.values[index].set(value);
-            state.current[index] = value;
-            state.velocity[index] = 0.0;
-            state.offset[index] = 0.0;
         }
     }
 
     /// Moves the given channels by these amounts at once, keeping motion.
     pub fn shift(&self, offsets: AnimatorValues) {
-        let mut state = self.state.borrow_mut();
-        if state.destroyed {
+        let (destroyed, now) = (self.state.borrow().destroyed, Instant::now());
+        if destroyed {
             return;
         }
         for (index, amount) in offsets.entries() {
-            state.offset[index] += amount;
-            state.current[index] += amount;
-            self.values[index].set_offset(state.offset[index]);
+            let (motion, (before_value, before_velocity), offset) = {
+                let mut state = self.state.borrow_mut();
+                let motion = state.motions[index];
+                let sample = motion.sample(now);
+                state.offset[index] += amount;
+                let offset = state.offset[index];
+                (motion, sample, offset)
+            };
+            self.values[index].set_offset(offset);
+            let shifted = before_value + amount;
+            match motion {
+                Motion::Rest(_) => {
+                    if is_unit_channel(index) {
+                        let value = shifted.clamp(0.0, 1.0);
+                        self.values[index].set(value - offset);
+                        self.state.borrow_mut().motions[index] = Motion::Rest(value);
+                    } else {
+                        self.state.borrow_mut().motions[index] = Motion::Rest(shifted);
+                    }
+                }
+                Motion::Spring(curve) => {
+                    let target = if is_unit_channel(index) {
+                        curve.to.clamp(0.0, 1.0)
+                    } else {
+                        curve.to
+                    };
+                    let from = if is_unit_channel(index) {
+                        shifted.clamp(0.0, 1.0)
+                    } else {
+                        shifted
+                    };
+                    if is_unit_channel(index) {
+                        self.values[index].set(from - offset);
+                    }
+                    let owner = self.state.borrow().owners[index].clone();
+                    let spring = Spring {
+                        velocity: Some(before_velocity),
+                        ..Default::default()
+                    };
+                    self.start_spring(
+                        index,
+                        from,
+                        target,
+                        before_velocity,
+                        now,
+                        spring,
+                        owner,
+                    );
+                }
+                Motion::Decay(curve) => {
+                    if is_unit_channel(index) {
+                        let from = shifted.clamp(0.0, 1.0);
+                        self.values[index].set(from - offset);
+                        let owner = self.state.borrow().owners[index].clone();
+                        self.start_decay(
+                            index,
+                            from,
+                            before_velocity,
+                            now,
+                            Some((0.0, 1.0)),
+                            owner,
+                        );
+                    } else {
+                        let mut state = self.state.borrow_mut();
+                        state.motions[index] = Motion::Decay(DecayCurve {
+                            from: curve.from + amount,
+                            ..curve
+                        });
+                    }
+                }
+            }
         }
     }
 
     /// Every channel's value on screen now.
     pub fn get(&self) -> AnimatorSnapshot {
-        self.snapshot()
+        let now = Instant::now();
+        let state = self.state.borrow();
+        let mut values = [0.0f32; 5];
+        for (index, value) in values.iter_mut().enumerate() {
+            *value = state.motions[index].sample(now).0;
+        }
+        self.snapshot(values)
     }
 
     /// Every channel's velocity on screen now, in units per second.
     pub fn get_velocity(&self) -> AnimatorSnapshot {
+        let now = Instant::now();
         let state = self.state.borrow();
-        let velocity = state.velocity;
-        AnimatorSnapshot {
-            x: velocity[0],
-            y: velocity[1],
-            scale: velocity[2],
-            rotate: velocity[3],
-            opacity: velocity[4],
+        let mut values = [0.0f32; 5];
+        for (index, value) in values.iter_mut().enumerate() {
+            *value = state.motions[index].sample(now).1;
         }
+        self.snapshot(values)
     }
 
     /// Halts every channel where it is on screen.
     pub fn stop(&self) {
-        let mut state = self.state.borrow_mut();
-        if state.destroyed {
-            return;
-        }
-        state.generation = state.generation.wrapping_add(1);
-        state.velocity = [0.0; 5];
-        for value in &self.values {
-            value.stop();
+        let now = Instant::now();
+        for index in 0..5 {
+            self.take_over(index);
+            let (value, offset) = {
+                let mut state = self.state.borrow_mut();
+                if state.destroyed {
+                    return;
+                }
+                state.tokens[index] = state.tokens[index].wrapping_add(1);
+                let value = state.motions[index].sample(now).0;
+                state.motions[index] = Motion::Rest(value);
+                (value, state.offset[index])
+            };
+            self.values[index].set(value - offset);
         }
     }
 
     /// Stops every motion and lets go of the element; the animator does
     /// nothing after this.
     pub fn destroy(&self) {
-        let mut state = self.state.borrow_mut();
-        if state.destroyed {
-            return;
-        }
-        state.destroyed = true;
-        state.generation = state.generation.wrapping_add(1);
-        state.velocity = [0.0; 5];
-        for value in &self.values {
-            value.stop();
+        let now = Instant::now();
+        for index in 0..5 {
+            self.take_over(index);
+            let (value, offset) = {
+                let mut state = self.state.borrow_mut();
+                if state.destroyed {
+                    return;
+                }
+                state.destroyed = true;
+                state.tokens[index] = state.tokens[index].wrapping_add(1);
+                let value = state.motions[index].sample(now).0;
+                state.motions[index] = Motion::Rest(value);
+                (value, state.offset[index])
+            };
+            self.values[index].set(value - offset);
         }
     }
 
@@ -410,18 +663,14 @@ impl Animator {
         target: AnimatorValues,
         options: Option<AnimatorAnimateOptions>,
     ) {
-        let settle = self.begin_animate(target, options);
-        settle.await;
-        let mut state = self.state.borrow_mut();
-        state.velocity = [0.0; 5];
+        let wait = self.begin_animate(target, options);
+        Animator::wait(wait).await;
     }
 
     /// Rust-friendly async form of `decay`.
     pub async fn decay_async(&self, velocity: AnimatorValues) {
-        let settle = self.begin_decay(velocity);
-        settle.await;
-        let mut state = self.state.borrow_mut();
-        state.velocity = [0.0; 5];
+        let wait = self.begin_decay(velocity);
+        Animator::wait(wait).await;
     }
 }
 
@@ -434,7 +683,7 @@ fn warn_unknown_channel(channel: &str) {
 
 /// Animates one element's `x`, `y`, `scale`, `rotate` and `opacity` channels
 /// with NSH's animation runtime. Bind the returned channel values to a view
-/// and drive them with `animate`, `decay`, `set`, `shift`, `stop` and
+/// and drive them with `animate`, `decay`, `set`, `shift`, `get`, `stop` and
 /// `destroy`. Under Reduce Motion, moves and non-translation coasts land at
 /// once; translate coasts keep their momentum.
 pub fn create_animator(options: Option<CreateAnimatorOptions>) -> Animator {
@@ -454,10 +703,16 @@ pub fn create_animator(options: Option<CreateAnimatorOptions>) -> Animator {
     Animator {
         values,
         state: Rc::new(RefCell::new(AnimatorState {
-            current: initial,
-            velocity: [0.0; 5],
+            motions: [
+                Motion::Rest(initial[0]),
+                Motion::Rest(initial[1]),
+                Motion::Rest(initial[2]),
+                Motion::Rest(initial[3]),
+                Motion::Rest(initial[4]),
+            ],
             offset: [0.0; 5],
-            generation: 0,
+            owners: std::array::from_fn(|_| None),
+            tokens: [0; 5],
             destroyed: false,
         })),
     }

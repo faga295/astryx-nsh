@@ -8,8 +8,8 @@
 
 use crate::components::callback::SyncCallbackProp;
 use nsh_core::element::{
-    Animated, AnimatedNode, AnimatedRef, AnimationEnd, CallbackArgs, CallbackRet, JsHost, JsIn,
-    JsOwned, JsValue, PropError, TsTypes,
+    Animated, AnimatedNode, AnimatedRef, CallbackArgs, CallbackRet, JsHost, JsIn, JsOwned,
+    JsValue, PropError, TsTypes,
 };
 use nsh_core::prelude::AnimatedValue as CoreAnimatedValue;
 use std::future::Future;
@@ -98,52 +98,6 @@ export interface AnimatedValue {\n\
     }
 }
 
-/// Await a collection of animation ends, completing when all arrive or as
-/// soon as any is interrupted (`false`).
-pub(crate) struct AllAnimationEnds {
-    pending: Vec<Option<Pin<Box<dyn Future<Output = bool>>>>>,
-}
-
-impl AllAnimationEnds {
-    pub(crate) fn new(ends: Vec<AnimationEnd>) -> Self {
-        Self {
-            pending: ends
-                .into_iter()
-                .map(|end| {
-                    let future: Pin<Box<dyn Future<Output = bool>>> = Box::pin(end.into_future());
-                    Some(future)
-                })
-                .collect(),
-        }
-    }
-}
-
-impl Future for AllAnimationEnds {
-    type Output = ();
-
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        let mut any_pending = false;
-        for slot in &mut self.pending {
-            let Some(future) = slot else {
-                continue;
-            };
-            match future.as_mut().poll(cx) {
-                Poll::Ready(true) => *slot = None,
-                Poll::Ready(false) => {
-                    self.pending.clear();
-                    return Poll::Ready(());
-                }
-                Poll::Pending => any_pending = true,
-            }
-        }
-        if any_pending {
-            Poll::Pending
-        } else {
-            Poll::Ready(())
-        }
-    }
-}
-
 /// Run a synchronous callback now from Rust or an active JS call.
 ///
 /// Script callbacks run inline during a synchronous JS call (the utility's
@@ -174,6 +128,203 @@ pub(crate) fn finite_f32(value: f32) -> Option<f32> {
 
 /// The rest values of the animator channels: x, y, scale, rotate, opacity.
 pub(crate) const REST: [f32; 5] = [0.0, 0.0, 1.0, 0.0, 1.0];
+
+/// A live spring curve, sampled against the same clock the native animation
+/// runtime uses.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SpringCurve {
+    pub from: f32,
+    pub to: f32,
+    pub velocity: f32,
+    pub start: nsh_core::time::Instant,
+    pub stiffness: f32,
+    pub damping: f32,
+    pub mass: f32,
+}
+
+impl SpringCurve {
+    pub fn new(
+        from: f32,
+        to: f32,
+        velocity: f32,
+        start: nsh_core::time::Instant,
+        stiffness: f32,
+        damping: f32,
+        mass: f32,
+    ) -> Self {
+        Self {
+            from,
+            to,
+            velocity,
+            start,
+            stiffness,
+            damping,
+            mass,
+        }
+    }
+
+    pub fn from_spring(
+        from: f32,
+        to: f32,
+        velocity: f32,
+        start: nsh_core::time::Instant,
+        spring: &nsh_core::element::Spring,
+    ) -> Self {
+        Self::new(
+            from,
+            to,
+            velocity,
+            start,
+            spring.stiffness,
+            spring.damping,
+            spring.mass,
+        )
+    }
+
+    pub fn sample(&self, now: nsh_core::time::Instant) -> (f32, f32) {
+        let elapsed = now.duration_since(self.start).as_secs_f64() as f32;
+        sample_spring(
+            self.from,
+            self.to,
+            self.velocity,
+            self.stiffness,
+            self.damping,
+            self.mass,
+            elapsed,
+        )
+    }
+}
+
+/// A live decay curve in display units, with optional [lo, hi] bounds.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DecayCurve {
+    pub from: f32,
+    pub velocity: f32,
+    pub start: nsh_core::time::Instant,
+    pub clamp: Option<(f32, f32)>,
+}
+
+impl DecayCurve {
+    pub fn new(
+        from: f32,
+        velocity: f32,
+        start: nsh_core::time::Instant,
+        clamp: Option<(f32, f32)>,
+    ) -> Self {
+        Self {
+            from,
+            velocity,
+            start,
+            clamp,
+        }
+    }
+
+    pub fn sample(&self, now: nsh_core::time::Instant) -> (f32, f32) {
+        let elapsed = now.duration_since(self.start).as_secs_f64() as f32;
+        sample_decay(self.from, self.velocity, elapsed, self.clamp)
+    }
+
+    pub fn rest(&self) -> f32 {
+        let rest = decay_rest(self.from, self.velocity);
+        match self.clamp {
+            Some((a, b)) => rest.clamp(a.min(b), a.max(b)),
+            None => rest,
+        }
+    }
+}
+
+/// Sample the closed-form damped spring used by the native animation graph.
+pub(crate) fn sample_spring(
+    from: f32,
+    to: f32,
+    velocity: f32,
+    stiffness: f32,
+    damping: f32,
+    mass: f32,
+    elapsed_seconds: f32,
+) -> (f32, f32) {
+    let t = elapsed_seconds.max(0.0) as f64;
+    let x0 = (from - to) as f64;
+    let v0 = velocity as f64;
+    let k = stiffness.max(0.0) as f64;
+    let c = damping as f64;
+    let m = mass.max(1e-6) as f64;
+    let w0 = (k / m).sqrt();
+    let zeta = c / (2.0 * (k * m).sqrt());
+    let (x, v) = if zeta < 1.0 {
+        let wd = w0 * (1.0 - zeta * zeta).sqrt();
+        let a = x0;
+        let b = (v0 + zeta * w0 * x0) / wd;
+        let e = (-zeta * w0 * t).exp();
+        let (s, co) = (wd * t).sin_cos();
+        let x = e * (a * co + b * s);
+        let v = e * ((b * wd - zeta * w0 * a) * co - (a * wd + zeta * w0 * b) * s);
+        (x, v)
+    } else if (zeta - 1.0).abs() < 1e-9 {
+        let e = (-w0 * t).exp();
+        let b = v0 + w0 * x0;
+        (e * (x0 + b * t), e * (b - w0 * (x0 + b * t)))
+    } else {
+        let s = (zeta * zeta - 1.0).sqrt();
+        let r1 = -w0 / (zeta + s);
+        let r2 = -w0 * (zeta + s);
+        let c1 = (v0 - r2 * x0) / (r1 - r2);
+        let c2 = x0 - c1;
+        let (e1, e2) = ((r1 * t).exp(), (r2 * t).exp());
+        (c1 * e1 + c2 * e2, c1 * r1 * e1 + c2 * r2 * e2)
+    };
+    if x.abs() < 0.001 && v.abs() < 0.001 {
+        (to, 0.0)
+    } else {
+        ((to as f64 + x) as f32, v as f32)
+    }
+}
+
+/// Sample the momentum decay curve (velocity in units/s, deceleration 0.998).
+pub(crate) fn sample_decay(
+    from: f32,
+    velocity: f32,
+    elapsed_seconds: f32,
+    clamp: Option<(f32, f32)>,
+) -> (f32, f32) {
+    let t = elapsed_seconds.max(0.0);
+    if let Some((a, b)) = clamp {
+        let (lo, hi) = (a.min(b), a.max(b));
+        if from < lo || from > hi {
+            return (from.clamp(lo, hi), 0.0);
+        }
+        let v0ms = velocity / 1000.0;
+        if v0ms == 0.0 {
+            return (from, 0.0);
+        }
+        let bound = if v0ms > 0.0 { hi } else { lo };
+        let rate = 1.0 - DECAY_FACTOR;
+        let reach = (bound - from) * rate / v0ms;
+        if reach < 1.0 {
+            let hit_ms = -(1.0 - reach.max(0.0)).ln() / rate;
+            if t * 1000.0 >= hit_ms {
+                return (bound, 0.0);
+            }
+        }
+        let decay = (-rate * t * 1000.0).exp();
+        let value = (from + (velocity / 2.0) * (1.0 - decay)).clamp(lo, hi);
+        let speed = velocity * decay;
+        if speed.abs() < 0.5 {
+            (value, 0.0)
+        } else {
+            (value, speed)
+        }
+    } else {
+        let decay = (-(1.0 - DECAY_FACTOR) * t * 1000.0).exp();
+        let value = from + (velocity / 2.0) * (1.0 - decay);
+        let speed = velocity * decay;
+        if speed.abs() < 0.5 {
+            (from + velocity / 2.0, 0.0)
+        } else {
+            (value, speed)
+        }
+    }
+}
 
 /// Whether a channel is unit-bounded (opacity).
 pub(crate) fn is_unit_channel(index: usize) -> bool {

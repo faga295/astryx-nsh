@@ -223,18 +223,12 @@ impl Reorderable {
     fn bounds_for(flags: &[bool], index: usize) -> (usize, usize) {
         let len = flags.len();
         let mut low = 0;
-        let mut high = len.saturating_sub(1);
-        for i in (0..index).rev() {
-            if !flags[i] {
-                low = i + 1;
-                break;
-            }
+        while low < index && !flags.get(low).copied().unwrap_or(false) {
+            low += 1;
         }
-        for (i, allowed) in flags.iter().enumerate().skip(index + 1) {
-            if !allowed {
-                high = i.saturating_sub(1);
-                break;
-            }
+        let mut high = len.saturating_sub(1);
+        while high > index && !flags.get(high).copied().unwrap_or(false) {
+            high = high.saturating_sub(1);
         }
         (low.min(high), high)
     }
@@ -385,6 +379,9 @@ impl Reorderable {
         if !self.is_key_allowed(&key) {
             return;
         }
+        if self.state.borrow().destroyed {
+            return;
+        }
         let message = format!(
             "Picked up {key}, position {} of {}",
             index + 1,
@@ -392,6 +389,9 @@ impl Reorderable {
         );
         {
             let mut state = self.state.borrow_mut();
+            if state.destroyed {
+                return;
+            }
             state.active = Some(Active {
                 key,
                 original_index: index,
@@ -464,7 +464,7 @@ impl Reorderable {
             let state = self.state.borrow();
             state.active.as_ref().map_or(0, |active| active.current_index)
         };
-        self.drag_to(current as i32 + delta);
+        self.drag_to((current as i32).saturating_add(delta));
     }
 
     /// Drops the dragged item (or commits the keyboard session), reporting
@@ -595,6 +595,9 @@ impl Reorderable {
     /// +1). A move into or past a non-reorderable item is refused and
     /// announced.
     pub fn move_by(&self, delta: i32) {
+        if delta == 0 {
+            return;
+        }
         let (key, current, keys, mode) = {
             let state = self.state.borrow();
             let Some(active) = &state.active else {
@@ -616,7 +619,7 @@ impl Reorderable {
             return;
         };
         let (low, high) = Self::bounds_for(&flags, current_index);
-        let raw_target = current_index as i32 + delta;
+        let raw_target = (current_index as i32).saturating_add(delta);
         let target = raw_target.clamp(low as i32, high as i32).max(0) as usize;
         let target = target.min(len.saturating_sub(1));
         if target == current_index {
@@ -638,9 +641,28 @@ impl Reorderable {
             self.set_status_and_announce(message, true);
             return;
         }
-        let message = {
+        let (message, target) = {
             let mut state = self.state.borrow_mut();
-            if state.active.is_none() {
+            {
+                let Some(active) = state.active.as_ref() else {
+                    return;
+                };
+                if state.destroyed
+                    || active.mode != ReorderMode::Keyboard
+                    || state.keys.len() != flags.len()
+                {
+                    return;
+                }
+            }
+            let Some(current_index) = state.keys.iter().position(|candidate| candidate == &key) else {
+                return;
+            };
+            let target = (current_index as i32)
+                .saturating_add(delta)
+                .clamp(low as i32, high as i32)
+                .max(0) as usize;
+            let target = target.min(state.keys.len().saturating_sub(1));
+            if target == current_index {
                 return;
             }
             let moved = state.keys.remove(current_index);
@@ -650,9 +672,9 @@ impl Reorderable {
             }
             let message = describe_move(&state.keys, target);
             state.status = message.clone().into();
-            message
+            (message, target)
         };
-        let _ = (current, current_index);
+        let _ = current;
         if runtime_active() {
             announce_for_accessibility(message);
         }

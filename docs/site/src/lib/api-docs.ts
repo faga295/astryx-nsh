@@ -137,7 +137,7 @@ const rootHelperExports = new Map<string, string[]>([
   ["List", ["createSwipe"]],
   ["createAnimator", ["createAnimator"]],
   ["createDragToSnapPoints", ["createDragToSnapPoints", "DEFAULT_FLICK_THRESHOLD"]],
-  ["createPanGesture", ["createPanGesture", "DEFAULT_HYSTERESIS"]],
+  ["createPanGesture", ["createPanGesture"]],
   ["createReorderable", ["createReorderable"]],
   ["createSwipe", ["createSwipe"]],
   ["Outline", ["parseOutlineFromMarkdown", "useOutlineFromMarkdown"]],
@@ -753,8 +753,8 @@ function isComponentRenderSymbol(
   ownedComponentNames: Set<string>,
   index: ParsedApiIndex,
 ): boolean {
-  if (name === componentId || ownedComponentNames.has(name)) return true;
   if (/^[A-Z]/.test(name)) {
+    if (name === componentId || ownedComponentNames.has(name)) return true;
     const propsName = `${name}Props`;
     if (
       index.interfacesByName.has(propsName) ||

@@ -7,7 +7,7 @@
  * with `begin`, `moveTo` and `end`, or settle without a drag via `settleTo`.
  */
 import { Animated, createAnimatedValue, reduceMotion } from "nsh";
-import type { AnimatedValue } from "./animated-value";
+import type { AnimatedValue } from "nsh";
 
 /** The default release speed, in points/s, above which a drag carries to the
  * next snap point: the flick speed measured for UIKit's sheet. */
@@ -45,8 +45,8 @@ export interface DragToSnapPoints {
   begin(): void;
   /** Draws the element at the drag's start plus `translation`. */
   moveTo(translation: number): void;
-  /** Ends the drag at `translation` with `velocity` (points/s), settles on
-   * the resolved snap point and calls `onSettle` once it arrives. */
+  /** Ends the drag at `translation` with `velocity` (points/s), settles on the
+   * resolved snap point and calls `onSettle` once it arrives. */
   end(translation: number, velocity: number): void;
   /** Cancels a drag in progress and settles back on the snap point it
    * started from. */
@@ -73,30 +73,15 @@ export interface DragToSnapPoints {
 }
 
 const SETTLE_SPRING = { stiffness: 385.5, damping: 33.8, mass: 1 } as const;
+const SPRING_REST_DISPLACEMENT = 0.001;
+const SPRING_REST_VELOCITY = 0.001;
 
-// Keep the host frame loop alive briefly after a settle so callbacks that
-// update application state render their follow-up frames on every host.
-const awake: unknown[] = [];
+type SnapMotion =
+  | { kind: "rest"; value: number }
+  | { kind: "spring"; from: number; to: number; v0: number; start: number };
 
-function keepFrames(durationMs: number): void {
-  try {
-    const dummy = createAnimatedValue(0);
-    const animation = Animated.timing(dummy, {
-      toValue: 1,
-      duration: Math.max(50, durationMs),
-    });
-    const entry = { dummy, animation };
-    awake.push(entry);
-    const release = () => {
-      const index = awake.indexOf(entry);
-      if (index >= 0) {
-        awake.splice(index, 1);
-      }
-    };
-    animation.start().then(release, release);
-  } catch {
-    // Frame keep-alive is best-effort.
-  }
+interface SettleFlight {
+  generation: number;
 }
 
 function devWarn(message: string): void {
@@ -107,6 +92,79 @@ function devWarn(message: string): void {
   } catch {
     // Never fail a gesture for a warning.
   }
+}
+
+function nowMs(): number {
+  try {
+    if (typeof performance !== "undefined" && typeof performance.now === "function") {
+      return performance.now();
+    }
+  } catch {
+    // Fall back to wall time.
+  }
+  return Date.now();
+}
+
+function sampleSpring(
+  from: number,
+  to: number,
+  v0: number,
+  stiffness: number,
+  damping: number,
+  mass: number,
+  elapsedSeconds: number,
+): [number, number] {
+  const t = Math.max(0, elapsedSeconds);
+  const x0 = from - to;
+  const m = Math.max(mass, 1e-6);
+  const w0 = Math.sqrt(stiffness / m);
+  const zeta = damping / (2 * Math.sqrt(stiffness * m));
+  let x: number;
+  let v: number;
+  if (zeta < 1) {
+    const wd = w0 * Math.sqrt(1 - zeta * zeta);
+    const a = x0;
+    const b = (v0 + zeta * w0 * x0) / wd;
+    const e = Math.exp(-zeta * w0 * t);
+    const s = Math.sin(wd * t);
+    const co = Math.cos(wd * t);
+    x = e * (a * co + b * s);
+    v = e * ((b * wd - zeta * w0 * a) * co - (a * wd + zeta * w0 * b) * s);
+  } else if (Math.abs(zeta - 1) < 1e-9) {
+    const e = Math.exp(-w0 * t);
+    const b = v0 + w0 * x0;
+    x = e * (x0 + b * t);
+    v = e * (b - w0 * (x0 + b * t));
+  } else {
+    const s = Math.sqrt(zeta * zeta - 1);
+    const r1 = -w0 / (zeta + s);
+    const r2 = -w0 * (zeta + s);
+    const c1 = (v0 - r2 * x0) / (r1 - r2);
+    const c2 = x0 - c1;
+    const e1 = Math.exp(r1 * t);
+    const e2 = Math.exp(r2 * t);
+    x = c1 * e1 + c2 * e2;
+    v = c1 * r1 * e1 + c2 * r2 * e2;
+  }
+  if (Math.abs(x) < SPRING_REST_DISPLACEMENT && Math.abs(v) < SPRING_REST_VELOCITY) {
+    return [to, 0];
+  }
+  return [to + x, v];
+}
+
+function sampleSnap(motion: SnapMotion, now: number): [number, number] {
+  if (motion.kind === "rest") {
+    return [motion.value, 0];
+  }
+  return sampleSpring(
+    motion.from,
+    motion.to,
+    motion.v0,
+    SETTLE_SPRING.stiffness,
+    SETTLE_SPRING.damping,
+    SETTLE_SPRING.mass,
+    (now - motion.start) / 1000,
+  );
 }
 
 function sortedSnapPoints(points: ReadonlyArray<number>): number[] {
@@ -168,13 +226,12 @@ function releaseIndex(
 }
 
 function rubberBand(overshoot: number, dimension: number): number {
-  if (dimension <= 0 || overshoot === 0) {
+  if (!(dimension > 0) || overshoot === 0) {
     return 0;
   }
-  const coefficient = 0.55;
-  const c = dimension * coefficient;
-  const sign = overshoot < 0 ? -1 : 1;
-  return (1 - 1 / ((Math.abs(overshoot) * c) / dimension + 1)) * c * sign;
+  const x = Math.abs(overshoot);
+  const banded = (1 - 1 / ((x * 0.55) / dimension + 1)) * dimension;
+  return overshoot < 0 ? -banded : banded;
 }
 
 function applyBounds(points: ReadonlyArray<number>, position: number, resistance: boolean): number {
@@ -201,12 +258,6 @@ function readReducedMotion(): boolean {
   }
 }
 
-interface SettleFlight {
-  generation: number;
-  onPass?: unknown;
-  passed: boolean;
-}
-
 /**
  * Lets a drag move an element along `axis` and settles it on `snapPoints` at
  * the release, then calls `onSettle(index)`.
@@ -222,7 +273,9 @@ export function createDragToSnapPoints(
 ): DragToSnapPoints {
   const axis = options.axis;
   const flickThreshold =
-    typeof options.flickThreshold === "number" && Number.isFinite(options.flickThreshold) && options.flickThreshold >= 0
+    typeof options.flickThreshold === "number" &&
+    Number.isFinite(options.flickThreshold) &&
+    options.flickThreshold >= 0
       ? options.flickThreshold
       : DEFAULT_FLICK_THRESHOLD;
   const rubberBandEnabled = options.rubberBand === true;
@@ -233,13 +286,62 @@ export function createDragToSnapPoints(
   const value = createAnimatedValue(0);
   const opacity = createAnimatedValue(1);
   let targetIndex = points.length === 0 ? 0 : nearestIndex(points, 0);
-  let current = 0;
+  let motion: SnapMotion = { kind: "rest", value: 0 };
   let startValue = 0;
   let startIndex = targetIndex;
   let dragging = false;
   let destroyed = false;
   let generation = 0;
   let flight: SettleFlight | null = null;
+
+  // A single reusable frame keep-alive per controller; stopped whenever a
+  // new settle, drag, snap list reset or destroy replaces it.
+  let keepValue: AnimatedValue | null = null;
+  let keepAnimation: { stop(): void } | null = null;
+  let keepPromise: Promise<unknown> | null = null;
+  let keepToken = 0;
+  const cancelKeep = () => {
+    keepToken += 1;
+    const animation = keepAnimation;
+    keepAnimation = null;
+    keepPromise = null;
+    if (animation != null) {
+      try {
+        animation.stop();
+      } catch {
+        // Already stopped.
+      }
+    }
+  };
+  const keepFrames = (durationMs: number) => {
+    cancelKeep();
+    try {
+      if (keepValue == null) {
+        keepValue = createAnimatedValue(0);
+      }
+      keepValue.set(0);
+      const animation = Animated.timing(keepValue, {
+        toValue: 1,
+        duration: Math.max(50, durationMs),
+      });
+      const token = keepToken;
+      keepAnimation = animation;
+      const promise = animation.start();
+      keepPromise = promise;
+      const release = () => {
+        if (keepToken === token) {
+          keepAnimation = null;
+          keepPromise = null;
+        }
+      };
+      promise.then(release, release);
+    } catch {
+      keepAnimation = null;
+      keepPromise = null;
+    }
+  };
+
+  const positionNow = (now = nowMs()): number => sampleSnap(motion, now)[0];
 
   const reportSettle = (index: number, gen: number) => {
     if (destroyed || gen !== generation) {
@@ -253,27 +355,33 @@ export function createDragToSnapPoints(
       return;
     }
     const target = points[index];
+    const releaseVelocity = Number.isFinite(velocity) ? velocity : 0;
     targetIndex = index;
-    current = target;
     dragging = false;
     generation += 1;
     const gen = generation;
-    flight = { generation: gen, passed: false };
+    flight = { generation: gen };
     const reduced = readReducedMotion();
     if (reduced) {
+      motion = { kind: "rest", value: target };
       value.set(target);
       if (touchRelease) {
         opacity.set(0);
         keepFrames(600);
-        Animated.timing(opacity, { toValue: 1, duration: 180 }).start().then(() => {
-          if (!destroyed && generation === gen) {
+        Animated.timing(opacity, { toValue: 1, duration: 180 }).start().then(
+          ({ finished }) => {
+            if (!finished || destroyed || generation !== gen) {
+              return;
+            }
             opacity.set(1);
-          }
-          if (flight?.generation === gen) {
-            flight = null;
-          }
-          reportSettle(index, gen);
-        });
+            if (flight?.generation === gen) {
+              flight = null;
+            }
+            keepFrames(300);
+            reportSettle(index, gen);
+          },
+          () => {},
+        );
       } else {
         opacity.set(1);
         if (flight?.generation === gen) {
@@ -284,21 +392,37 @@ export function createDragToSnapPoints(
       return;
     }
     opacity.set(1);
-    keepFrames(1500);
+    const now = nowMs();
+    const [from] = sampleSnap(motion, now);
+    const next: SnapMotion = {
+      kind: "spring",
+      from,
+      to: target,
+      v0: releaseVelocity,
+      start: now,
+    };
+    motion = next;
+    keepFrames(1200);
     Animated.spring(value, {
       toValue: target,
       ...SETTLE_SPRING,
-      ...(velocity !== 0 ? { velocity } : {}),
+      ...(releaseVelocity !== 0 ? { velocity: releaseVelocity } : {}),
     })
       .start()
-      .then(({ finished }) => {
-        if (flight?.generation === gen) {
-          flight = null;
-        }
-        if (finished) {
+      .then(
+        ({ finished }) => {
+          if (!finished || destroyed || generation !== gen || motion !== next) {
+            return;
+          }
+          motion = { kind: "rest", value: target };
+          if (flight?.generation === gen) {
+            flight = null;
+          }
+          keepFrames(300);
           reportSettle(index, gen);
-        }
-      });
+        },
+        () => {},
+      );
   };
 
   return {
@@ -318,7 +442,7 @@ export function createDragToSnapPoints(
       return points.length === 0 ? 0 : Math.min(targetIndex, points.length - 1);
     },
     get position() {
-      return current;
+      return positionNow();
     },
     get isDragging() {
       return dragging;
@@ -338,10 +462,15 @@ export function createDragToSnapPoints(
       if (destroyed || points.length === 0) {
         return;
       }
+      const now = nowMs();
+      const caught = positionNow(now);
       generation += 1;
-      void value.stop();
+      flight = null;
+      cancelKeep();
+      value.set(caught);
+      motion = { kind: "rest", value: caught };
       startIndex = Math.min(targetIndex, points.length - 1);
-      startValue = current;
+      startValue = caught;
       dragging = true;
     },
     moveTo(translation) {
@@ -349,7 +478,7 @@ export function createDragToSnapPoints(
         return;
       }
       const position = applyBounds(points, startValue + translation, rubberBandEnabled);
-      current = position;
+      motion = { kind: "rest", value: position };
       value.set(position);
     },
     end(translation, velocity) {
@@ -357,16 +486,22 @@ export function createDragToSnapPoints(
         return;
       }
       if (!dragging) {
-        startValue = current;
+        startValue = positionNow();
         startIndex = Math.min(targetIndex, points.length - 1);
       }
       const position = applyBounds(points, startValue + translation, rubberBandEnabled);
-      current = position;
+      const releaseVelocity = Number.isFinite(velocity) ? velocity : 0;
+      motion = { kind: "rest", value: position };
       dragging = false;
-      const startPoint = points[Math.min(startIndex, points.length - 1)];
-      const index = releaseIndex(points, position, velocity, flickThreshold, startPoint);
+      const index = releaseIndex(
+        points,
+        position,
+        releaseVelocity,
+        flickThreshold,
+        startValue,
+      );
       value.set(position);
-      settle(index, velocity, true);
+      settle(index, releaseVelocity, true);
     },
     cancel() {
       if (destroyed || points.length === 0) {
@@ -381,28 +516,30 @@ export function createDragToSnapPoints(
       if (destroyed) {
         return;
       }
-      const inFlight = dragging ? null : flight;
+      const inFlight = !dragging && motion.kind === "spring" ? motion : null;
       const heading = inFlight == null ? null : points[targetIndex];
       const startPoint = dragging ? points[startIndex] : null;
       points = sortedSnapPoints(snapPoints);
       if (points.length === 0) {
+        const position = positionNow();
         generation += 1;
         dragging = false;
         flight = null;
-        void value.stop();
+        cancelKeep();
+        value.set(position);
+        opacity.stop();
+        opacity.set(1);
+        motion = { kind: "rest", value: position };
         targetIndex = 0;
         return;
       }
       const nearest = (position: number) => nearestIndex(points, position);
       if (inFlight != null && heading != null) {
-        const next = nearest(heading);
-        settle(next, 0, false);
-        if (dragging) {
-          startIndex = nearest(startPoint ?? startValue);
-        }
+        settle(nearest(heading), 0, false);
         return;
       }
-      targetIndex = nearest(startPoint ?? current);
+      const anchor = dragging ? (startPoint ?? startValue) : positionNow();
+      targetIndex = nearest(anchor);
       if (dragging) {
         startIndex = targetIndex;
       }
@@ -415,8 +552,11 @@ export function createDragToSnapPoints(
       dragging = false;
       generation += 1;
       flight = null;
-      void value.stop();
-      void opacity.stop();
+      cancelKeep();
+      const position = positionNow();
+      motion = { kind: "rest", value: position };
+      value.set(position);
+      opacity.stop();
     },
   };
 }
