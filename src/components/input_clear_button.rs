@@ -1,10 +1,10 @@
 //! Shared clear (✕) button for clearable inputs and custom input surfaces.
 use super::{
     field::{local, tip},
-    interaction::{self, InteractiveChromeOptions},
+    interaction::{self, FocusRingTone, InteractiveChromeOptions},
 };
 use crate::{ButtonClickHandler, IconColor, IconSize};
-use nsh_core::{Cursor, EdgeInsets, prelude::*};
+use nsh_core::{PointerEvents, prelude::*};
 
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct InputClearButtonProps {
@@ -28,26 +28,56 @@ pub(super) fn render_clear_button(
         .size(IconSize::Sm)
         .color(IconColor::Secondary)
         .app_class(icon_class_name);
-    let button = interaction::interactive_chrome(
+    let hit_slop = move || {
+        use nsh_core::{EdgeInsets, element::idiom, platform::Idiom};
+        if matches!(idiom(), Idiom::Phone | Idiom::Pad) {
+            let rtl = super::field::effective_rtl();
+            EdgeInsets {
+                top: px(12.),
+                bottom: px(12.),
+                left: px(if rtl { 12. } else { 2. }),
+                right: px(if rtl { 2. } else { 12. }),
+            }
+        } else {
+            EdgeInsets::all(px(2.))
+        }
+    };
+    // The pointer target stays non-focusable so a tap or click never steals
+    // an active field's focus (matching upstream's prevented pointerdown /
+    // mousedown). A full-size keyboard proxy sits inside it with pointer
+    // events disabled, giving Tab/Enter/Space a focusable, pressable stop.
+    let key_proxy = view()
+        .absolute()
+        .inset(px(0.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .focusable(true)
+        .pointer_events(PointerEvents::None)
+        .role(AccessibilityRole::None)
+        .rounded(move || crate::theme::radius_inner())
+        .focus_visible(|s| {
+            interaction::focus_ring_style(s, FocusRingTone::Accent)
+        })
+        .on_press(move |press: &PressEvent| {
+            super::interactive_card::activate(
+                *press,
+                click_handler.get_untracked(),
+                None,
+            );
+        })
+        .child(icon);
+    interaction::interactive_chrome(
         view()
+            .relative()
             .role(AccessibilityRole::Button)
             .label(label)
-            .focusable(true)
+            .focusable(false)
             .w(px(20.))
             .h(px(20.))
             .flex_shrink_0()
-            .items_center()
-            .justify_center()
-            .rounded(crate::theme::radius_inner())
-            .hit_slop(move || {
-                use nsh_core::{element::idiom, platform::Idiom};
-                let extra = if matches!(idiom(), Idiom::Phone | Idiom::Pad) {
-                    12.0
-                } else {
-                    2.0
-                };
-                EdgeInsets::all(px(extra))
-            })
+            .rounded(move || crate::theme::radius_inner())
+            .hit_slop(hit_slop)
             .tooltip(tip(move || local("Clear", "清除").into()))
             .on_press(move |press: &PressEvent| {
                 super::interactive_card::activate(
@@ -56,25 +86,11 @@ pub(super) fn render_clear_button(
                     None,
                 );
             })
-            .child(icon),
+            .child(key_proxy),
         || true,
         interaction::transparent_fill,
         InteractiveChromeOptions::default(),
-    );
-    // A non-focusable wrapper stops the web backend from blurring an active
-    // field when the pointer presses this button, matching upstream's
-    // prevented pointerdown/mousedown, while the button keeps its own
-    // keyboard tab stop.
-    view()
-        .w(px(20.))
-        .h(px(20.))
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .focusable(false)
-        .cursor(Cursor::Pointer)
-        .child(button)
+    )
 }
 
 /// The clear button the built-in inputs use, for a custom input that needs the

@@ -313,15 +313,26 @@ export interface IconTheme<V extends string = string> {
   componentIcons?: ComponentIconMap<V>;
 }
 
-const themeRuntime = Symbol("astryx-theme");
-
 interface ThemeRuntime {
   readonly customIcons: readonly IconName[];
   renderIcon(request: { readonly name: string; readonly size: IconSize; readonly variant?: string | null }): JSX.Element;
   renderRowExpand(expanded: boolean): JSX.Element;
 }
 
-export function defineTheme<const V extends string = never>(theme: IconTheme<V>) {
+const themeRuntimes = new WeakMap<object, ThemeRuntime>();
+
+function runtimeFor(theme: unknown): ThemeRuntime | undefined {
+  return theme != null && typeof theme === "object" ? themeRuntimes.get(theme) : undefined;
+}
+
+function customIconsFor(theme: unknown): readonly IconName[] {
+  return runtimeFor(theme)?.customIcons ?? [];
+}
+
+/** A theme object created by `defineTheme()`. */
+export type DefinedTheme<V extends string = string> = IconTheme<V>;
+
+export function defineTheme<const V extends string = never>(theme: IconTheme<V>): DefinedTheme<V> {
   const icons = theme.icons;
   const customIcons = icons
     ? iconNames.filter((name) => Object.hasOwn(icons, name) && icons[name] !== undefined)
@@ -334,7 +345,9 @@ export function defineTheme<const V extends string = never>(theme: IconTheme<V>)
         : null,
     renderRowExpand: (expanded) => rowExpandIcon(theme, expanded),
   };
-  return { ...theme, [themeRuntime]: runtime };
+  const defined: DefinedTheme<V> = { ...theme };
+  themeRuntimes.set(defined, runtime);
+  return defined;
 }
 
 function renderArtwork<V extends string>(
@@ -375,7 +388,7 @@ function rowExpandIcon<V extends string>(theme: IconTheme<V>, expanded: boolean)
 
 export interface ThemeProps<V extends string = never> {
   /** Theme object from `defineTheme()`. Its tokens and icons apply to this subtree. */
-  theme: { readonly [themeRuntime]: ThemeRuntime; readonly tokens?: ThemeTokenMap } | null;
+  theme: DefinedTheme<V> | null;
   /** Scoped color mode. Defaults to `"system"`. */
   mode?: ThemeMode;
   /** Content rendered with this theme. */
@@ -387,42 +400,18 @@ export interface ThemeProps<V extends string = never> {
  * token overrides within this subtree.
  */
 export function Theme<V extends string = never>(props: ThemeProps<V>): JSX.Element {
-  const themeValue = props.theme as unknown as
-    | { readonly [themeRuntime]?: ThemeRuntime; readonly tokens?: ThemeTokenMap }
-    | null
-    | undefined;
-  const runtime = themeValue != null && typeof themeValue === "object"
-    ? themeValue[themeRuntime]
-    : undefined;
-  const children = runtime
-    ? (
-        <ComponentIconProvider
-          customIcons={[...runtime.customIcons]}
-          renderIcon={(request) => () => runtime.renderIcon(request)}
-          renderRowExpand={(expanded) => () => runtime.renderRowExpand(expanded)}
-        >
-          {props.children}
-        </ComponentIconProvider>
-      )
-    : props.children;
-  const tokens = themeValue != null && typeof themeValue === "object"
-    ? themeValue.tokens
-    : undefined;
-  const hasTokens = tokens != null && Object.keys(tokens).length > 0;
-  const explicitMode = props.mode;
-  if (!hasTokens && explicitMode === undefined) {
-    return children as JSX.Element;
-  }
-  const nativeProps = {
-    get mode() {
-      return explicitMode ?? "system";
-    },
-    get tokens() {
-      return (tokens ?? {}) as NativeThemeTokens;
-    },
-    get children() {
-      return children;
-    },
-  };
-  return (NativeTheme as unknown as (p: typeof nativeProps) => JSX.Element)(nativeProps);
+  return (
+    <NativeTheme
+      mode={props.mode ?? "system"}
+      tokens={(props.theme?.tokens ?? {}) as NativeThemeTokens}
+    >
+      <ComponentIconProvider
+        customIcons={[...customIconsFor(props.theme)]}
+        renderIcon={(request) => () => runtimeFor(props.theme)?.renderIcon(request) ?? null}
+        renderRowExpand={(expanded) => () => runtimeFor(props.theme)?.renderRowExpand(expanded) ?? null}
+      >
+        {props.children}
+      </ComponentIconProvider>
+    </NativeTheme>
+  );
 }

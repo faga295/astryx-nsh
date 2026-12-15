@@ -127,7 +127,15 @@ where
 {
     let mut tokens = ThemeTokenOverrides::new();
     for (name, light, dark) in entries {
-        tokens = tokens.color(name.as_ref(), light.as_ref(), dark.as_ref());
+        let (name, light, dark) = (name.as_ref(), light.as_ref(), dark.as_ref());
+        if parse_color(light).is_none()
+            && parse_color(dark).is_none()
+            && let Some(value) = parse_number(light).or_else(|| parse_number(dark))
+        {
+            tokens = tokens.number(name, value);
+        } else {
+            tokens = tokens.color(name, light, dark);
+        }
     }
     tokens
 }
@@ -282,6 +290,29 @@ pub fn Theme(props: ThemeProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         forced_dark,
         tokens,
     });
-    let _ = theme::is_dark();
-    view().min_w(px(0.)).child(props.children)
+    theme::reset_foreground_override();
+    theme::restore_icon_foreground_inheritance(None);
+    theme::enable_surface_foreground_inheritance();
+    let in_padded_container =
+        use_context::<super::scrollable_area::ContainerPadding>().is_some();
+    let stack = if in_padded_container {
+        None
+    } else {
+        use_context::<super::stack::StackProps>()
+    };
+    let container = view().style_with(move |mut s| {
+        if let Some(stack) = stack {
+            s = match stack.direction.get() {
+                super::stack::StackDirection::Horizontal => s.flex_row(),
+                super::stack::StackDirection::Vertical => s.flex_col(),
+            };
+            s = s.gap(stack.gap.get().points());
+        } else {
+            s = s.flex_row();
+        }
+        s.text_color(theme::foreground)
+    });
+    container
+        .child(Children::from(props.children))
+        .into_element()
 }

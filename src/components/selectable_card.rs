@@ -160,7 +160,7 @@ impl JsValue for SelectableCardGroupValue {
 pub(crate) struct SelectableCardEntry {
     pub key: u64,
     pub node: ElementRef,
-    pub value: SharedString,
+    pub value: Prop<Option<SharedString>>,
     pub selected: Memo<bool>,
     pub disabled: Memo<bool>,
 }
@@ -207,22 +207,26 @@ impl SelectableCardGroupState {
                 return None;
             }
             let all = read_stop.borrow();
+            let member = |entry: &SelectableCardEntry| entry.value.get().is_some();
             let enabled = |entry: &SelectableCardEntry| !entry.disabled.try_get().unwrap_or(true);
             let selected = |entry: &SelectableCardEntry| entry.selected.try_get().unwrap_or(false);
             if let Some(current) = focused.get()
                 && all
                     .iter()
-                    .any(|entry| entry.key == current && enabled(entry))
+                    .any(|entry| entry.key == current && member(entry) && enabled(entry))
             {
                 return Some(current);
             }
-            if let Some(entry) = all.iter().find(|entry| selected(entry) && enabled(entry)) {
+            if let Some(entry) = all
+                .iter()
+                .find(|entry| member(entry) && selected(entry) && enabled(entry))
+            {
                 return Some(entry.key);
             }
-            if let Some(entry) = all.iter().find(|entry| enabled(entry)) {
+            if let Some(entry) = all.iter().find(|entry| member(entry) && enabled(entry)) {
                 return Some(entry.key);
             }
-            all.first().map(|entry| entry.key)
+            all.iter().find(|entry| member(entry)).map(|entry| entry.key)
         });
         Self {
             kind,
@@ -238,7 +242,7 @@ impl SelectableCardGroupState {
     }
 
     pub fn is_multiple(&self) -> bool {
-        self.kind.get_untracked() == SelectableCardGroupType::Multiple
+        self.kind.get() == SelectableCardGroupType::Multiple
     }
 
     pub fn is_selected(&self, value: &str) -> bool {
@@ -248,7 +252,7 @@ impl SelectableCardGroupState {
     pub fn register(
         &self,
         node: ElementRef,
-        value: SharedString,
+        value: Prop<Option<SharedString>>,
         selected: Memo<bool>,
         disabled: Memo<bool>,
     ) -> u64 {
@@ -341,7 +345,10 @@ impl SelectableCardGroupState {
         let target = {
             let items = self.items.borrow();
             let enabled: Vec<usize> = (0..items.len())
-                .filter(|&index| !items[index].disabled.try_get().unwrap_or(true))
+                .filter(|&index| {
+                    items[index].value.get().is_some()
+                        && !items[index].disabled.try_get().unwrap_or(true)
+                })
                 .collect();
             let (Some(&first), Some(&last)) = (enabled.first(), enabled.last()) else {
                 return;
@@ -360,7 +367,11 @@ impl SelectableCardGroupState {
                 _ => return,
             };
             let entry = &items[to];
-            (entry.key, entry.node, entry.value.clone())
+            (
+                entry.key,
+                entry.node,
+                entry.value.get_untracked().unwrap_or_default(),
+            )
         };
         let (key, node, value) = target;
         self.focused.set(Some(key));

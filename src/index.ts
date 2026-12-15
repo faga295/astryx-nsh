@@ -1033,7 +1033,7 @@ export {
   type ThemeTokenMap,
   type ThemeTokenValue,
   type IconTheme,
-  type IconTheme as DefinedTheme,
+  type DefinedTheme,
 } from "astryx-nsh/Theme";
 
 export {

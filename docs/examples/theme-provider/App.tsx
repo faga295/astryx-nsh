@@ -33,6 +33,7 @@ function App() {
         <Preview mode="dark" title="Dark scope" />
         <Preview mode="system" title="System scope" />
       </Stack>
+      <Button label="Accent" variant="secondary" size="sm" />
     </View>
   );
 }

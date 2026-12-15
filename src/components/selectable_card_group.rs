@@ -1,7 +1,7 @@
 //! Single-choice radio or multi-choice checkbox group of [`SelectableCard`](super::interactive_card::SelectableCard)s.
 use super::{
     checkbox_list::wrap_group_field,
-    field::field_props,
+    field::{effective_rtl, field_props, inline_row},
     interaction,
     selectable_card::{
         SelectableCardGroupContext, SelectableCardGroupOrientation, SelectableCardGroupState,
@@ -9,7 +9,6 @@ use super::{
     },
 };
 use nsh_core::{
-    element::layout_rtl,
     geometry::Axis,
     keymap::When,
     prelude::*,
@@ -60,10 +59,10 @@ pub fn SelectableCardGroup(
 
     let nav = state.clone();
     effect(move || {
-        if nav.focused.get().is_none() || props.is_disabled.get() {
+        if nav.focused.get().is_none() || props.is_disabled.get() || nav.is_multiple() {
             return;
         }
-        let (left_dir, right_dir) = if layout_rtl() {
+        let (left_dir, right_dir) = if effective_rtl() {
             ("next", "prev")
         } else {
             ("prev", "next")
@@ -116,7 +115,10 @@ pub fn SelectableCardGroup(
         })
         .project_data("disabled", move || props.is_disabled.get())
         .style_with(move |s| match props.orientation.get() {
-            SelectableCardGroupOrientation::Horizontal => s.flex_row().flex_wrap().gap(px(12.)),
+            SelectableCardGroupOrientation::Horizontal => {
+                let s = inline_row(s, effective_rtl());
+                s.flex_wrap().gap(px(12.))
+            }
             SelectableCardGroupOrientation::Vertical => s.flex_col().gap(px(12.)),
         })
         .child(props.children);

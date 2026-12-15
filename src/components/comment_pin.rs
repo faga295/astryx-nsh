@@ -1,6 +1,6 @@
 //! Avatar-first annotation anchor for a single thread or a grouped set of threads.
 use super::{
-    field::tip,
+    field::{effective_rtl, inline_row, tip},
     interaction::{self, DisabledTabStop, InteractiveChromeOptions},
 };
 use crate::{
@@ -8,7 +8,7 @@ use crate::{
 };
 use nsh_core::{
     BoxShadow, Color, Cursor, LineHeight,
-    element::{ImageSrc, StyleRefinement},
+    element::{ImageSrc, JsHost, JsIn, JsOwned, JsValue, PropError, StyleRefinement, TsTypes},
     prelude::*,
 };
 
@@ -48,12 +48,37 @@ impl CommentUser {
 }
 
 /// Pin height on the element-size scale: `sm` 28px, `md` 32px, `lg` 36px.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CommentPinSize {
     #[default]
     Sm,
     Md,
     Lg,
+}
+
+impl JsValue for CommentPinSize {
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("CommentPinSize", |_| {
+            "export type CommentPinSize = \"sm\" | \"md\" | \"lg\";".into()
+        })
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        Ok(match value.as_string().as_deref() {
+            Some("md") => Self::Md,
+            Some("lg") => Self::Lg,
+            _ => Self::Sm,
+        })
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        SharedString::new_static(match self {
+            Self::Sm => "sm",
+            Self::Md => "md",
+            Self::Lg => "lg",
+        })
+        .to_js(host)
+    }
 }
 
 impl CommentPinSize {
@@ -91,11 +116,11 @@ pub struct CommentPinProps {
     #[prop(default)]
     pub size: Prop<CommentPinSize>,
     /// Total number of threads represented by this marker. Defaults to 1.
-    #[prop(default = 1)]
-    pub thread_count: Prop<i32>,
+    #[prop(default = 1.0)]
+    pub thread_count: Prop<f64>,
     /// Represented threads with unread activity. Defaults to 0.
     #[prop(default)]
-    pub unread_count: Prop<i32>,
+    pub unread_count: Prop<f64>,
     /// Draws the marker as the current annotation target. Visual only.
     #[prop(default)]
     pub is_highlighted: Prop<bool>,
@@ -161,12 +186,12 @@ fn distinct_participants(participants: &[CommentUser], limit: usize) -> Vec<Comm
     result
 }
 
-fn valid_thread_count(value: i32) -> bool {
-    value >= 1
+fn valid_thread_count(value: f64) -> bool {
+    value.is_finite() && value.fract() == 0.0 && value >= 1.0
 }
 
-fn valid_unread_count(value: i32) -> bool {
-    value >= 0
+fn valid_unread_count(value: f64) -> bool {
+    value.is_finite() && value.fract() == 0.0 && value >= 0.0
 }
 
 /// Avatar-first annotation anchor for one thread or a caller-defined group.
@@ -176,12 +201,16 @@ pub fn CommentPin(props: CommentPinProps) -> impl IntoElement {
     let size = move || props.size.get();
     let thread_count = move || {
         let value = props.thread_count.get();
-        if valid_thread_count(value) { value } else { 1 }
+        if valid_thread_count(value) {
+            value.min(i32::MAX as f64) as i32
+        } else {
+            1
+        }
     };
     let unread_count = move || {
         let value = props.unread_count.get();
         if valid_unread_count(value) {
-            value.min(thread_count())
+            (value.min(thread_count() as f64)) as i32
         } else {
             0
         }
@@ -216,8 +245,32 @@ pub fn CommentPin(props: CommentPinProps) -> impl IntoElement {
                 } else {
                     0
                 };
+                let rtl = effective_rtl();
                 let mut group = crate::avatar_group().size(avatar_size);
-                for participant in &visible {
+                let overflow = || {
+                    let icon = crate::icon("moreHorizontal")
+                        .size(size().overflow_icon())
+                        .color(crate::IconColor::Secondary);
+                    crate::avatar_group_overflow()
+                        .count(overflow_count as i32)
+                        .children(Some(NodeContent::element(
+                            view()
+                                .absolute()
+                                .inset(px(0.))
+                                .items_center()
+                                .justify_center()
+                                .child(icon),
+                        )))
+                };
+                let mut order: Vec<&CommentUser> = if rtl {
+                    visible.iter().rev().collect()
+                } else {
+                    visible.iter().collect()
+                };
+                if rtl && overflow_count > 0 {
+                    group = group.child(overflow());
+                }
+                for participant in order.drain(..) {
                     group = group.child(
                         crate::avatar()
                             .name(participant.name.clone())
@@ -226,22 +279,8 @@ pub fn CommentPin(props: CommentPinProps) -> impl IntoElement {
                             .tooltip(AvatarTooltip::Enabled(false)),
                     );
                 }
-                if overflow_count > 0 {
-                    let icon = crate::icon("moreHorizontal")
-                        .size(size().overflow_icon())
-                        .color(crate::IconColor::Secondary);
-                    group = group.child(
-                        crate::avatar_group_overflow()
-                            .count(overflow_count as i32)
-                            .children(Some(NodeContent::element(
-                                view()
-                                    .absolute()
-                                    .inset(px(0.))
-                                    .items_center()
-                                    .justify_center()
-                                    .child(icon),
-                            ))),
-                    );
+                if !rtl && overflow_count > 0 {
+                    group = group.child(overflow());
                 }
                 return group.into_element();
             }
@@ -264,6 +303,7 @@ pub fn CommentPin(props: CommentPinProps) -> impl IntoElement {
                 .gap(px(4.))
                 .pe(px(4.))
                 .accessibility_elements_hidden(true)
+                .style_with(move |s| inline_row(s, effective_rtl()))
                 .child(when(is_grouped, move || {
                     text(move || thread_count().to_string())
                         .tabular_nums()
@@ -301,7 +341,6 @@ pub fn CommentPin(props: CommentPinProps) -> impl IntoElement {
             .whitespace_nowrap()
             .select_none()
             .rounded(move || px(size().height().0 / 2.))
-            .rounded_es(px(2.))
             .tooltip(tip(move || {
                 if props.is_disabled.get() {
                     SharedString::default()
@@ -310,13 +349,22 @@ pub fn CommentPin(props: CommentPinProps) -> impl IntoElement {
                 }
             }))
             .style_with(move |s| {
+                let rtl = effective_rtl();
                 let h = size().height().0;
                 let face = size().face().0;
                 let padding = ((h - face) / 2.0 - 1.0).max(0.0);
-                let mut s = theme::transition_colors(s, theme::MotionSpec::FAST)
-                    .h(px(h))
-                    .min_w(px(h))
-                    .p(px(padding));
+                let mut s = inline_row(
+                    theme::transition_colors(s, theme::MotionSpec::FAST)
+                        .h(px(h))
+                        .min_w(px(h))
+                        .p(px(padding)),
+                    rtl,
+                );
+                if rtl {
+                    s = s.rounded_br(px(2.));
+                } else {
+                    s = s.rounded_bl(px(2.));
+                }
                 if is_grouped() || has_unread() {
                     s = s.justify_start().gap(px(4.));
                 } else {

@@ -51,7 +51,7 @@ pub fn scene() -> impl IntoElement {
                                     .label("Open comment from Ada Lovelace")
                                     .participants(vec![ada.clone()])
                                     .size(CommentPinSize::Lg)
-                                    .unread_count(1),
+                                    .unread_count(1.0),
                             )
                             .child(
                                 comment_pin()
@@ -79,15 +79,15 @@ pub fn scene() -> impl IntoElement {
                                 comment_pin()
                                     .label("Open 4 grouped annotations from Ada and Lin, 2 unread")
                                     .participants(vec![ada.clone(), lin.clone()])
-                                    .thread_count(4)
-                                    .unread_count(2),
+                                    .thread_count(4.0)
+                                    .unread_count(2.0),
                             )
                             .child(
                                 comment_pin()
                                     .label("Open 6 grouped annotations from Ada, Lin, and others")
                                     .participants(vec![ada, lin, mira, noah, sam])
-                                    .thread_count(6)
-                                    .unread_count(0)
+                                    .thread_count(6.0)
+                                    .unread_count(0.0)
                                     .size(CommentPinSize::Md),
                             ),
                     ),

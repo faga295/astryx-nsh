@@ -38,12 +38,20 @@ fn preview(mode: ThemeMode, title: &'static str) -> impl IntoElement {
 }
 
 pub fn scene() -> impl IntoElement {
-    view().p(px(24.0)).child(
-        stack()
-            .direction(StackDirection::Horizontal)
-            .gap(4.0)
-            .child(preview(ThemeMode::Light, "Light scope"))
-            .child(preview(ThemeMode::Dark, "Dark scope"))
-            .child(preview(ThemeMode::System, "System scope")),
-    )
+    view()
+        .p(px(24.0))
+        .gap(px(12.0))
+        .child(
+            stack()
+                .direction(StackDirection::Horizontal)
+                .gap(4.0)
+                .child(preview(ThemeMode::Light, "Light scope"))
+                .child(preview(ThemeMode::Dark, "Dark scope"))
+                .child(preview(ThemeMode::System, "System scope")),
+        )
+        .child(
+            button("Accent")
+                .variant(ButtonVariant::Secondary)
+                .size(ButtonSize::Sm),
+        )
 }
