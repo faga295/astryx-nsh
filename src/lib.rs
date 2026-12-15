@@ -177,8 +177,8 @@ pub use components::resize_handle::{
 pub use components::rich_text::*;
 pub use components::rich_text_core::*;
 pub use components::scrollable_area::{
-    ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaProps,
-    ScrollableAreaRole,
+    ScrollableArea, ScrollableAreaAxis, ScrollableAreaElement, ScrollableAreaOverscroll,
+    ScrollableAreaProps, ScrollableAreaRole, ScrollableAreaStickyContainment,
 };
 pub use components::search_source::*;
 pub use components::section::*;

@@ -1,4 +1,4 @@
-import { mount, signal, View } from "nsh";
+import { mount, View } from "nsh";
 import {
   Card,
   Heading,
@@ -7,42 +7,39 @@ import {
   LayoutPanel,
   ResizeHandle,
   Text,
+  useResizable,
   VStack,
 } from "astryx-nsh";
 
 function App() {
-  const width = signal(200);
-  const cardWidth = signal(600);
+  const sidebar = useResizable({
+    defaultSize: 200,
+    minSize: 120,
+    maxSize: 396,
+    collapsible: true,
+  });
 
   return (
     <View class="p-6">
-      <Card
-        height={280}
-        width={600}
-        maxWidth="100%"
-        onLayout={(e) => {
-          if (e.bounds.size.width > 0) {
-            cardWidth.set(e.bounds.size.width);
-          }
-        }}
-      >
+      <Card height={280} width={600} maxWidth="100%">
         <Layout
           height="fill"
           start={
             <>
-              <LayoutPanel width={width()} hasDivider={false}>
+              <LayoutPanel resizable={sidebar.props} hasDivider={false}>
                 <VStack gap={2}>
                   <Heading level={4}>Sidebar</Heading>
-                  <Text color="secondary">{`${Math.round(width())}px wide`}</Text>
+                  <Text color="secondary">
+                    {sidebar.isCollapsed
+                      ? "Collapsed"
+                      : `${Math.round(sidebar.size)}px wide`}
+                  </Text>
                 </VStack>
               </LayoutPanel>
               <ResizeHandle
                 direction="horizontal"
                 hasDivider
-                size={width()}
-                minSize={120}
-                maxSize={Math.round(cardWidth() * 0.66)}
-                onResize={({ size }) => width.set(size)}
+                resizable={sidebar.props}
                 label="Resize sidebar"
               />
             </>

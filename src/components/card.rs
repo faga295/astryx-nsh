@@ -27,6 +27,60 @@ theme_variant!(
 );
 
 impl CardVariant {
+    pub(super) fn is_chromatic(&self) -> bool {
+        matches!(
+            self,
+            Self::Blue
+                | Self::Cyan
+                | Self::Green
+                | Self::Orange
+                | Self::Pink
+                | Self::Purple
+                | Self::Red
+                | Self::Teal
+                | Self::Yellow
+        )
+    }
+
+    pub(super) fn selected_border(&self) -> AdaptiveColor {
+        match self {
+            Self::Default | Self::Transparent | Self::Muted => theme::accent(),
+            Self::Red => {
+                theme::adaptive("astryx-border-red", AdaptiveColor::rgb(0xffaea7, 0xfa6762))
+            }
+            Self::Orange => {
+                theme::adaptive("astryx-border-orange", AdaptiveColor::rgb(0xffc7a1, 0xdf843f))
+            }
+            Self::Yellow => {
+                theme::adaptive("astryx-border-yellow", AdaptiveColor::rgb(0xe3c36c, 0xc29900))
+            }
+            Self::Green => {
+                theme::adaptive("astryx-border-green", AdaptiveColor::rgb(0xaad4a9, 0x6ab26b))
+            }
+            Self::Teal => {
+                theme::adaptive("astryx-border-teal", AdaptiveColor::rgb(0x90d7c8, 0x4fb1a0))
+            }
+            Self::Cyan => {
+                theme::adaptive("astryx-border-cyan", AdaptiveColor::rgb(0x85d5e9, 0x49adc4))
+            }
+            Self::Blue => {
+                theme::adaptive("astryx-border-blue", AdaptiveColor::rgb(0xa1caff, 0x5aa0f8))
+            }
+            Self::Purple => {
+                theme::adaptive("astryx-border-purple", AdaptiveColor::rgb(0xf3bfff, 0xd885eb))
+            }
+            Self::Pink => {
+                theme::adaptive("astryx-border-pink", AdaptiveColor::rgb(0xffc0d7, 0xfc78b1))
+            }
+            Self::Gray => {
+                theme::adaptive("astryx-border-gray", AdaptiveColor::rgb(0xd4d4d4, 0x262626))
+            }
+            Self::Custom(name) => {
+                theme::adaptive(&format!("astryx-border-{name}"), theme::accent())
+            }
+        }
+    }
+
     fn fill(&self) -> AdaptiveColor {
         match self {
             Self::Default => theme::adaptive(
@@ -121,6 +175,62 @@ pub(super) fn container_size(
     style
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(super) fn card_content_viewport(
+    fixed: Memo<bool>,
+    scroll_ref: ElementRef,
+    content_ref: ElementRef,
+    scroll_content_height: Signal<f32>,
+    layout_tick: Signal<u64>,
+    padding: ContainerPadding,
+    children: Prop<Option<NodeContent>>,
+    host: nsh_core::NodeId,
+    box_none_padding: bool,
+) -> AnyElement {
+    effect(move || {
+        if !fixed.get() {
+            scroll_content_height.set(0.);
+        }
+    });
+    dynamic(move || {
+        if fixed.get() {
+            direct_overflow_viewport(scroll_ref, scroll_content_height, layout_tick)
+                .min_h(px(0.))
+                .flex_auto()
+                .child(
+                    view()
+                        .element_ref(&content_ref)
+                        .on_layout(move |_: &Bounds<Points>| layout_tick.update(|n| *n += 1))
+                        .h(relative(1.))
+                        .min_h(px(0.))
+                        .flex_shrink_0()
+                        .ps(move || padding.inline_start.get())
+                        .pe(move || padding.inline_end.get())
+                        .pt(move || padding.effective_block_start.get())
+                        .pb(move || padding.effective_block_end.get())
+                        .child(slot(children, host, "children")),
+                )
+                .into_element()
+        } else {
+            let v = view()
+                .element_ref(&content_ref)
+                .on_layout(move |_: &Bounds<Points>| layout_tick.update(|n| *n += 1))
+                .ps(move || padding.inline_start.get())
+                .pe(move || padding.inline_end.get())
+                .pt(move || padding.effective_block_start.get())
+                .pb(move || padding.effective_block_end.get())
+                .flex_grow(1.)
+                .child(slot(children, host, "children"));
+            if box_none_padding {
+                v.pointer_events(nsh_core::PointerEvents::BoxNone).into_element()
+            } else {
+                v.into_element()
+            }
+        }
+    })
+    .into_element()
+}
+
 #[component]
 pub fn Card(props: CardProps, cx: Scope<NoEvent>) -> impl IntoElement {
     super::app_shell::reset_app_shell_top_nav_slot();
@@ -139,11 +249,6 @@ pub fn Card(props: CardProps, cx: Scope<NoEvent>) -> impl IntoElement {
         false,
     );
     let fixed = computed(move || props.height.get().and_then(|v| v.length()).is_some());
-    effect(move || {
-        if !fixed.get() {
-            scroll_content_height.set(0.);
-        }
-    });
     root.style_with(move |s| {
         container_size(
             s,
@@ -153,38 +258,17 @@ pub fn Card(props: CardProps, cx: Scope<NoEvent>) -> impl IntoElement {
             props.min_height,
         )
     })
-    .child(dynamic(move || {
-        if fixed.get() {
-            direct_overflow_viewport(scroll_ref, scroll_content_height, layout_tick)
-                .min_h(px(0.))
-                .flex_auto()
-                .child(
-                    view()
-                        .element_ref(&content_ref)
-                        .on_layout(move |_: &Bounds<Points>| layout_tick.update(|n| *n += 1))
-                        .h(relative(1.))
-                        .min_h(px(0.))
-                        .flex_shrink_0()
-                        .ps(move || padding.inline_start.get())
-                        .pe(move || padding.inline_end.get())
-                        .pt(move || padding.effective_block_start.get())
-                        .pb(move || padding.effective_block_end.get())
-                        .child(slot(props.children, cx.__host(), "children")),
-                )
-                .into_element()
-        } else {
-            view()
-                .element_ref(&content_ref)
-                .on_layout(move |_: &Bounds<Points>| layout_tick.update(|n| *n += 1))
-                .ps(move || padding.inline_start.get())
-                .pe(move || padding.inline_end.get())
-                .pt(move || padding.effective_block_start.get())
-                .pb(move || padding.effective_block_end.get())
-                .flex_grow(1.)
-                .child(slot(props.children, cx.__host(), "children"))
-                .into_element()
-        }
-    }))
+    .child(card_content_viewport(
+        fixed,
+        scroll_ref,
+        content_ref,
+        scroll_content_height,
+        layout_tick,
+        padding,
+        props.children,
+        cx.__host(),
+        false,
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -237,10 +321,11 @@ pub(super) fn card_surface(
     provide_list_padding(move || pad.get(), move || pad.get());
     let root = view()
         .min_w(px(0.))
-        .rounded(px(12.))
+        .rounded(theme::radius_container())
         .overflow_hidden()
         .bg(move || variant.get().fill())
         .style_with(move |s| {
+            let _ = variant.get().is_chromatic();
             let s = if variant.get() != CardVariant::Transparent
                 || !theme::inherits_surface_foreground()
             {

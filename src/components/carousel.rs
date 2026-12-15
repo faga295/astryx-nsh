@@ -1,10 +1,29 @@
-use super::{callback::UiCommand, collection_focus, control_ref::ControlRef, field::local};
-use crate::{ButtonSize, ButtonVariant, IconSize, NodeContent, SpacingStep, theme};
-use nsh_core::{element::layout_rtl, prelude::*};
+use super::{
+    callback::UiCommand,
+    collection_focus,
+    control_ref::ControlRef,
+    field::{effective_rtl, inline_row, local},
+    interaction,
+};
+use crate::{ButtonElevation, IconSize, SpacingStep, theme};
+use nsh_core::{PointerEvents, SnapAlignment, prelude::*};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
+
+fn popover_surface() -> AdaptiveColor {
+    theme::adaptive(
+        "astryx-background-popover",
+        AdaptiveColor::rgb(0xffffff, 0x1b1b1b),
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NavSide {
+    Start,
+    End,
+}
 
 #[derive(Clone)]
 struct CarouselController {
@@ -12,6 +31,7 @@ struct CarouselController {
     viewport_width: Signal<f32>,
     content_width: Signal<f32>,
     scroll_offset: Signal<f32>,
+    slide_rects: Signal<Vec<(usize, f32, f32)>>,
     has_loop: Prop<bool>,
     gap: Prop<SpacingStep>,
     padding: Prop<Option<SpacingStep>>,
@@ -54,8 +74,23 @@ impl CarouselController {
         if max <= 1. {
             return;
         }
-        let clamped_index = index.max(0) as f32;
         let pad = self.padding.get_untracked().map_or(0., |s| s.points().0);
+        let rects = self.slide_rects.get_untracked();
+        if !rects.is_empty() {
+            let mut sorted = rects;
+            sorted.sort_by_key(|(idx, _, _)| *idx);
+            let clamped = (index.max(0) as usize).min(sorted.len() - 1);
+            let (_, origin_x, width) = sorted[clamped];
+            let target = if effective_rtl() {
+                let cw = self.content_width.get_untracked();
+                (cw - (origin_x + width) - pad).max(0.)
+            } else {
+                (origin_x - pad).max(0.)
+            };
+            self.scroll_to_offset(target);
+            return;
+        }
+        let clamped_index = index.max(0) as f32;
         let gap = self.gap.get_untracked().points().0;
         let est_item = (self.viewport_width.get_untracked() * 0.5).max(120.);
         let target = (clamped_index * (est_item + gap) - pad).max(0.);
@@ -119,7 +154,7 @@ pub struct CarouselProps {
     pub label: Prop<Option<SharedString>>,
 }
 
-/// Horizontal scrollable strip with optional navigation buttons, looping, and imperative handle.
+/// Horizontal scrollable strip with floating navigation buttons, edge fade, snap, looping, and imperative handle.
 #[component]
 pub fn Carousel(props: CarouselProps) -> impl IntoElement {
     let scroller = element_ref();
@@ -128,20 +163,24 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
     let content_width = signal(0.0f32);
     let scroll_offset = signal(0.0f32);
     let focused = signal(false);
+    let focused_nav = signal(None::<NavSide>);
+    let slide_rects = signal(Vec::<(usize, f32, f32)>::new());
+    let slide_count = signal(0usize);
 
     let ctrl = CarouselController {
         scroller,
         viewport_width,
         content_width,
         scroll_offset,
+        slide_rects,
         has_loop: props.has_loop,
         gap: props.gap,
         padding: props.padding,
     };
 
     let has_overflow = computed(move || {
-        let hw = host_width.get();
-        hw > 0. && content_width.get() > hw + 1.
+        let vw = viewport_width.get().max(host_width.get());
+        vw > 0. && content_width.get() > vw + 1.
     });
     effect(move || {
         if !has_overflow.get() && scroll_offset.get_untracked() > 0. {
@@ -149,13 +188,21 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
             scroller.scroll_to(point(px(0.), px(0.)), false);
         }
     });
+    let overflow_start = computed(move || has_overflow.get() && scroll_offset.get() > 1.);
+    let overflow_end = computed(move || {
+        if !has_overflow.get() {
+            return false;
+        }
+        let max = (content_width.get() - viewport_width.get()).max(0.);
+        scroll_offset.get() < max - 1.
+    });
     let can_prev = computed(move || {
         if !has_overflow.get() {
             false
         } else if props.has_loop.get() {
             true
         } else {
-            scroll_offset.get() > 1.
+            overflow_start.get()
         }
     });
     let can_next = computed(move || {
@@ -164,8 +211,25 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
         } else if props.has_loop.get() {
             true
         } else {
-            let max = (content_width.get() - viewport_width.get()).max(0.);
-            scroll_offset.get() < max - 1.
+            overflow_end.get()
+        }
+    });
+
+    // Hand focus back to the scroller when the currently focused edge button disables.
+    let prev_edges = stored((false, false));
+    effect(move || {
+        let now = (can_prev.get(), can_next.get());
+        let old = prev_edges.replace(now);
+        let Some(side) = focused_nav.get_untracked() else {
+            return;
+        };
+        let disabled_now = match side {
+            NavSide::Start => old.0 && !now.0,
+            NavSide::End => old.1 && !now.1,
+        };
+        if disabled_now {
+            focused_nav.set(None);
+            scroller.focus();
         }
     });
 
@@ -203,10 +267,10 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
         let left_ctrl = key_ctrl.clone();
         let right_ctrl = key_ctrl.clone();
         collection_focus::bind("left", move || {
-            left_ctrl.scroll_by_page(if layout_rtl() { 1 } else { -1 })
+            left_ctrl.scroll_by_page(if effective_rtl() { 1 } else { -1 })
         });
         collection_focus::bind("right", move || {
-            right_ctrl.scroll_by_page(if layout_rtl() { -1 } else { 1 })
+            right_ctrl.scroll_by_page(if effective_rtl() { -1 } else { 1 })
         });
     });
 
@@ -217,70 +281,120 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| local("Carousel", "轮播").into())
     };
+
+    let snap_offsets = computed(move || {
+        if !props.has_snap.get() {
+            return Vec::new();
+        }
+        let pad = props.padding.get().map_or(0., |s| s.points().0);
+        let max = (content_width.get() - viewport_width.get()).max(0.);
+        let mut rects = slide_rects.get();
+        if rects.is_empty() {
+            return vec![px(0.)];
+        }
+        rects.sort_by_key(|(idx, _, _)| *idx);
+        let mut points: Vec<Points> = rects
+            .into_iter()
+            .map(|(_, x, _)| px((x - pad).clamp(0., max)))
+            .collect();
+        points.dedup_by(|a, b| (a.0 - b.0).abs() < 0.5);
+        if points.is_empty() {
+            points.push(px(0.));
+        }
+        points
+    });
+
+    let fade_start = computed(move || {
+        props.has_edge_fade.get()
+            && ((props.has_loop.get() && has_overflow.get()) || overflow_start.get())
+    });
+    let fade_end = computed(move || {
+        props.has_edge_fade.get()
+            && ((props.has_loop.get() && has_overflow.get()) || overflow_end.get())
+    });
+
     let prev_ctrl = ctrl.clone();
     let next_ctrl = ctrl;
 
-    const SLOTS_OVERHEAD: f32 = 76.;
-    const MIN_VIEWPORT_WITH_SLOTS: f32 = 44.;
-    let show_slots = computed(move || {
-        props.has_buttons.get()
-            && has_overflow.get()
-            && host_width.get() >= SLOTS_OVERHEAD + MIN_VIEWPORT_WITH_SLOTS
-    });
+    let make_nav_pill = move |side: NavSide,
+                              enabled: Memo<bool>,
+                              action: Box<dyn Fn() + 'static>| {
+        let is_start = side == NavSide::Start;
+        let btn_label = move || -> SharedString {
+            if is_start {
+                local("Previous items", "上一组").into()
+            } else {
+                local("Next items", "下一组").into()
+            }
+        };
+        let btn = interaction::transparent_interactive_chrome(view(), move || enabled.get())
+            .role(AccessibilityRole::Button)
+            .label(btn_label)
+            .w(px(28.))
+            .h(px(28.))
+            .rounded_full()
+            .items_center()
+            .justify_center()
+            .text_color(theme::foreground)
+            .focusable(move || enabled.get())
+            .disabled(move || !enabled.get())
+            .on_focus(move || focused_nav.set(Some(side)))
+            .on_blur(move || {
+                if enabled.get_untracked() && focused_nav.get_untracked() == Some(side) {
+                    focused_nav.set(None);
+                }
+            })
+            .on_press(move |_: &PressEvent| {
+                if enabled.get_untracked() {
+                    action();
+                }
+            })
+            .child(dynamic(move || {
+                let rtl = effective_rtl();
+                let icon_name = match (is_start, rtl) {
+                    (true, false) | (false, true) => "chevronLeft",
+                    (false, false) | (true, true) => "chevronRight",
+                };
+                crate::icon(icon_name).size(IconSize::Xsm).into_element()
+            }));
+        view()
+            .rounded_full()
+            .bg(popover_surface)
+            .pointer_events(move || {
+                if enabled.get() {
+                    PointerEvents::Auto
+                } else {
+                    PointerEvents::None
+                }
+            })
+            .accessibility_elements_hidden(move || !enabled.get())
+            .style_with(move |s| {
+                let s = ButtonElevation::Med.style(s);
+                theme::transition_opacity(s, theme::MotionSpec::FAST)
+                    .opacity(if enabled.get() { 1. } else { 0. })
+            })
+            .child(btn)
+    };
 
     view()
         .relative()
         .w_full()
         .min_w(px(0.))
-        .flex_row()
-        .items_center()
-        .gap(px(8.))
         .overflow_hidden()
         .on_layout(move |bounds: &Bounds<Points>| {
             host_width.set(bounds.size.width.0);
         })
         .role(AccessibilityRole::Region)
         .label(carousel_label)
-        .child(when(
-            move || show_slots.get(),
-            move || {
-                let prev_ctrl = prev_ctrl.clone();
-                view()
-                    .w(px(30.))
-                    .h(px(30.))
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_center()
-                    .child(when(
-                        move || can_prev.get(),
-                        move || {
-                            let prev_ctrl = prev_ctrl.clone();
-                            view()
-                                .rounded_full()
-                                .bg(theme::surface)
-                                .border(px(1.))
-                                .border_color(theme::border)
-                                .child(
-                                    crate::icon_button(
-                                        local("Previous items", "上一组"),
-                                        NodeContent::new(|| {
-                                            crate::icon("chevronLeft").size(IconSize::Sm)
-                                        }),
-                                    )
-                                    .variant(ButtonVariant::Ghost)
-                                    .size(ButtonSize::Sm)
-                                    .on_click(move || prev_ctrl.scroll_by_page(-1)),
-                                )
-                        },
-                    ))
-            },
-        ))
+        .accessibility_description(move || SharedString::new_static(local("carousel", "轮播")))
         .child(
             scroll()
                 .horizontal()
                 .scrollbar(false)
+                .snap_offsets(snap_offsets)
+                .snap_alignment(SnapAlignment::Start)
                 .element_ref(&scroller)
-                .flex_1()
+                .w_full()
                 .min_w(px(0.))
                 .role(AccessibilityRole::Group)
                 .label(carousel_label)
@@ -310,41 +424,118 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
                         .on_layout(move |bounds: &Bounds<Points>| {
                             content_width.set(bounds.size.width.0);
                         })
-                        .child(props.children),
+                        .children_each(props.children, move |child, at| {
+                            untracked(|| {
+                                slide_count.update(|n| *n += 1);
+                            });
+                            cleanup(move || {
+                                let idx = at.index();
+                                slide_count.update(|n| *n = n.saturating_sub(1));
+                                slide_rects.update(|rects| rects.retain(|(i, _, _)| *i != idx));
+                            });
+                            view()
+                                .flex_shrink_0()
+                                .role(AccessibilityRole::Group)
+                                .label(move || -> SharedString {
+                                    let current = at.index() + 1;
+                                    let total = slide_count.get().max(current);
+                                    if local("en", "zh") == "zh" {
+                                        format!("第 {current} 张，共 {total} 张").into()
+                                    } else {
+                                        format!("Slide {current} of {total}").into()
+                                    }
+                                })
+                                .accessibility_description(move || {
+                                    SharedString::new_static(local("slide", "幻灯片"))
+                                })
+                                .on_layout(move |bounds: &Bounds<Points>| {
+                                    let idx = at.index();
+                                    let x = bounds.origin.x.0;
+                                    let w = bounds.size.width.0;
+                                    slide_rects.update(|rects| {
+                                        if let Some(entry) =
+                                            rects.iter_mut().find(|(i, _, _)| *i == idx)
+                                        {
+                                            entry.1 = x;
+                                            entry.2 = w;
+                                        } else {
+                                            rects.push((idx, x, w));
+                                        }
+                                    });
+                                })
+                                .child(child)
+                        }),
                 ),
         )
-        .child(when(
-            move || show_slots.get(),
-            move || {
-                let next_ctrl = next_ctrl.clone();
-                view()
-                    .w(px(30.))
-                    .h(px(30.))
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_center()
-                    .child(when(
-                        move || can_next.get(),
-                        move || {
-                            let next_ctrl = next_ctrl.clone();
-                            view()
-                                .rounded_full()
-                                .bg(theme::surface)
-                                .border(px(1.))
-                                .border_color(theme::border)
-                                .child(
-                                    crate::icon_button(
-                                        local("Next items", "下一组"),
-                                        NodeContent::new(|| {
-                                            crate::icon("chevronRight").size(IconSize::Sm)
-                                        }),
-                                    )
-                                    .variant(ButtonVariant::Ghost)
-                                    .size(ButtonSize::Sm)
-                                    .on_click(move || next_ctrl.scroll_by_page(1)),
-                                )
-                        },
-                    ))
-            },
-        ))
+        // Edge-fade overlays on overflowing start / end edges when hasEdgeFade is true
+        .child(
+            view()
+                .absolute()
+                .top(px(0.))
+                .bottom(px(0.))
+                .w(px(20.))
+                .pointer_events(PointerEvents::None)
+                .accessibility_elements_hidden(true)
+                .style_with(move |s| {
+                    let rtl = effective_rtl();
+                    let s = if rtl {
+                        s.right(px(0.)).bg_linear_to_l()
+                    } else {
+                        s.left(px(0.)).bg_linear_to_r()
+                    };
+                    let bg = theme::surface();
+                    theme::transition_opacity(s, theme::MotionSpec::FAST)
+                        .gradient_from(bg)
+                        .gradient_to(bg.opacity(0.))
+                        .opacity(if fade_start.get() { 1. } else { 0. })
+                }),
+        )
+        .child(
+            view()
+                .absolute()
+                .top(px(0.))
+                .bottom(px(0.))
+                .w(px(20.))
+                .pointer_events(PointerEvents::None)
+                .accessibility_elements_hidden(true)
+                .style_with(move |s| {
+                    let rtl = effective_rtl();
+                    let s = if rtl {
+                        s.left(px(0.)).bg_linear_to_r()
+                    } else {
+                        s.right(px(0.)).bg_linear_to_l()
+                    };
+                    let bg = theme::surface();
+                    theme::transition_opacity(s, theme::MotionSpec::FAST)
+                        .gradient_from(bg)
+                        .gradient_to(bg.opacity(0.))
+                        .opacity(if fade_end.get() { 1. } else { 0. })
+                }),
+        )
+        // Floating overlay Prev / Next pills inside the carousel edges
+        .child(when(move || props.has_buttons.get(), move || {
+            let prev_ctrl = prev_ctrl.clone();
+            let next_ctrl = next_ctrl.clone();
+            view()
+                .absolute()
+                .top(px(0.))
+                .bottom(px(0.))
+                .left(px(0.))
+                .right(px(0.))
+                .items_center()
+                .justify_between()
+                .px(px(5.))
+                .pointer_events(PointerEvents::BoxNone)
+                .style_with(|s| inline_row(s, effective_rtl()))
+                .child(make_nav_pill(
+                    NavSide::Start,
+                    can_prev,
+                    Box::new(move || prev_ctrl.scroll_by_page(-1)),
+                ))
+                .child(make_nav_pill(
+                    NavSide::End,
+                    can_next,
+                    Box::new(move || next_ctrl.scroll_by_page(1)),
+                ))
+        }))
 }

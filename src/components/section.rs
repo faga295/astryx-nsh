@@ -63,6 +63,16 @@ pub struct SectionProps {
     pub dividers: Prop<Vec<SectionEdge>>,
 }
 
+#[derive(Clone, Copy)]
+struct SectionPropagatedPadding(Memo<Option<Points>>);
+
+/// Clear propagated ancestor `Section` padding across a layout root such as `AppShell`.
+pub(super) fn reset_section_propagated_padding() {
+    if use_context::<SectionPropagatedPadding>().is_some() {
+        provide_context(SectionPropagatedPadding(computed(|| None)));
+    }
+}
+
 #[component]
 pub fn Section(props: SectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
     theme::bind_surface_foreground_boundary(move || {
@@ -70,6 +80,15 @@ pub fn Section(props: SectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
     });
     let outer_inline = use_context::<ListContainerPadding>();
     let outer = use_container_padding();
+    let outer_propagated = use_context::<SectionPropagatedPadding>();
+    let propagated = computed(move || {
+        props
+            .padding
+            .get()
+            .map(SpacingStep::points)
+            .or_else(|| outer_propagated.and_then(|p| p.0.get()))
+    });
+    provide_context(SectionPropagatedPadding(propagated));
     let node_ref = element_ref();
     let bleed = use_container_block_bleed(outer, node_ref, || true);
     let layout_tick = signal(0_u64);
@@ -78,14 +97,13 @@ pub fn Section(props: SectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
             side.get()
                 .or_else(|| axis.get())
                 .or_else(|| props.padding.get())
-                .map_or_else(
-                    || {
-                        px(nsh_core::element::tokens()
-                            .number("astryx-section-padding")
-                            .unwrap_or(16.))
-                    },
-                    SpacingStep::points,
-                )
+                .map(SpacingStep::points)
+                .or_else(|| outer_propagated.and_then(|p| p.0.get()))
+                .unwrap_or_else(|| {
+                    px(nsh_core::element::tokens()
+                        .number("astryx-section-padding")
+                        .unwrap_or(12.))
+                })
         })
     };
     let border_start = computed(move || {

@@ -1,10 +1,27 @@
 //! Page shell with responsive navigation and a named main scroll region.
+use super::{
+    field::effective_rtl,
+    interaction::{self, FocusRingTone},
+};
 use crate::{CallbackProp, NodeContent, SpacingStep, theme};
 use nsh_core::{
     WebElement,
-    element::{JsHost, JsIn, JsKind, JsOwned, PropEnum, PropError, TsTypes, layout_rtl, window},
+    element::{JsHost, JsIn, JsKind, JsOwned, PropEnum, PropError, TsTypes, window},
     prelude::*,
 };
+
+fn wash_bg() -> AdaptiveColor {
+    theme::adaptive("astryx-background-muted", AdaptiveColor::rgb(0xf1f1f1, 0x1b1b1b))
+}
+
+/// Optional shell context allowing an inline `SideNav` to coordinate collapse/expand
+/// glide and cross-fade transitions with `AppShell`.
+#[derive(Clone, Copy)]
+#[allow(dead_code)]
+pub(crate) struct SideNavShellContext {
+    pub(crate) main_ref: ElementRef,
+    pub(crate) rail_ref: ElementRef,
+}
 
 super::theme_variant::theme_variant!(
     AppShellVariant,
@@ -232,11 +249,12 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
         top_nav: props.top_nav,
     });
     super::scrollable_area::reset_container_padding();
+    super::section::reset_section_propagated_padding();
     super::list::provide_list_padding(|| px(0.), || px(0.));
     let fill = move || props.height.get() == AppShellHeight::Fill;
     let section = move || props.variant.get() == AppShellVariant::Section;
     let nav_bg = move || match props.variant.get() {
-        AppShellVariant::Elevated | AppShellVariant::Wash => theme::neutral(),
+        AppShellVariant::Elevated | AppShellVariant::Wash => wash_bg(),
         _ => theme::surface(),
     };
     let has_header = move || {
@@ -244,32 +262,72 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
             || props.banner.get().is_some()
             || (mobile.get() && enabled.get() && auto_toggle.get())
     };
+    let sidenav_only_mobile_topbar = move || {
+        mobile.get()
+            && enabled.get()
+            && auto_toggle.get()
+            && props.top_nav.get().is_none()
+            && props.side_nav.get().is_some()
+    };
     let header_height = signal(px(0.));
     let has_side = move || !mobile.get() && props.side_nav.get().is_some();
     let toggle = element_ref();
     let drawer = element_ref();
     let main = element_ref();
+    let rail = element_ref();
+    provide_context(SideNavShellContext {
+        main_ref: main,
+        rail_ref: rail,
+    });
+    let side_prev_width = stored(None::<f32>);
+    let content_glide_x = signal(0.0_f32);
+    let content_glide_opacity = signal(1.0_f32);
+    let content_glide_seq = stored(0_u64);
+    let skip_focused = signal(false);
     let skip_focus = signal(false);
     let main_focused = signal(false);
     let room = signal(px(0.));
     let content_height = signal(px(0.));
     let padding = props.content_padding;
-    let skip = view()
+    let should_elevate_corner = move || {
+        props.variant.get() == AppShellVariant::Elevated
+            && has_side()
+            && props.top_nav.get().is_some()
+    };
+    let skip = interaction::interactive_cursor(view(), || true)
         .absolute()
-        .top(px(0.))
-        .left(px(0.))
-        .w(px(1.))
-        .h(px(1.))
-        .overflow_hidden()
         .role(AccessibilityRole::Link)
         .label("Skip to main content")
-        .focus_visible(|s| {
-            s.w(px(170.))
-                .h(px(36.))
-                .p(px(8.))
-                .bg(theme::surface)
-                .z_index(10)
+        .focusable(true)
+        .on_focus(move || skip_focused.set(true))
+        .on_blur(move || skip_focused.set(false))
+        .style_with(move |s| {
+            if skip_focused.get() {
+                let s = s
+                    .top(px(8.))
+                    .px(px(16.))
+                    .py(px(8.))
+                    .bg(theme::surface())
+                    .text_color(theme::text_accent())
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .rounded(theme::radius_element())
+                    .z_index(9999)
+                    .opacity(1.);
+                if effective_rtl() {
+                    s.right(px(8.))
+                } else {
+                    s.left(px(8.))
+                }
+            } else {
+                s.top(px(0.))
+                    .left(px(0.))
+                    .w(px(1.))
+                    .h(px(1.))
+                    .overflow_hidden()
+                    .opacity(0.)
+            }
         })
+        .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
         .on_press(move || {
             skip_focus.set(true);
             main.focus();
@@ -309,10 +367,17 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     skip_focus.set(false);
                 })
                 .on_layout(move |bounds: &Bounds<Points>| room.set(bounds.size.height))
-                .focus_visible(|s| {
+                .focus_visible(move |s| {
                     s.outline(px(2.))
                         .outline_offset(px(-2.))
                         .outline_color(theme::focus)
+                        .rounded_ss(move || {
+                            if should_elevate_corner() {
+                                theme::radius_page()
+                            } else {
+                                px(0.)
+                            }
+                        })
                 })
                 .into_element()
         } else {
@@ -366,10 +431,24 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     view()
                         .flex_row()
                         .items_center()
+                        .style_when(sidenav_only_mobile_topbar, |s| {
+                            s.h(px(48.)).px(px(8.)).justify_between()
+                        })
+                        .role(move || {
+                            if sidenav_only_mobile_topbar() {
+                                AccessibilityRole::Navigation
+                            } else {
+                                AccessibilityRole::None
+                            }
+                        })
+                        .optional_label(move || {
+                            sidenav_only_mobile_topbar()
+                                .then(|| SharedString::new_static("Mobile navigation"))
+                        })
                         .child(when(
                             move || mobile.get() && enabled.get() && auto_toggle.get(),
                             move || {
-                                view()
+                                interaction::transparent_interactive_chrome(view(), || true)
                                     .role(AccessibilityRole::Button)
                                     .label("Navigation menu")
                                     .element_ref(&toggle)
@@ -378,12 +457,14 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                         expanded: Some(open.get()),
                                         ..Default::default()
                                     })
-                                    .p(px(8.))
+                                    .w(px(32.))
+                                    .h(px(32.))
+                                    .rounded(theme::radius_element())
                                     .items_center()
                                     .justify_center()
                                     .text_color(theme::foreground)
-                                    .focus_visible(|s| {
-                                        s.outline(px(2.)).outline_color(theme::focus)
+                                    .style_with(|s| {
+                                        theme::transition_colors(s, theme::MotionSpec::FAST)
                                     })
                                     .on_press(move || ctx.toggle_mobile_nav())
                                     .child(crate::icon("menu").size(crate::IconSize::Sm))
@@ -409,9 +490,37 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .flex_row()
                 .child(when(has_side, move || {
                     view()
+                        .element_ref(&rail)
                         .web_element(WebElement::Aside)
                         .min_h(px(0.))
                         .flex_shrink_0()
+                        .on_layout(move |bounds: &Bounds<Points>| {
+                            let next_w = bounds.size.width.0;
+                            let prev = side_prev_width.replace(Some(next_w));
+                            if let Some(old_w) = prev
+                                && old_w > 0.
+                                && (old_w - next_w).abs() > 8.
+                            {
+                                let delta = old_w - next_w;
+                                let dir = if effective_rtl() { -1. } else { 1. };
+                                let seq = content_glide_seq.get() + 1;
+                                content_glide_seq.replace(seq);
+                                if reduce_motion() {
+                                    content_glide_x.set(0.);
+                                    content_glide_opacity.set(0.92);
+                                } else {
+                                    content_glide_x.set((delta * dir).clamp(-48., 48.));
+                                    content_glide_opacity.set(0.94);
+                                }
+                                after_answer(move || {
+                                    if content_glide_seq.get() == seq {
+                                        content_glide_x.set(0.);
+                                        content_glide_opacity.set(1.);
+                                    }
+                                });
+                            }
+                        })
+                        .style_with(|s| theme::transition_surface(s, theme::MotionSpec::MEDIUM))
                         .style_when(
                             move || !fill(),
                             |s| {
@@ -434,7 +543,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             },
                         )
                         .ps(move || {
-                            if layout_rtl() {
+                            if effective_rtl() {
                                 cx.insets().right
                             } else {
                                 cx.insets().left
@@ -455,17 +564,24 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .min_w(px(0.))
                         .min_h(px(0.))
                         .overflow_hidden()
-                        .style_when(
-                            move || {
-                                props.variant.get() == AppShellVariant::Elevated
-                                    && has_side()
-                                    && props.top_nav.get().is_some()
-                            },
-                            |s| s.rounded_ss(px(12.)),
-                        )
+                        .style_with(move |s| {
+                            let s = if reduce_motion() {
+                                theme::transition_opacity(s, theme::MotionSpec::REDUCED_FADE)
+                            } else {
+                                theme::transition_surface(s, theme::MotionSpec::MEDIUM)
+                            };
+                            let s = s
+                                .translate_x(px(content_glide_x.get()))
+                                .opacity(content_glide_opacity.get());
+                            if should_elevate_corner() {
+                                s.rounded_ss(theme::radius_page())
+                            } else {
+                                s
+                            }
+                        })
                         .bg(move || {
                             if props.variant.get() == AppShellVariant::Wash {
-                                theme::neutral()
+                                wash_bg()
                             } else {
                                 theme::surface()
                             }
@@ -478,14 +594,14 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             }
                         })
                         .pl(move || {
-                            if has_side() && !layout_rtl() {
+                            if has_side() && !effective_rtl() {
                                 px(0.)
                             } else {
                                 cx.insets().left
                             }
                         })
                         .pr(move || {
-                            if has_side() && layout_rtl() {
+                            if has_side() && effective_rtl() {
                                 px(0.)
                             } else {
                                 cx.insets().right
@@ -518,7 +634,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 nsh_base::sheet()
                     .open(move || Some(open.get()))
                     .side(move || {
-                        if layout_rtl() {
+                        if effective_rtl() {
                             Placement::Right
                         } else {
                             Placement::Left
@@ -553,10 +669,22 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                 .px(px(10.))
                                 .gap(px(8.))
                                 .child(
-                                    view().flex_shrink_0().child(
-                                        crate::button("Close menu")
+                                    view()
+                                        .flex_shrink_0()
+                                        .flex_row()
+                                        .justify_end()
+                                        .items_center()
+                                        .child(
+                                            crate::icon_button(
+                                                "Close menu",
+                                                NodeContent::new(|| {
+                                                    crate::icon("x").size(crate::IconSize::Sm)
+                                                }),
+                                            )
+                                            .variant(crate::ButtonVariant::Ghost)
+                                            .size(crate::ButtonSize::Sm)
                                             .on_click(move || ctx.close_mobile_nav()),
-                                    ),
+                                        ),
                                 )
                                 .child(dynamic(move || {
                                     if let Some(side) = props.side_nav.get() {

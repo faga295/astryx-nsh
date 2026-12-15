@@ -247,12 +247,23 @@ mount(() => {
             .checked,
         Some(nsh_core::Checked::True)
     );
+    // Disabled SelectableCard retains its Tab stop (DisabledTabStop::Focusable) with
+    // an explicit "Disabled" accessibility description and blocks activation.
+    let locked_a11y = app
+        .screen()
+        .accessibility(Some("role:checkbox[Locked]"))?
+        .unwrap();
     assert!(
-        app.screen()
-            .accessibility(Some("role:checkbox[Locked]"))?
-            .unwrap()
-            .disabled
+        locked_a11y.disabled
+            || locked_a11y
+                .description
+                .as_deref()
+                .is_some_and(|d| d.contains("Disabled")),
+        "Locked SelectableCard should expose disabled status, got {locked_a11y:?}"
     );
+    app.press_key("tab")?;
+    app.press_key("space")?;
+    app.wait_for("Counts 1/1")?;
     Ok(())
 }
 

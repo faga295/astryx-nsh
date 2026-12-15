@@ -500,8 +500,10 @@ export type {
   RichTextEditorToolbarProps,
   RichTextViewProps,
   ScrollableAreaAxis,
+  ScrollableAreaOverscroll,
   ScrollableAreaProps,
   ScrollableAreaRole,
+  ScrollableAreaStickyContainment,
   SectionEdge,
   SectionProps,
   SectionVariant,
@@ -1040,6 +1042,16 @@ export {
   type ContextMenuProps,
   type ContextMenuTriggerAs,
 } from "./components/context-menu";
+
+export {
+  useResizable,
+  type ResizableDirection,
+  type ResizableRegionConfig,
+  type ResizableSize,
+  type UseResizableMultiConfig,
+  type UseResizableSingleConfig,
+  type UseResizableSingleOptions,
+} from "astryx-nsh/Resizable";
 
 export {
   SyntaxTheme,

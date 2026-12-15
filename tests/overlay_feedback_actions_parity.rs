@@ -887,7 +887,7 @@ mount(() => {
             favorite.background_color.0
         );
 
-        // Toolbar: 8px block padding, 16px inline padding (inherits Section default).
+        // Toolbar: 8px block padding, 12px inline padding (inherits Section Neutral default).
         let tb = app.screen().layout("id:doc-toolbar")?.unwrap().bounds;
         let back = app.screen().layout("role:button[Back]")?.unwrap().bounds;
         let apply = app.screen().layout("role:button[Apply]")?.unwrap().bounds;
@@ -897,8 +897,8 @@ mount(() => {
         let pad_bottom =
             (tb.origin.y.0 + tb.size.height.0 - 1.0) - (back.origin.y.0 + back.size.height.0);
         assert!(
-            (pad_start - 16.0).abs() <= 1.5 && (pad_end - 16.0).abs() <= 1.5,
-            "[{mode}] Toolbar inline padding should be 16px, got start={pad_start}, end={pad_end}"
+            (pad_start - 12.0).abs() <= 1.5 && (pad_end - 12.0).abs() <= 1.5,
+            "[{mode}] Toolbar inline padding should be 12px, got start={pad_start}, end={pad_end}"
         );
         assert!(
             (pad_top - 8.0).abs() <= 1.5 && (pad_bottom - 8.0).abs() <= 1.5,

@@ -57,10 +57,29 @@ pub fn Divider(props: DividerProps, cx: Scope<NoEvent>) -> impl IntoElement {
             })
             .accessibility_elements_hidden(true)
     };
+    let label_ref = element_ref();
+    let label_text = computed(move || {
+        props
+            .label
+            .get()
+            .filter(visible)
+            .map(|label| label.plain_text())
+            .filter(|s| !s.trim().is_empty())
+            .map(SharedString::from)
+    });
     view()
         .items_center()
         .self_stretch()
+        .accessible(true)
         .accessibility_orientation(move || Some(props.orientation.get()))
+        .optional_label(label_text)
+        .accessibility_described_by(move || {
+            if props.label.get().as_ref().is_some_and(visible) {
+                Some(label_ref)
+            } else {
+                None
+            }
+        })
         .style_with(move |style| {
             if horizontal() {
                 let style = style.flex_row();
@@ -69,17 +88,21 @@ pub fn Divider(props: DividerProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 }
                 style
             } else {
-                let style = style.flex_col().h(relative(1.));
+                let style = style.flex_col();
                 if let Some(p) = padding.filter(|_| props.is_full_bleed.get()) {
+                    // Omit `h(relative(1.))` when full-bleed so flex cross-axis
+                    // stretching expands the divider across the negative block
+                    // margins (`100% + block_start + block_end`) edge-to-edge.
                     return style.mt(-p.block_start.get()).mb(-p.block_end.get());
                 }
-                style
+                style.h(relative(1.))
             }
         })
         .child(line())
         .child(dynamic(move || {
             props.label.get().filter(visible).map(|label| {
                 view()
+                    .element_ref(&label_ref)
                     .flex_shrink_0()
                     .text_size(px(12.))
                     .text_color(theme::secondary_foreground)

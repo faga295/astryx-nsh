@@ -1,0 +1,301 @@
+"""Playwright Chromium E2E regressions for Wave 4-A (#106, #113 AppShell, #117, #169, #170, #171, #172)."""
+
+import os
+from urllib.parse import urljoin
+
+from playwright.sync_api import expect, sync_playwright
+
+SITE_URL = os.environ.get("SITE_URL", "http://127.0.0.1:4173/").rstrip("/") + "/"
+
+
+def wait_ready(page) -> None:
+    page.wait_for_selector("#status[data-state='ready']", timeout=30000)
+
+
+def set_mode(page, mode: str) -> None:
+    page.evaluate(
+        f"document.documentElement.dataset.mode = '{mode}';"
+        "window.dispatchEvent(new Event('astryx-appearance-change'));"
+    )
+    page.wait_for_timeout(120)
+
+
+def has_nonzero_transition(locator) -> bool:
+    return bool(
+        locator.evaluate(
+            """el => {
+                const nodes = [el, ...el.querySelectorAll('*')];
+                return nodes.some(n => {
+                    const dur = getComputedStyle(n).transitionDuration || '0s';
+                    return dur.split(',').some(d => parseFloat(d) > 0);
+                });
+            }"""
+        )
+    )
+
+
+def run_source(page, code: str) -> None:
+    if page.url.rstrip("/").endswith("/en/playground"):
+        page.goto("about:blank")
+    page.goto(urljoin(SITE_URL, "en/playground/"), wait_until="load", timeout=30000)
+    source = page.locator("#source")
+    expect(source).to_be_visible(timeout=30000)
+    source.fill(code)
+    page.locator("#run").click()
+    wait_ready(page)
+    page.wait_for_timeout(150)
+
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM") or None)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    stage = page.locator("#stage")
+
+    # 1) #113 (AppShell part) & #169: Opaque wash background (#f1f1f1 / #1b1b1b),
+    # 28px elevated corner radius, skip link pointer/styling, and transitions.
+    page.goto(urljoin(SITE_URL, "en/app-shell/"))
+    wait_ready(page)
+    set_mode(page, "light")
+    skip_link = stage.locator('[role="link"][aria-label="Skip to main content"]').first
+    expect(skip_link).to_be_attached()
+    assert skip_link.evaluate("el => getComputedStyle(el).cursor") == "pointer"
+
+    light_wash_ok = stage.evaluate(
+        """el => Array.from(el.querySelectorAll('div')).some(
+            d => getComputedStyle(d).backgroundColor === 'rgb(241, 241, 241)'
+        )"""
+    )
+    assert light_wash_ok, "AppShell light wash background must be opaque rgb(241, 241, 241)"
+
+    run_source(
+        page,
+        """import { mount, View } from "nsh";
+import { AppShell, SideNav, SideNavItem, Text, TopNav } from "astryx-nsh";
+mount(() => (
+  <View class="h-full w-full">
+    <AppShell
+      variant="elevated"
+      mobileNav={{ breakpoint: "none" }}
+      topNav={<TopNav><Text>Top Bar</Text></TopNav>}
+      sideNav={<SideNav><SideNavItem label="Home" isSelected /></SideNav>}
+    >
+      <Text>Elevated Main</Text>
+    </AppShell>
+  </View>
+));""",
+    )
+    has_28_radius = stage.evaluate(
+        """el => Array.from(el.querySelectorAll('div')).some(d => {
+            const cs = getComputedStyle(d);
+            return cs.borderTopLeftRadius === '28px' || cs.borderStartStartRadius === '28px';
+        })"""
+    )
+    assert has_28_radius, "AppShell elevated variant must use 28px (--radius-page) top-start radius"
+    assert has_nonzero_transition(stage), "AppShell should declare non-zero collapse/glide transitions"
+
+    set_mode(page, "dark")
+    dark_wash_ok = stage.evaluate(
+        """el => Array.from(el.querySelectorAll('div')).some(
+            d => getComputedStyle(d).backgroundColor === 'rgb(27, 27, 27)'
+        )"""
+    )
+    assert dark_wash_ok, "AppShell dark wash background must be opaque rgb(27, 27, 27)"
+    set_mode(page, "light")
+
+    # 2) #170: ClickableCard & SelectableCard hover/press transitions, no outer button/checkbox
+    # wrapping children, chromatic selected border, disabled tab stop, fixed-height scroll.
+    page.goto(urljoin(SITE_URL, "en/clickable-card/"))
+    wait_ready(page)
+    assert has_nonzero_transition(stage), "ClickableCard must declare non-zero CSS transitions"
+    run_source(
+        page,
+        """import { mount, signal, View } from "nsh";
+import { Button, ClickableCard, SelectableCard, Text, VStack } from "astryx-nsh";
+mount(() => {
+  const outerClicks = signal(0);
+  const innerClicks = signal(0);
+  const sel = signal(true);
+  return (
+    <View class="p-4">
+      <VStack gap={3}>
+        <ClickableCard
+          label="Project card"
+          height={90}
+          onClick={() => outerClicks.set(outerClicks() + 1)}
+        >
+          <VStack gap={2}>
+            <Text>{`Outer=${outerClicks()} Inner=${innerClicks()}`}</Text>
+            <Button label="Nested Action" onClick={() => innerClicks.set(innerClicks() + 1)} />
+            <Text>Line 2</Text>
+            <Text>Line 3</Text>
+            <Text>Line 4</Text>
+          </VStack>
+        </ClickableCard>
+        <SelectableCard
+          label="Blue option"
+          variant="blue"
+          isSelected={sel()}
+          onChange={(v) => sel.set(v)}
+        >
+          <Text>Blue option body</Text>
+        </SelectableCard>
+        <SelectableCard label="Disabled option" isDisabled isSelected={false} onChange={() => {}}>
+          <Text>Locked body</Text>
+        </SelectableCard>
+      </VStack>
+    </View>
+  );
+});""",
+    )
+    nested_btn = stage.get_by_role("button", name="Nested Action")
+    expect(nested_btn).to_be_visible()
+    # Verify NO ancestor of Nested Action has role="button" (no nested-interactive violation).
+    has_button_ancestor = nested_btn.evaluate(
+        "el => Boolean(el.parentElement && el.parentElement.closest('[role=\"button\"], [role=\"link\"], [role=\"checkbox\"]'))"
+    )
+    assert not has_button_ancestor, "ClickableCard must not wrap children in role=button/link"
+
+    nested_btn.click()
+    expect(stage).to_contain_text("Outer=0 Inner=1")
+    stage.get_by_text("Outer=0 Inner=1").click()
+    expect(stage).to_contain_text("Outer=1 Inner=1")
+
+    # Disabled SelectableCard retains tabIndex="0".
+    disabled_cb = stage.locator('[role="checkbox"][aria-label="Disabled option"]')
+    expect(disabled_cb).to_have_attribute("tabindex", "0")
+
+    # Selected blue SelectableCard renders chromatic blue border/ring, not neutral accent.
+    set_mode(page, "light")
+    blue_border = stage.evaluate(
+        """el => Array.from(el.querySelectorAll('div')).some(d => {
+            const cs = getComputedStyle(d);
+            return cs.borderTopColor === 'rgb(161, 202, 255)'
+                || (cs.boxShadow || '').includes('rgb(161, 202, 255)');
+        })"""
+    )
+    assert blue_border, "Selected blue SelectableCard must use blue border token rgb(161, 202, 255)"
+
+    # 3) #171: AspectRatio real images with fit="cover" and shape="ellipse" 50% radius.
+    page.goto(urljoin(SITE_URL, "en/aspect-ratio/"))
+    wait_ready(page)
+    imgs = stage.locator("img")
+    assert imgs.count() >= 3, f"AspectRatio example must render real <img> elements, got {imgs.count()}"
+    first_img_box = imgs.first.bounding_box()
+    assert first_img_box is not None and first_img_box["width"] >= 115 and first_img_box["height"] >= 115
+    run_source(
+        page,
+        """import { Image, mount, View } from "nsh";
+import { AspectRatio } from "astryx-nsh";
+const IMG = "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 100'%3E%3Crect width='200' height='100' fill='%2338bdf8'/%3E%3C/svg%3E";
+mount(() => (
+  <View class="p-4" style={{ width: 220 }}>
+    <AspectRatio ratio={2} shape="ellipse" fit="cover">
+      <Image src={IMG} accessibilityLabel="Oval photo" />
+    </AspectRatio>
+  </View>
+));""",
+    )
+    oval_img = stage.locator("img").first.bounding_box()
+    assert oval_img is not None and oval_img["width"] >= 180 and oval_img["height"] >= 90, (
+        f"AspectRatio fit='cover' must stretch <img> to fill 2:1 box, got {oval_img}"
+    )
+    has_ellipse_radius = stage.evaluate(
+        """el => Array.from(el.querySelectorAll('div')).some(
+            d => parseFloat(getComputedStyle(d).borderTopLeftRadius) >= 50
+        )"""
+    )
+    assert has_ellipse_radius, "AspectRatio shape='ellipse' must apply rounded ellipse clip"
+
+    # 4) #117 & #171: Carousel floating overlay buttons, slide groups, hasSnap, hasEdgeFade.
+    page.goto(urljoin(SITE_URL, "en/carousel/"))
+    wait_ready(page)
+    assert stage.locator('[role="group"][aria-label^="Slide 1 of"]').count() >= 1
+    run_source(
+        page,
+        """import { mount, View } from "nsh";
+import { Card, Carousel, Text } from "astryx-nsh";
+mount(() => (
+  <View class="p-4" style={{ width: 380 }}>
+    <Carousel gap={2} hasSnap hasEdgeFade hasButtons label="Snap carousel">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Card width={160} padding={3}><Text>{`Card ${n}`}</Text></Card>
+      ))}
+    </Carousel>
+  </View>
+));""",
+    )
+    snap_type = stage.evaluate(
+        """el => {
+            const scroller = el.querySelector('[role="group"][aria-label="Snap carousel"]');
+            return scroller ? getComputedStyle(scroller).scrollSnapType : '';
+        }"""
+    )
+    assert "x" in snap_type and "mandatory" in snap_type, (
+        f"Carousel hasSnap must set scroll-snap-type: x mandatory, got {snap_type!r}"
+    )
+    assert has_nonzero_transition(stage), "Carousel floating pills/fades must have CSS transitions"
+
+    # 5) #171: OverflowList hidden measurement copy does not leave a duplicate interactive element.
+    page.goto(urljoin(SITE_URL, "en/overflow-list/"))
+    wait_ready(page)
+    page.wait_for_timeout(200)
+    visible_buttons = stage.locator('[role="button"]').count()
+    assert visible_buttons <= 5, (
+        f"OverflowList must not leave duplicate measurement button in DOM (got {visible_buttons} buttons)"
+    )
+
+    # 6) #106 & #172: ResizeHandle useResizable + pointer drag + perpendicular aria-orientation + transitions.
+    page.goto(urljoin(SITE_URL, "en/resize-handle/"))
+    wait_ready(page)
+    handle = stage.locator('[aria-label="Resize sidebar"]').first
+    expect(handle).to_be_visible()
+    expect(handle).to_have_attribute("aria-orientation", "vertical")
+    expect(stage).to_contain_text("200px wide")
+    assert has_nonzero_transition(stage), "ResizeHandle divider/pill must declare CSS transitions"
+
+    box = handle.bounding_box()
+    assert box is not None
+    cx = box["x"] + box["width"] / 2
+    cy = box["y"] + box["height"] / 2
+    page.mouse.move(cx, cy)
+    page.mouse.down()
+    page.mouse.move(cx + 80, cy, steps=8)
+    page.mouse.up()
+    page.wait_for_timeout(120)
+    expect(stage).to_contain_text("280px wide")
+
+    # Keyboard ArrowRight also updates width cleanly.
+    handle.focus()
+    page.keyboard.press("ArrowRight")
+    expect(stage).to_contain_text("290px wide")
+
+    # 7) #172: ScrollableArea axis="both", overscroll="contain", stickyContainment="always".
+    page.goto(urljoin(SITE_URL, "en/scrollable-area/"))
+    wait_ready(page)
+    run_source(
+        page,
+        """import { mount, View } from "nsh";
+import { ScrollableArea, Text } from "astryx-nsh";
+mount(() => (
+  <View class="p-4">
+    <ScrollableArea
+      label="2D grid"
+      axis="both"
+      overscroll="contain"
+      stickyContainment="always"
+      width={200}
+      height={120}
+    >
+      <View style={{ width: 420, height: 320 }}>
+        <Text>Matrix content</Text>
+      </View>
+    </ScrollableArea>
+  </View>
+));""",
+    )
+    vp = stage.get_by_role("group", name="2D grid")
+    expect(vp).to_have_attribute("tabindex", "0")
+    expect(stage).to_contain_text("Matrix content")
+
+    print("Wave 4-A Playwright browser parity verification PASSED!")
+    browser.close()

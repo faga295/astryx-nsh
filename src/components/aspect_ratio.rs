@@ -1,5 +1,5 @@
 use crate::NodeContent;
-use nsh_core::prelude::*;
+use nsh_core::{ResizeMode, prelude::*};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
 pub enum AspectRatioShape {
@@ -56,10 +56,16 @@ pub fn AspectRatio(props: AspectRatioProps, cx: Scope<NoEvent>) -> impl IntoElem
             }
         })
         .style_with(move |mut s| {
+            let r = props.ratio.get();
+            if r.is_finite() && r > 0. {
+                s = s.aspect_ratio(r);
+            }
             if let Some(h) = computed_height.get() {
                 s = s.h(px(h));
             }
             if props.shape.get() == AspectRatioShape::Ellipse {
+                // nsh-core 0.9.0 borderRadius only accepts scalar Points (not percentage 50%);
+                // 9999px is the closest supported full-pill/circle clip without panicking.
                 s = s.rounded(px(9999.));
             }
             s
@@ -74,7 +80,17 @@ pub fn AspectRatio(props: AspectRatioProps, cx: Scope<NoEvent>) -> impl IntoElem
                 .size_full()
                 .style_with(move |s| match props.fit.get() {
                     Some(AspectRatioFit::Center) => s.items_center().justify_center(),
-                    Some(AspectRatioFit::Cover | AspectRatioFit::Contain) | None => s,
+                    Some(AspectRatioFit::Cover) => s
+                        .grid()
+                        .grid_template_columns("minmax(0, 1fr)")
+                        .grid_template_rows("minmax(0, 1fr)")
+                        .object_fit(ResizeMode::Cover),
+                    Some(AspectRatioFit::Contain) => s
+                        .grid()
+                        .grid_template_columns("minmax(0, 1fr)")
+                        .grid_template_rows("minmax(0, 1fr)")
+                        .object_fit(ResizeMode::Contain),
+                    None => s,
                 })
                 .child(dynamic(move || {
                     props

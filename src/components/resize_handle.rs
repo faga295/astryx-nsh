@@ -1,14 +1,24 @@
 //! A focusable grip that requests changes to an adjacent pane's size.
 
 use super::callback::CallbackProp;
+use super::field::{effective_rtl, local};
+use super::interaction::{self, DisabledTabStop, FocusRingTone};
 use super::node_content::NodeContent;
 use crate::theme;
-use nsh_core::element::{JsHost, JsIn, JsOwned, PropError, TsTypes, layout_rtl};
+use nsh_core::element::{JsHost, JsIn, JsOwned, PropError, TsTypes};
 use nsh_core::{
     AccessibilityActionDef, AccessibilityValue, Cursor,
     geometry::{Along, Axis},
+    keymap::Keystroke,
     prelude::*,
 };
+
+fn border_emphasized() -> AdaptiveColor {
+    theme::adaptive(
+        "astryx-border-emphasized",
+        AdaptiveColor::rgb(0xababab, 0x6a6a6a),
+    )
+}
 
 const HIT_WIDTH: Points = px(16.);
 const GRIP_WIDTH: Points = px(3.);
@@ -293,12 +303,20 @@ pub fn ResizeHandle(props: ResizeHandleProps, cx: Scope<ResizeHandleEvent>) -> i
     let direction = move || if props.is_reversed.get() { -1. } else { 1. };
     let physical_direction = move || {
         direction()
-            * if axis() == Axis::Horizontal && layout_rtl() {
+            * if axis() == Axis::Horizontal && effective_rtl() {
                 -1.
             } else {
                 1.
             }
     };
+    let is_collapsed = move || {
+        props
+            .resizable
+            .get()
+            .is_some_and(|controller| controller.props().is_collapsed)
+    };
+    let handle_ref = element_ref();
+    super::layout::register_layout_resize_handle(handle_ref);
     let step_controller = move |region: ResizableProps, delta: f32| {
         // Queue all three callbacks in order in the same engine turn. Controller
         // state is synchronous, even though the bridge returns an Answer.
@@ -381,10 +399,12 @@ pub fn ResizeHandle(props: ResizeHandleProps, cx: Scope<ResizeHandleEvent>) -> i
     };
     let hovered = signal(false);
     let focused = signal(false);
+    let prev_drag_config = stored((untracked(axis), props.is_reversed.get_untracked()));
     effect(move || {
-        axis();
-        props.is_reversed.get();
-        if disabled() || drag.get_untracked().is_some() {
+        let next_cfg = (axis(), props.is_reversed.get());
+        let is_dis = disabled();
+        let prev = prev_drag_config.replace(next_cfg);
+        if (is_dis || next_cfg != prev) && drag.get_untracked().is_some() {
             finish_drag(true);
         }
     });
@@ -421,13 +441,19 @@ pub fn ResizeHandle(props: ResizeHandleProps, cx: Scope<ResizeHandleEvent>) -> i
     let divider = view()
         .absolute()
         .pointer_events(PointerEvents::None)
-        .bg(theme::border)
         .style_with(move |s| {
-            let s = s.opacity(if props.has_divider.get() && !overlay() {
-                1.
-            } else {
-                0.
-            });
+            let dragging = drag.get().is_some();
+            let s = theme::transition_colors(s, theme::MotionSpec::FAST)
+                .bg(if dragging {
+                    border_emphasized()
+                } else {
+                    theme::border()
+                })
+                .opacity(if props.has_divider.get() && !overlay() {
+                    1.
+                } else {
+                    0.
+                });
             let center = (HIT_WIDTH - px(1.)) / 2.;
             match axis() {
                 Axis::Horizontal => s.top(px(0.)).bottom(px(0.)).left(center).w(px(1.)),
@@ -439,30 +465,26 @@ pub fn ResizeHandle(props: ResizeHandleProps, cx: Scope<ResizeHandleEvent>) -> i
             let dragging = drag.get().is_some();
             let visible =
                 props.is_always_visible.get() || hovered.get() || focused.get() || dragging;
-            let s = s.opacity(if visible { 1. } else { 0. }).bg(if dragging {
-                theme::accent()
-            } else {
-                theme::foreground().opacity(0.45)
-            });
+            let s = theme::transition_surface(s, theme::MotionSpec::FAST)
+                .opacity(if visible { 1. } else { 0. })
+                .bg(if dragging {
+                    border_emphasized()
+                } else {
+                    theme::border()
+                });
             let offset = HIT_WIDTH / 2.
                 + match props.pill_placement.get() {
                     PillPlacement::Center => -GRIP_WIDTH / 2.,
                     PillPlacement::Start => -GRIP_WIDTH - px(4.),
                     PillPlacement::End => GRIP_WIDTH + px(4.),
-                    PillPlacement::Auto
-                        if props.is_reversed.get()
-                            != props
-                                .resizable
-                                .get()
-                                .is_some_and(|c| c.props().is_collapsed) =>
-                    {
+                    PillPlacement::Auto if props.is_reversed.get() != is_collapsed() => {
                         GRIP_WIDTH + px(4.)
                     }
                     PillPlacement::Auto => -GRIP_WIDTH - px(4.),
                 };
             match axis() {
                 Axis::Horizontal => {
-                    let s = if layout_rtl() {
+                    let s = if effective_rtl() {
                         s.right(offset)
                     } else {
                         s.left(offset)
@@ -536,129 +558,147 @@ pub fn ResizeHandle(props: ResizeHandleProps, cx: Scope<ResizeHandleEvent>) -> i
             bind(stroke, key, false);
         }
     });
-    let handle = view()
-        .absolute()
-        .justify_center()
-        .items_center()
-        .style_with(move |s| match (axis(), disabled()) {
-            (Axis::Horizontal, disabled) => s
-                .w(HIT_WIDTH)
-                .top(px(0.))
-                .bottom(px(0.))
-                .left((thickness() - HIT_WIDTH) / 2.)
-                .cursor(if disabled {
-                    Cursor::Default
-                } else {
-                    Cursor::ColResize
-                }),
-            (Axis::Vertical, disabled) => s
-                .h(HIT_WIDTH)
-                .left(px(0.))
-                .right(px(0.))
-                .top((thickness() - HIT_WIDTH) / 2.)
-                .cursor(if disabled {
-                    Cursor::Default
-                } else {
-                    Cursor::RowResize
-                }),
-        })
-        .child(divider)
-        .child(
-            when(move || props.children.get().is_none(), grip).otherwise(move || {
-                view().absolute().child(dynamic(move || {
-                    props
-                        .children
-                        .get()
-                        .map(|content| content.render(cx.__host(), "children"))
-                }))
+    let enabled_keys = move || match axis() {
+        Axis::Horizontal => KeyCapture::keys(
+            ["left", "right", "shift+left", "shift+right", "home", "end", "enter"]
+                .map(|k| Keystroke::parse_with(k, false).expect("valid resize key")),
+        ),
+        Axis::Vertical => KeyCapture::keys(
+            ["up", "down", "shift+up", "shift+down", "home", "end", "enter"]
+                .map(|k| Keystroke::parse_with(k, false).expect("valid resize key")),
+        ),
+    };
+    let handle = interaction::apply_disabled_contract_with_keys(
+        view().element_ref(&handle_ref),
+        disabled,
+        DisabledTabStop::Focusable,
+        enabled_keys,
+    )
+    .absolute()
+    .justify_center()
+    .items_center()
+    .style_with(move |s| match (axis(), disabled()) {
+        (Axis::Horizontal, is_dis) => s
+            .w(HIT_WIDTH)
+            .top(px(0.))
+            .bottom(px(0.))
+            .left((thickness() - HIT_WIDTH) / 2.)
+            .cursor(if is_dis {
+                Cursor::Default
+            } else {
+                Cursor::ColResize
             }),
-        )
-        .disabled(disabled)
-        .disabled_style(|s| s.opacity(0.45))
-        .focusable(move || !disabled())
-        .focus_visible(|s| {
-            s.outline(px(2.))
-                .outline_offset(px(-2.))
-                .outline_color(theme::focus)
+        (Axis::Vertical, is_dis) => s
+            .h(HIT_WIDTH)
+            .left(px(0.))
+            .right(px(0.))
+            .top((thickness() - HIT_WIDTH) / 2.)
+            .cursor(if is_dis {
+                Cursor::Default
+            } else {
+                Cursor::RowResize
+            }),
+    })
+    .style_when(disabled, |s| s.opacity(0.45))
+    .child(divider)
+    .child(
+        when(move || props.children.get().is_none(), grip).otherwise(move || {
+            view().absolute().child(dynamic(move || {
+                props
+                    .children
+                    .get()
+                    .map(|content| content.render(cx.__host(), "children"))
+            }))
+        }),
+    )
+    .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+    .accessible(true)
+    .role(AccessibilityRole::Adjustable)
+    .label(props.label)
+    .optional_accessibility_description(move || {
+        interaction::disabled_accessibility_description(disabled(), None, None)
+    })
+    // WAI-ARIA window splitter orientation is perpendicular to the direction of drag.
+    .accessibility_orientation(move || {
+        Some(match axis() {
+            Axis::Horizontal => Axis::Vertical,
+            Axis::Vertical => Axis::Horizontal,
         })
-        .accessible(true)
-        .role(AccessibilityRole::Adjustable)
-        .label(props.label)
-        .accessibility_orientation(move || Some(axis()))
-        .accessibility_value(move || {
-            let bounds = range();
-            Some(AccessibilityValue {
-                min: Some(bounds.min),
-                max: Some(bounds.max),
-                now: Some(bounds.current),
-                text: None,
+    })
+    .accessibility_value(move || {
+        let bounds = range();
+        Some(AccessibilityValue {
+            min: Some(bounds.min),
+            max: Some(bounds.max),
+            now: Some(bounds.current),
+            text: is_collapsed().then(|| local("Collapsed", "已折叠").into()),
+        })
+    })
+    .accessibility_actions(move || {
+        if disabled() {
+            return Vec::new();
+        }
+        ["increment", "decrement"]
+            .into_iter()
+            .map(|name| AccessibilityActionDef {
+                name: name.into(),
+                label: None,
             })
-        })
-        .accessibility_actions(move || {
-            if disabled() {
-                return Vec::new();
-            }
-            ["increment", "decrement"]
-                .into_iter()
-                .map(|name| AccessibilityActionDef {
-                    name: name.into(),
-                    label: None,
-                })
-                .collect()
-        })
-        .on_accessibility_action(move |action: &str| {
-            let bounds = range();
-            match action {
-                "increment" => request(bounds.current + KEY_STEP, bounds),
-                "decrement" => request(bounds.current - KEY_STEP, bounds),
-                _ => {}
-            }
-        })
-        // As with NSH sliders, a press makes the grip focusable while the responder owns the drag.
-        .on_press(move |event: &PressEvent| {
-            if event.clicks == 2 {
-                toggle_collapse();
-            }
-        })
-        .on_focus(move || focused.set(true))
-        .on_blur(move || focused.set(false))
-        .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
-        .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
-        .claim_touches(TouchClaim::on_start().ask(move |claim: &ClaimRequest| {
-            if !untracked(disabled) {
-                claim.claim();
-            }
-        }))
-        .keep_touches(true)
-        .on_responder_grant(move |_: &ResponderEvent| {
-            if untracked(disabled) {
-                return;
-            }
-            let start_size = range().current;
-            if let Some(controller) = props.resizable.get_untracked() {
-                active_controller.replace(Some(controller.props().clone()));
-                let result = controller.props().on_resize_start.call(());
-                spawn(async move {
-                    if let Err(error) = result.await {
-                        cx.emit(ResizeHandleEvent::CallbackError(error.into()));
-                    }
-                });
-            }
-            drag.set(Some(Drag {
-                axis: untracked(axis),
-                direction: physical_direction(),
-                start_size,
-                last_size: start_size,
-            }));
-        })
-        .on_responder_move(move_drag)
-        .on_responder_release(move |event: &ResponderEvent| {
-            move_drag(event);
-            finish_drag(false);
-        })
-        .on_responder_terminate(move |_: &ResponderEvent| {
-            finish_drag(true);
-        });
+            .collect()
+    })
+    .on_accessibility_action(move |action: &str| {
+        let bounds = range();
+        match action {
+            "increment" => request(bounds.current + KEY_STEP, bounds),
+            "decrement" => request(bounds.current - KEY_STEP, bounds),
+            _ => {}
+        }
+    })
+    // As with NSH sliders, a press makes the grip focusable while the responder owns the drag.
+    .on_press(move |event: &PressEvent| {
+        if !untracked(disabled) && event.clicks == 2 {
+            toggle_collapse();
+        }
+    })
+    .on_focus(move || focused.set(true))
+    .on_blur(move || focused.set(false))
+    .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
+    .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
+    .claim_touches(TouchClaim::on_start().ask(move |claim: &ClaimRequest| {
+        if !untracked(disabled) {
+            claim.claim();
+        }
+    }))
+    .keep_touches(true)
+    .on_responder_grant(move |_: &ResponderEvent| {
+        if untracked(disabled) {
+            return;
+        }
+        let start_size = range().current;
+        if let Some(controller) = props.resizable.get_untracked() {
+            active_controller.replace(Some(controller.props().clone()));
+            let result = controller.props().on_resize_start.call(());
+            spawn(async move {
+                if let Err(error) = result.await {
+                    cx.emit(ResizeHandleEvent::CallbackError(error.into()));
+                }
+            });
+        }
+        drag.set(Some(Drag {
+            axis: untracked(axis),
+            direction: physical_direction(),
+            start_size,
+            last_size: start_size,
+        }));
+    })
+    .on_responder_move(move_drag)
+    .on_responder_release(move |event: &ResponderEvent| {
+        move_drag(event);
+        finish_drag(false);
+    })
+    .on_responder_terminate(move |_: &ResponderEvent| {
+        finish_drag(true);
+    });
 
     view()
         .relative()
@@ -674,7 +714,7 @@ pub fn ResizeHandle(props: ResizeHandleProps, cx: Scope<ResizeHandleEvent>) -> i
                 match axis() {
                     Axis::Horizontal => {
                         let s = s.absolute().top(px(0.)).bottom(px(0.));
-                        if layout_rtl() {
+                        if effective_rtl() {
                             s.left(px(0.))
                         } else {
                             s.right(px(0.))
