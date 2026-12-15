@@ -2,7 +2,7 @@ use super::{
     node_content::NodeContent,
     text::{
         TextDisplay, TextJustify, TextProps, TextTruncateTooltip, TextType, TextWeight, TextWrap,
-        render_paragraph,
+        WordBreak, render_paragraph,
     },
 };
 use nsh_core::{
@@ -114,6 +114,8 @@ pub struct HeadingProps {
     pub has_truncate_tooltip: Prop<TextTruncateTooltip>,
     /// Control how the heading wraps.
     pub text_wrap: Prop<Option<TextWrap>>,
+    /// Word break behavior when wrapping or truncating. Defaults to break-word.
+    pub word_break: Prop<Option<WordBreak>>,
     /// Logical alignment; omit to follow parent flex alignment.
     pub justify: Prop<Option<TextJustify>>,
     /// Trim the top and bottom to the font metrics.
@@ -149,17 +151,11 @@ pub fn Heading(props: HeadingProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let text = TextProps {
         children: props.children,
         weight: props.weight,
-        display: Prop::bind(move || {
-            props.display.get().unwrap_or_else(|| {
-                if props.justify.get().is_some() {
-                    TextDisplay::Block
-                } else {
-                    TextDisplay::Inline
-                }
-            })
-        }),
+        color: Prop::bind(move || props.color.get().map(super::text::TextColor::from_themed)),
+        display: Prop::bind(move || props.display.get().unwrap_or(TextDisplay::Block)),
         max_lines: props.max_lines,
         text_wrap: props.text_wrap,
+        word_break: props.word_break,
         justify: Prop::bind(move || props.justify.get().unwrap_or_default()),
         has_capsize: props.has_capsize,
         has_strikethrough: props.has_strikethrough,

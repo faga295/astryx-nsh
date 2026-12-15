@@ -388,17 +388,14 @@ pub(super) fn chevron(
 ) -> View {
     toggle_button(style, open, label, controls, toggle).child(
         view().accessibility_elements_hidden(true).child(
-            crate::icon(move || {
-                if open() {
-                    "chevronDown"
-                } else if layout_rtl() {
-                    "chevronLeft"
-                } else {
-                    "chevronRight"
-                }
-            })
-            .size(size)
-            .color(IconColor::Secondary),
+            crate::icon("chevronRight")
+                .size(size)
+                .color(IconColor::Secondary)
+                .style_with(move |s| {
+                    let s = theme::transition_transform(s, theme::MotionSpec::FAST);
+                    let s = s.rotate(nsh_core::element::deg(if open() { 90. } else { 0. }));
+                    if layout_rtl() { s.scale_x(-1.0) } else { s }
+                }),
         ),
     )
 }

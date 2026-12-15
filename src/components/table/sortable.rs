@@ -279,6 +279,10 @@ pub(super) fn header(
             }
             _ => None,
         })
+        .cursor_pointer()
+        .rounded(theme::radius_inner())
+        .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
+        .hover(|s| s.bg(theme::neutral()))
         .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
         // Keyboard activation on Web supplies a press without pointer modifiers.
         .on_key_down(move |e: &KeyEvent| {

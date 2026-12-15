@@ -1,5 +1,5 @@
 use crate::theme;
-use nsh_core::{element::os, platform::Os, prelude::*};
+use nsh_core::{LineHeight, element::apple_keys, prelude::*};
 
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct KbdProps {
@@ -35,7 +35,7 @@ fn key_names(key: &str, apple: bool) -> (String, String) {
 #[component]
 pub fn Kbd(props: KbdProps) -> impl IntoElement {
     dynamic(move || {
-        let apple = matches!(os(), Os::MacOs | Os::Ios);
+        let apple = apple_keys();
         let keys = props.keys.get();
         let (caps, names): (Vec<_>, Vec<_>) = keys
             .split('+')
@@ -55,12 +55,22 @@ pub fn Kbd(props: KbdProps) -> impl IntoElement {
                     .min_w(px(20.))
                     .min_h(px(20.))
                     .px(px(4.))
-                    .rounded(px(4.))
+                    .rounded(theme::radius_inner())
                     .bg(theme::neutral)
                     .border_b(px(2.))
                     .border_b_color(theme::border)
+                    .text_size(px(12.))
+                    .line_height(LineHeight::Points(px(20.)))
+                    .font_weight(FontWeight::MEDIUM)
+                    .select_none()
                     .accessibility_elements_hidden(true)
-                    .child(text(cap).text_size(px(12.)).text_color(theme::foreground))
+                    .child(
+                        text(cap)
+                            .text_size(px(12.))
+                            .line_height(LineHeight::Points(px(20.)))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::foreground),
+                    )
             }))
     })
 }

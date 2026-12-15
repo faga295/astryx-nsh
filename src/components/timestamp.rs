@@ -1,10 +1,13 @@
 pub(super) mod format;
 use super::field::local;
-use crate::{NodeContent, TextColor, TextSize, TextType, TextWeight};
-use chrono::{DateTime, Utc};
+use crate::{
+    ButtonSize, ButtonVariant, IconColor, IconSize, LinkComponentType, LinkDestination,
+    NodeContent, TextColor, TextSize, TextType, TextWeight, ThemedTextColor, theme,
+};
+use chrono::{DateTime, SecondsFormat, Utc};
 use chrono_tz::Tz;
 use nsh_core::{
-    element::{JsHost, JsIn, JsOwned, PropError, TsTypes, locale_settings},
+    element::{JsHost, JsIn, JsOwned, PropError, Spawned, TsTypes, locale_settings, set_timeout},
     prelude::*,
 };
 use std::time::Duration;
@@ -131,10 +134,106 @@ pub struct TimestampProps {
     pub size: Prop<Option<TextSize>>,
     pub color: Prop<Option<TextColor>>,
     pub weight: Prop<Option<TextWeight>>,
+    /// Destination that makes the timestamp a link.
+    pub href: Prop<Option<SharedString>>,
+    /// Custom link component for `href`.
+    #[prop(rename = "as")]
+    pub link_as: Prop<Option<LinkComponentType>>,
+    /// Browsing-context hint for the link.
+    pub target: Prop<Option<SharedString>>,
+    /// Link relationship tokens.
+    pub rel: Prop<Option<SharedString>>,
 }
 fn zone(name: Option<&str>, viewer: Tz) -> Tz {
     name.and_then(|v| v.parse().ok()).unwrap_or(viewer)
 }
+
+const COPY_FEEDBACK_MS: u64 = 1500;
+
+#[derive(Clone, Debug, PartialEq, Props)]
+struct TimestampCopyButtonProps {
+    value: Prop<SharedString>,
+}
+#[component]
+fn TimestampCopyButton(props: TimestampCopyButtonProps) -> impl IntoElement {
+    let copied = signal(false);
+    let failed = signal(false);
+    let generation = stored(0_u64);
+    let reset = stored(None::<Spawned<()>>);
+    cleanup(move || {
+        if let Some(task) = reset.replace(None) {
+            task.cancel();
+        }
+    });
+    let copy = move || {
+        let value = props.value.get_untracked();
+        failed.set(false);
+        let job = set_clipboard_text(value.to_string());
+        spawn(async move {
+            let result = job.await;
+            if result == nsh_core::element::ClipboardWrite::Failed {
+                copied.set(false);
+                failed.set(true);
+                announce_for_accessibility(local("Copy failed", "复制失败"));
+            } else {
+                failed.set(false);
+                copied.set(true);
+                announce_for_accessibility(local("Copied", "已复制"));
+                let stamp = generation.get().wrapping_add(1);
+                generation.replace(stamp);
+                if let Some(old) = reset.replace(None) {
+                    old.cancel();
+                }
+                reset.replace(Some(set_timeout(
+                    Duration::from_millis(COPY_FEEDBACK_MS),
+                    move || {
+                        if generation.get() == stamp {
+                            copied.set(false);
+                            failed.set(false);
+                        }
+                    },
+                )));
+            }
+        });
+    };
+    let tooltip = move || {
+        if failed.get() {
+            local("Copy failed", "复制失败").into()
+        } else if copied.get() {
+            local("Copied", "已复制").into()
+        } else {
+            local("Copy", "复制").into()
+        }
+    };
+    let label = move || -> SharedString {
+        if failed.get() {
+            local("Copy failed", "复制失败").into()
+        } else if copied.get() {
+            local("Copied", "已复制").into()
+        } else {
+            format!("{} {}", local("Copy", "复制"), props.value.get()).into()
+        }
+    };
+    crate::icon_button(label, NodeContent::new(move || {
+        let name = if failed.get() {
+            "close"
+        } else if copied.get() {
+            "check"
+        } else {
+            "copy"
+        };
+        crate::icon(name).size(IconSize::Sm).color(IconColor::Inherit)
+    }))
+    .variant(ButtonVariant::Ghost)
+    .size(ButtonSize::Sm)
+    .tooltip(move || Some(tooltip()))
+    .on_click(copy)
+}
+
+fn time_zone_label(date: &DateTime<Tz>) -> SharedString {
+    date.format("%Z").to_string().into()
+}
+
 /// An instant displayed in the viewer’s language, with a named zone or a live relative reading.
 #[component]
 pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement {
@@ -146,13 +245,26 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
             .unwrap_or(chrono_tz::UTC)
     });
     let instant = computed(move || props.value.get().instant(viewer.get()));
+    let iso = computed(move || {
+        instant
+            .get()
+            .map(|i| i.to_rfc3339_opts(SecondsFormat::Millis, true))
+    });
     let language = computed(|| {
-        nsh_core::element::locale()
+        super::i18n::current_locale()
             .as_str()
             .parse::<icu_locale_core::Locale>()
             .unwrap_or(icu_locale_core::Locale::UNKNOWN)
     });
+    let calendar = computed(|| super::i18n::current_calendar());
     let display_zone = computed(move || zone(props.timezone_id.get().as_deref(), viewer.get()));
+    let linked_href = computed(move || {
+        props
+            .href
+            .get()
+            .filter(|href| super::valid_destination(href))
+    });
+    let is_linked = computed(move || linked_href.get().is_some());
     let now = signal(nsh_core::time::unix_ms());
     let seconds = computed(move || {
         instant.get().map_or(0, |i| {
@@ -169,6 +281,9 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
         other => other,
     });
     let focused = signal(false);
+    let card_open = signal(false);
+    let pointer_inside = signal(false);
+    let focus_token = stored(0_u64);
     effect(move || {
         // Changing the input or the live flag reads a fresh clock even after a long idle period.
         let _ = (
@@ -201,6 +316,7 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
         cleanup(move || handle.cancel());
     });
     let display = computed(move || {
+        let _ = calendar.get();
         let Some(i) = instant.get() else {
             return String::new();
         };
@@ -219,51 +335,121 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
             ),
         }
     });
-    let content = move || {
-        let wrapper = element_ref();
-        wrapper.on_focus_in(move || focused.set(true));
-        wrapper.on_focus_out(move || focused.set(false));
+    let spoken = computed(move || -> SharedString {
+        let label = display.get();
+        if matches!(effective.get(), TimestampFormat::Absolute(_)) {
+            return label.into();
+        }
+        instant.get().map_or_else(
+            || label.clone().into(),
+            |i| {
+                format!(
+                    "{label}, {}",
+                    format::absolute(
+                        i.with_timezone(&viewer.get()),
+                        TimestampAbsoluteFormat::Full,
+                        &language.get(),
+                        true,
+                        true
+                    )
+                )
+                .into()
+            },
+        )
+    });
+    let entries_configured = computed(move || !props.tooltip_entries.with(Vec::is_empty));
+    let show_tooltip = computed(move || {
+        instant.get().is_some()
+            && props.has_tooltip.get()
+            && (matches!(
+                effective.get(),
+                TimestampFormat::Relative | TimestampFormat::RelativeShort
+            ) || entries_configured.get())
+    });
+    let color = move || {
+        Some(
+            props
+                .color
+                .get()
+                .unwrap_or(TextColor::Secondary),
+        )
+    };
+    let time_content = move || -> AnyElement {
         view()
-            .element_ref(&wrapper)
+            .web_element(nsh_core::WebElement::Time)
+            .focusable(move || show_tooltip.get() && !is_linked.get())
+            .focus_visible(|s| {
+                s.outline(px(2.))
+                    .outline_offset(px(2.))
+                    .outline_color(theme::focus())
+            })
+            .on_focus(move || {
+                focused.set(true);
+                if show_tooltip.get_untracked() {
+                    card_open.set(true);
+                }
+            })
+            .on_blur(move || {
+                focused.set(false);
+                let stamp = focus_token.get().wrapping_add(1);
+                focus_token.replace(stamp);
+                let _ = set_timeout(Duration::from_millis(180), move || {
+                    if focus_token.get() == stamp && !pointer_inside.get_untracked() {
+                        card_open.set(false);
+                    }
+                });
+            })
             .app_class(Some("w-fit".into()))
             .max_w(relative(1.))
-            .label(move || {
-                let label = display.get();
-                if matches!(effective.get(), TimestampFormat::Absolute(_)) {
-                    return label;
-                }
-                instant.get().map_or(label.clone(), |i| {
-                    format!(
-                        "{label}, {}",
-                        format::absolute(
-                            i.with_timezone(&viewer.get()),
-                            TimestampAbsoluteFormat::Full,
-                            &language.get(),
-                            true,
-                            true
-                        )
-                    )
-                })
-            })
+            .label(move || spoken.get())
             .child(
                 crate::text(move || display.get())
                     .text_type(props.text_type)
                     .size(props.size)
-                    .color(props.color)
+                    .color(color)
                     .weight(props.weight),
             )
+            .child(dynamic(move || {
+                iso.get().map(|iso| {
+                    view()
+                        .size(px(0.))
+                        .invisible()
+                        .pointer_events(PointerEvents::None)
+                        .accessibility_elements_hidden(true)
+                        .test_id(&format!("astryx-datetime:{iso}"))
+                })
+            }))
+            .into_element()
+    };
+    let content = move || -> AnyElement {
+        let body = if is_linked.get() {
+            crate::link(NodeContent::new(time_content))
+                .href(move || linked_href.get().map(LinkDestination::Path))
+                .link_as(props.link_as)
+                .target(props.target)
+                .rel(props.rel)
+                .label(move || Some(spoken.get()))
+                .color(Some(ThemedTextColor::Builtin(TextColor::Inherit)))
+                .into_element()
+        } else {
+            time_content()
+        };
+        view()
+            .on_mouse_enter(move |_: &nsh_core::MouseEvent| pointer_inside.set(true))
+            .on_mouse_leave(move |_: &nsh_core::MouseEvent| pointer_inside.set(false))
+            .child(body)
+            .into_element()
     };
     when(
         move || instant.get().is_some(),
         move || {
             dynamic(move || {
-                let entries = props.tooltip_entries.get();
-                if !props.has_tooltip.get()
-                    || entries.is_empty() && matches!(effective.get(), TimestampFormat::Absolute(_))
-                {
-                    return content().into_element();
+                if !show_tooltip.get() {
+                    return content();
                 }
                 crate::hover_card()
+                    .is_open(move || Some(card_open.get()))
+                    .on_open_change(move |open: &bool| card_open.set(*open))
                     .children(Some(NodeContent::new(content)))
                     .content(NodeContent::new(move || {
                         let Some(i) = instant.get() else {
@@ -277,54 +463,80 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
                                 ..Default::default()
                             });
                         }
-                        view()
-                            .gap(px(4.))
-                            .children(entries.into_iter().map(|entry| {
+                        struct Line {
+                            label: Option<SharedString>,
+                            zone_name: SharedString,
+                            value: SharedString,
+                            copyable: bool,
+                        }
+                        let lines: Vec<Line> = entries
+                            .into_iter()
+                            .map(|entry| {
                                 let zone = match entry.timezone_id.as_deref() {
-                                    None => display_zone.get(),
+                                    None | Some("local") => display_zone.get(),
                                     x => zone(x, viewer.get()),
                                 };
+                                let zone_date = i.with_timezone(&zone);
                                 let value = format::absolute(
-                                    i.with_timezone(&zone),
+                                    zone_date,
                                     entry.format.unwrap_or_default(),
                                     &language.get(),
                                     true,
                                     false,
-                                );
-                                let label =
-                                    entry.label.unwrap_or_else(|| zone.name().to_owned().into());
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(text(label.clone()))
-                                    .child(text(value.clone()))
-                                    .child((entry.is_copyable == Some(true)).then(|| {
-                                        crate::icon_button(
-                                            format!("{} {label}", local("Copy", "复制")),
-                                            crate::NodeContent::new(|| {
-                                                crate::icon("copy").size(crate::IconSize::Sm)
-                                            }),
-                                        )
-                                        .on_click(
-                                            move || {
-                                                let job = set_clipboard_text(value.clone());
-                                                spawn(async move {
-                                                    let result = job.await;
-                                                    announce_for_accessibility(
-                                                if result
-                                                    == nsh_core::element::ClipboardWrite::Failed
-                                                {
-                                                    local("Copy failed", "复制失败")
-                                                } else {
-                                                    local("Copied", "已复制")
-                                                },
-                                            );
-                                                });
-                                            },
-                                        )
-                                    }))
-                            }))
+                                )
+                                .into();
+                                Line {
+                                    label: entry.label.filter(|s| !s.trim().is_empty()),
+                                    zone_name: time_zone_label(&zone_date),
+                                    value,
+                                    copyable: entry.is_copyable == Some(true),
+                                }
+                            })
+                            .collect();
+                        let has_label = lines.iter().any(|line| line.label.is_some());
+                        let has_copy = lines.iter().any(|line| line.copyable);
+                        let columns = match (has_label, has_copy) {
+                            (true, true) => "auto 1fr auto",
+                            (true, false) => "auto 1fr",
+                            (false, true) => "1fr auto",
+                            (false, false) => "1fr",
+                        };
+                        let mut grid = view()
+                            .grid()
+                            .grid_template_columns(columns)
+                            .style_with(|s| s.gap_x(px(16.)).gap_y(px(8.)).items_center());
+                        for line in lines {
+                            if has_label {
+                                if let Some(label) = line.label.clone() {
+                                    grid = grid.child(
+                                        text(label)
+                                            .text_size(px(12.))
+                                            .line_height(nsh_core::LineHeight::Points(px(20.)))
+                                            .text_color(theme::secondary_foreground()),
+                                    );
+                                } else {
+                                    grid = grid.child(crate::visually_hidden(line.zone_name.clone()));
+                                }
+                            }
+                            grid = grid.child(
+                                text(line.value.clone())
+                                    .text_size(px(14.))
+                                    .line_height(nsh_core::LineHeight::Points(px(20.)))
+                                    .text_color(theme::foreground()),
+                            );
+                            if has_copy {
+                                if line.copyable {
+                                    grid = grid.child(
+                                        view().flex_row().justify_end().items_center().child(
+                                            timestamp_copy_button().value(line.value.clone()),
+                                        ),
+                                    );
+                                } else {
+                                    grid = grid.child(view());
+                                }
+                            }
+                        }
+                        grid
                     }))
                     .into_element()
             })

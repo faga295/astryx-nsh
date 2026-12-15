@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{ListDensity, ListItemAlign, theme};
 use nsh_core::{
-    AccessibilityCurrent, WebElement,
+    AccessibilityCurrent, LineHeight, WebElement,
     element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes},
     open_url::check_url,
     prelude::*,
@@ -152,17 +152,22 @@ fn item_padding(density: ItemDensity) -> (Points, Points) {
 fn render_text_slot(
     content: NodeContent,
     lines: Option<u32>,
-    inline: bool,
+    size: f32,
+    leading: f32,
     host: nsh_core::NodeId,
     key: &str,
 ) -> AnyElement {
     match content {
         NodeContent::Text(value) => {
-            let max_lines = lines.unwrap_or(if inline { 1 } else { 0 });
+            let max_lines = lines.unwrap_or(1);
             super::text::text()
                 .content(value)
                 .max_lines(max_lines)
                 .text_type(super::text::TextType::Inherit)
+                .style_with(move |s| {
+                    s.text_size(px(size))
+                        .line_height(LineHeight::Points(px(leading)))
+                })
                 .into_element()
         }
         other => other.render(host, key),
@@ -199,11 +204,21 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
 
     let fill = move || {
         if selected() {
-            theme::adaptive("astryx-accent-muted", theme::neutral())
+            theme::adaptive("astryx-accent-muted", AdaptiveColor::rgb(0xd4d4d4, 0x474747))
         } else if highlighted() {
             theme::button_hover(AdaptiveColor::TRANSPARENT)
         } else {
             AdaptiveColor::TRANSPARENT
+        }
+    };
+    let desc_color = move || {
+        if selected() {
+            theme::adaptive(
+                "astryx-item-selected-text-secondary",
+                AdaptiveColor::rgb(0x474747, 0xc6c6c6),
+            )
+        } else {
+            theme::secondary_foreground()
         }
     };
 
@@ -244,7 +259,7 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .gap(px(8.))
             .py(move || item_padding(props.density.get()).0)
             .px(move || item_padding(props.density.get()).1)
-            .rounded(px(6.))
+            .rounded(theme::radius_element())
             .text_color(theme::foreground)
             .bg(fill)
             .role(effective_role)
@@ -287,6 +302,15 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     .focusable(true)
                     .disabled(disabled)
                     .__link_href(move || (!disabled()).then(|| href.get()).flatten())
+                    .style_with(|s| {
+                        theme::transition_colors(
+                            s,
+                            theme::MotionSpec::new(
+                                theme::DURATION_FAST_MIN,
+                                theme::EASE_STANDARD,
+                            ),
+                        )
+                    })
                     .style_when(move || !disabled(), |s| s.cursor_pointer())
                     .hover(move |s| {
                         s.bg(move || {
@@ -381,13 +405,15 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         view()
                             .element_ref(&label_ref)
                             .text_size(px(14.))
+                            .line_height(LineHeight::Points(px(20.)))
                             .style_when(move || inline, |s| s.flex_shrink_0())
                             .on_layout(move |_: &Bounds<Points>| refresh_label())
                             .child(dynamic(move || {
                                 render_text_slot(
                                     props.label.get(),
                                     props.label_lines.get(),
-                                    inline,
+                                    14.,
+                                    20.,
                                     host,
                                     "label",
                                 )
@@ -399,7 +425,8 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             view()
                                 .element_ref(&description_ref)
                                 .text_size(px(12.))
-                                .text_color(theme::secondary_foreground)
+                                .line_height(LineHeight::Points(px(20.)))
+                                .text_color(desc_color)
                                 .style_when(move || inline, |s| s.flex_shrink(1_f32).min_w(px(0.)))
                                 .on_layout(move |_: &Bounds<Points>| refresh_label())
                                 .child(dynamic(move || {
@@ -407,7 +434,8 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                         render_text_slot(
                                             desc,
                                             props.description_lines.get(),
-                                            inline,
+                                            12.,
+                                            20.,
                                             host,
                                             "description",
                                         )

@@ -555,6 +555,7 @@ pub(crate) fn wrap_swipe(
                                 .label(entry.label.clone())
                                 .focusable(live)
                                 .disabled(entry.disabled)
+                                .style_when(move || !entry.disabled, |s| s.cursor_pointer())
                                 .opacity(if entry.disabled { 0.5_f32 } else { 1. })
                                 .on_press(move || {
                                     if untracked(live) {
@@ -676,7 +677,6 @@ pub(crate) fn wrap_swipe(
         .child(panel(-1))
         .child(
             view()
-                .bg(theme::surface)
                 .bind_translate_x(&offset)
                 .pointer_events(move || {
                     if rest.get() != 0. && !dragging.get() && !held.get() {

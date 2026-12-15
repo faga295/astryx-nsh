@@ -179,16 +179,17 @@ fn compact_touch_targets_grow_without_resizing_or_overlapping_adjacent_rows() ->
             assert_eq!(target.top, px(0.));
             assert_eq!(target.bottom, px(0.));
         }
+        let gap_half = if touch { px(1.) } else { px(0.) };
         assert_eq!(
             targets
                 .get("First compact action")
                 .ok_or("No first row")?
                 .bottom,
-            px(0.)
+            gap_half
         );
         assert_eq!(
             targets.get("Last compact action").ok_or("No last row")?.top,
-            px(0.)
+            gap_half
         );
     }
     Ok(())

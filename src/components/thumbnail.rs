@@ -1,4 +1,4 @@
-use crate::{ButtonClickHandler, SpinnerSize, theme};
+use crate::{ButtonClickHandler, IconColor, IconSize, ResizeMode, SpinnerSize, theme};
 use nsh_core::{
     AccessibilityState, MouseEvent,
     element::{ImageSrc, idiom},
@@ -34,13 +34,19 @@ pub struct ThumbnailProps {
 pub fn Thumbnail(props: ThumbnailProps) -> impl IntoElement {
     let failed = signal(None::<ImageSrc>);
     let loaded = signal(None::<ImageSrc>);
-    let name = move || {
-        props
+    let hovered = signal(false);
+    let accessible_name = move || {
+        let label = props
             .label
             .get()
-            .or_else(|| props.alt.get())
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| super::field::local("Thumbnail", "缩略图").into())
+            .filter(|s| !s.trim().is_empty());
+        let alt = props.alt.get().filter(|s| !s.trim().is_empty());
+        match (label, alt) {
+            (Some(label), Some(alt)) => format!("{label}: {alt}").into(),
+            (Some(label), None) => label,
+            (None, Some(alt)) => alt,
+            (None, None) => super::field::local("Thumbnail", "缩略图").into(),
+        }
     };
     let inside = signal(false);
     let focus = signal(false);
@@ -53,15 +59,35 @@ pub fn Thumbnail(props: ThumbnailProps) -> impl IntoElement {
             || focus.get()
             || matches!(idiom(), Idiom::Pad | Idiom::Phone)
     };
+    let is_interactive = move || {
+        props.click_handler.get().is_some()
+            && !props.is_disabled.get()
+            && !props.is_loading.get()
+    };
     super::field::announce_busy(move || props.is_loading.get() && props.src.get().is_some());
+    let overlay = theme::adaptive(
+        "astryx-overlay",
+        AdaptiveColor::new(
+            nsh_core::color::rgb(0).opacity(0.5),
+            nsh_core::color::rgb(0).opacity(0.8),
+        ),
+    );
     let photo = move || {
+        let has_image = move || {
+            props
+                .src
+                .get()
+                .is_some_and(|s| !s.is_empty() && failed.get().as_ref() != Some(&s))
+        };
         view()
             .size(relative(1.))
-            .rounded(px(8.))
+            .rounded(theme::radius_element())
             .overflow_hidden()
             .items_center()
             .justify_center()
             .bg(theme::neutral)
+            .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
+            .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
             .child(dynamic(move || {
                 if let Some(src) = props
                     .src
@@ -71,6 +97,7 @@ pub fn Thumbnail(props: ThumbnailProps) -> impl IntoElement {
                     let good = src.clone();
                     return image(src.clone())
                         .size(relative(1.))
+                        .object_fit(ResizeMode::Cover)
                         .role(AccessibilityRole::Image)
                         .optional_label(props.alt)
                         .accessibility_elements_hidden(move || {
@@ -85,8 +112,19 @@ pub fn Thumbnail(props: ThumbnailProps) -> impl IntoElement {
                         .into_element();
                 }
                 crate::icon("image")
-                    .size(crate::IconSize::Lg)
+                    .size(IconSize::Lg)
+                    .color(IconColor::Secondary)
                     .into_element()
+            }))
+            .child(when(has_image, || {
+                view()
+                    .absolute()
+                    .inset_0()
+                    .rounded(theme::radius_element())
+                    .border_1()
+                    .border_color(theme::border())
+                    .pointer_events(PointerEvents::None)
+                    .accessibility_elements_hidden(true)
             }))
             .child(when(
                 move || {
@@ -98,21 +136,49 @@ pub fn Thumbnail(props: ThumbnailProps) -> impl IntoElement {
             ))
             .child(when(
                 move || props.is_loading.get() && props.src.get().is_some(),
-                || {
+                move || {
                     view()
                         .absolute()
                         .inset_0()
                         .items_center()
                         .justify_center()
-                        .bg(AdaptiveColor::rgb(0, 0).opacity(0.45))
+                        .rounded(theme::radius_element())
+                        .bg(overlay)
                         .accessibility_elements_hidden(true)
-                        .child(crate::components::spinner::spinner().size(SpinnerSize::Sm))
+                        .child(
+                            crate::components::spinner::spinner()
+                                .size(SpinnerSize::Sm)
+                                .shade(crate::components::spinner::SpinnerShade::OnMedia),
+                        )
                 },
             ))
+            .child(
+                view()
+                    .absolute()
+                    .inset_0()
+                    .rounded(theme::radius_element())
+                    .bg(theme::adaptive(
+                        "astryx-overlay-hover",
+                        AdaptiveColor::new(
+                            nsh_core::color::rgb(0).opacity(13. / 255.),
+                            nsh_core::color::rgb(0xffffff).opacity(13. / 255.),
+                        ),
+                    ))
+                    .opacity(move || {
+                        if is_interactive() && hovered.get() {
+                            1.0_f32
+                        } else {
+                            0.0
+                        }
+                    })
+                    .pointer_events(PointerEvents::None)
+                    .accessibility_elements_hidden(true)
+                    .style_with(|s| theme::transition_opacity(s, theme::MotionSpec::FAST)),
+            )
     };
     view()
         .role(AccessibilityRole::Group)
-        .label(name)
+        .label(accessible_name)
         .element_ref(&anchor)
         .size(px(64.))
         .relative()
@@ -130,15 +196,27 @@ pub fn Thumbnail(props: ThumbnailProps) -> impl IntoElement {
             photo
                 .focusable(true)
                 .role(AccessibilityRole::Button)
-                .label(name)
-                .disabled(props.is_disabled)
+                .label(move || {
+                    SharedString::from(format!(
+                        "{} {}",
+                        super::field::local("Open", "打开"),
+                        accessible_name()
+                    ))
+                })
+                .disabled(move || props.is_disabled.get() || props.is_loading.get())
+                .style_when(move || is_interactive(), |s| s.cursor_pointer())
                 .accessibility_state(move || AccessibilityState {
+                    disabled: props.is_disabled.get() || props.is_loading.get(),
                     busy: props.is_loading.get(),
                     ..Default::default()
                 })
-                .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
+                .focus_visible(|s| {
+                    s.outline(px(2.))
+                        .outline_offset(px(2.))
+                        .outline_color(theme::focus())
+                })
                 .on_press(move |p: &PressEvent| {
-                    if !props.is_disabled.get_untracked() {
+                    if is_interactive() {
                         super::interactive_card::activate(
                             *p,
                             props.click_handler.get_untracked(),
@@ -152,20 +230,58 @@ pub fn Thumbnail(props: ThumbnailProps) -> impl IntoElement {
             move || {
                 view()
                     .absolute()
-                    .right(px(2.))
-                    .top(px(2.))
-                    .size(px(22.))
+                    .top(px(4.))
+                    .style_with(move |s| {
+                        if nsh_core::element::layout_rtl() {
+                            s.left(px(4.))
+                        } else {
+                            s.right(px(4.))
+                        }
+                    })
+                    .size(px(20.))
                     .opacity(move || if reveal() { 1.0_f32 } else { 0. })
+                    .style_with(|s| theme::transition_opacity(s, theme::MotionSpec::FAST))
                     .child(
-                        crate::icon_button(
-                            move || format!("{} {}", super::field::local("Remove", "移除"), name()),
-                            crate::NodeContent::new(|| {
-                                crate::icon("close").size(crate::IconSize::Sm)
-                            }),
-                        )
-                        .size(crate::ButtonSize::Sm)
-                        .is_disabled(props.is_disabled)
-                        .click_handler(props.remove_handler),
+                        view()
+                            .size(px(20.))
+                            .items_center()
+                            .justify_center()
+                            .rounded(px((theme::radius_element().0 - 4.).max(0.)))
+                            .bg(overlay)
+                            .text_color(theme::adaptive(
+                                "astryx-on-dark",
+                                AdaptiveColor::rgb(0xffffff, 0xffffff),
+                            ))
+                            .role(AccessibilityRole::Button)
+                            .label(move || {
+                                SharedString::from(format!(
+                                    "{} {}",
+                                    super::field::local("Remove", "移除"),
+                                    accessible_name()
+                                ))
+                            })
+                            .focusable(true)
+                            .disabled(props.is_disabled)
+                            .style_when(move || !props.is_disabled.get(), |s| s.cursor_pointer())
+                            .focus_visible(|s| {
+                                s.outline(px(2.))
+                                    .outline_offset(px(2.))
+                                    .outline_color(theme::focus())
+                            })
+                            .on_press(move |p: &PressEvent| {
+                                if !props.is_disabled.get_untracked() {
+                                    super::interactive_card::activate(
+                                        *p,
+                                        props.remove_handler.get_untracked(),
+                                        None,
+                                    );
+                                }
+                            })
+                            .child(
+                                crate::icon("close")
+                                    .size(IconSize::Xsm)
+                                    .color(IconColor::Inherit),
+                            ),
                     )
             },
         ))

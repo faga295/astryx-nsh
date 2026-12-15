@@ -18,12 +18,6 @@ pub enum ThemedTextColor {
     Custom(SharedString),
 }
 
-impl From<TextColor> for ThemedTextColor {
-    fn from(color: TextColor) -> Self {
-        Self::Builtin(color)
-    }
-}
-
 impl JsValue for ThemedTextColor {
     fn ts_type(types: &mut TsTypes) -> String {
         types.declare("TextColorMap", |_| "export interface TextColorMap { primary: true; secondary: true; disabled: true; placeholder: true; accent: true; inherit: true; }".into());
@@ -40,6 +34,12 @@ impl JsValue for ThemedTextColor {
             Self::Builtin(color) => color.to_js(host),
             Self::Custom(color) => color.to_js(host),
         }
+    }
+}
+
+impl From<TextColor> for ThemedTextColor {
+    fn from(color: TextColor) -> Self {
+        Self::Builtin(color)
     }
 }
 
@@ -142,8 +142,8 @@ impl TextSize {
     }
 }
 
-/// A semantic foreground color.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+/// A semantic foreground color or a theme-supplied custom color name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextColor {
     Primary,
     Secondary,
@@ -151,6 +151,7 @@ pub enum TextColor {
     Placeholder,
     Accent,
     Inherit,
+    Custom(&'static str),
 }
 
 impl TextColor {
@@ -166,7 +167,64 @@ impl TextColor {
             Self::Disabled => theme::text_disabled(),
             Self::Accent => theme::text_accent(),
             Self::Inherit => return None,
+            Self::Custom(name) => nsh_core::element::tokens()
+                .color(&format!("color-text-{name}"))
+                .unwrap_or_else(theme::foreground),
         })
+    }
+
+    pub(crate) fn from_themed(color: ThemedTextColor) -> Self {
+        match color {
+            ThemedTextColor::Builtin(color) => color,
+            ThemedTextColor::Custom(name) => {
+                let leaked: &'static str = Box::leak(name.to_string().into_boxed_str());
+                Self::Custom(leaked)
+            }
+        }
+    }
+}
+
+impl JsValue for TextColor {
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("TextColorMap", |_| "export interface TextColorMap { primary: true; secondary: true; disabled: true; placeholder: true; accent: true; inherit: true; }".into());
+        types.declare("TextColor", |_| "export type TextColor = keyof TextColorMap;".into());
+        "keyof TextColorMap".into()
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        match value.as_string().as_deref() {
+            Some("primary") => Ok(Self::Primary),
+            Some("secondary") => Ok(Self::Secondary),
+            Some("disabled") => Ok(Self::Disabled),
+            Some("placeholder") => Ok(Self::Placeholder),
+            Some("accent") => Ok(Self::Accent),
+            Some("inherit") => Ok(Self::Inherit),
+            Some(name) => {
+                let leaked: &'static str = Box::leak(name.to_owned().into_boxed_str());
+                Ok(Self::Custom(leaked))
+            }
+            None => Err(value.expected("a text color name")),
+        }
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        let name: &str = match self {
+            Self::Primary => "primary",
+            Self::Secondary => "secondary",
+            Self::Disabled => "disabled",
+            Self::Placeholder => "placeholder",
+            Self::Accent => "accent",
+            Self::Inherit => "inherit",
+            Self::Custom(name) => name,
+        };
+        SharedString::new_static(match name {
+            "primary" => "primary",
+            "secondary" => "secondary",
+            "disabled" => "disabled",
+            "placeholder" => "placeholder",
+            "accent" => "accent",
+            "inherit" => "inherit",
+            other => return SharedString::from(other.to_owned()).to_js(host),
+        })
+        .to_js(host)
     }
 }
 
@@ -217,6 +275,15 @@ pub enum TextWrap {
     Pretty,
 }
 
+/// Word breaking behavior for wrapped or truncated text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum WordBreak {
+    #[prop(rename = "break-word")]
+    BreakWord,
+    #[prop(rename = "break-all")]
+    BreakAll,
+}
+
 /// The semantic role of the paragraph or inline span.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum TextAs {
@@ -230,6 +297,7 @@ pub enum TextAs {
     H2,
     #[prop(rename = "h3")]
     H3,
+    Label,
 }
 
 impl TextAs {
@@ -311,6 +379,8 @@ pub struct TextProps {
     pub display: Prop<TextDisplay>,
     /// Explicit wrapping treatment.
     pub text_wrap: Prop<Option<TextWrap>>,
+    /// Word break behavior when wrapping or truncating. Defaults to break-word.
+    pub word_break: Prop<Option<WordBreak>>,
     /// Trim to cap height and the final baseline. Overrides multi-line clamping.
     #[prop(default)]
     pub has_capsize: Prop<bool>,
@@ -548,7 +618,9 @@ fn text_root<E: Interactive + Accessible>(
         .style_with(move |style| {
             let style = if lines() > 0 || props.has_capsize.get() {
                 style.self_stretch()
-            } else if props.display.get() == TextDisplay::Block {
+            } else if props.display.get() == TextDisplay::Block
+                && heading.is_some_and(|h| h.justify.get().is_some())
+            {
                 style.w_full()
             } else {
                 style.max_w(relative(1.0))
@@ -604,7 +676,7 @@ fn style_text<E: Element>(
     root.min_w(px(0.0))
         .inline_style(move || {
             let align = match props.justify.get() {
-                TextJustify::Start => return Style::default(),
+                TextJustify::Start => TextAlign::Left,
                 TextJustify::Center => TextAlign::Center,
                 TextJustify::End => TextAlign::Right,
             };

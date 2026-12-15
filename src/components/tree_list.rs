@@ -1,9 +1,9 @@
 //! Keyed tree rows with separate focus, expansion and caller-owned selection.
-use super::collection_focus::{CollectionFocus, bind};
+use super::{chat::visible, collection_focus::{CollectionFocus, bind}};
 use crate::{ButtonClickEvent, ButtonClickHandler, NodeContent, theme};
 use nsh_core::{
-    LayoutCurve, LayoutTransition, NodeId,
-    element::{PropEnum, Style, layout_rtl},
+    LayoutCurve, LayoutTransition, LineHeight, NodeId,
+    element::{PropEnum, Style, deg, layout_rtl},
     prelude::*,
     time::{Instant, now},
 };
@@ -242,15 +242,20 @@ pub fn TreeList(props: TreeListProps, cx: Scope<NoEvent>) -> impl IntoElement {
         })
     };
     view()
-        .child(NodeContent::place(
-            props.header,
-            cx.__host(),
-            "tree-header",
-            move |v| {
-                v.element_ref(&header_ref)
-                    .on_layout(move |_: &Bounds<Points>| {
-                        refresh();
-                    })
+        .child(when(
+            move || props.header.get().as_ref().is_some_and(visible),
+            move || {
+                view().mb(px(8.)).child(NodeContent::place(
+                    props.header,
+                    cx.__host(),
+                    "tree-header",
+                    move |v| {
+                        v.element_ref(&header_ref)
+                            .on_layout(move |_: &Bounds<Points>| {
+                                refresh();
+                            })
+                    },
+                ))
             },
         ))
         .child(
@@ -285,12 +290,21 @@ fn branch(
     parent: Option<ElementRef>,
     ancestors: Vec<Memo<bool>>,
 ) -> AnyElement {
+    let set_size = computed(move || items.with(Vec::len));
     each(
         move || items.get(),
         |item| item.id.clone(),
         move |data, index| {
-            let last = computed(move || index.get() + 1 == items.with(Vec::len));
-            row(tree.clone(), data, parent, ancestors.clone(), last)
+            let last = computed(move || index.get() + 1 == set_size.get());
+            row(
+                tree.clone(),
+                data,
+                parent,
+                ancestors.clone(),
+                last,
+                index,
+                set_size,
+            )
         },
     )
 }
@@ -300,6 +314,8 @@ fn row(
     parent: Option<ElementRef>,
     ancestors: Vec<Memo<bool>>,
     last: Memo<bool>,
+    index: ReadSignal<usize>,
+    set_size: Memo<usize>,
 ) -> View {
     let selected = computed(move || data.with(|i| i.is_selected));
     let disabled = computed(move || data.with(|i| i.is_disabled));
@@ -422,11 +438,15 @@ fn row(
         move || {
             view()
                 .w(px(16.))
+                .h(px(16.))
                 .items_center()
+                .justify_center()
+                .rounded(theme::radius_inner())
                 .role(AccessibilityRole::Button)
                 .label("Toggle children")
                 .disabled(disabled)
                 .focusable(false)
+                .style_when(move || !disabled.get(), |s| s.cursor_pointer())
                 .on_press({
                     let focus = row_focus.clone();
                     move || {
@@ -435,16 +455,18 @@ fn row(
                     }
                 })
                 .child(
-                    crate::icon(move || {
-                        if expanded.get() {
-                            "chevronDown"
-                        } else if layout_rtl() {
-                            "chevronLeft"
-                        } else {
-                            "chevronRight"
-                        }
-                    })
-                    .size(crate::IconSize::Xsm),
+                    crate::icon("chevronRight")
+                        .size(crate::IconSize::Sm)
+                        .color(crate::IconColor::Secondary)
+                        .style_with(move |s| {
+                            let s = theme::transition_transform(s, theme::MotionSpec::FAST);
+                            let s = s.rotate(deg(if expanded.get() { 90. } else { 0. }));
+                            if layout_rtl() {
+                                s.scale_x(-1.0)
+                            } else {
+                                s
+                            }
+                        }),
                 )
         },
     );
@@ -470,10 +492,32 @@ fn row(
             ..Default::default()
         })
         .on_press(move |press: &PressEvent| activate(press, false));
+    let fill = move || {
+        if selected.get() {
+            theme::adaptive("astryx-accent-muted", AdaptiveColor::rgb(0xd4d4d4, 0x474747))
+        } else {
+            AdaptiveColor::TRANSPARENT
+        }
+    };
+    let interactive_row = move || {
+        folder.get() || data.with(|i| i.on_click.is_some() || i.href.is_some())
+    };
+    let desc_color = move || {
+        if selected.get() {
+            theme::adaptive(
+                "astryx-item-selected-text-secondary",
+                AdaptiveColor::rgb(0x474747, 0xc6c6c6),
+            )
+        } else {
+            theme::secondary_foreground()
+        }
+    };
     let row = view()
         .flex_row()
         .items_center()
         .gap(px(8.))
+        .rounded(theme::radius_element())
+        .my(px(1.))
         .px(px(8.))
         .ps(move || {
             px(8.
@@ -491,8 +535,18 @@ fn row(
                 TreeListDensity::Spacious => 12.,
             })
         })
-        .style_when(move || selected.get(), |s| s.bg(theme::neutral))
-        .hover(|s| s.bg(theme::neutral))
+        .bg(fill)
+        .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
+        .style_when(move || !disabled.get() && interactive_row(), |s| s.cursor_pointer())
+        .hover(move |s| {
+            s.bg(move || {
+                if !disabled.get() && interactive_row() {
+                    theme::button_hover(fill())
+                } else {
+                    fill()
+                }
+            })
+        })
         .disabled_style(|s| s.opacity(0.5))
         .text_color(theme::foreground)
         .app_class(move || data.with(|i| i.class_name.clone()))
@@ -531,6 +585,7 @@ fn row(
                 })
                 .focusable(false)
                 .disabled(disabled)
+                .style_when(move || !disabled.get() && interactive_row(), |s| s.cursor_pointer())
                 .on_press(move |p: &PressEvent| label_action(p, true))
                 .child(
                     view()
@@ -541,12 +596,26 @@ fn row(
                         .child(content(|i| Some(i.label.clone()), "label")),
                 )
                 .child(dynamic(move || {
-                    data.with(|i| i.description.clone())
-                        .map(|d| text(d).text_color(theme::secondary_foreground))
+                    data.with(|i| i.description.clone()).map(|d| {
+                        text(d)
+                            .text_size(px(12.))
+                            .line_height(LineHeight::Points(px(20.)))
+                            .text_color(desc_color)
+                    })
                 })),
         )
         .child(content(|i| i.end_content.clone(), "end"));
     let child_rows = computed(move || data.with(|i| i.children.clone()));
+    let item = item.child(dynamic(move || {
+        let pos = index.get() + 1;
+        let size = set_size.get();
+        view()
+            .size(px(0.))
+            .invisible()
+            .pointer_events(PointerEvents::None)
+            .accessibility_elements_hidden(true)
+            .test_id(&format!("astryx-tree-item:{pos}:{size}"))
+    }));
     item.child(view().element_ref(&subtree).child(row).child(when(
         move || {
             let visible = folder.get() && expanded.get();
@@ -571,11 +640,16 @@ fn row(
 }
 
 fn guides(ancestors: &[Memo<bool>], last: Memo<bool>) -> View {
+    let _ = last;
     let mut guides = view()
         .absolute()
         .inset_0()
         .pointer_events(PointerEvents::None)
         .accessibility_elements_hidden(true);
+    let guide_color = theme::adaptive(
+        "astryx-border-emphasized",
+        AdaptiveColor::rgb(0xd4d4d4, 0x525252),
+    );
     for (level, ancestor) in ancestors.iter().copied().enumerate() {
         let current = level + 1 == ancestors.len();
         let line = view()
@@ -589,25 +663,9 @@ fn guides(ancestors: &[Memo<bool>], last: Memo<bool>) -> View {
             })
             .top(px(0.))
             .w(px(1.))
-            .bg(theme::border);
+            .bg(guide_color);
         if current {
-            guides = guides
-                .child(line.h(move || relative(if last.get() { 0.5 } else { 1. })))
-                .child(
-                    view()
-                        .absolute()
-                        .style_with(move |s| {
-                            if layout_rtl() {
-                                s.right(px(15. + level as f32 * 16.))
-                            } else {
-                                s.left(px(15. + level as f32 * 16.))
-                            }
-                        })
-                        .top(relative(0.5))
-                        .w(px(9.))
-                        .h(px(1.))
-                        .bg(theme::border),
-                );
+            guides = guides.child(line.bottom(px(0.)));
         } else {
             guides = guides.child(
                 line.bottom(px(0.))

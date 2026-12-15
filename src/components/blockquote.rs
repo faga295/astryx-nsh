@@ -1,5 +1,5 @@
 use crate::{NodeContent, theme};
-use nsh_core::prelude::*;
+use nsh_core::{LineHeight, WebElement, prelude::*};
 
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct BlockquoteProps {
@@ -14,10 +14,16 @@ pub struct BlockquoteProps {
 pub fn Blockquote(props: BlockquoteProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let host = cx.__host();
     view()
-        .border_l(px(2.))
-        .border_color(theme::border)
+        .web_element(WebElement::Blockquote)
+        .border_s(px(2.))
+        .border_s_color(theme::adaptive(
+            "astryx-border-emphasized",
+            AdaptiveColor::rgb(0xd4d4d4, 0x525252),
+        ))
         .ps(px(16.))
         .gap(px(8.))
+        .text_size(px(14.))
+        .line_height(LineHeight::Points(px(20.)))
         .text_color(theme::secondary_foreground)
         .child(dynamic(move || {
             props
@@ -30,6 +36,7 @@ pub fn Blockquote(props: BlockquoteProps, cx: Scope<NoEvent>) -> impl IntoElemen
             move || {
                 view()
                     .text_size(px(12.))
+                    .line_height(LineHeight::Points(px(20.)))
                     .text_color(theme::secondary_foreground)
                     .child(dynamic(move || {
                         props

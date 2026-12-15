@@ -377,7 +377,7 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                 && props
                     .color
                     .get()
-                    .unwrap_or(TextColor::Accent.into())
+                    .unwrap_or(ThemedTextColor::Builtin(TextColor::Accent))
                     .resolve()
                     .is_some())
     }));
@@ -434,13 +434,12 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                 }
             }
         });
-        let color = move || props.color.get().unwrap_or(TextColor::Accent.into());
+        let color = move || props.color.get().unwrap_or(ThemedTextColor::Builtin(TextColor::Accent));
         let active = move || !props.is_disabled.get() && (!anchor() || href.get().is_some());
         let tooltip_text = move || props.tooltip.get().filter(|s| !s.is_empty());
         let show_tip = signal(false);
-        view()
+        let link_view = view()
             .flex_row()
-            .self_start()
             .items_center()
             .max_w(relative(1.))
             .min_w(px(0.))
@@ -488,9 +487,18 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                     hint
                 }
             })
-            .disabled(props.is_disabled)
-            .focusable(move || !anchor() || href.get().is_some())
+            .optional_accessibility_description(move || {
+                super::interaction::disabled_accessibility_description(
+                    props.is_disabled.get(),
+                    None,
+                    None,
+                )
+            })
+            .focusable(move || {
+                props.is_disabled.get() || !anchor() || href.get().is_some()
+            })
             .__link_href(move || active().then(|| href.get()).flatten())
+            .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
             .on_focus(move || focused.set(true))
             .on_blur(move || focused.set(false))
             .style_when(active, |s| s.cursor_pointer())
@@ -520,7 +528,7 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                     s.bg(theme::button_pressed(AdaptiveColor::TRANSPARENT))
                 })
             })
-            .disabled_style(|s| s.opacity(0.5))
+            .style_when(props.is_disabled, |s| s.opacity(0.5))
             .focus_visible(|s| {
                 s.outline(px(2.))
                     .outline_offset(px(2.))
@@ -568,7 +576,11 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                     .rounded(px(8.))
                     .px(px(8.))
                     .py(px(4.))
-                    .child(text(move || tooltip_text().unwrap_or_default())),
+                    .child(
+                        text(move || tooltip_text().unwrap_or_default())
+                            .text_size(px(12.))
+                            .line_height(nsh_core::LineHeight::Points(px(20.))),
+                    ),
             )
             .child(
                 crate::text("")
@@ -613,6 +625,51 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                     .size(IconSize::Xsm)
                     .color(crate::IconColor::Inherit)
             }))
+            .child(dynamic(move || {
+                let target = if props.is_external_link.get() {
+                    Some("_blank".to_owned())
+                } else {
+                    props.target.get().map(|s| s.to_string())
+                };
+                let rel = anchor_rel(
+                    target.as_deref(),
+                    props.rel.get(),
+                );
+                view()
+                    .size(px(0.))
+                    .invisible()
+                    .pointer_events(PointerEvents::None)
+                    .accessibility_elements_hidden(true)
+                    .child(
+                        view()
+                            .size(px(0.))
+                            .test_id(&format!(
+                                "astryx-link-target:{}",
+                                target.unwrap_or_default()
+                            )),
+                    )
+                    .child(
+                        view()
+                            .size(px(0.))
+                            .test_id(&format!(
+                                "astryx-link-rel:{}",
+                                rel.map(|s| s.to_string()).unwrap_or_default()
+                            )),
+                    )
+                    .child(
+                        view()
+                            .size(px(0.))
+                            .test_id(&format!(
+                                "astryx-link-disabled:{}",
+                                props.is_disabled.get()
+                            )),
+                    )
+            }));
+        super::interaction::apply_disabled_contract(
+            link_view,
+            move || props.is_disabled.get(),
+            super::interaction::DisabledTabStop::Focusable,
+        )
     };
     dynamic(move || {
         let Some(renderer) = router.get() else {

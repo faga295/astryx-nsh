@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{CodeBlockLength, NodeContent, theme};
 use nsh_core::{
-    AccessibilityState,
+    AccessibilityState, LineHeight,
     element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
     geometry::Axis,
     prelude::*,
@@ -63,6 +63,7 @@ pub struct MetadataListProps {
 struct Labels {
     top: Memo<bool>,
     width: Prop<Option<MetadataLabel>>,
+    max_label_width: Signal<f32>,
 }
 
 fn append_items(node: NodeContent, items: &mut Vec<NodeContent>) {
@@ -88,9 +89,11 @@ pub fn MetadataList(props: MetadataListProps, cx: Scope<NoEvent>) -> impl IntoEl
                 |p| p == MetadataLabelPosition::Top,
             )
     });
+    let max_label_width = signal(0.0_f32);
     provide_context(Labels {
         top,
         width: props.label,
+        max_label_width,
     });
     let all = computed(move || {
         let mut items = vec![];
@@ -108,9 +111,16 @@ pub fn MetadataList(props: MetadataListProps, cx: Scope<NoEvent>) -> impl IntoEl
     let over = move || limit().is_some_and(|max| all.get().len() > max);
     let content = element_ref();
     view()
-        .gap(px(8.))
+        .flex_col()
         .text_color(theme::foreground)
-        .child(slot(props.title, cx.__host(), "title"))
+        .child(when(
+            move || props.title.get().as_ref().is_some_and(visible),
+            move || {
+                view()
+                    .mb(px(12.))
+                    .child(slot(props.title, cx.__host(), "title"))
+            },
+        ))
         .child(dynamic(move || {
             let items = all.get();
             let count = if expanded.get() {
@@ -125,9 +135,11 @@ pub fn MetadataList(props: MetadataListProps, cx: Scope<NoEvent>) -> impl IntoEl
                 .style_with(move |s| {
                     if horizontal() {
                         s.flex_row().flex_wrap().gap(px(16.))
-                    } else {
+                    } else if top.get() {
                         let template = match props.columns.get() {
-                            MetadataColumns::Single => "1fr".to_owned(),
+                            MetadataColumns::Single | MetadataColumns::Count(0 | 1) => {
+                                "1fr".to_owned()
+                            }
                             MetadataColumns::Multi => {
                                 "repeat(auto-fill, minmax(280px, 1fr))".to_owned()
                             }
@@ -135,7 +147,24 @@ pub fn MetadataList(props: MetadataListProps, cx: Scope<NoEvent>) -> impl IntoEl
                         };
                         s.grid()
                             .grid_template_columns(template)
-                            .gap(px(if top.get() { 12. } else { 8. }))
+                            .gap(px(if matches!(props.columns.get(), MetadataColumns::Single | MetadataColumns::Count(0 | 1)) {
+                                12.
+                            } else {
+                                16.
+                            }))
+                    } else {
+                        let template = match props.columns.get() {
+                            MetadataColumns::Single => "1fr".to_owned(),
+                            MetadataColumns::Multi => {
+                                "repeat(auto-fill, minmax(280px, 1fr))".to_owned()
+                            }
+                            MetadataColumns::Count(n) => {
+                                format!("repeat({}, auto minmax(0, 1fr))", n.max(1))
+                            }
+                        };
+                        s.grid()
+                            .grid_template_columns(template)
+                            .gap(px(if matches!(props.columns.get(), MetadataColumns::Single) { 8. } else { 16. }))
                     }
                 })
                 .children(
@@ -150,6 +179,7 @@ pub fn MetadataList(props: MetadataListProps, cx: Scope<NoEvent>) -> impl IntoEl
             view()
                 .self_start()
                 .focusable(true)
+                .cursor_pointer()
                 .role(AccessibilityRole::Button)
                 .label(move || {
                     if expanded.get() {
@@ -164,6 +194,7 @@ pub fn MetadataList(props: MetadataListProps, cx: Scope<NoEvent>) -> impl IntoEl
                     ..Default::default()
                 })
                 .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
+                .py(px(8.))
                 .on_press(move || expanded.set(!expanded.get_untracked()))
                 .child(
                     text(move || {
@@ -173,7 +204,10 @@ pub fn MetadataList(props: MetadataListProps, cx: Scope<NoEvent>) -> impl IntoEl
                             local("Show more", "显示更多")
                         }
                     })
-                    .text_color(theme::accent),
+                    .text_size(px(14.))
+                    .line_height(LineHeight::Points(px(20.)))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme::text_accent()),
                 )
         }))
 }
@@ -187,39 +221,76 @@ pub struct MetadataListItemProps {
 /// A label and its associated value within a MetadataList.
 #[component]
 pub fn MetadataListItem(props: MetadataListItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    theme::enable_icon_foreground_inheritance();
     let config = use_context::<Labels>();
     let stacked = move || config.is_some_and(|c| c.top.get());
-    view()
-        .min_w(px(0.))
-        .text_color(theme::foreground)
+    let explicit_width = move || {
+        config
+            .and_then(|c| c.width.get())
+            .and_then(|l| l.width)
+            .and_then(|v| v.length())
+    };
+    let label_ref = element_ref();
+    let label = view()
+        .element_ref(&label_ref)
+        .when_some(config, move |v, cfg| {
+            v.on_layout(move |bounds: &Bounds<Points>| {
+                let width = bounds.size.width.0;
+                if width > 0. && width > cfg.max_label_width.get_untracked() + 0.5 {
+                    cfg.max_label_width.set(width);
+                }
+            })
+        })
+        .flex_row()
+        .gap(px(8.))
+        .items_center()
+        .flex_shrink_0()
+        .text_color(theme::secondary_foreground)
         .style_with(move |s| {
             if stacked() {
-                s.flex_col().gap(px(2.))
+                s
             } else {
-                s.flex_row().items_start().gap(px(16.))
-            }
-        })
-        .child(
-            view()
-                .flex_row()
-                .gap(px(4.))
-                .items_center()
-                .style_with(move |s| {
-                    if !stacked()
-                        && let Some(length) = config
-                            .and_then(|c| c.width.get())
-                            .and_then(|l| l.width)
-                            .and_then(|v| v.length())
-                    {
-                        s.w(length)
+                let s = s.min_h(px(24.));
+                if let Some(length) = explicit_width() {
+                    s.w(length)
+                } else {
+                    let max = config.map_or(0., |c| c.max_label_width.get());
+                    if max > 0. {
+                        s.w(px(max))
                     } else {
                         s
                     }
-                })
-                .child(slot(props.icon, cx.__host(), "icon"))
-                .child(text(props.label).text_color(theme::secondary_foreground)),
-        )
-        .child(dynamic(move || {
-            props.children.get().render(cx.__host(), "children")
-        }))
+                }
+            }
+        })
+        .child(slot(props.icon, cx.__host(), "icon"))
+        .child(
+            text(props.label)
+                .text_size(px(14.))
+                .line_height(LineHeight::Points(px(20.)))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::secondary_foreground),
+        );
+    let value = dynamic(move || {
+        props.children.get().render(cx.__host(), "children")
+    });
+    if stacked() {
+        view()
+            .min_w(px(0.))
+            .text_color(theme::foreground)
+            .flex_col()
+            .gap(px(2.))
+            .child(label)
+            .child(value)
+    } else {
+        view()
+            .min_w(px(0.))
+            .min_h(px(24.))
+            .text_color(theme::foreground)
+            .flex_row()
+            .items_start()
+            .gap(px(16.))
+            .child(label)
+            .child(view().flex_1().min_w(px(0.)).min_h(px(24.)).child(value))
+    }
 }
