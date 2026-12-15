@@ -1,6 +1,7 @@
 pub mod action_group;
 pub(crate) mod action_lifecycle;
 pub mod alert_dialog;
+pub mod animator;
 mod announcements;
 pub mod app_shell;
 pub mod aspect_ratio;
@@ -45,6 +46,7 @@ pub mod date_time_core;
 pub mod date_time_input;
 pub mod dialog;
 pub mod divider;
+pub mod drag_to_snap_points;
 pub mod drawer;
 pub mod dropdown_menu;
 pub mod empty_state;
@@ -92,10 +94,12 @@ pub mod outline;
 pub mod overflow_list;
 pub mod overlay;
 pub mod pagination;
+pub mod pan_gesture;
 pub mod popover;
 pub mod power_search;
 pub mod progress_bar;
 pub mod radio_list;
+pub mod reorderable;
 pub mod resize_handle;
 pub mod rich_text;
 pub mod rich_text_core;
@@ -135,6 +139,7 @@ pub mod tree_list;
 pub mod typeahead;
 pub mod typeahead_item;
 pub mod typeahead_menu;
+pub mod utility_support;
 pub mod visually_hidden;
 
 fn valid_destination(href: &str) -> bool {

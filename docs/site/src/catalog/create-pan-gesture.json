@@ -1,0 +1,26 @@
+{
+  "id": "createPanGesture",
+  "slug": "create-pan-gesture/",
+  "rustExample": "examples/create-pan-gesture/rust/example.rs",
+  "tsxExample": "examples/create-pan-gesture/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Reports a drag on a surface as {state, translation, velocity} values, without React, for surfaces the product moves itself. Supports axis locking, UIKit's 10-point claim so taps stay taps, velocity tracking, cancellation and cleanup.",
+      "keyboard": "A pan gesture has no keyboard path of its own. Whatever dragging does needs another way to do it, such as buttons or arrow keys; the example pairs dragging with a Reset position button. Reduce Motion applies to the motion you drive from the reported values.",
+      "notes": [
+        "Feed pointer or touch positions into start(x, y, time?), moveTo(x, y, time?) and end(time?); cancel() reports cancelled with zero velocity and destroy() removes every listener and cancels a drag in progress.",
+        "translation excludes the travel that claimed the drag (hysteresis, default 10 points), so an element that follows it does not jump. A drag limited to an axis fails drags that begin across the axis and zeroes that component of every value.",
+        "velocity is measured in points per second from recent samples; a contact at rest before lifting releases at zero velocity. Optional axisRatio and lockAxis tune axis arbitration and directional locking."
+      ]
+    },
+    "zh": {
+      "description": "不依赖 React，将表面上的拖拽报告为 {state, translation, velocity} 值，适合由应用自行移动的拖拽表面。支持轴锁定、UIKit 的 10 点认领阈值（保证点按仍为点按）、速度跟踪、取消与清理。",
+      "keyboard": "平移手势本身没有键盘路径。拖拽产生的效果需要其他可达方式，例如按钮或方向键；示例在拖拽旁提供 Reset position 按钮。开启“减弱动态效果”时，由这些值驱动的移动应直接到位。",
+      "notes": [
+        "通过 start(x, y, time?)、moveTo(x, y, time?) 与 end(time?) 输入指针或触摸位置；cancel() 以零速度报告 cancelled，destroy() 移除所有监听并取消进行中的拖拽。",
+        "translation 不包含认领拖拽所消耗的位移（hysteresis，默认 10 点），因此跟随它的元素不会跳动。限定轴的拖拽会忽略跨轴起始的拖拽，并将每个值的另一轴分量归零。",
+        "velocity 基于近期采样以每秒像素计算；抬起前静止的接触释放速度为零。可选的 axisRatio 与 lockAxis 用于调整轴仲裁与方向锁定。"
+      ]
+    }
+  }
+}

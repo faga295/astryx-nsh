@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Create Reorderable",
+  "id": "dev.astryx.nsh.create-reorderable",
+  "rust": "../../settings",
+  "root": "CreateReorderableExample"
+}

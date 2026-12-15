@@ -1,0 +1,26 @@
+{
+  "id": "createSwipe",
+  "slug": "create-swipe/",
+  "rustExample": "examples/create-swipe/rust/example.rs",
+  "tsxExample": "examples/create-swipe/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Makes a row's swipe actions: the verbs a sideways drag uncovers on each side, declared as data, and what a release does. Pass the result as swipe on ListItem or Item together with itemKey. Reveal leaves entries tappable; commit fires the one entry of a side on a full swipe.",
+      "keyboard": "The swipe is a touch accelerator. A closed row's panels are out of the accessibility tree and tab order; an open reveal row's entries are real buttons named by their labels, and Escape closes the row while focus is inside it. Give every verb a second home in the row, such as a menu or endContent button.",
+      "notes": [
+        "leading actions are uncovered by a drag toward the inline end (rightward in left-to-right text), trailing toward the inline start; outermost action last. Each action takes {id, label, icon?, onActivate, isDisabled?, variant?, hasRemoval?}; onActivate receives {id, itemKey}.",
+        "reveal rests the row open and supports fast flings and half-panel drags without firing an action; a long drag past the confirm point fires the outermost enabled entry. commit fires the single entry of a side on a full swipe and warns in development when a side has two or more entries.",
+        "Mouse drags never swipe. Disabled rows, link rows (href) and rows with a non-listitem role such as option do not swipe. Under Reduce Motion the row reaches its resting place without travel or spring and cross-fades when a finger started the swipe."
+      ]
+    },
+    "zh": {
+      "description": "定义行的滑动操作：横向拖拽在两侧露出的动作，以及释放时的行为。将结果与 itemKey 一起传给 ListItem 或 Item 的 swipe 属性。reveal 让展开的动作可点按；commit 在整行滑动时触发单侧唯一动作。",
+      "keyboard": "滑动只是触摸快捷方式。关闭行的面板不进入无障碍树与 Tab 顺序；展开的 reveal 行动作是带标签的真实按钮，焦点在其中时按 Escape 关闭该行。每个动作都应在行内提供第二种入口，例如菜单或 endContent 按钮。",
+      "notes": [
+        "leading 动作由朝行内末端方向的拖拽露出（从左到右文本中为向右），trailing 朝行内起点方向；最外侧动作排在最后。每个动作包含 {id, label, icon?, onActivate, isDisabled?, variant?, hasRemoval?}；onActivate 接收 {id, itemKey}。",
+        "reveal 展开后停靠，快速甩动或拖过半个面板不会触发动作；长拖超过确认点会触发最外层可用动作。commit 在整行滑动时触发单侧唯一动作，若某一侧有多个动作会在开发模式发出警告。",
+        "鼠标拖拽不会触发滑动。禁用行、链接行（href）以及 role 不是 listitem 的行（如 option）不会滑动。开启“减弱动态效果”时，行无位移或弹簧地到达停靠位置，手指发起的滑动使用交叉淡入。"
+      ]
+    }
+  }
+}

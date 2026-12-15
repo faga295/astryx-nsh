@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Create Drag To Snap Points",
+  "id": "dev.astryx.nsh.create-drag-to-snap-points",
+  "rust": "../../settings",
+  "root": "CreateDragToSnapPointsExample"
+}

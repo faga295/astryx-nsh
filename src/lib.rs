@@ -4,6 +4,7 @@ pub mod theme;
 
 pub use components::action_group::*;
 pub use components::alert_dialog::*;
+pub use components::animator::*;
 pub use components::app_shell::*;
 pub use components::aspect_ratio::*;
 pub use components::avatar::*;
@@ -66,6 +67,7 @@ pub use components::dialog::{
     DialogVariant, dialog_header,
 };
 pub use components::divider::*;
+pub use components::drag_to_snap_points::*;
 pub use components::drawer::*;
 pub use components::dropdown_menu::{
     DropdownMenu, DropdownMenuButtonProps, DropdownMenuCheckboxItem,
@@ -163,6 +165,7 @@ pub use components::overlay::{
     Overlay, OverlayElement, OverlayPosition, OverlayProps, OverlayScrim, OverlayShowOn, overlay,
 };
 pub use components::pagination::*;
+pub use components::pan_gesture::*;
 pub use components::popover::{
     LayerPlacement, Popover, PopoverChildren, PopoverElement, PopoverEvent, PopoverPresentation,
     PopoverProps, PopoverReason, PopoverRole, PopoverTriggerRenderProps, popover,
@@ -170,6 +173,7 @@ pub use components::popover::{
 pub use components::power_search::*;
 pub use components::progress_bar::*;
 pub use components::radio_list::*;
+pub use components::reorderable::*;
 pub use components::resize_handle::{
     PillPlacement, ResizableProps, ResizableRegion, ResizeController, ResizeHandle,
     ResizeHandleElement, ResizeHandleEvent, ResizeHandlePosition, ResizeHandleProps,
@@ -391,6 +395,10 @@ fn native(registry: &mut Registry) {
         .class::<components::code_block::tokenizer::AbortProbeBridge>()
         .class::<components::markdown_plugins::LanguageBridge>()
         .module::<components::list_swipe::SwipeFunctions>()
+        .module::<components::pan_gesture::PanGestureFunctions>()
+        .class::<components::pan_gesture::PanGesture>()
+        .module::<components::reorderable::ReorderableFunctions>()
+        .class::<components::reorderable::Reorderable>()
         .class::<components::node_content::NativeContentBridge>()
         .class::<components::content_renderer::NativeRendererBridge>()
         .class::<components::markdown_plugins::MarkdownDiagnostics>()

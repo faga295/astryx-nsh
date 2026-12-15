@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Create Animator",
+  "id": "dev.astryx.nsh.create-animator",
+  "rust": "../../settings",
+  "root": "CreateAnimatorExample"
+}

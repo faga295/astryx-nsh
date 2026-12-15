@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Create Swipe",
+  "id": "dev.astryx.nsh.create-swipe",
+  "rust": "../../settings",
+  "root": "CreateSwipeExample"
+}

@@ -135,6 +135,11 @@ const rootHelperExports = new Map<string, string[]>([
   ],
   ["Link", ["sanitizeUrl", "validateUrl"]],
   ["List", ["createSwipe"]],
+  ["createAnimator", ["createAnimator"]],
+  ["createDragToSnapPoints", ["createDragToSnapPoints", "DEFAULT_FLICK_THRESHOLD"]],
+  ["createPanGesture", ["createPanGesture", "DEFAULT_HYSTERESIS"]],
+  ["createReorderable", ["createReorderable"]],
+  ["createSwipe", ["createSwipe"]],
   ["Outline", ["parseOutlineFromMarkdown", "useOutlineFromMarkdown"]],
   ["Pagination", ["generatePageRange"]],
   ["RichTextEditor", ["markdownToEditorStateJson", "editorStateJsonToMarkdown"]],
@@ -180,6 +185,56 @@ const relatedTypes = new Map<string, string[]>([
   ["Link", ["LinkifyPattern", "UseLinkifyOptions"]],
   ["LinkProvider", ["LinkComponentType"]],
   ["List", ["Swipe", "CreateSwipeOptions"]],
+  [
+    "createAnimator",
+    [
+      "Animator",
+      "AnimatorChannel",
+      "AnimatorAnimateOptions",
+      "AnimatorSnapshot",
+      "AnimatorValues",
+      "CreateAnimatorOptions",
+      "AnimatedValue",
+    ],
+  ],
+  [
+    "createDragToSnapPoints",
+    ["DragToSnapPoints", "DragToSnapPointsOptions", "SnapAxis"],
+  ],
+  [
+    "createPanGesture",
+    [
+      "PanGesture",
+      "PanGestureEvent",
+      "PanGestureOptions",
+      "PanGestureState",
+      "PanPoint",
+      "PanAxis",
+    ],
+  ],
+  [
+    "createReorderable",
+    [
+      "Reorderable",
+      "ReorderableOptions",
+      "ReorderHandleOptions",
+      "ReorderKey",
+      "ReorderMove",
+      "ReorderPlacement",
+      "ReorderRevealBehavior",
+    ],
+  ],
+  [
+    "createSwipe",
+    [
+      "Swipe",
+      "CreateSwipeOptions",
+      "SwipeAction",
+      "SwipeActivateEvent",
+      "ItemSwipeBehavior",
+      "ItemSwipeActionVariant",
+    ],
+  ],
   ["MediaTheme", ["MediaThemeMode", "MediaThemeFallback"]],
   ["Outline", ["OutlineItem", "ParseOutlineFromMarkdownOptions"]],
   ["Pagination", ["PageRangeItem"]],
@@ -274,6 +329,11 @@ const tsxSymbolOverrides: Record<string, string[]> = {
 const rustSymbolOverrides: Record<string, string[]> = {
   LayerDepthProvider: ["layer_provider"],
   Stack: ["h_stack", "v_stack"],
+  createAnimator: ["create_animator"],
+  createDragToSnapPoints: ["create_drag_to_snap_points"],
+  createPanGesture: ["create_pan_gesture"],
+  createReorderable: ["create_reorderable"],
+  createSwipe: ["create_swipe"],
 };
 
 interface ParsedApiIndex {
