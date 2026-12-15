@@ -88,7 +88,6 @@ export {
   LayoutContent,
   LayoutFooter,
   LayoutHeader,
-  LayoutPanel,
   Link,
   LinkProvider,
   List,
@@ -109,7 +108,6 @@ export {
   ProgressBar,
   RadioList,
   RadioListItem,
-  ResizeHandle,
   RichTextEditor,
   RichTextEditorAutoLinkPlugin,
   RichTextEditorToolbar,
@@ -500,8 +498,10 @@ export type {
   RichTextEditorToolbarProps,
   RichTextViewProps,
   ScrollableAreaAxis,
+  ScrollableAreaOverscroll,
   ScrollableAreaProps,
   ScrollableAreaRole,
+  ScrollableAreaStickyContainment,
   SectionEdge,
   SectionProps,
   SectionVariant,
@@ -1040,6 +1040,26 @@ export {
   type ContextMenuProps,
   type ContextMenuTriggerAs,
 } from "./components/context-menu";
+
+export {
+  LayoutPanel,
+  ResizeHandle,
+  isResizableRegion,
+  percent,
+  useResizable,
+  type ResizableConfig,
+  type ResizableDirection,
+  type ResizablePercentSize,
+  type ResizablePixelInput,
+  type ResizablePixelSize,
+  type ResizableRegionConfig,
+  type ResizableSize,
+  type UseResizableConfig,
+  type UseResizableFn,
+  type UseResizableMultiConfig,
+  type UseResizableSingleConfig,
+  type UseResizableSingleOptions,
+} from "astryx-nsh/Resizable";
 
 export {
   SyntaxTheme,

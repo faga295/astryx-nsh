@@ -54,16 +54,20 @@ impl GridColumns {
         match self {
             Self::Fixed(n) => format!("repeat({}, 1fr)", n.max(1)).into(),
             Self::Responsive(c) => {
-                let width = width.max(1.);
-                let mut min = c.min_width.clamp(1., width);
-                if let Some(cap) = c.max.filter(|n| *n > 0) {
-                    min = min.max((width - gap * f32::from(cap - 1)) / f32::from(cap));
-                }
                 let mode = if c.repeat == Some(GridRepeat::Fit) {
                     "auto-fit"
                 } else {
                     "auto-fill"
                 };
+                let mut min = c.min_width.max(1.);
+                if width > 0. {
+                    min = min.min(width);
+                    if let Some(cap) = c.max.filter(|n| *n > 0) {
+                        min = min.max((width - gap * f32::from(cap - 1)) / f32::from(cap));
+                    }
+                } else if c.max == Some(1) {
+                    return "1fr".into();
+                }
                 format!("repeat({mode}, minmax({min}px, 1fr))").into()
             }
         }
@@ -190,7 +194,10 @@ pub struct GridSpanProps {
 #[component]
 pub fn GridSpan(props: GridSpanProps, cx: Scope<NoEvent>) -> impl IntoElement {
     view()
+        .grid()
+        .grid_template_columns("minmax(0, 1fr)")
         .min_w(px(0.))
+        .h(relative(1.))
         .style_with(move |mut s| {
             s = match props.columns.get() {
                 Some(GridSpanColumns::Full) => s.col_span_full(),

@@ -1,5 +1,9 @@
 use super::{
-    chat::visible, list::ListContainerPadding, scrollable_area::use_container_padding,
+    chat::visible,
+    field::effective_rtl,
+    list::ListContainerPadding,
+    scrollable_area::use_container_padding,
+    section::apply_margin_inline,
     theme_variant::theme_variant,
 };
 use crate::{NodeContent, theme};
@@ -57,29 +61,59 @@ pub fn Divider(props: DividerProps, cx: Scope<NoEvent>) -> impl IntoElement {
             })
             .accessibility_elements_hidden(true)
     };
+    let label_ref = element_ref();
+    let label_text = computed(move || {
+        props
+            .label
+            .get()
+            .filter(visible)
+            .map(|label| label.plain_text())
+            .filter(|s| !s.trim().is_empty())
+            .map(SharedString::from)
+    });
     view()
         .items_center()
         .self_stretch()
+        .accessible(true)
         .accessibility_orientation(move || Some(props.orientation.get()))
+        .optional_label(label_text)
+        .accessibility_described_by(move || {
+            if props.label.get().as_ref().is_some_and(visible) {
+                Some(label_ref)
+            } else {
+                None
+            }
+        })
         .style_with(move |style| {
             if horizontal() {
                 let style = style.flex_row();
                 if let Some(p) = inline.filter(|_| props.is_full_bleed.get()) {
-                    return style.ms(-p.inline(true)).me(-p.inline(false));
+                    return apply_margin_inline(
+                        style,
+                        -p.inline(true),
+                        -p.inline(false),
+                        effective_rtl(),
+                    );
                 }
                 style
             } else {
-                let style = style.flex_col().h(relative(1.));
+                let style = style.flex_col();
                 if let Some(p) = padding.filter(|_| props.is_full_bleed.get()) {
-                    return style.mt(-p.block_start.get()).mb(-p.block_end.get());
+                    // Omit `h(relative(1.))` when full-bleed so flex cross-axis
+                    // stretching expands the divider across the effective block
+                    // margins edge-to-edge without overflowing already-bled edges.
+                    return style
+                        .mt(-p.effective_block_start.get())
+                        .mb(-p.effective_block_end.get());
                 }
-                style
+                style.h(relative(1.))
             }
         })
         .child(line())
         .child(dynamic(move || {
             props.label.get().filter(visible).map(|label| {
                 view()
+                    .element_ref(&label_ref)
                     .flex_shrink_0()
                     .text_size(px(12.))
                     .text_color(theme::secondary_foreground)

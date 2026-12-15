@@ -13,6 +13,7 @@
     "astryx-nsh/Link": "src/components/link-helpers.tsx",
     "astryx-nsh/NavMenu": "src/components/nav-menu.tsx",
     "astryx-nsh/PowerSearch": "src/components/power-search.tsx",
+    "astryx-nsh/Resizable": "src/components/resizable.tsx",
     "astryx-nsh/SyntaxTheme": "src/components/syntax-theme.tsx",
     "astryx-nsh/Table": "src/components/table/index.ts",
     "astryx-nsh/Theme": "src/components/theme.tsx",

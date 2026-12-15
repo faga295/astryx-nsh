@@ -1,9 +1,77 @@
-use super::{card::card_surface, chat::slot};
+use super::{
+    card::{card_content_viewport, card_surface},
+    field::local,
+    interaction::{self, DisabledTabStop, FocusRingTone},
+    link::{LinkClick, LinkRenderHost, LinkRenderProps, anchor_rel},
+};
 use crate::{
     ButtonClickEvent, ButtonClickHandler, ButtonElevation, CardVariant, CodeBlockLength,
-    NodeContent, SpacingStep, theme,
+    LinkComponentType, LinkDestination, NodeContent, SpacingStep, theme,
 };
-use nsh_core::{AccessibilityState, Checked, element::open_url, open_url::check_url, prelude::*};
+use nsh_core::{
+    AccessibilityState, Checked, PointerEvents, element::open_url, keymap::Keystroke,
+    open_url::check_url, prelude::*,
+};
+
+fn border_emphasized() -> AdaptiveColor {
+    theme::adaptive(
+        "astryx-border-emphasized",
+        AdaptiveColor::rgb(0xababab, 0x6a6a6a),
+    )
+}
+
+fn overlay_hover() -> AdaptiveColor {
+    theme::button_hover(interaction::transparent_fill())
+}
+
+fn overlay_pressed() -> AdaptiveColor {
+    theme::button_pressed(interaction::transparent_fill())
+}
+
+fn selectable_card_keys() -> KeyCapture {
+    KeyCapture::keys(
+        ["space", "enter", "shift+space", "shift+enter"]
+            .map(|k| Keystroke::parse_with(k, false).expect("valid activation key")),
+    )
+}
+
+fn clickable_card_keys(is_link: bool) -> KeyCapture {
+    if is_link {
+        KeyCapture::keys(
+            ["enter", "shift+enter"]
+                .map(|k| Keystroke::parse_with(k, false).expect("valid activation key")),
+        )
+    } else {
+        selectable_card_keys()
+    }
+}
+
+fn hover_press_overlay(
+    hovered: Signal<bool>,
+    pressed: Signal<bool>,
+    disabled: Prop<bool>,
+) -> View {
+    view()
+        .absolute()
+        .top(px(0.))
+        .right(px(0.))
+        .bottom(px(0.))
+        .left(px(0.))
+        .rounded(theme::radius_container())
+        .pointer_events(PointerEvents::None)
+        .style_with(move |s| {
+            let bg = if disabled.get() {
+                interaction::transparent_fill()
+            } else if pressed.get() {
+                overlay_pressed()
+            } else if hovered.get() {
+                overlay_hover()
+            } else {
+                interaction::transparent_fill()
+            };
+            theme::transition_colors(s, theme::MotionSpec::FAST).bg(bg)
+        })
+}
 
 macro_rules! card_props {
     ($name:ident, $($extra:tt)*) => {
@@ -21,39 +89,71 @@ macro_rules! card_props {
             $($extra)*
         }
         impl $name {
-            fn surface(&self) -> View {
-                let host_ref = element_ref();
+            fn surface(
+                &self,
+                hovered: Signal<bool>,
+                pressed: Signal<bool>,
+                proxy_focused: Signal<bool>,
+                host: nsh_core::NodeId,
+            ) -> (View, AnyElement) {
+                super::app_shell::reset_app_shell_top_nav_slot();
+                let scroll_ref = element_ref();
+                let content_ref = element_ref();
                 let layout_tick = signal(0_u64);
+                let scroll_content_height = signal(0_f32);
                 let (root, padding) = card_surface(
                     self.padding,
                     self.variant,
                     self.elevation,
                     self.children,
-                    host_ref,
+                    content_ref,
                     layout_tick,
-                    signal(0.),
+                    scroll_content_height,
+                    false,
+                );
+                let (width, height, max_width) = (self.width, self.height, self.max_width);
+                let disabled = self.is_disabled;
+                let fixed = computed(move || height.get().and_then(|v| v.length()).is_some());
+                let content = card_content_viewport(
+                    fixed,
+                    scroll_ref,
+                    content_ref,
+                    scroll_content_height,
+                    layout_tick,
+                    padding,
+                    self.children,
+                    host,
                     true,
                 );
-                let (width,height,max_width)=(self.width,self.height,self.max_width);
-                let disabled=self.is_disabled;
-                root.element_ref(&host_ref)
-                    .on_layout(move |_: &Bounds<Points>| layout_tick.update(|n| *n += 1))
-                    .label(self.label)
-                    .focusable(true)
-                    .disabled(disabled)
-                    .ps(move || padding.inline_start.get())
-                    .pe(move || padding.inline_end.get())
-                    .pt(move || padding.effective_block_start.get())
-                    .pb(move || padding.effective_block_end.get())
-                    .style_with(move |mut s|{
-                        if let Some(v)=width.get().and_then(|v|v.length()){s=s.w(v);}
-                        if let Some(v)=height.get().and_then(|v|v.length()){s=s.h(v);}
-                        if let Some(v)=max_width.get().and_then(|v|v.length()){s=s.max_w(v);}
+                let root = interaction::interactive_cursor(root.relative(), move || !disabled.get())
+                    .style_with(move |mut s| {
+                        if let Some(v) = width.get().and_then(|v| v.length()) {
+                            s = s.w(v);
+                        }
+                        if let Some(v) = height.get().and_then(|v| v.length()) {
+                            s = s.h(v);
+                        }
+                        if let Some(v) = max_width.get().and_then(|v| v.length()) {
+                            s = s.max_w(v);
+                        }
+                        if proxy_focused.get() {
+                            s = interaction::focus_ring_style(s, FocusRingTone::Accent);
+                        }
                         s
                     })
-                    .style_when(move ||!disabled.get(),|s|s.cursor_pointer())
-                    .style_when(disabled, |s|s.opacity(0.5))
-                    .focus_visible(|s|s.outline(px(2.)).outline_color(theme::focus))
+                    .style_when(disabled, |s| s.opacity(0.5))
+                    .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
+                    .on_mouse_leave(move |_: &MouseEvent| {
+                        hovered.set(false);
+                        pressed.set(false);
+                    })
+                    .on_press_down(move |_: &PressEvent| {
+                        if !disabled.get_untracked() {
+                            pressed.set(true);
+                        }
+                    })
+                    .on_press_up(move |_: &PressEvent| pressed.set(false));
+                (root, content)
             }
         }
     }
@@ -71,31 +171,76 @@ pub fn SelectableCard(
     props: SelectableCardProps,
     cx: Scope<SelectableCardEvent>,
 ) -> impl IntoElement {
-    props
-        .surface()
-        .role(AccessibilityRole::Checkbox)
-        .accessibility_state(move || AccessibilityState {
-            checked: Some(if props.is_selected.get() {
-                Checked::True
-            } else {
-                Checked::False
-            }),
-            disabled: props.is_disabled.get(),
-            ..Default::default()
-        })
-        .style_when(props.is_selected, |s| {
-            s.border_color(theme::accent)
-                .inset_ring(px(2.))
-                .inset_ring_color(theme::accent)
-        })
-        .on_press(move || {
-            if !props.is_disabled.get_untracked() {
-                cx.emit(SelectableCardEvent::Change(
-                    !props.is_selected.get_untracked(),
-                ));
+    let hovered = signal(false);
+    let pressed = signal(false);
+    let proxy_focused = signal(false);
+    let disabled = move || props.is_disabled.get();
+    let toggle = move || {
+        if !props.is_disabled.get_untracked() {
+            cx.emit(SelectableCardEvent::Change(
+                !props.is_selected.get_untracked(),
+            ));
+        }
+    };
+
+    let proxy = interaction::guarded_key_down(
+        interaction::guarded_press(
+            interaction::apply_disabled_contract_with_keys(
+                view()
+                    .absolute()
+                    .top(px(0.))
+                    .left(px(0.))
+                    .w(px(1.))
+                    .h(px(1.))
+                    .overflow_hidden()
+                    .opacity(0.)
+                    .role(AccessibilityRole::Checkbox)
+                    .label(props.label)
+                    .optional_accessibility_description(move || {
+                        interaction::disabled_accessibility_description(disabled(), None, None)
+                    })
+                    .accessibility_state(move || AccessibilityState {
+                        checked: Some(if props.is_selected.get() {
+                            Checked::True
+                        } else {
+                            Checked::False
+                        }),
+                        ..Default::default()
+                    })
+                    .on_focus(move || proxy_focused.set(true))
+                    .on_blur(move || proxy_focused.set(false)),
+                disabled,
+                DisabledTabStop::Focusable,
+                selectable_card_keys,
+            ),
+            disabled,
+            move |_| toggle(),
+        ),
+        disabled,
+        move |event: &KeyEvent| {
+            if event.repeat {
+                return;
             }
-        })
-        .child(slot(props.children, cx.__host(), "children"))
+            if interaction::is_activation_key(event.key.as_ref()) {
+                toggle();
+            }
+        },
+    );
+
+    let (root, content) = props.surface(hovered, pressed, proxy_focused, cx.__host());
+    let card = interaction::non_button_pointer_activate(root, disabled, move |_| toggle());
+    card.style_with(move |s| {
+        let s = theme::transition_surface(s, theme::MotionSpec::FAST);
+        if props.is_selected.get() {
+            let ring = props.variant.get().selected_border();
+            s.border_color(ring).inset_ring(px(2.)).inset_ring_color(ring)
+        } else {
+            s
+        }
+    })
+    .child(proxy)
+    .child(content)
+    .child(hover_press_overlay(hovered, pressed, props.is_disabled))
 }
 
 card_props!(ClickableCardProps,
@@ -106,44 +251,183 @@ card_props!(ClickableCardProps,
 
 #[component]
 pub fn ClickableCard(props: ClickableCardProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let hovered = signal(false);
+    let pressed = signal(false);
+    let proxy_focused = signal(false);
+    let disabled = move || props.is_disabled.get();
     let destination = computed(move || props.href.get().filter(|v| super::valid_destination(v)));
-    props
-        .surface()
-        .role(move || {
-            if destination.get().is_some() {
-                AccessibilityRole::Link
-            } else {
-                AccessibilityRole::Button
-            }
-        })
-        .accessibility_state(move || AccessibilityState {
-            disabled: props.is_disabled.get(),
-            ..Default::default()
-        })
-        .__link_href(move || {
-            if props.is_disabled.get() {
-                None
-            } else {
-                destination.get()
-            }
-        })
-        .on_press(move |press: &PressEvent| {
-            if props.is_disabled.get_untracked() {
-                return;
-            }
-            activate(
-                *press,
-                props.click_handler.get_untracked(),
-                destination.get_untracked(),
-            );
-        })
-        .child(slot(props.children, cx.__host(), "children"))
+    let opens_new_tab = computed(move || {
+        destination.get().is_some()
+            && props
+                .target
+                .get()
+                .as_deref()
+                .is_some_and(|t| t.eq_ignore_ascii_case("_blank"))
+    });
+    let fire = move |press: PressEvent| {
+        if props.is_disabled.get_untracked() {
+            return;
+        }
+        activate_with_target(
+            press,
+            props.click_handler.get_untracked(),
+            destination.get_untracked(),
+            props.target.get_untracked(),
+        );
+    };
+
+    let router = computed(move || {
+        if disabled() || destination.get().is_none() {
+            return None;
+        }
+        match crate::use_link_component(None) {
+            LinkComponentType::Custom(renderer) => Some(renderer),
+            LinkComponentType::Anchor => None,
+        }
+    });
+    let render_host = if cx.__host() != 0 {
+        cx.__host()
+    } else {
+        use_context::<LinkRenderHost>().map_or(cx.__host(), |h| h.0)
+    };
+    let proxy = dynamic(move || {
+        if let Some(renderer) = router.get()
+            && let Some(href) = destination.get()
+        {
+            let target = props.target.get();
+            let rel = anchor_rel(target.as_deref(), None);
+            let link_dest = LinkDestination::Path(href);
+            let custom_proxy_ref = element_ref();
+            custom_proxy_ref.on_focus_in(move || proxy_focused.set(true));
+            custom_proxy_ref.on_focus_out(move || proxy_focused.set(false));
+            cleanup(move || proxy_focused.set(false));
+            return view()
+                .element_ref(&custom_proxy_ref)
+                .absolute()
+                .top(px(0.))
+                .left(px(0.))
+                .w(px(1.))
+                .h(px(1.))
+                .overflow_hidden()
+                .opacity(0.)
+                .child(renderer.render_snapshot(
+                    render_host,
+                    "clickable-card-link".into(),
+                    LinkRenderProps {
+                        to: Some(link_dest.clone()),
+                        href: Some(link_dest),
+                        target,
+                        rel,
+                        download: None,
+                        referrer_policy: None,
+                        label: Some(props.label.get()),
+                        children: NodeContent::Empty,
+                        on_click: props.click_handler.get().map(LinkClick::Caller),
+                        is_disabled: false,
+                        is_loading: false,
+                        is_external_link: opens_new_tab.get(),
+                        has_underline: false,
+                        new_tab_label: None,
+                        is_standalone: false,
+                        tooltip: None,
+                        text_type: crate::LinkTextType::default(),
+                        display: crate::TextDisplay::Inline,
+                        max_lines: 0,
+                        color: None,
+                        size: None,
+                        weight: None,
+                    },
+                ))
+                .into_element();
+        }
+        cleanup(move || proxy_focused.set(false));
+        interaction::guarded_key_down(
+            interaction::guarded_press(
+                interaction::apply_disabled_contract_with_keys(
+                    view()
+                        .absolute()
+                        .top(px(0.))
+                        .left(px(0.))
+                        .w(px(1.))
+                        .h(px(1.))
+                        .overflow_hidden()
+                        .opacity(0.)
+                        .role(move || {
+                            if destination.get().is_some() {
+                                AccessibilityRole::Link
+                            } else {
+                                AccessibilityRole::Button
+                            }
+                        })
+                        .label(props.label)
+                        .optional_accessibility_description(move || {
+                            let base = opens_new_tab.get().then(|| {
+                                SharedString::new_static(local(
+                                    "Opens in new tab",
+                                    "在新标签页中打开",
+                                ))
+                            });
+                            interaction::disabled_accessibility_description(disabled(), None, base)
+                        })
+                        .__link_href(move || {
+                            if disabled() {
+                                None
+                            } else {
+                                destination.get()
+                            }
+                        })
+                        .on_focus(move || proxy_focused.set(true))
+                        .on_blur(move || proxy_focused.set(false)),
+                    disabled,
+                    DisabledTabStop::Focusable,
+                    move || clickable_card_keys(destination.get().is_some()),
+                ),
+                disabled,
+                move |press: &PressEvent| fire(*press),
+            ),
+            disabled,
+            move |event: &KeyEvent| {
+                if event.repeat {
+                    return;
+                }
+                let key = event.key.as_ref();
+                let is_link = destination.get_untracked().is_some();
+                if key == "Enter" || (!is_link && key == " ") {
+                    fire(PressEvent::default());
+                }
+            },
+        )
+        .into_element()
+    });
+
+    let (root, content) = props.surface(hovered, pressed, proxy_focused, cx.__host());
+    let card = interaction::non_button_pointer_activate(root, disabled, move |press| fire(*press));
+    card.style_with(move |s| {
+        let s = theme::transition_colors(s, theme::MotionSpec::FAST);
+        if props.variant.get() == CardVariant::Default && hovered.get() && !disabled() {
+            s.border_color(border_emphasized())
+        } else {
+            s
+        }
+    })
+    .child(proxy)
+    .child(content)
+    .child(hover_press_overlay(hovered, pressed, props.is_disabled))
 }
 
 pub(super) fn activate(
     press: PressEvent,
     handler: Option<ButtonClickHandler>,
     href: Option<SharedString>,
+) {
+    activate_with_target(press, handler, href, None);
+}
+
+fn activate_with_target(
+    press: PressEvent,
+    handler: Option<ButtonClickHandler>,
+    href: Option<SharedString>,
+    target: Option<SharedString>,
 ) {
     let event = ButtonClickEvent::new(press);
     let handler = handler.map(|h| event.dispatch_to(&h));
@@ -157,6 +441,7 @@ pub(super) fn activate(
             && let Some(href) = href
             && check_url(&href).is_ok()
         {
+            let _ = target;
             drop(open_url(href.to_string()));
         }
     });
