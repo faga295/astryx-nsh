@@ -7,14 +7,14 @@
 //! and the native TSX module surface.
 
 use astryx_nsh::{
-    AnimatorValues, CallbackProp, CreateSwipeOptions, DragToSnapPointsOptions, PanAxis,
+    AnimatorChannel, AnimatorValues, CallbackProp, CreateSwipeOptions, DragToSnapPointsOptions, PanAxis,
     PanGestureOptions, ReorderHandleOptions, ReorderKey, ReorderMove, ReorderPlacement,
     ReorderRevealBehavior, ReorderableOptions, SnapAxis, SwipeAction, SwipeActivateEvent,
     SyncCallbackProp, create_animator, create_drag_to_snap_points, create_pan_gesture,
     create_reorderable, create_swipe, list, list_item, text,
 };
 use nsh_core::{
-    element::set_timeout,
+    element::{set_timeout, timer},
     platform::{Idiom, Os},
     prelude::*,
 };
@@ -314,6 +314,13 @@ fn RustUtilityScene() -> impl IntoElement {
         }),
         rubber_band: None,
     });
+    let reaim_moving = create_drag_to_snap_points(DragToSnapPointsOptions {
+        axis: SnapAxis::Y,
+        snap_points: vec![0.0, 120.0, 240.0],
+        flick_threshold: None,
+        on_settle: CallbackProp::sync(|_index: i32| {}),
+        rubber_band: None,
+    });
     let pan = create_pan_gesture(PanGestureOptions {
         axis: Some(PanAxis::X),
         on_pan: SyncCallbackProp::sync(|_| {}),
@@ -447,7 +454,11 @@ fn RustUtilityScene() -> impl IntoElement {
             drag.move_to(410.0);
             let position = drag.position();
             drag.cancel();
-            state.set(format!("rubber {:.2}", position).into());
+            drag.begin();
+            drag.move_to(0.0);
+            let caught = drag.position();
+            drag.cancel();
+            state.set(format!("rubber {:.2} catch {:.2}", position, caught).into());
         }
     };
     let catch_settle = {
@@ -521,6 +532,82 @@ fn RustUtilityScene() -> impl IntoElement {
         }
     };
 
+    let decay_channels_probe = {
+        let animator = animator.clone();
+        let state = state;
+        move || {
+            let anim = animator.clone();
+            spawn(async move {
+                anim.set(AnimatorValues {
+                    opacity: Some(1.0),
+                    scale: Some(1.0),
+                    ..Default::default()
+                });
+                anim.decay_async(AnimatorValues {
+                    opacity: Some(-0.02),
+                    ..Default::default()
+                })
+                .await;
+                let tracked_op = anim.get().opacity;
+                let native_op = anim.animated(AnimatorChannel::Opacity).value().await;
+                anim.set(AnimatorValues {
+                    opacity: Some(1.0),
+                    scale: Some(1.0),
+                    ..Default::default()
+                });
+                anim.decay_async(AnimatorValues {
+                    scale: Some(0.002),
+                    ..Default::default()
+                })
+                .await;
+                let tracked_sc = anim.get().scale;
+                let native_sc = anim.animated(AnimatorChannel::Scale).value().await;
+                let ok = (tracked_op - native_op).abs() < 0.001
+                    && (tracked_op - 1.0).abs() > 0.005
+                    && (tracked_sc - native_sc).abs() < 0.0005
+                    && (tracked_sc - 1.0).abs() > 0.0005;
+                state.set(
+                    if ok {
+                        "channel-decay-ok".to_owned()
+                    } else {
+                        format!(
+                            "channel-decay-bad {:.4}/{:.4} {:.4}/{:.4}",
+                            tracked_op, native_op, tracked_sc, native_sc
+                        )
+                    }
+                    .into(),
+                );
+            });
+        }
+    };
+    let reaim_moving_probe = {
+        let drag = reaim_moving.clone();
+        let state = state;
+        move || {
+            drag.settle_to(2);
+            let shifted = drag.clone();
+            set_timeout(Duration::from_millis(60), move || {
+                shifted.set_snap_points(vec![0.0, 100.0, 250.0]);
+            });
+            let probe = drag.clone();
+            spawn(async move {
+                timer(Duration::from_millis(100)).await;
+                let tracked = probe.position();
+                let native = probe.animated_value().value().await;
+                let diff = (tracked - native).abs();
+                state.set(
+                    if diff < 20.0 {
+                        "reaim-moving-ok".to_owned()
+                    } else {
+                        format!("reaim-moving-bad {tracked:.1}/{native:.1}")
+                    }
+                    .into(),
+                );
+                probe.cancel();
+            });
+        }
+    };
+
     view()
         .p(px(24.))
         .child(
@@ -540,6 +627,8 @@ fn RustUtilityScene() -> impl IntoElement {
         .child(button_label("Reaim drag", reaim_probe))
         .child(button_label("Shift opacity", shift_opacity))
         .child(button_label("Shift spring", shift_spring))
+        .child(button_label("Decay channels", decay_channels_probe))
+        .child(button_label("Reaim moving", reaim_moving_probe))
         .child(text(move || drag_settled.get()))
         .child(text(move || rubber_settled.get()))
         .child(text(move || reaim_settled.get()))
@@ -569,7 +658,7 @@ fn rust_constructors_construct_and_expose_state() -> Result<(), String> {
     app.press("Decay animator")?;
     wait_until(&mut app, "animator-coasted")?;
     app.press("Rubber probe")?;
-    wait_until(&mut app, "rubber 405.43")?;
+    wait_until(&mut app, "rubber 405.43 catch 405.43")?;
     wait_until(&mut app, "rubber-settled 0")?;
     app.press("Catch settle")?;
     wait_until(&mut app, "catch-ok")?;
@@ -581,5 +670,9 @@ fn rust_constructors_construct_and_expose_state() -> Result<(), String> {
     app.press("Shift spring")?;
     wait_until(&mut app, "spring-shifted-ok")?;
     wait_until(&mut app, "spring-done 100")?;
+    app.press("Decay channels")?;
+    wait_until(&mut app, "channel-decay-ok")?;
+    app.press("Reaim moving")?;
+    wait_until(&mut app, "reaim-moving-ok")?;
     Ok(())
 }

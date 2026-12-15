@@ -195,13 +195,16 @@ impl SpringCurve {
     }
 }
 
-/// A live decay curve in display units, with optional [lo, hi] bounds.
+/// A live decay curve in display units, with optional [lo, hi] bounds and
+/// a per-channel rest velocity threshold.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct DecayCurve {
     pub from: f32,
     pub velocity: f32,
     pub start: nsh_core::time::Instant,
     pub clamp: Option<(f32, f32)>,
+    pub duration_ms: f32,
+    pub rest_value: f32,
 }
 
 impl DecayCurve {
@@ -210,27 +213,89 @@ impl DecayCurve {
         velocity: f32,
         start: nsh_core::time::Instant,
         clamp: Option<(f32, f32)>,
+        threshold: f32,
     ) -> Self {
+        let (duration_ms, rest_value) = simulate_decay(from, velocity, threshold, clamp);
         Self {
             from,
             velocity,
             start,
             clamp,
+            duration_ms,
+            rest_value,
         }
     }
 
     pub fn sample(&self, now: nsh_core::time::Instant) -> (f32, f32) {
-        let elapsed = now.duration_since(self.start).as_secs_f64() as f32;
-        sample_decay(self.from, self.velocity, elapsed, self.clamp)
+        if self.duration_ms <= 0.0 {
+            return (self.rest_value, 0.0);
+        }
+        let elapsed_ms =
+            (now.duration_since(self.start).as_secs_f64().max(0.0) * 1000.0) as f32;
+        if elapsed_ms >= self.duration_ms {
+            return (self.rest_value, 0.0);
+        }
+        let t = elapsed_ms.max(0.0);
+        let decay = (-(1.0 - DECAY_FACTOR) * t).exp();
+        let mut value = self.from + (self.velocity / 2.0) * (1.0 - decay);
+        if let Some((a, b)) = self.clamp {
+            value = value.clamp(a.min(b), a.max(b));
+        }
+        let speed = self.velocity * decay;
+        (value, speed)
     }
 
     pub fn rest(&self) -> f32 {
-        let rest = decay_rest(self.from, self.velocity);
-        match self.clamp {
-            Some((a, b)) => rest.clamp(a.min(b), a.max(b)),
-            None => rest,
+        self.rest_value
+    }
+}
+
+/// Compute a channel's decay duration and endpoint for its rest threshold and
+/// optional bounds: `value(t) = from + (v / 2) * (1 - e^(-2t))`.
+pub(crate) fn simulate_decay(
+    from: f32,
+    velocity: f32,
+    threshold: f32,
+    clamp: Option<(f32, f32)>,
+) -> (f32, f32) {
+    let bounds = clamp.map(|(a, b)| (a.min(b), a.max(b)));
+    if let Some((lo, hi)) = bounds
+        && (from < lo || from > hi)
+    {
+        return (0.0, from.clamp(lo, hi));
+    }
+    let speed = velocity.abs();
+    if !speed.is_finite() || !threshold.is_finite() || threshold <= 0.0 || speed <= threshold {
+        return (0.0, from);
+    }
+    let rate = 1.0 - DECAY_FACTOR;
+    let mut settle_ms = (speed / threshold).ln() / rate;
+    let mut rest = from + (velocity / 2.0) * (1.0 - threshold / speed);
+    if let Some((lo, hi)) = bounds {
+        let bound = if velocity > 0.0 { hi } else { lo };
+        let hits = if velocity > 0.0 {
+            rest > bound
+        } else {
+            rest < bound
+        };
+        if hits {
+            let distance = (bound - from).abs();
+            let reach = 1.0 - (2.0 * distance) / speed;
+            if reach <= 0.0 {
+                return (0.0, bound);
+            }
+            let hit_ms = -reach.ln() / rate;
+            if hit_ms < settle_ms {
+                settle_ms = hit_ms;
+                rest = bound;
+            } else {
+                rest = rest.clamp(lo, hi);
+            }
+        } else {
+            rest = rest.clamp(lo, hi);
         }
     }
+    (settle_ms.max(0.0), rest)
 }
 
 /// Sample the closed-form damped spring used by the native animation graph.
@@ -280,52 +345,6 @@ pub(crate) fn sample_spring(
     }
 }
 
-/// Sample the momentum decay curve (velocity in units/s, deceleration 0.998).
-pub(crate) fn sample_decay(
-    from: f32,
-    velocity: f32,
-    elapsed_seconds: f32,
-    clamp: Option<(f32, f32)>,
-) -> (f32, f32) {
-    let t = elapsed_seconds.max(0.0);
-    if let Some((a, b)) = clamp {
-        let (lo, hi) = (a.min(b), a.max(b));
-        if from < lo || from > hi {
-            return (from.clamp(lo, hi), 0.0);
-        }
-        let v0ms = velocity / 1000.0;
-        if v0ms == 0.0 {
-            return (from, 0.0);
-        }
-        let bound = if v0ms > 0.0 { hi } else { lo };
-        let rate = 1.0 - DECAY_FACTOR;
-        let reach = (bound - from) * rate / v0ms;
-        if reach < 1.0 {
-            let hit_ms = -(1.0 - reach.max(0.0)).ln() / rate;
-            if t * 1000.0 >= hit_ms {
-                return (bound, 0.0);
-            }
-        }
-        let decay = (-rate * t * 1000.0).exp();
-        let value = (from + (velocity / 2.0) * (1.0 - decay)).clamp(lo, hi);
-        let speed = velocity * decay;
-        if speed.abs() < 0.5 {
-            (value, 0.0)
-        } else {
-            (value, speed)
-        }
-    } else {
-        let decay = (-(1.0 - DECAY_FACTOR) * t * 1000.0).exp();
-        let value = from + (velocity / 2.0) * (1.0 - decay);
-        let speed = velocity * decay;
-        if speed.abs() < 0.5 {
-            (from + velocity / 2.0, 0.0)
-        } else {
-            (value, speed)
-        }
-    }
-}
-
 /// Whether a channel is unit-bounded (opacity).
 pub(crate) fn is_unit_channel(index: usize) -> bool {
     index == 4
@@ -333,13 +352,6 @@ pub(crate) fn is_unit_channel(index: usize) -> bool {
 
 /// The default velocity decay used by `decay`: scroll-view momentum.
 pub(crate) const DECAY_FACTOR: f32 = 0.998;
-
-/// The resting position a decay reaches from `from` at `velocity` (units per
-/// second) on the NSH decay curve.
-pub(crate) fn decay_rest(from: f32, velocity: f32) -> f32 {
-    let rate = 1.0 - DECAY_FACTOR.clamp(0.0, 0.999_999);
-    from + (velocity / 1000.0) / rate
-}
 
 /// Format a developer warning for a misconfigured utility option.
 pub(crate) fn dev_warn(owner: &str, message: &str) {

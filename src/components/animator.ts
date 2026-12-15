@@ -106,9 +106,7 @@ const REST: Readonly<Record<AnimatorChannel, number>> = {
 };
 
 const SPRING = { stiffness: 170, damping: 26, mass: 1 } as const;
-const DECAY_DECELERATION = 0.998;
 const DECAY_K = 0.002;
-const DECAY_REST_SPEED = 0.5;
 const SPRING_REST_DISPLACEMENT = 0.001;
 const SPRING_REST_VELOCITY = 0.001;
 
@@ -126,8 +124,19 @@ type Motion =
       from: number;
       v0: number;
       start: number;
+      threshold: number;
       clamp: [number, number] | null;
+      durationMs: number;
+      rest: number;
     };
+
+const DECAY_THRESHOLDS: Record<AnimatorChannel, number> = {
+  x: 0.05,
+  y: 0.05,
+  scale: 0.0001,
+  rotate: 0.01,
+  opacity: 0.001,
+};
 
 interface CallState {
   active: boolean;
@@ -223,63 +232,74 @@ function sampleSpring(
   return [to + x, v];
 }
 
-function sampleDecay(
+function simulateDecay(
   from: number,
   v0: number,
-  start: number,
-  now: number,
+  threshold: number,
   bounds: [number, number] | null,
-): [number, number] {
-  const elapsed = Math.max(0, (now - start) / 1000);
+): { durationMs: number; rest: number } {
   if (bounds != null) {
     const lo = Math.min(bounds[0], bounds[1]);
     const hi = Math.max(bounds[0], bounds[1]);
     if (from < lo || from > hi) {
-      return [clamp(from, lo, hi), 0];
+      return { durationMs: 0, rest: clamp(from, lo, hi) };
     }
-    const v0ms = v0 / 1000;
-    if (v0ms === 0) {
-      return [from, 0];
-    }
-    const bound = v0ms > 0 ? hi : lo;
-    const reach = ((bound - from) * DECAY_K) / v0ms;
-    if (reach < 1) {
-      const hitMs = -Math.log(1 - Math.max(0, reach)) / DECAY_K;
-      if (elapsed * 1000 >= hitMs) {
-        return [bound, 0];
-      }
-    }
-    const decay = Math.exp(-DECAY_K * elapsed * 1000);
-    const value = clamp(from + (v0 / 2) * (1 - decay), lo, hi);
-    const velocity = v0 * decay;
-    if (Math.abs(velocity) < DECAY_REST_SPEED) {
-      return [value, 0];
-    }
-    return [value, velocity];
   }
-  const decay = Math.exp(-DECAY_K * elapsed * 1000);
-  const value = from + (v0 / 2) * (1 - decay);
-  const velocity = v0 * decay;
-  if (Math.abs(velocity) < DECAY_REST_SPEED) {
-    return [from + v0 / 2, 0];
-  }
-  return [value, velocity];
-}
-
-function decayRest(from: number, v0: number, bounds: [number, number] | null): number {
-  const rest = from + v0 / 2;
-  if (bounds == null) {
-    return rest;
-  }
-  return clamp(rest, Math.min(bounds[0], bounds[1]), Math.max(bounds[0], bounds[1]));
-}
-
-function decayDurationMs(v0: number): number {
   const speed = Math.abs(v0);
-  if (speed <= DECAY_REST_SPEED) {
-    return 0;
+  if (!Number.isFinite(speed) || !Number.isFinite(threshold) || threshold <= 0 || speed <= threshold) {
+    return { durationMs: 0, rest: from };
   }
-  return Math.log(speed / DECAY_REST_SPEED) / DECAY_K;
+  let durationMs = Math.log(speed / threshold) / DECAY_K;
+  let rest = from + (v0 / 2) * (1 - threshold / speed);
+  if (bounds != null) {
+    const lo = Math.min(bounds[0], bounds[1]);
+    const hi = Math.max(bounds[0], bounds[1]);
+    const bound = v0 > 0 ? hi : lo;
+    const hits = v0 > 0 ? rest > bound : rest < bound;
+    if (hits) {
+      const distance = Math.abs(bound - from);
+      const reach = 1 - (2 * distance) / speed;
+      if (reach <= 0) {
+        return { durationMs: 0, rest: bound };
+      }
+      const hitMs = -Math.log(reach) / DECAY_K;
+      if (hitMs < durationMs) {
+        durationMs = hitMs;
+        rest = bound;
+      } else {
+        rest = clamp(rest, lo, hi);
+      }
+    } else {
+      rest = clamp(rest, lo, hi);
+    }
+  }
+  return { durationMs: Math.max(0, durationMs), rest };
+}
+
+function sampleDecayMotion(
+  motion: {
+    from: number;
+    v0: number;
+    start: number;
+    clamp: [number, number] | null;
+    durationMs: number;
+    rest: number;
+  },
+  now: number,
+): [number, number] {
+  if (motion.durationMs <= 0) {
+    return [motion.rest, 0];
+  }
+  const elapsed = Math.max(0, now - motion.start);
+  if (elapsed >= motion.durationMs) {
+    return [motion.rest, 0];
+  }
+  const decay = Math.exp(-DECAY_K * elapsed);
+  let value = motion.from + (motion.v0 / 2) * (1 - decay);
+  if (motion.clamp != null) {
+    value = clamp(value, Math.min(...motion.clamp), Math.max(...motion.clamp));
+  }
+  return [value, motion.v0 * decay];
 }
 
 function sampleMotion(motion: Motion, now: number): [number, number] {
@@ -297,7 +317,7 @@ function sampleMotion(motion: Motion, now: number): [number, number] {
       (now - motion.start) / 1000,
     );
   }
-  return sampleDecay(motion.from, motion.v0, motion.start, now, motion.clamp);
+  return sampleDecayMotion(motion, now);
 }
 
 /**
@@ -461,27 +481,36 @@ export function createAnimator(options?: CreateAnimatorOptions | null): Animator
     token: number,
     call: CallState | null,
   ) => {
-    const v0 = (motion as { v0: number }).v0;
-    const animation =
-      channel === "opacity"
-        ? Animated.decay(values.opacity, {
-            velocity: v0,
-            deceleration: DECAY_DECELERATION,
-            clamp: [-offset.opacity, 1 - offset.opacity],
-            bounce: 0,
-          })
-        : Animated.decay(values[channel], {
-            velocity: v0,
-            deceleration: DECAY_DECELERATION,
-          });
+    const decay = motion as Extract<Motion, { kind: "decay" }>;
+    if (decay.durationMs <= 0) {
+      values[channel].set(decay.rest - offset[channel]);
+      if (tokens[channel] === token && motions[channel] === motion) {
+        motions[channel] = { kind: "rest", value: decay.rest };
+        finishChannel(call, channel);
+      }
+      return;
+    }
+    const frames = Math.max(1, Math.ceil(decay.durationMs / 16));
+    const keyframes: number[] = [];
+    for (let i = 0; i <= frames; i += 1) {
+      const t = (decay.durationMs * i) / frames;
+      const falloff = Math.exp(-DECAY_K * t);
+      let value = decay.from + (decay.v0 / 2) * (1 - falloff);
+      if (decay.clamp != null) {
+        value = clamp(value, Math.min(...decay.clamp), Math.max(...decay.clamp));
+      }
+      keyframes.push(value - offset[channel]);
+    }
+    keyframes[frames] = decay.rest - offset[channel];
+    const animation = Animated.keyframes(values[channel], {
+      keyframes,
+      duration: Math.max(1, decay.durationMs),
+      easing: "linear",
+    });
     animation.start().then(
       ({ finished }) => {
         if (finished && tokens[channel] === token && motions[channel] === motion) {
-          const current = motion as { from: number; v0: number; clamp: [number, number] | null };
-          motions[channel] = {
-            kind: "rest",
-            value: decayRest(current.from, current.v0, current.clamp),
-          };
+          motions[channel] = { kind: "rest", value: decay.rest };
           finishChannel(call, channel);
         }
       },
@@ -560,21 +589,32 @@ export function createAnimator(options?: CreateAnimatorOptions | null): Animator
       }
       const now = nowMs();
       const reduced = readReducedMotion();
-      const active: Array<[AnimatorChannel, number, number]> = [];
+      const active: Array<
+        [
+          AnimatorChannel,
+          number,
+          number,
+          number,
+          [number, number] | null,
+          { durationMs: number; rest: number },
+        ]
+      > = [];
       let longest = 0;
       for (const [channel, v0] of list) {
         const [from] = sampleMotion(motions[channel], now);
         takeOver(channel);
         tokens[channel] += 1;
+        const bounds: [number, number] | null = channel === "opacity" ? [0, 1] : null;
+        const threshold = DECAY_THRESHOLDS[channel];
         if (reduced && channel !== "x" && channel !== "y") {
-          const bounds: [number, number] | null = channel === "opacity" ? [0, 1] : null;
-          const rest = decayRest(from, v0, bounds);
+          const { rest } = simulateDecay(from, v0, threshold, bounds);
           values[channel].set(rest - offset[channel]);
           motions[channel] = { kind: "rest", value: rest };
           continue;
         }
-        active.push([channel, from, v0]);
-        longest = Math.max(longest, decayDurationMs(v0));
+        const simulation = simulateDecay(from, v0, threshold, bounds);
+        active.push([channel, from, v0, threshold, bounds, simulation]);
+        longest = Math.max(longest, simulation.durationMs);
       }
       if (active.length === 0) {
         if (CHANNELS.every((channel) => motions[channel].kind === "rest")) {
@@ -583,15 +623,17 @@ export function createAnimator(options?: CreateAnimatorOptions | null): Animator
         return Promise.resolve();
       }
       const { call, promise } = newCall(active.map(([channel]) => channel));
-      for (const [channel, from, v0] of active) {
+      for (const [channel, from, v0, threshold, bounds, simulation] of active) {
         owners[channel] = call;
-        const bounds: [number, number] | null = channel === "opacity" ? [0, 1] : null;
         const motion: Motion = {
           kind: "decay",
           from,
           v0,
           start: now,
+          threshold,
           clamp: bounds,
+          durationMs: simulation.durationMs,
+          rest: simulation.rest,
         };
         motions[channel] = motion;
         const token = tokens[channel];
@@ -640,6 +682,8 @@ export function createAnimator(options?: CreateAnimatorOptions | null): Animator
         if (motion.kind === "decay") {
           if (channel === "opacity") {
             const from = clamp(shifted, 0, 1);
+            const threshold = DECAY_THRESHOLDS.opacity;
+            const simulation = simulateDecay(from, beforeVelocity, threshold, [0, 1]);
             tokens[channel] += 1;
             const token = tokens[channel];
             values[channel].set(from - offset[channel]);
@@ -648,12 +692,16 @@ export function createAnimator(options?: CreateAnimatorOptions | null): Animator
               from,
               v0: beforeVelocity,
               start: now,
+              threshold,
               clamp: [0, 1],
+              durationMs: simulation.durationMs,
+              rest: simulation.rest,
             };
             motions[channel] = next;
             watchDecay(channel, next, token, owners[channel]);
           } else {
             motion.from += amount;
+            motion.rest += amount;
           }
           continue;
         }

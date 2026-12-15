@@ -7,11 +7,12 @@
 
 use super::utility_support::{
     AnimatedValueHandle, DECAY_FACTOR, DecayCurve, REST, SpringCurve, dev_warn, finite_f32,
-    is_unit_channel,
+    is_unit_channel, simulate_decay,
 };
 use nsh_core::{
     element::{
-        AnimatedValue as CoreAnimatedValue, JsObject, PropEnum, Spring, reduce_motion, spawn,
+        AnimatedValue as CoreAnimatedValue, Easing, JsObject, Keyframe, KeyframeTiming, PropEnum,
+        Spring, reduce_motion, spawn,
     },
     prelude::*,
     time::Instant,
@@ -277,23 +278,47 @@ impl Animator {
         clamp: Option<(f32, f32)>,
         owner: Option<CallRef>,
     ) {
+        let threshold = channel_threshold(index);
+        let curve = DecayCurve::new(from, velocity, now, clamp, threshold);
         let (token, offset) = {
             let mut state = self.state.borrow_mut();
             state.owners[index] = owner.clone();
             state.tokens[index] = state.tokens[index].wrapping_add(1);
-            state.motions[index] =
-                Motion::Decay(DecayCurve::new(from, velocity, now, clamp));
+            state.motions[index] = Motion::Decay(curve);
             (state.tokens[index], state.offset[index])
         };
-        let end = match clamp {
-            Some(_) => self.values[index].decay_within(
-                Some(velocity),
-                DECAY_FACTOR,
-                (-offset, 1.0 - offset),
-                0.0,
-            ),
-            None => self.values[index].decay(Some(velocity), DECAY_FACTOR),
-        };
+        if curve.duration_ms <= 0.0 {
+            self.values[index].set(curve.rest() - offset);
+            let changed = {
+                let mut state = self.state.borrow_mut();
+                if state.tokens[index] == token {
+                    state.motions[index] = Motion::Rest(curve.rest());
+                    true
+                } else {
+                    false
+                }
+            };
+            if changed {
+                if let Some(call) = owner {
+                    finish_channel(&call, index);
+                }
+            }
+            return;
+        }
+        let frames = ((curve.duration_ms / 16.0).ceil() as usize).max(1);
+        let mut keyframes = Vec::with_capacity(frames + 1);
+        for step in 0..=frames {
+            let t = curve.duration_ms * step as f32 / frames as f32;
+            let decay = (-(1.0 - DECAY_FACTOR) * t).exp();
+            let mut value = from + (velocity / 2.0) * (1.0 - decay);
+            if let Some((a, b)) = clamp {
+                value = value.clamp(a.min(b), a.max(b));
+            }
+            keyframes.push(Keyframe::new(value - offset));
+        }
+        keyframes[frames] = Keyframe::new(curve.rest() - offset);
+        let timing = KeyframeTiming::new(curve.duration_ms.max(1.0)).easing(Easing::Linear);
+        let end = self.values[index].keyframes(keyframes, timing);
         let state = self.state.clone();
         spawn(async move {
             let finished = end.await;
@@ -303,7 +328,8 @@ impl Animator {
                     if current.tokens[index] == token {
                         let rest = match current.motions[index] {
                             Motion::Decay(curve) => curve.rest(),
-                            _ => from + velocity / 2.0,
+                            Motion::Rest(value) => value,
+                            Motion::Spring(_) => from + velocity / 2.0,
                         };
                         current.motions[index] = Motion::Rest(rest);
                         true
@@ -389,11 +415,7 @@ impl Animator {
                 } else {
                     None
                 };
-                let rest = super::utility_support::decay_rest(from, v0);
-                let rest = match bounds {
-                    Some((lo, hi)) => rest.clamp(lo, hi),
-                    None => rest,
-                };
+                let (_, rest) = simulate_decay(from, v0, channel_threshold(index), bounds);
                 let offset = {
                     let mut state = self.state.borrow_mut();
                     state.tokens[index] = state.tokens[index].wrapping_add(1);
@@ -431,6 +453,15 @@ impl Animator {
 
 fn is_translate(index: usize) -> bool {
     index == 0 || index == 1
+}
+
+fn channel_threshold(index: usize) -> f32 {
+    match index {
+        0 | 1 => 0.05,
+        2 => 0.0001,
+        3 => 0.01,
+        _ => 0.001,
+    }
 }
 
 #[class]
@@ -549,6 +580,7 @@ impl Animator {
                         let mut state = self.state.borrow_mut();
                         state.motions[index] = Motion::Decay(DecayCurve {
                             from: curve.from + amount,
+                            rest_value: curve.rest_value + amount,
                             ..curve
                         });
                     }

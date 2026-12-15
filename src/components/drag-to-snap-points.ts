@@ -234,6 +234,38 @@ function rubberBand(overshoot: number, dimension: number): number {
   return overshoot < 0 ? -banded : banded;
 }
 
+function rubberBandInverse(displayed: number, dimension: number): number {
+  if (!(dimension > 0)) {
+    return displayed;
+  }
+  const b = Math.abs(displayed);
+  if (b >= dimension) {
+    return displayed < 0 ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
+  }
+  const x = ((dimension / 0.55) * b) / (dimension - b);
+  return displayed < 0 ? -x : x;
+}
+
+function unclampBounds(
+  points: ReadonlyArray<number>,
+  position: number,
+  resistance: boolean,
+): number {
+  if (!resistance || points.length === 0) {
+    return position;
+  }
+  const first = points[0];
+  const last = points[points.length - 1];
+  const span = Math.max(1, last - first);
+  if (position < first) {
+    return first + rubberBandInverse(position - first, span);
+  }
+  if (position > last) {
+    return last + rubberBandInverse(position - last, span);
+  }
+  return position;
+}
+
 function applyBounds(points: ReadonlyArray<number>, position: number, resistance: boolean): number {
   if (!resistance || points.length === 0) {
     return position;
@@ -288,6 +320,7 @@ export function createDragToSnapPoints(
   let targetIndex = points.length === 0 ? 0 : nearestIndex(points, 0);
   let motion: SnapMotion = { kind: "rest", value: 0 };
   let startValue = 0;
+  let startPosition = 0;
   let startIndex = targetIndex;
   let dragging = false;
   let destroyed = false;
@@ -393,12 +426,13 @@ export function createDragToSnapPoints(
     }
     opacity.set(1);
     const now = nowMs();
-    const [from] = sampleSnap(motion, now);
+    const [from, currentVelocity] = sampleSnap(motion, now);
+    const effectiveVelocity = releaseVelocity !== 0 ? releaseVelocity : currentVelocity;
     const next: SnapMotion = {
       kind: "spring",
       from,
       to: target,
-      v0: releaseVelocity,
+      v0: effectiveVelocity,
       start: now,
     };
     motion = next;
@@ -406,7 +440,7 @@ export function createDragToSnapPoints(
     Animated.spring(value, {
       toValue: target,
       ...SETTLE_SPRING,
-      ...(releaseVelocity !== 0 ? { velocity: releaseVelocity } : {}),
+      velocity: effectiveVelocity,
     })
       .start()
       .then(
@@ -468,9 +502,11 @@ export function createDragToSnapPoints(
       flight = null;
       cancelKeep();
       value.set(caught);
+      opacity.set(1);
       motion = { kind: "rest", value: caught };
       startIndex = Math.min(targetIndex, points.length - 1);
-      startValue = caught;
+      startPosition = caught;
+      startValue = unclampBounds(points, caught, rubberBandEnabled);
       dragging = true;
     },
     moveTo(translation) {
@@ -486,7 +522,9 @@ export function createDragToSnapPoints(
         return;
       }
       if (!dragging) {
-        startValue = positionNow();
+        const caught = positionNow();
+        startPosition = caught;
+        startValue = unclampBounds(points, caught, rubberBandEnabled);
         startIndex = Math.min(targetIndex, points.length - 1);
       }
       const position = applyBounds(points, startValue + translation, rubberBandEnabled);
@@ -498,7 +536,7 @@ export function createDragToSnapPoints(
         position,
         releaseVelocity,
         flickThreshold,
-        startValue,
+        startPosition,
       );
       value.set(position);
       settle(index, releaseVelocity, true);
