@@ -2,11 +2,11 @@
 use super::action_lifecycle::OptimisticAction;
 use super::calendar::{CalendarMode, CalendarValue};
 use super::date_time_core::{
-    ControlledValue, DateConstraint, DateInputEntryError, DateInputFormat, DayOfWeek,
-    TimeHourFormat, adjust_time, date_error_message, date_passes_constraints, format_date_display,
-    format_display_time, format_iso_date, format_iso_datetime, is_complete_date_text,
-    is_complete_time_text, is_time_in_range, parse_flexible_date, parse_flexible_time,
-    parse_iso_datetime, time_error_message, time_preset_options, today_date,
+    ControlledState, ControlledValue, DateConstraint, DateInputEntryError, DateInputFormat,
+    DayOfWeek, TimeHourFormat, adjust_time, date_error_message, date_passes_constraints,
+    format_date_display, format_display_time, format_iso_date, format_iso_datetime,
+    is_complete_date_text, is_complete_time_text, is_time_in_range, parse_flexible_date,
+    parse_flexible_time, parse_iso_datetime, time_error_message, time_preset_options,
 };
 use super::field::{
     FieldLabelIds, accent_muted, announce_busy, body_input_font_size, control_foreground,
@@ -15,12 +15,12 @@ use super::field::{
 };
 use super::interaction::{self, InteractiveChromeOptions};
 use crate::{
-    EntryErrorBehavior, FieldSize, IconColor, IconSize, InputStatus, InputStatusType,
-    LayerPlacement, NodeContent, SpinnerSize, SyncCallbackProp, TextSize, TextWeight, theme,
+    EntryErrorBehavior, FieldSize, IconColor, IconSize, InputStatus, InputStatusType, SpinnerSize,
+    SyncCallbackProp, TextSize, TextWeight, theme,
 };
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use nsh_core::{
-    element::{input, spawn},
+    element::{input, overlay, spawn},
     prelude::*,
 };
 
@@ -82,6 +82,7 @@ pub fn DateTimeInput(
     cx: Scope<DateTimeInputEvent>,
 ) -> impl IntoElement {
     let host = cx.__host();
+    let owner = Owner::current();
     let mut field = props.field().with_detached_when(|| true);
     let effective_size = computed(move || props.size.get());
     let form_error_behavior = field.form.map(|f| f.entry_errors);
@@ -93,49 +94,27 @@ pub fn DateTimeInput(
             .unwrap_or_default()
     };
 
-    let internal_value = signal(props.default_value.get_untracked());
-    let was_controlled = signal(props.value.get_untracked().is_controlled());
-    let is_controlled_untracked = move || {
-        props.value.get_untracked().is_controlled() || was_controlled.get_untracked()
-    };
-    let action = OptimisticAction::<Option<SharedString>>::new();
-    let effective_value = move || {
-        action.value(|| match props.value.get() {
-            ControlledValue::Controlled(v) => v,
-            ControlledValue::Uncontrolled => {
-                if was_controlled.get() {
-                    None
-                } else {
-                    internal_value.get()
-                }
-            }
-        })
-    };
-
-    let parsed_value = move || effective_value().as_deref().and_then(parse_iso_datetime);
-    let min_dt = move || props.min.get().as_deref().and_then(parse_iso_datetime);
-    let max_dt = move || props.max.get().as_deref().and_then(parse_iso_datetime);
-
     let cal_open = signal(false);
+    let cal_auto_focus = signal(false);
     let time_open = signal(false);
     let active_time_index = signal(Option::<usize>::None);
+    let reveal_active_time = signal(0u64);
     let time_highlight_follows_typing = signal(false);
     let date_draft = signal(Option::<SharedString>::None);
     let time_draft = signal(Option::<SharedString>::None);
     let date_error = signal(Option::<DateInputEntryError>::None);
     let time_error = signal(Option::<SharedString>::None);
+    let date_box_ref = element_ref();
+    let cal_panel_ref = element_ref();
     let date_entry_ref = element_ref();
+    let time_box_ref = element_ref();
+    let time_box_width = signal(px(196.));
     let time_entry_ref = element_ref();
     let time_list_ref = element_ref();
     let time_option_refs = stored(Vec::<ElementRef>::new());
     let date_focused = signal(false);
     let time_focused = signal(false);
-    let suppress_time_blur = stored(false);
     let validation_gen = stored(0u64);
-
-    let busy = move || props.is_loading.get() || action.is_pending();
-    let frozen = move || props.is_disabled.get() || busy();
-    announce_busy(busy);
 
     let set_date_error = move |next: Option<DateInputEntryError>| {
         if date_error.get_untracked() != next {
@@ -149,33 +128,23 @@ pub fn DateTimeInput(
         }
     };
 
-    let prop_sync_init = stored(false);
-    effect(move || {
-        let next = props.value.get();
-        let is_first = !prop_sync_init.replace(true);
-        match next {
-            ControlledValue::Controlled(_) => {
-                if !was_controlled.get_untracked() {
-                    was_controlled.set(true);
-                }
-                if internal_value.get_untracked().is_some() {
-                    internal_value.set(None);
-                }
-            }
-            ControlledValue::Uncontrolled => {
-                if was_controlled.get_untracked() && internal_value.get_untracked().is_some() {
-                    internal_value.set(None);
-                }
-            }
-        }
-        if !is_first {
-            validation_gen.with(|g| *g += 1);
-            date_draft.set(None);
-            time_draft.set(None);
-            set_date_error(None);
-            set_time_error(None);
-        }
+    let controlled = ControlledState::new(props.value, props.default_value, move || {
+        validation_gen.with(|g| *g += 1);
+        date_draft.set(None);
+        time_draft.set(None);
+        set_date_error(None);
+        set_time_error(None);
     });
+    let action = OptimisticAction::<Option<SharedString>>::new();
+    let effective_value = move || action.value(|| controlled.get());
+
+    let parsed_value = move || effective_value().as_deref().and_then(parse_iso_datetime);
+    let min_dt = move || props.min.get().as_deref().and_then(parse_iso_datetime);
+    let max_dt = move || props.max.get().as_deref().and_then(parse_iso_datetime);
+
+    let busy = move || props.is_loading.get() || action.is_pending();
+    let frozen = move || props.is_disabled.get() || busy();
+    announce_busy(busy);
 
     effect(move || {
         if frozen() {
@@ -193,15 +162,32 @@ pub fn DateTimeInput(
         }
     });
 
+    // Scroll highlighted time option into view on open, arrow/Home/End navigation, and typing follow (not hover).
+    effect(move || {
+        let open = time_open.get();
+        let idx = active_time_index.get();
+        let _tick = reveal_active_time.get();
+        if open
+            && let Some(i) = idx
+            && let Some(opt_ref) = time_option_refs.with(|r| r.get(i).copied())
+        {
+            after_answer(move || {
+                opt_ref.reveal(
+                    RevealOptions::default()
+                        .vertical(ScrollAlignment::Nearest)
+                        .animated(!reduce_motion()),
+                );
+            });
+        }
+    });
+
     let commit_dt = move |next: Option<NaiveDateTime>| {
         if frozen() {
             return;
         }
         validation_gen.with(|g| *g += 1);
         let formatted = next.map(|dt| format_iso_datetime(dt, props.has_seconds.get_untracked()));
-        if !is_controlled_untracked() {
-            internal_value.set(formatted.clone());
-        }
+        controlled.commit_internal(formatted.clone());
         date_draft.set(None);
         time_draft.set(None);
         set_date_error(None);
@@ -222,18 +208,19 @@ pub fn DateTimeInput(
         (min_t, max_t)
     };
 
-    let active_date = move || {
-        parsed_value()
-            .map(|dt| dt.date())
-            .or_else(|| min_dt().map(|dt| dt.date()))
-            .unwrap_or_else(today_date)
+    // Match upstream DateTimeInput: without a chosen date, do not apply a boundary date's time bounds.
+    let current_time_bounds = move || -> (Option<NaiveTime>, Option<NaiveTime>) {
+        match parsed_value().map(|dt| dt.date()) {
+            Some(date) => time_bounds_for_date(date),
+            None => (None, None),
+        }
     };
 
     let current_time_options = move || -> Vec<NaiveTime> {
         let Some(interval) = props.time_option_interval.get_untracked() else {
             return Vec::new();
         };
-        let (min_t, max_t) = time_bounds_for_date(active_date());
+        let (min_t, max_t) = current_time_bounds();
         time_preset_options(interval, min_t, max_t)
     };
 
@@ -386,8 +373,7 @@ pub fn DateTimeInput(
         }
         match parse_flexible_time(trimmed) {
             Some(t) => {
-                let date = active_date();
-                let (min_t, max_t) = time_bounds_for_date(date);
+                let (min_t, max_t) = current_time_bounds();
                 if !is_time_in_range(t, min_t, max_t) {
                     if final_commit
                         || (effective_error_behavior() == EntryErrorBehavior::Complete
@@ -425,6 +411,7 @@ pub fn DateTimeInput(
         time_highlight_follows_typing.set(false);
         active_time_index.set(selected_idx);
         time_open.set(true);
+        reveal_active_time.update(|n| *n += 1);
         time_entry_ref.focus();
         after_answer(move || time_entry_ref.focus());
     };
@@ -455,18 +442,15 @@ pub fn DateTimeInput(
             return;
         }
         time_highlight_follows_typing.set(false);
-        let len = options.len() as i32;
+        let last = options.len() - 1;
         let next = match active_time_index.get_untracked() {
-            Some(cur) => ((cur as i32 + delta).rem_euclid(len)) as usize,
-            None => {
-                if delta >= 0 {
-                    0
-                } else {
-                    (len - 1) as usize
-                }
-            }
+            Some(cur) if delta > 0 => (cur + delta as usize).min(last),
+            Some(cur) => cur.saturating_sub(delta.unsigned_abs() as usize),
+            None if delta >= 0 => 0,
+            None => last,
         };
         active_time_index.set(Some(next));
+        reveal_active_time.update(|n| *n += 1);
     };
 
     effect(move || {
@@ -526,6 +510,7 @@ pub fn DateTimeInput(
                     if !options.is_empty() {
                         time_highlight_follows_typing.set(false);
                         active_time_index.set(Some(0));
+                        reveal_active_time.update(|n| *n += 1);
                     }
                 },
             );
@@ -541,6 +526,7 @@ pub fn DateTimeInput(
                     if !options.is_empty() {
                         time_highlight_follows_typing.set(false);
                         active_time_index.set(Some(options.len() - 1));
+                        reveal_active_time.update(|n| *n += 1);
                     }
                 },
             );
@@ -555,18 +541,20 @@ pub fn DateTimeInput(
                     time_open.set(false);
                 },
             );
-            on_key_with(
-                "tab",
-                KeyOptions {
-                    when: nsh_core::keymap::When::Always,
-                    for_focus: true,
-                    pass_through: true,
-                    ..Default::default()
-                },
-                move |_| {
-                    time_open.set(false);
-                },
-            );
+            for tab_stroke in ["tab", "shift+tab"] {
+                on_key_with(
+                    tab_stroke,
+                    KeyOptions {
+                        when: nsh_core::keymap::When::Always,
+                        for_focus: true,
+                        pass_through: true,
+                        ..Default::default()
+                    },
+                    move |_| {
+                        time_open.set(false);
+                    },
+                );
+            }
         }
     });
     effect(move || {
@@ -583,6 +571,7 @@ pub fn DateTimeInput(
                 },
                 move |_| {
                     if date_focused.get_untracked() && !frozen() {
+                        cal_auto_focus.set(false);
                         cal_open.set(true);
                     }
                 },
@@ -715,7 +704,12 @@ pub fn DateTimeInput(
             .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
             .on_press(move || {
                 if !frozen() {
-                    cal_open.set(!cal_open.get_untracked());
+                    let next = !cal_open.get_untracked();
+                    cal_auto_focus.set(next);
+                    cal_open.set(next);
+                    if next {
+                        after_answer(move || cal_panel_ref.focus());
+                    }
                 }
             })
             .child(
@@ -729,6 +723,7 @@ pub fn DateTimeInput(
     );
 
     let date_box = view()
+        .element_ref(&date_box_ref)
         .style_with(move |s| inline_row(s, effective_rtl()))
         .items_center()
         .gap(px(8.))
@@ -844,20 +839,6 @@ pub fn DateTimeInput(
                     {
                         validate_and_commit_date_text(&raw, true);
                     }
-                })
-                .on_key_down(move |key: &KeyEvent| {
-                    if frozen() {
-                        return;
-                    }
-                    match key.key.as_ref() {
-                        "ArrowDown" | "down" if !cal_open.get_untracked() => {
-                            cal_open.set(true);
-                        }
-                        "Escape" | "escape" if cal_open.get_untracked() => {
-                            cal_open.set(false);
-                        }
-                        _ => {}
-                    }
                 }),
         );
 
@@ -867,54 +848,81 @@ pub fn DateTimeInput(
             props.has_week_numbers.get(),
         )
     });
-    let date_popover = crate::popover()
-        .is_enabled(false)
-        .is_open(move || Some(cal_open.get()))
-        .padding(Some(crate::SpacingStep::from(0.)))
-        .width(move || {
-            Some(
-                super::calendar::intrinsic_width(
-                    effective_months.get(),
-                    props.has_week_numbers.get(),
-                )
-                .into(),
-            )
-        })
-        .placement(LayerPlacement::Below)
-        .on_open_change(move |next: &bool| cal_open.set(*next))
-        .content(move || {
-            NodeContent::element(
-                view().p(px(12.)).child(
-                    crate::calendar()
-                        .mode(CalendarMode::Single)
-                        .value(move || {
-                            parsed_value()
-                                .map(|dt| CalendarValue::Single(format_iso_date(dt.date())))
-                        })
-                        .min(move || min_dt().map(|dt| format_iso_date(dt.date())))
-                        .max(move || max_dt().map(|dt| format_iso_date(dt.date())))
-                        .date_constraints(props.date_constraints)
-                        .number_of_months(move || effective_months.get())
-                        .week_starts_on(props.week_starts_on)
-                        .has_outside_days(props.has_outside_days)
-                        .has_week_numbers(props.has_week_numbers)
-                        .on_change(move |val: &CalendarValue| {
-                            if frozen() {
-                                return;
-                            }
-                            if let CalendarValue::Single(iso) = val
-                                && let Some(date) = parse_flexible_date(&iso)
-                            {
-                                apply_date(date);
-                                cal_open.set(false);
-                            }
-                        }),
-                ),
-            )
-        })
-        .child(date_box);
+    let date_overlay = when(
+        move || cal_open.get(),
+        move || {
+            overlay()
+                .element_ref(&cal_panel_ref)
+                .anchor(&date_box_ref)
+                .placement(Placement::Bottom)
+                .align(Align::Start)
+                .offset(px(6.))
+                .margin(px(8.))
+                .role(AccessibilityRole::Dialog)
+                .label(local("Choose date", "选择日期"))
+                .focusable(move || cal_auto_focus.get())
+                .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
+                .w(move || {
+                    super::calendar::intrinsic_width(
+                        effective_months.get(),
+                        props.has_week_numbers.get(),
+                    )
+                })
+                .max_w(relative(1.))
+                .max_h(relative(1.))
+                .rounded(px(12.))
+                .border(px(1.))
+                .border_color(theme::portal_border)
+                .bg(theme::surface)
+                .text_color(theme::portal_foreground)
+                .shadow_lg()
+                .on_press_outside(move |_: &Point<Points>| {
+                    cal_open.set(false);
+                })
+                .on_cancel(move || {
+                    cal_open.set(false);
+                    owner.run(move || after_answer(move || date_entry_ref.focus()));
+                })
+                .child(super::table::layer_content(move || {
+                    view().p(px(12.)).child(
+                        crate::calendar()
+                            .mode(CalendarMode::Single)
+                            .value(move || {
+                                parsed_value()
+                                    .map(|dt| CalendarValue::Single(format_iso_date(dt.date())))
+                            })
+                            .min(move || min_dt().map(|dt| format_iso_date(dt.date())))
+                            .max(move || max_dt().map(|dt| format_iso_date(dt.date())))
+                            .date_constraints(props.date_constraints)
+                            .number_of_months(move || effective_months.get())
+                            .week_starts_on(props.week_starts_on)
+                            .has_outside_days(props.has_outside_days)
+                            .has_week_numbers(props.has_week_numbers)
+                            .on_change(move |val: &CalendarValue| {
+                                if frozen() {
+                                    return;
+                                }
+                                if let CalendarValue::Single(iso) = val
+                                    && let Some(date) = parse_flexible_date(&iso)
+                                {
+                                    apply_date(date);
+                                    cal_open.set(false);
+                                    owner.run(move || after_answer(move || date_entry_ref.focus()));
+                                }
+                            }),
+                    )
+                }))
+        },
+    );
+    let date_segment = date_box.child(date_overlay);
 
     let time_box = view()
+        .element_ref(&time_box_ref)
+        .on_layout(move |bounds: &Bounds<Points>| {
+            if bounds.size.width.0 > 0.0 {
+                time_box_width.set(bounds.size.width);
+            }
+        })
         .style_with(move |s| inline_row(s, effective_rtl()))
         .items_center()
         .gap(px(8.))
@@ -1047,6 +1055,7 @@ pub fn DateTimeInput(
                     {
                         time_highlight_follows_typing.set(true);
                         active_time_index.set(closest_option_index(parsed));
+                        reveal_active_time.update(|n| *n += 1);
                     }
                     if next.trim().is_empty() {
                         set_time_error(None);
@@ -1083,67 +1092,18 @@ pub fn DateTimeInput(
                 })
                 .on_blur(move || {
                     time_focused.set(false);
-                    if suppress_time_blur.replace(false) {
-                        return;
-                    }
-                    if let Some(raw) = time_draft.get_untracked()
-                        && !frozen()
-                    {
-                        validate_and_commit_time_text(&raw, true);
-                    }
-                })
-                .on_key_down(move |key: &KeyEvent| {
-                    if frozen() {
-                        return;
-                    }
-                    let has_presets = props.time_option_interval.get_untracked().is_some();
-                    if has_presets
-                        && key.modifiers.alt
-                        && matches!(key.key.as_ref(), "ArrowDown" | "down")
-                    {
-                        open_time_listbox();
-                        return;
-                    }
-                    if key.modifiers != Default::default() {
-                        return;
-                    }
-                    match key.key.as_ref() {
-                        "ArrowDown" | "down" => {
-                            if has_presets && time_open.get_untracked() {
-                                move_time_option(1);
-                            } else {
-                                step_time(-1);
+                    after_answer(move || {
+                        if !time_focused.get_untracked() {
+                            if time_open.get_untracked() {
+                                time_open.set(false);
+                            }
+                            if let Some(raw) = time_draft.get_untracked()
+                                && !frozen()
+                            {
+                                validate_and_commit_time_text(&raw, true);
                             }
                         }
-                        "ArrowUp" | "up" => {
-                            if has_presets && time_open.get_untracked() {
-                                move_time_option(-1);
-                            } else {
-                                step_time(1);
-                            }
-                        }
-                        "Home" | "home" if has_presets && time_open.get_untracked() => {
-                            let options = current_time_options();
-                            if !options.is_empty() {
-                                time_highlight_follows_typing.set(false);
-                                active_time_index.set(Some(0));
-                            }
-                        }
-                        "End" | "end" if has_presets && time_open.get_untracked() => {
-                            let options = current_time_options();
-                            if !options.is_empty() {
-                                time_highlight_follows_typing.set(false);
-                                active_time_index.set(Some(options.len() - 1));
-                            }
-                        }
-                        "Tab" | "tab" if time_open.get_untracked() => {
-                            time_open.set(false);
-                        }
-                        "Escape" | "escape" if time_open.get_untracked() => {
-                            time_open.set(false);
-                        }
-                        _ => {}
-                    }
+                    });
                 }),
         )
         .child(when(
@@ -1153,7 +1113,7 @@ pub fn DateTimeInput(
                     view()
                         .role(AccessibilityRole::Button)
                         .disabled(frozen)
-                        .focusable(move || !frozen())
+                        .focusable(false)
                         .label(local("Choose preset time", "选择预设时间"))
                         .accessibility_state(move || AccessibilityState {
                             expanded: Some(time_open.get()),
@@ -1166,11 +1126,6 @@ pub fn DateTimeInput(
                         .items_center()
                         .justify_center()
                         .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
-                        .on_press_down(move || {
-                            if !frozen() {
-                                suppress_time_blur.replace(true);
-                            }
-                        })
                         .on_press(move || {
                             if !frozen() {
                                 if time_open.get_untracked() {
@@ -1207,105 +1162,118 @@ pub fn DateTimeInput(
         .child(when(busy, || crate::spinner().size(SpinnerSize::Sm)))
         .child(when(move || !busy(), move || field.indicator()));
 
-    let time_popover = crate::popover()
-        .is_enabled(false)
-        .is_modal(false)
-        .role(crate::PopoverRole::None)
-        .has_auto_focus(Some(false))
-        .has_close_button(false)
-        .is_open(move || Some(time_open.get() && props.time_option_interval.get().is_some()))
-        .padding(Some(crate::SpacingStep::from(0.)))
-        .placement(LayerPlacement::Below)
-        .on_open_change(move |next: &bool| time_open.set(*next))
-        .content(move || {
-            let interval = props.time_option_interval.get().unwrap_or(30);
-            let date = active_date();
-            let (min_t, max_t) = time_bounds_for_date(date);
-            let options = time_preset_options(interval, min_t, max_t);
-            let current_time = parsed_value().map(|dt| dt.time());
-            let fmt = props.hour_format.get();
-            let secs = props.has_seconds.get();
-            let opt_py = match props.size.get() {
-                FieldSize::Sm => px(4.),
-                FieldSize::Md => px(6.),
-                FieldSize::Lg => px(8.),
-            };
-            let refs: Vec<ElementRef> = (0..options.len()).map(|_| element_ref()).collect();
-            time_option_refs.replace(refs.clone());
+    let time_overlay = when(
+        move || time_open.get() && props.time_option_interval.get().is_some(),
+        move || {
+            overlay()
+                .anchor(&time_box_ref)
+                .placement(Placement::Bottom)
+                .align(Align::Start)
+                .offset(px(6.))
+                .margin(px(8.))
+                .min_w(move || time_box_width.get().max(px(140.)))
+                .max_w(relative(1.))
+                .max_h(relative(1.))
+                .rounded(px(12.))
+                .border(px(1.))
+                .border_color(theme::portal_border)
+                .bg(theme::surface)
+                .text_color(theme::portal_foreground)
+                .shadow_lg()
+                .on_press_outside(move |_: &Point<Points>| {
+                    time_open.set(false);
+                })
+                .on_cancel(move || {
+                    time_open.set(false);
+                    owner.run(move || after_answer(move || time_entry_ref.focus()));
+                })
+                .child(super::table::layer_content(move || {
+                    let interval = props.time_option_interval.get().unwrap_or(30);
+                    let (min_t, max_t) = current_time_bounds();
+                    let options = time_preset_options(interval, min_t, max_t);
+                    let current_time = parsed_value().map(|dt| dt.time());
+                    let fmt = props.hour_format.get();
+                    let secs = props.has_seconds.get();
+                    let opt_py = match props.size.get() {
+                        FieldSize::Sm => px(4.),
+                        FieldSize::Md => px(6.),
+                        FieldSize::Lg => px(8.),
+                    };
+                    let refs: Vec<ElementRef> =
+                        (0..options.len()).map(|_| element_ref()).collect();
+                    time_option_refs.replace(refs.clone());
 
-            NodeContent::element(
-                scroll()
-                    .element_ref(&time_list_ref)
-                    .role(AccessibilityRole::Listbox)
-                    .label(local("Time options", "时间选项"))
-                    .w_full()
-                    .max_h(px(300.))
-                    .min_w(px(140.))
-                    .bg(theme::surface)
-                    .rounded(theme::radius_container)
-                    .p(px(4.))
-                    .child(
-                        view()
-                            .gap(px(2.))
-                            .children(options.into_iter().enumerate().map(move |(idx, t)| {
-                                let label = format_display_time(t, fmt, secs);
-                                let is_selected = current_time == Some(t);
-                                let opt_ref = refs[idx];
-                                interaction::non_focusable_option_press(
-                                    view()
-                                        .element_ref(&opt_ref)
-                                        .role(AccessibilityRole::Option)
-                                        .label(label.clone())
-                                        .accessibility_state(AccessibilityState {
-                                            selected: is_selected,
-                                            ..Default::default()
-                                        })
-                                        .w_full()
-                                        .px(px(8.))
-                                        .py(opt_py)
-                                        .rounded(theme::radius_element)
-                                        .style_with(|s| {
-                                            theme::transition_colors(s, theme::MotionSpec::FAST)
-                                        })
-                                        .bg(move || {
-                                            if active_time_index.get() == Some(idx) {
-                                                theme::button_hover(AdaptiveColor::TRANSPARENT)
-                                            } else {
-                                                AdaptiveColor::TRANSPARENT
-                                            }
-                                        })
-                                        .hover(|s| {
-                                            s.bg(|| theme::button_hover(AdaptiveColor::TRANSPARENT))
-                                        })
-                                        .on_press_down(move || {
-                                            if !frozen() {
-                                                suppress_time_blur.replace(true);
-                                            }
-                                        })
-                                        .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
-                                            active_time_index.set(Some(idx));
-                                        })
-                                        .child(
-                                            crate::text(label)
-                                                .size(TextSize::Base)
-                                                .weight(if is_selected {
-                                                    TextWeight::Medium
+                    scroll()
+                        .element_ref(&time_list_ref)
+                        .role(AccessibilityRole::Listbox)
+                        .label(local("Time options", "时间选项"))
+                        .w_full()
+                        .max_h(px(300.))
+                        .p(px(4.))
+                        .child(
+                            view().gap(px(2.)).children(
+                                options.into_iter().enumerate().map(move |(idx, t)| {
+                                    let label = format_display_time(t, fmt, secs);
+                                    let is_selected = current_time == Some(t);
+                                    let opt_ref = refs[idx];
+                                    interaction::non_focusable_option_press(
+                                        view()
+                                            .element_ref(&opt_ref)
+                                            .role(AccessibilityRole::Option)
+                                            .label(label.clone())
+                                            .accessibility_state(AccessibilityState {
+                                                selected: is_selected,
+                                                ..Default::default()
+                                            })
+                                            .w_full()
+                                            .px(px(8.))
+                                            .py(opt_py)
+                                            .rounded(theme::radius_element)
+                                            .style_with(|s| {
+                                                theme::transition_colors(s, theme::MotionSpec::FAST)
+                                            })
+                                            .bg(move || {
+                                                if active_time_index.get() == Some(idx) {
+                                                    theme::button_hover(AdaptiveColor::TRANSPARENT)
                                                 } else {
-                                                    TextWeight::Normal
-                                                }),
-                                        ),
-                                    frozen,
-                                    move |_| {
-                                        apply_time(t);
-                                        time_open.set(false);
-                                        after_answer(move || time_entry_ref.focus());
-                                    },
-                                )
-                            })),
-                    ),
-            )
-        })
-        .child(time_box);
+                                                    AdaptiveColor::TRANSPARENT
+                                                }
+                                            })
+                                            .hover(|s| {
+                                                s.bg(|| {
+                                                    theme::button_hover(AdaptiveColor::TRANSPARENT)
+                                                })
+                                            })
+                                            .on_mouse_move(move |_: &nsh_core::MouseEvent| {
+                                                time_highlight_follows_typing.set(false);
+                                                active_time_index.set(Some(idx));
+                                            })
+                                            .child(
+                                                crate::text(label)
+                                                    .size(TextSize::Base)
+                                                    .weight(if is_selected {
+                                                        TextWeight::Medium
+                                                    } else {
+                                                        TextWeight::Normal
+                                                    }),
+                                            ),
+                                        frozen,
+                                        move |_| {
+                                            apply_time(t);
+                                            time_open.set(false);
+                                            time_entry_ref.focus();
+                                            owner.run(move || {
+                                                after_answer(move || time_entry_ref.focus())
+                                            });
+                                        },
+                                    )
+                                }),
+                            ),
+                        )
+                }))
+        },
+    );
+    let time_segment = time_box.child(time_overlay);
 
     let row = view()
         .app_class(props.control_class_name)
@@ -1319,7 +1287,7 @@ pub fn DateTimeInput(
                 .flex_shrink(1.0_f32)
                 .basis(px(196.))
                 .min_w(px(0.))
-                .child(date_popover),
+                .child(date_segment),
         )
         .child(
             view()
@@ -1327,7 +1295,7 @@ pub fn DateTimeInput(
                 .flex_shrink(1.0_f32)
                 .basis(px(196.))
                 .min_w(px(0.))
-                .child(time_popover),
+                .child(time_segment),
         );
 
     field.wrap_sized(

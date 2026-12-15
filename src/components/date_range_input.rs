@@ -2,8 +2,8 @@
 use super::action_lifecycle::OptimisticAction;
 use super::calendar::{CalendarMode, CalendarValue};
 use super::date_time_core::{
-    ControlledValue, DateConstraint, DateRange, DayOfWeek, date_passes_constraints,
-    format_range_display, is_range_valid, parse_iso_date, today_date,
+    ControlledState, ControlledValue, DateConstraint, DateRange, DayOfWeek,
+    date_passes_constraints, format_range_display, is_range_valid, parse_iso_date, today_date,
 };
 use super::field::{
     FieldLabelIds, accent_muted, announce_busy, body_input_font_size, control_foreground,
@@ -139,27 +139,13 @@ pub fn DateRangeInput(
     cx: Scope<DateRangeInputEvent>,
 ) -> impl IntoElement {
     let host = cx.__host();
+    let owner = Owner::current();
     let field = props.field();
     let effective_size = computed(move || props.size.get());
 
-    let internal_value = signal(props.default_value.get_untracked());
-    let was_controlled = signal(props.value.get_untracked().is_controlled());
-    let is_controlled_untracked = move || {
-        props.value.get_untracked().is_controlled() || was_controlled.get_untracked()
-    };
+    let controlled = ControlledState::new(props.value, props.default_value, || {});
     let action = OptimisticAction::<Option<DateRange>>::new();
-    let effective_value = move || {
-        action.value(|| match props.value.get() {
-            ControlledValue::Controlled(v) => v,
-            ControlledValue::Uncontrolled => {
-                if was_controlled.get() {
-                    None
-                } else {
-                    internal_value.get()
-                }
-            }
-        })
-    };
+    let effective_value = move || action.value(|| controlled.get());
 
     let open = signal(false);
     let focused = signal(false);
@@ -170,22 +156,6 @@ pub fn DateRangeInput(
     let busy = move || props.is_loading.get() || action.is_pending();
     let frozen = move || props.is_disabled.get() || busy();
     announce_busy(busy);
-
-    effect(move || match props.value.get() {
-        ControlledValue::Controlled(_) => {
-            if !was_controlled.get_untracked() {
-                was_controlled.set(true);
-            }
-            if internal_value.get_untracked().is_some() {
-                internal_value.set(None);
-            }
-        }
-        ControlledValue::Uncontrolled => {
-            if was_controlled.get_untracked() && internal_value.get_untracked().is_some() {
-                internal_value.set(None);
-            }
-        }
-    });
 
     effect(move || {
         if frozen() && open.get_untracked() {
@@ -234,9 +204,7 @@ pub fn DateRangeInput(
         if frozen() {
             return;
         }
-        if !is_controlled_untracked() {
-            internal_value.set(next.clone());
-        }
+        controlled.commit_internal(next.clone());
         cx.emit(DateRangeInputEvent::Change(next.clone()));
         if let Some(cb) = props.change_action.get_untracked() {
             action.begin_action(next.clone());
@@ -407,6 +375,7 @@ pub fn DateRangeInput(
     let popover = crate::popover()
         .is_enabled(false)
         .is_open(move || Some(open.get()))
+        .label(local("Choose date range", "选择日期范围"))
         .padding(Some(crate::SpacingStep::from(0.)))
         .width(move || {
             let cal_w = super::calendar::intrinsic_width(
@@ -514,6 +483,7 @@ pub fn DateRangeInput(
                                 if valid && !frozen() {
                                     commit_range(Some(preset_range.clone()));
                                     open.set(false);
+                                    owner.run(move || after_answer(move || trigger_ref.focus()));
                                 }
                             })
                             .child(
@@ -556,6 +526,7 @@ pub fn DateRangeInput(
                             if let CalendarValue::Range(range) = val {
                                 commit_range(Some(range.clone()));
                                 open.set(false);
+                                owner.run(move || after_answer(move || trigger_ref.focus()));
                             }
                         }),
                 ),

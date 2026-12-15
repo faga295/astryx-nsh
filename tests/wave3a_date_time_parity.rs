@@ -698,3 +698,122 @@ mount(() => {
     app.wait_for("picked=2026-04-30 two=2026-04-01 t=12:00")?;
     Ok(())
 }
+
+#[test]
+fn stage3_b1_to_b4_single_owner_overlay_blur_and_combobox_regressions() -> Result<(), String> {
+    let mut app = app(
+        r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Button, DateInput, DateTimeInput, InputGroup, InputGroupText} from 'astryx-nsh/native';
+
+mount(() => {
+  const grpDate = signal('2026-04-10');
+  const dt = signal('2026-08-10T09:00');
+  const emptyDt = signal(null);
+  const dateErrs = signal(0);
+
+  return View({style: {padding: 16, gap: 12}, children: [
+    InputGroup({
+      label: 'Grouped window',
+      children: [
+        InputGroupText({children: 'From'}),
+        DateInput({
+          label: 'Grouped date',
+          get value() { return grpDate(); },
+          onChange: (next) => grpDate.set(next ?? ''),
+          onEntryErrorChange: (err) => { if (err) dateErrs.set(dateErrs() + 1); },
+        }),
+      ],
+    }),
+    DateTimeInput({
+      label: 'Schedule',
+      hourFormat: '24h',
+      timeOptionInterval: 30,
+      get value() { return dt(); },
+      onChange: (next) => dt.set(next ?? ''),
+    }),
+    DateTimeInput({
+      label: 'Empty min DT',
+      hourFormat: '24h',
+      min: '2026-08-05T09:00',
+      timeOptionInterval: 60,
+      get value() { return emptyDt(); },
+      onChange: (next) => emptyDt.set(next),
+    }),
+    Button({label: 'Blur sink', onClick: () => {}}),
+    Text({get children() { return `grp=${grpDate()} dt=${dt()} errs=${dateErrs()}`; }}),
+  ]});
+});
+"#,
+    )?;
+
+    app.wait_for("grp=2026-04-10 dt=2026-08-10T09:00 errs=0")?;
+
+    // B1: DateInput inside InputGroup anchors calendar dialog BELOW the input row (never overlapping at y+6)
+    let input_bounds = app
+        .screen()
+        .layout("role:combobox[Grouped date]")?
+        .expect("Grouped date input bounds")
+        .bounds;
+    app.press("role:button[Open calendar] >> nth=0")?;
+    app.wait_for("role:dialog[Choose date]")?;
+    let dialog_bounds = app
+        .screen()
+        .layout("role:dialog[Choose date]")?
+        .expect("Calendar dialog bounds")
+        .bounds;
+    assert!(
+        dialog_bounds.origin.y.0 >= input_bounds.origin.y.0 + input_bounds.size.height.0 - 2.0,
+        "DateInput dialog inside InputGroup must open below input row: input={input_bounds:?}, dialog={dialog_bounds:?}"
+    );
+    app.press_key("escape")?;
+    app.wait(Duration::from_millis(40))?;
+    assert!(!app.screen().shows("April 2026"));
+
+    // B4: Typing partial draft '2026-04-' + ArrowDown opens calendar WITHOUT blurring or reporting unreadable error
+    app.clear("Grouped date")?;
+    app.type_text("Grouped date", "2026-04-")?;
+    app.press_key("down")?;
+    app.wait_for("role:dialog[Choose date]")?;
+    app.wait(Duration::from_millis(40))?;
+    assert!(
+        !app.screen().shows("Enter a valid date"),
+        "ArrowDown on partial draft must not trigger false blur unreadable error"
+    );
+    app.wait_for("grp=2026-04-10 dt=2026-08-10T09:00 errs=0")?;
+    app.press_key("escape")?;
+    app.wait(Duration::from_millis(40))?;
+    assert!(!app.screen().shows("April 2026"));
+
+    // B2: From unfocused time input, click Choose preset time -> type '09:15' -> blur commits cleanly (no leaked suppress flag)
+    app.press("role:button[Blur sink]")?;
+    app.press("role:button[Choose preset time] >> nth=0")?;
+    app.wait_for("role:listbox[Time options]")?;
+    app.clear("Schedule (Time)")?;
+    app.type_text("Schedule (Time)", "09:15")?;
+    app.press("role:button[Blur sink]")?;
+    app.wait_for("grp=2026-04-10 dt=2026-08-10T09:15 errs=1")?;
+
+    // Repeat with invalid '99:99' -> blur must validate and show 'Enter a valid time'
+    app.press("role:button[Choose preset time] >> nth=0")?;
+    app.wait_for("role:listbox[Time options]")?;
+    app.clear("Schedule (Time)")?;
+    app.type_text("Schedule (Time)", "99:99")?;
+    app.press("role:button[Blur sink]")?;
+    app.wait_for("Enter a valid time")?;
+
+    // B3: Shift+Tab closes open time listbox cleanly
+    app.press("role:button[Choose preset time] >> nth=0")?;
+    app.wait_for("role:listbox[Time options]")?;
+    app.press_key("shift+tab")?;
+    app.wait(Duration::from_millis(40))?;
+    assert!(
+        !app.screen().shows("09:30"),
+        "Shift+Tab must close DateTimeInput time preset listbox"
+    );
+
+    // Stage 3 Nit #1: Empty DateTimeInput with min='2026-08-05T09:00' must NOT prematurely block '08:00' before date chosen
+    app.press("role:button[Choose preset time] >> nth=1")?;
+    app.wait_for("role:option[08:00]")?;
+    Ok(())
+}

@@ -192,10 +192,29 @@ with sync_playwright() as pw:
         f"Expected leading calendar button before input: toggle={toggle_box}, input={input_box}"
     )
 
-    # Open calendar popover, select a date, verify clear button appears with cursor:pointer
+    # B4: Typing partial draft '2026-04-' + ArrowDown keeps focus on input, shows labeled dialog, no false blur error
+    date_input.fill("2026-04-")
+    date_input.press("ArrowDown")
+    di_dialog = stage.locator('[role="dialog"][aria-label="Choose date"]').first
+    expect(di_dialog).to_be_visible()
+    assert page.evaluate("() => document.activeElement?.tagName") == "INPUT", (
+        "ArrowDown on DateInput must keep focus inside <input>"
+    )
+    assert stage.get_by_text("Enter a valid date").count() == 0, (
+        "ArrowDown on partial DateInput draft must not trigger false blur error"
+    )
+    page.keyboard.press("Escape")
+    expect(di_dialog).to_be_hidden()
+    date_input.fill("")
+
+    # Open calendar popover, select a date, verify focus returns to input & clear button appears with cursor:pointer
     cal_toggle.click()
     expect(stage.locator('[role="grid"]').first).to_be_visible()
     stage.locator('[role="grid"] [role="button"]:not([aria-disabled="true"])').nth(10).click()
+    page.wait_for_timeout(80)
+    assert page.evaluate("() => document.activeElement?.tagName") == "INPUT", (
+        "Selecting a date from DateInput calendar must restore focus to <input> (not BODY)"
+    )
     clear_btn = stage.locator('[role="button"][aria-label="Clear date"]').first
     expect(clear_btn).to_be_visible()
     assert clear_btn.evaluate("el => getComputedStyle(el).cursor") == "pointer"
@@ -355,20 +374,20 @@ function App() {
   const dt = signal("2026-08-10T09:00");
   return (
     <View class="p-4 gap-3">
-      <DateTimeInput
-        label="Preset DT"
-        hourFormat="24h"
-        timeOptionInterval={30}
-        value={dt()}
-        onChange={(v) => dt.set(v ?? "")}
-      />
-      <DateInput label="Locked Date" value="2026-04-10" isDisabled />
-      <TimeInput label="Locked Time" value="09:00" isDisabled />
       <InputGroup label="Joined Row">
         <InputGroupText>From</InputGroupText>
         <DateInput label="Grouped Date" value="2026-04-10" />
         <TimeInput label="Grouped Time" value="09:00" />
       </InputGroup>
+      <DateTimeInput
+        label="Preset DT"
+        hourFormat="24h"
+        timeOptionInterval={15}
+        value={dt()}
+        onChange={(v) => dt.set(v ?? "")}
+      />
+      <DateInput label="Locked Date" value="2026-04-10" isDisabled />
+      <TimeInput label="Locked Time" value="09:00" isDisabled />
     </View>
   );
 }
@@ -386,7 +405,7 @@ mount(App);''')
         f"Disabled DateInput must keep surface bg, got {locked_wrap}"
     )
 
-    # B9: DateInput inside InputGroup gets 0px corners & -1px left overlap with InputGroupText
+    # B9 + B1 (Stage 3): DateInput inside InputGroup gets 0px corners, -1px overlap, AND opens calendar BELOW the row
     grp_date_input = stage.locator('input[aria-label="Grouped Date"]').first
     grp_date_wrap = find_bordered_wrapper(grp_date_input)
     assert grp_date_wrap["borderRadius"] == "0px", (
@@ -399,14 +418,23 @@ mount(App);''')
             const r0 = kids[0].getBoundingClientRect();
             const r1 = kids[1].getBoundingClientRect();
             const r2 = kids[2].getBoundingClientRect();
-            return { gap01: r1.x - r0.right, gap12: r2.x - r1.right };
+            return { gap01: r1.x - r0.right, gap12: r2.x - r1.right, y1: r1.y, bottom1: r1.bottom };
         }"""
     )
     assert grp_overlap is not None and grp_overlap["gap01"] < 0 and grp_overlap["gap12"] < 0, (
         f"Expected -1px border overlap across InputGroup children, got {grp_overlap}"
     )
+    stage.locator('[role="group"][aria-label="Joined Row"] [role="button"][aria-label="Open calendar"]').first.click()
+    grp_cal_dialog = stage.locator('[role="dialog"][aria-label="Choose date"]').first
+    expect(grp_cal_dialog).to_be_visible()
+    grp_dialog_box = grp_cal_dialog.bounding_box()
+    assert grp_dialog_box and grp_dialog_box["y"] >= grp_overlap["bottom1"] - 1.0, (
+        f"Grouped DateInput calendar must open below input row (bottom={grp_overlap['bottom1']}), got {grp_dialog_box}"
+    )
+    page.keyboard.press("Escape")
+    expect(grp_cal_dialog).to_be_hidden()
 
-    # B3: Open DateTimeInput time presets -> non-modal listbox, focus stays on time input, ArrowDown+Enter works!
+    # B3 (Stage 3): Non-modal listbox has NO role=button ancestor, scrolls active option into view, closes on Shift+Tab
     preset_btn.click()
     listbox = stage.locator('[role="listbox"]').first
     expect(listbox).to_be_visible()
@@ -414,10 +442,15 @@ mount(App);''')
     assert stage.locator('[aria-label="Close popover"]').count() == 0, (
         "Time preset popover must not render Close popover button"
     )
+    has_button_ancestor = listbox.evaluate("el => Boolean(el.parentElement?.closest('[role=\"button\"]'))")
+    assert not has_button_ancestor, "Time options listbox must not be wrapped inside a role=button overlay"
     active_after_open = page.evaluate("() => document.activeElement?.getAttribute('aria-label')")
     assert active_after_open == "Preset DT (Time)", (
         f"Focus must remain on Preset DT (Time) when listbox opens, got {active_after_open!r}"
     )
+    page.wait_for_timeout(120)
+    open_scroll_top = listbox.evaluate("el => el.scrollTop")
+    assert open_scroll_top > 0, f"Opening listbox at 09:00 must scroll active option into view, got scrollTop={open_scroll_top}"
     opt_check = listbox.locator('[role="option"]').evaluate_all(
         """els => ({
             count: els.length,
@@ -428,9 +461,21 @@ mount(App);''')
     assert opt_check["count"] > 0 and not opt_check["anyFocusable"] and opt_check["allPointer"], (
         f"DateTimeInput time presets failed listbox/option parity: {opt_check}"
     )
+    page.keyboard.press("End")
+    page.wait_for_timeout(120)
+    end_scroll_top = listbox.evaluate("el => el.scrollTop")
+    assert end_scroll_top > open_scroll_top, (
+        f"Pressing End in listbox must scroll 23:45 into view: open={open_scroll_top}, end={end_scroll_top}"
+    )
+    page.keyboard.press("Shift+Tab")
+    expect(listbox).to_be_hidden()
+
+    # Reopen, ArrowDown (from 09:00 -> 09:15) + Enter commits 09:15
+    preset_btn.click()
+    expect(listbox).to_be_visible()
     page.keyboard.press("ArrowDown")
     page.keyboard.press("Enter")
-    expect(stage.locator('input[aria-label="Preset DT (Time)"]').first).to_have_value("09:30")
+    expect(stage.locator('input[aria-label="Preset DT (Time)"]').first).to_have_value("09:15")
 
     # Click option directly still works cleanly
     preset_btn.click()
@@ -438,11 +483,23 @@ mount(App);''')
     listbox.locator('[role="option"][aria-label="10:30"]').first.click()
     expect(stage.locator('input[aria-label="Preset DT (Time)"]').first).to_have_value("10:30")
 
-    # B5: Invalid time reports time error (not date error) and does NOT mark date input aria-invalid
-    dt_time_in = stage.locator('input[aria-label="Preset DT (Time)"]').first
+    # B2 (Stage 3): From unfocused time input, click chevron -> type '11:45' -> click outside blur commits cleanly!
     dt_date_in = stage.locator('input[aria-label="Preset DT (Date)"]').first
+    dt_time_in = stage.locator('input[aria-label="Preset DT (Time)"]').first
+    dt_date_in.focus()
+    preset_btn.click()
+    expect(listbox).to_be_visible()
+    dt_time_in.fill("11:45")
+    dt_date_in.click()
+    page.wait_for_timeout(100)
+    expect(listbox).to_be_hidden()
+    expect(dt_time_in).to_have_value("11:45")
+
+    # B2 + B5: From unfocused time input, click chevron -> type invalid '99:99' -> blur reports time error (not date error)
+    preset_btn.click()
+    expect(listbox).to_be_visible()
     dt_time_in.fill("99:99")
-    dt_time_in.press("Enter")
+    dt_date_in.click()
     expect(stage.get_by_text("Enter a valid time")).to_be_visible()
     assert stage.get_by_text("Enter a valid date").count() == 0
     assert dt_time_in.get_attribute("aria-invalid") == "true"

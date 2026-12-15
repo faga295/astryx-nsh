@@ -1,9 +1,9 @@
 //! Time input field with typed parsing, 12h/24h formatting, and arrow-key stepping.
 use super::action_lifecycle::OptimisticAction;
 use super::date_time_core::{
-    ControlledValue, TimeHourFormat, TimeInputEntryError, adjust_time, format_display_time,
-    format_iso_time, is_complete_time_text, is_time_in_range, parse_flexible_time, parse_iso_time,
-    time_error_message,
+    ControlledState, ControlledValue, TimeHourFormat, TimeInputEntryError, adjust_time,
+    format_display_time, format_iso_time, is_complete_time_text, is_time_in_range,
+    parse_flexible_time, parse_iso_time, time_error_message,
 };
 use super::field::{
     FieldLabelIds, accent_muted, announce_busy, body_input_font_size, control_foreground,
@@ -86,32 +86,9 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
             .unwrap_or_default()
     };
 
-    let internal_value = signal(props.default_value.get_untracked());
-    let was_controlled = signal(props.value.get_untracked().is_controlled());
-    let is_controlled_untracked = move || {
-        props.value.get_untracked().is_controlled() || was_controlled.get_untracked()
-    };
-    let action = OptimisticAction::<Option<SharedString>>::new();
-    let effective_value = move || {
-        action.value(|| match props.value.get() {
-            ControlledValue::Controlled(v) => v,
-            ControlledValue::Uncontrolled => {
-                if was_controlled.get() {
-                    None
-                } else {
-                    internal_value.get()
-                }
-            }
-        })
-    };
-
     let draft = signal(Option::<SharedString>::None);
     let entry_error = signal(Option::<TimeInputEntryError>::None);
     let focused = signal(false);
-
-    let busy = move || props.is_loading.get() || action.is_pending();
-    let frozen = move || field.disabled.get() || busy();
-    announce_busy(busy);
 
     let set_entry_error = move |next: Option<TimeInputEntryError>| {
         if entry_error.get_untracked() != next {
@@ -120,30 +97,16 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
         }
     };
 
-    let prop_sync_init = stored(false);
-    effect(move || {
-        let next = props.value.get();
-        let is_first = !prop_sync_init.replace(true);
-        match next {
-            ControlledValue::Controlled(_) => {
-                if !was_controlled.get_untracked() {
-                    was_controlled.set(true);
-                }
-                if internal_value.get_untracked().is_some() {
-                    internal_value.set(None);
-                }
-            }
-            ControlledValue::Uncontrolled => {
-                if was_controlled.get_untracked() && internal_value.get_untracked().is_some() {
-                    internal_value.set(None);
-                }
-            }
-        }
-        if !is_first {
-            draft.set(None);
-            set_entry_error(None);
-        }
+    let controlled = ControlledState::new(props.value, props.default_value, move || {
+        draft.set(None);
+        set_entry_error(None);
     });
+    let action = OptimisticAction::<Option<SharedString>>::new();
+    let effective_value = move || action.value(|| controlled.get());
+
+    let busy = move || props.is_loading.get() || action.is_pending();
+    let frozen = move || field.disabled.get() || busy();
+    announce_busy(busy);
 
     effect(move || {
         if frozen() {
@@ -156,9 +119,7 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
         if frozen() {
             return;
         }
-        if !is_controlled_untracked() {
-            internal_value.set(next.clone());
-        }
+        controlled.commit_internal(next.clone());
         draft.set(None);
         set_entry_error(None);
         cx.emit(TimeInputEvent::Change(next.clone()));
@@ -445,16 +406,6 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
                         && !frozen()
                     {
                         validate_and_commit_text(&raw, true);
-                    }
-                })
-                .on_key_down(move |key: &KeyEvent| {
-                    if frozen() || key.modifiers != Default::default() {
-                        return;
-                    }
-                    match key.key.as_ref() {
-                        "ArrowUp" | "up" => step_time(1),
-                        "ArrowDown" | "down" => step_time(-1),
-                        _ => {}
                     }
                 }),
         )

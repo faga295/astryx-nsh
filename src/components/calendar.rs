@@ -2,9 +2,10 @@
 use super::callback::UiCommand;
 use super::control_ref::ControlRef;
 use super::date_time_core::{
-    ControlledValue, DateConstraint, DateInputFormat, DateRange, DayOfWeek, add_months,
-    build_month_weeks, clamp_date, date_passes_constraints, format_date_display, format_iso_date,
-    is_day_disabled, month_title, parse_iso_date, shift_months, today_date, weekday_headers,
+    ControlledState, ControlledValue, DateConstraint, DateInputFormat, DateRange, DayOfWeek,
+    add_months, build_month_weeks, clamp_date, date_passes_constraints, format_date_display,
+    format_iso_date, is_day_disabled, month_title, parse_iso_date, shift_months, today_date,
+    weekday_headers,
 };
 use super::field::{accent_muted, effective_rtl, inline_row, local};
 use super::interaction::{self, FocusRingTone, InteractiveChromeOptions};
@@ -221,36 +222,8 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
     let min_date = move || props.min.get().as_deref().and_then(parse_iso_date);
     let max_date = move || props.max.get().as_deref().and_then(parse_iso_date);
 
-    let internal_value = signal(props.default_value.get_untracked());
-    let was_controlled = signal(props.value.get_untracked().is_controlled());
-    let is_controlled_untracked = move || {
-        props.value.get_untracked().is_controlled() || was_controlled.get_untracked()
-    };
-    let current_value = move || match props.value.get() {
-        ControlledValue::Controlled(v) => v,
-        ControlledValue::Uncontrolled => {
-            if was_controlled.get() {
-                None
-            } else {
-                internal_value.get()
-            }
-        }
-    };
-    effect(move || match props.value.get() {
-        ControlledValue::Controlled(_) => {
-            if !was_controlled.get_untracked() {
-                was_controlled.set(true);
-            }
-            if internal_value.get_untracked().is_some() {
-                internal_value.set(None);
-            }
-        }
-        ControlledValue::Uncontrolled => {
-            if was_controlled.get_untracked() && internal_value.get_untracked().is_some() {
-                internal_value.set(None);
-            }
-        }
-    });
+    let controlled = ControlledState::new(props.value, props.default_value, || {});
+    let current_value = move || controlled.get();
 
     let pending_start = signal(Option::<NaiveDate>::None);
     let hovered_day = signal(Option::<NaiveDate>::None);
@@ -272,6 +245,18 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
     let day_refs = stored(HashMap::<NaiveDate, ElementRef>::new());
     let pending_focus = signal(None::<NaiveDate>);
     let grid_has_focus = signal(false);
+
+    let focus_date_sync_init = stored(false);
+    effect(move || {
+        let next = props.focus_date.get().as_deref().and_then(parse_iso_date);
+        let is_first = !focus_date_sync_init.replace(true);
+        if !is_first
+            && let Some(date) = next
+            && pending_focus.get_untracked().is_none()
+        {
+            focused_day.set(date);
+        }
+    });
 
     let effective_visible = move || {
         props
@@ -398,9 +383,7 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
         match props.mode.get_untracked() {
             CalendarMode::Single => {
                 let next = CalendarValue::Single(format_iso_date(day));
-                if !is_controlled_untracked() {
-                    internal_value.set(Some(next.clone()));
-                }
+                controlled.commit_internal(Some(next.clone()));
                 cx.emit(CalendarEvent::Change(next));
             }
             CalendarMode::Range => {
@@ -415,9 +398,7 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                             });
                             pending_start.set(None);
                             hovered_day.set(None);
-                            if !is_controlled_untracked() {
-                                internal_value.set(Some(next.clone()));
-                            }
+                            controlled.commit_internal(Some(next.clone()));
                             cx.emit(CalendarEvent::Change(next));
                         } else {
                             pending_start.set(None);
@@ -435,9 +416,7 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                         });
                         pending_start.set(None);
                         hovered_day.set(None);
-                        if !is_controlled_untracked() {
-                            internal_value.set(Some(next.clone()));
-                        }
+                        controlled.commit_internal(Some(next.clone()));
                         cx.emit(CalendarEvent::Change(next));
                     }
                 } else {
@@ -1010,6 +989,11 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                                     })
                                     .on_blur(move || {
                                         grid_has_focus.set(false);
+                                        after_answer(move || {
+                                            if !grid_has_focus.get_untracked() {
+                                                pending_focus.set(None);
+                                            }
+                                        });
                                     })
                                     .label(day_label)
                                     .accessibility_state(move || AccessibilityState {

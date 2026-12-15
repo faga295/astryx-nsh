@@ -2,8 +2,8 @@
 use super::action_lifecycle::OptimisticAction;
 use super::calendar::{CalendarMode, CalendarValue};
 use super::date_time_core::{
-    ControlledValue, DateConstraint, DateInputEntryError, DateInputFormat, DayOfWeek,
-    date_error_message, date_passes_constraints, format_date_display, format_iso_date,
+    ControlledState, ControlledValue, DateConstraint, DateInputEntryError, DateInputFormat,
+    DayOfWeek, date_error_message, date_passes_constraints, format_date_display, format_iso_date,
     is_complete_date_text, parse_flexible_date, parse_iso_date,
 };
 use super::field::{
@@ -14,10 +14,10 @@ use super::field::{
 use super::interaction::{self, InteractiveChromeOptions};
 use crate::{
     EntryErrorBehavior, FieldSize, IconColor, IconSize, InputStatus, InputStatusType,
-    LayerPlacement, NodeContent, SpinnerSize, SyncCallbackProp, theme,
+    SpinnerSize, SyncCallbackProp, theme,
 };
 use nsh_core::{
-    element::{input, spawn},
+    element::{input, overlay, spawn},
     prelude::*,
 };
 
@@ -71,6 +71,7 @@ field_props! {
 #[component]
 pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoElement {
     let host = cx.__host();
+    let owner = Owner::current();
     let mut field = props.field();
     let input_group = use_context::<super::input_group::InputGroupState>();
     let in_group = input_group.is_some();
@@ -94,34 +95,14 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
             .unwrap_or_default()
     };
 
-    let internal_value = signal(props.default_value.get_untracked());
-    let was_controlled = signal(props.value.get_untracked().is_controlled());
-    let is_controlled_untracked = move || {
-        props.value.get_untracked().is_controlled() || was_controlled.get_untracked()
-    };
-    let action = OptimisticAction::<Option<SharedString>>::new();
-    let effective_value = move || {
-        action.value(|| match props.value.get() {
-            ControlledValue::Controlled(v) => v,
-            ControlledValue::Uncontrolled => {
-                if was_controlled.get() {
-                    None
-                } else {
-                    internal_value.get()
-                }
-            }
-        })
-    };
-
     let open = signal(false);
+    let cal_auto_focus = signal(false);
     let draft = signal(Option::<SharedString>::None);
     let entry_error = signal(Option::<DateInputEntryError>::None);
     let focused = signal(false);
     let validation_gen = stored(0u64);
-
-    let busy = move || props.is_loading.get() || action.is_pending();
-    let frozen = move || field.disabled.get() || busy();
-    announce_busy(busy);
+    let anchor_ref = element_ref();
+    let cal_panel_ref = element_ref();
 
     let set_entry_error = move |next: Option<DateInputEntryError>| {
         if entry_error.get_untracked() != next {
@@ -130,31 +111,17 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
         }
     };
 
-    let prop_sync_init = stored(false);
-    effect(move || {
-        let next = props.value.get();
-        let is_first = !prop_sync_init.replace(true);
-        match next {
-            ControlledValue::Controlled(_) => {
-                if !was_controlled.get_untracked() {
-                    was_controlled.set(true);
-                }
-                if internal_value.get_untracked().is_some() {
-                    internal_value.set(None);
-                }
-            }
-            ControlledValue::Uncontrolled => {
-                if was_controlled.get_untracked() && internal_value.get_untracked().is_some() {
-                    internal_value.set(None);
-                }
-            }
-        }
-        if !is_first {
-            validation_gen.with(|g| *g += 1);
-            draft.set(None);
-            set_entry_error(None);
-        }
+    let controlled = ControlledState::new(props.value, props.default_value, move || {
+        validation_gen.with(|g| *g += 1);
+        draft.set(None);
+        set_entry_error(None);
     });
+    let action = OptimisticAction::<Option<SharedString>>::new();
+    let effective_value = move || action.value(|| controlled.get());
+
+    let busy = move || props.is_loading.get() || action.is_pending();
+    let frozen = move || field.disabled.get() || busy();
+    announce_busy(busy);
 
     effect(move || {
         if frozen() {
@@ -181,6 +148,7 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                 },
                 move |_| {
                     if focused.get_untracked() && !frozen() {
+                        cal_auto_focus.set(false);
                         open.set(true);
                     }
                 },
@@ -205,9 +173,7 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
             return;
         }
         validation_gen.with(|g| *g += 1);
-        if !is_controlled_untracked() {
-            internal_value.set(next.clone());
-        }
+        controlled.commit_internal(next.clone());
         draft.set(None);
         set_entry_error(None);
         cx.emit(DateInputEvent::Change(next.clone()));
@@ -379,7 +345,12 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
             .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
             .on_press(move || {
                 if !frozen() {
-                    open.set(!open.get_untracked());
+                    let next = !open.get_untracked();
+                    cal_auto_focus.set(next);
+                    open.set(next);
+                    if next {
+                        after_answer(move || cal_panel_ref.focus());
+                    }
                 }
             })
             .child(
@@ -393,6 +364,7 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
     );
 
     let mut input_row = view()
+        .element_ref(&anchor_ref)
         .app_class(move || {
             let extra = in_group.then(input_group_item_class);
             match (props.control_class_name.get(), extra) {
@@ -509,20 +481,6 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                     {
                         validate_and_commit_text(&raw, true);
                     }
-                })
-                .on_key_down(move |key: &KeyEvent| {
-                    if frozen() {
-                        return;
-                    }
-                    match key.key.as_ref() {
-                        "ArrowDown" | "down" if !open.get_untracked() => {
-                            open.set(true);
-                        }
-                        "Escape" | "escape" if open.get_untracked() => {
-                            open.set(false);
-                        }
-                        _ => {}
-                    }
                 }),
         )
         .child(when(
@@ -564,62 +522,76 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
             props.has_week_numbers.get(),
         )
     });
-    let popover = crate::popover()
-        .is_enabled(false)
-        .is_open(move || Some(open.get()))
-        .padding(Some(crate::SpacingStep::from(0.)))
-        .width(move || {
-            Some(
-                super::calendar::intrinsic_width(
-                    effective_months.get(),
-                    props.has_week_numbers.get(),
-                )
-                .into(),
-            )
-        })
-        .placement(LayerPlacement::Below)
-        .on_open_change(move |next: &bool| open.set(*next))
-        .content(move || {
-            NodeContent::element(
-                view().p(px(12.)).child(
-                    crate::calendar()
-                        .mode(CalendarMode::Single)
-                        .value(move || effective_value().map(CalendarValue::Single))
-                        .min(props.min)
-                        .max(props.max)
-                        .date_constraints(props.date_constraints)
-                        .number_of_months(move || effective_months.get())
-                        .week_starts_on(props.week_starts_on)
-                        .has_outside_days(props.has_outside_days)
-                        .has_week_numbers(props.has_week_numbers)
-                        .on_change(move |val: &CalendarValue| {
-                            if frozen() {
-                                return;
-                            }
-                            if let CalendarValue::Single(iso) = val {
-                                commit_value(Some(iso.clone()));
-                                open.set(false);
-                            }
-                        }),
-                ),
-            )
-        });
+    let calendar_overlay = when(
+        move || open.get(),
+        move || {
+            overlay()
+                .element_ref(&cal_panel_ref)
+                .anchor(&anchor_ref)
+                .placement(Placement::Bottom)
+                .align(Align::Start)
+                .offset(px(6.))
+                .margin(px(8.))
+                .role(AccessibilityRole::Dialog)
+                .label(local("Choose date", "选择日期"))
+                .focusable(move || cal_auto_focus.get())
+                .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
+                .w(move || {
+                    super::calendar::intrinsic_width(
+                        effective_months.get(),
+                        props.has_week_numbers.get(),
+                    )
+                })
+                .max_w(relative(1.))
+                .max_h(relative(1.))
+                .rounded(px(12.))
+                .border(px(1.))
+                .border_color(theme::portal_border)
+                .bg(theme::surface)
+                .text_color(theme::portal_foreground)
+                .shadow_lg()
+                .on_press_outside(move |_: &Point<Points>| {
+                    open.set(false);
+                })
+                .on_cancel(move || {
+                    open.set(false);
+                    owner.run(move || after_answer(move || entry_ref.focus()));
+                })
+                .child(super::table::layer_content(move || {
+                    view().p(px(12.)).child(
+                        crate::calendar()
+                            .mode(CalendarMode::Single)
+                            .value(move || effective_value().map(CalendarValue::Single))
+                            .min(props.min)
+                            .max(props.max)
+                            .date_constraints(props.date_constraints)
+                            .number_of_months(move || effective_months.get())
+                            .week_starts_on(props.week_starts_on)
+                            .has_outside_days(props.has_outside_days)
+                            .has_week_numbers(props.has_week_numbers)
+                            .on_change(move |val: &CalendarValue| {
+                                if frozen() {
+                                    return;
+                                }
+                                if let CalendarValue::Single(iso) = val {
+                                    commit_value(Some(iso.clone()));
+                                    open.set(false);
+                                    owner.run(move || after_answer(move || entry_ref.focus()));
+                                }
+                            }),
+                    )
+                }))
+        },
+    );
+
+    let control = input_row.child(calendar_overlay);
 
     if in_group {
-        input_row
-            .relative()
-            .child(
-                view()
-                    .absolute()
-                    .inset_0()
-                    .pointer_events(PointerEvents::None)
-                    .child(popover.child(view().w_full().h_full().pointer_events(PointerEvents::None))),
-            )
-            .into_element()
+        control.into_element()
     } else {
         field
             .wrap_sized(
-                popover.child(input_row),
+                control,
                 focus_entry,
                 None,
                 FieldLabelIds::default(),

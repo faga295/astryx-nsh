@@ -150,12 +150,89 @@ impl JsValue for ConstraintDate {
     }
 }
 
+/// Single-owner controlled/uncontrolled value helper shared across Calendar and Date/Time inputs.
+pub(crate) struct ControlledState<T: Clone + PartialEq + 'static> {
+    prop: Prop<ControlledValue<T>>,
+    internal: Signal<Option<T>>,
+    was_controlled: Signal<bool>,
+}
+
+impl<T: Clone + PartialEq + 'static> Clone for ControlledState<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> Copy for ControlledState<T> {}
+
+impl<T: Clone + PartialEq + 'static> ControlledState<T> {
+    pub fn new(
+        prop: Prop<ControlledValue<T>>,
+        default_value: Prop<Option<T>>,
+        on_external_change: impl Fn() + Copy + 'static,
+    ) -> Self {
+        let internal = signal(default_value.get_untracked());
+        let was_controlled = signal(prop.get_untracked().is_controlled());
+        let init = stored(false);
+        effect(move || {
+            let next = prop.get();
+            let is_first = !init.replace(true);
+            match next {
+                ControlledValue::Controlled(_) => {
+                    if !was_controlled.get_untracked() {
+                        was_controlled.set(true);
+                    }
+                    if internal.get_untracked().is_some() {
+                        internal.set(None);
+                    }
+                }
+                ControlledValue::Uncontrolled => {
+                    if was_controlled.get_untracked() && internal.get_untracked().is_some() {
+                        internal.set(None);
+                    }
+                }
+            }
+            if !is_first {
+                on_external_change();
+            }
+        });
+        Self {
+            prop,
+            internal,
+            was_controlled,
+        }
+    }
+
+    pub fn get(&self) -> Option<T> {
+        match self.prop.get() {
+            ControlledValue::Controlled(v) => v,
+            ControlledValue::Uncontrolled => {
+                if self.was_controlled.get() {
+                    None
+                } else {
+                    self.internal.get()
+                }
+            }
+        }
+    }
+
+    pub fn is_controlled_untracked(&self) -> bool {
+        self.prop.get_untracked().is_controlled() || self.was_controlled.get_untracked()
+    }
+
+    pub fn commit_internal(&self, next: Option<T>) {
+        if !self.is_controlled_untracked() {
+            self.internal.set(next);
+        }
+    }
+}
+
 /// Custom date constraint predicate. Returning `false` disables the date.
 pub type DateConstraint = SyncCallbackProp<ConstraintDate, bool>;
 
 /// Evaluates all `dateConstraints` predicates for `date`. Returns `false` if any predicate
 /// rejects the date.
-pub async fn date_passes_constraints(constraints: &[DateConstraint], date: NaiveDate) -> bool {
+pub(crate) async fn date_passes_constraints(constraints: &[DateConstraint], date: NaiveDate) -> bool {
     let arg = ConstraintDate::from_naive(date);
     for constraint in constraints {
         if let Ok(false) = constraint.call(arg).await {
@@ -317,7 +394,7 @@ pub fn parse_flexible_date(input: &str) -> Option<NaiveDate> {
     None
 }
 
-pub fn is_complete_date_text(input: &str) -> bool {
+pub(crate) fn is_complete_date_text(input: &str) -> bool {
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return false;
@@ -720,7 +797,7 @@ pub fn parse_flexible_time(input: &str) -> Option<NaiveTime> {
     NaiveTime::from_hms_opt(hour, minute, second)
 }
 
-pub fn is_complete_time_text(
+pub(crate) fn is_complete_time_text(
     input: &str,
     hour_format: TimeHourFormat,
     has_seconds: bool,
