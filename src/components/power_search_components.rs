@@ -5,8 +5,8 @@ use super::{
     editor, token_text,
 };
 use crate::{
-    ButtonSize, ButtonVariant, NodeContent, SyncCallbackProp, TokenColor, button, text, theme,
-    UiAction,
+    ButtonSize, ButtonVariant, NodeContent, SyncCallbackProp, TokenColor, UiAction, button, text,
+    theme,
 };
 use nsh_core::{LineHeight, prelude::*};
 use std::future::Future;
@@ -22,6 +22,40 @@ where
             }
         });
     });
+}
+
+fn editor_from_filter(
+    filter: &PowerSearchPartialFilter,
+    config: &PowerSearchConfig,
+    timezone: Option<&str>,
+) -> (Editor, serde_json::Value, String) {
+    let field = config
+        .fields
+        .iter()
+        .find(|field| field.key == filter.field)
+        .or_else(|| config.fields.first())
+        .cloned()
+        .unwrap_or_default();
+    let operator = field
+        .operator(filter.operator.as_deref())
+        .cloned()
+        .or_else(|| field.operators.first().cloned())
+        .unwrap_or_default();
+    let value = filter
+        .value
+        .clone()
+        .map(|v| v.0)
+        .unwrap_or(serde_json::Value::Null);
+    let text = editor::initial_text(&value, &operator, timezone);
+    (
+        Editor {
+            field,
+            operator,
+            original: None,
+        },
+        value,
+        text,
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Props)]
@@ -53,11 +87,41 @@ pub struct PowerSearchTokenProps {
 #[component]
 pub fn PowerSearchToken(props: PowerSearchTokenProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     theme::enable_icon_foreground_inheritance();
+    let formatted_custom: Signal<Option<SharedString>> = signal(None);
+    let custom_generation = stored(0u64);
+    effect(move || {
+        let filter = props.filter.get();
+        let operator = props.operator.get();
+        let is_custom = filter.value.0.get("type").and_then(serde_json::Value::as_str)
+            == Some("custom");
+        let raw = filter
+            .value
+            .0
+            .get("value")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let formatter = operator.value.get_string.clone();
+        let generation = custom_generation.get().wrapping_add(1);
+        custom_generation.replace(generation);
+        if !is_custom || formatter.is_none() {
+            formatted_custom.set(None);
+            return;
+        }
+        let formatter = formatter.unwrap();
+        let reply = formatter.call(raw.into());
+        let task = spawn(async move {
+            let result = reply.await.ok();
+            if custom_generation.get() == generation {
+                formatted_custom.set(result);
+            }
+        });
+        cleanup(move || task.cancel());
+    });
     dynamic(move || {
         let field = props.field.get();
         let operator = props.operator.get();
         let filter = props.filter.get();
-        let config = props.config.get();
         let timezone = props.timezone_id.get();
         let max_length = props.max_length.get();
         let operator_label = operator.title();
@@ -69,12 +133,19 @@ pub fn PowerSearchToken(props: PowerSearchTokenProps, _cx: Scope<NoEvent>) -> im
         let label_len = (field.label.as_ref().encode_utf16().count()
             + operator_label.as_ref().encode_utf16().count()) as u32;
         let adjusted = max_length.saturating_sub(label_len).max(10) as usize;
+        let custom = if filter.value.0.get("type").and_then(serde_json::Value::as_str)
+            == Some("custom")
+        {
+            formatted_custom.get()
+        } else {
+            None
+        };
         let value = token_text::value_text(
             &filter,
             &operator.value,
             timezone.as_deref(),
             adjusted,
-            None,
+            custom,
         )
         .filter(|value| !value.is_empty())
         .map(SharedString::from);
@@ -82,7 +153,6 @@ pub fn PowerSearchToken(props: PowerSearchTokenProps, _cx: Scope<NoEvent>) -> im
             Some(value) => format!("{label} {value}").into(),
             None => label.clone(),
         };
-        let _ = config;
         let on_click = props.on_click.get();
         let on_remove = props.on_remove.get();
         let disabled = props.is_disabled.get();
@@ -157,31 +227,31 @@ pub fn PowerSearchFilterEditor(
     let host = cx.__host();
     let initial_filter = props.filter.get_untracked();
     let config_value = props.config.get_untracked();
-    let field = config_value
-        .fields
-        .iter()
-        .find(|field| field.key == initial_filter.field)
-        .or_else(|| config_value.fields.first())
-        .cloned()
-        .unwrap_or_default();
-    let operator = field
-        .operator(initial_filter.operator.as_deref())
-        .cloned()
-        .or_else(|| field.operators.first().cloned())
-        .unwrap_or_default();
-    let initial_value = initial_filter.value.clone().map(|v| v.0).unwrap_or(serde_json::Value::Null);
-    let initial_text = editor::initial_text(
-        &initial_value,
-        &operator,
+    let (initial_editor, initial_value, initial_text) = editor_from_filter(
+        &initial_filter,
+        &config_value,
         props.timezone_id.get_untracked().as_deref(),
     );
-    let editor_state = signal(Some(Editor {
-        field,
-        operator,
-        original: None,
-    }));
+    let source_key = stored((
+        initial_filter.field.clone(),
+        config_value.name.clone(),
+    ));
+    let editor_state = signal(Some(initial_editor));
     let draft = signal(initial_value);
     let text_value = signal(initial_text);
+    effect(move || {
+        let filter = props.filter.get();
+        let config = props.config.get();
+        let key = (filter.field.clone(), config.name.clone());
+        let previous = source_key.replace(key.clone());
+        if previous != key {
+            let (ed, value, text) =
+                editor_from_filter(&filter, &config, props.timezone_id.get().as_deref());
+            editor_state.set(Some(ed));
+            draft.set(value);
+            text_value.set(text);
+        }
+    });
     let disabled = Prop::bind(move || props.is_read_only.get());
     let timezone = props.timezone_id;
     let candidate = move || editor::candidate(editor_state, draft, text_value, timezone);
@@ -239,12 +309,15 @@ pub fn PowerSearchFilterEditor(
             save,
         );
         let mut footer = view()
-            .flex_row()
+            .style_with(move |s| super::super::field::inline_row(s, super::super::field::effective_rtl()))
             .items_center()
             .justify_between()
             .gap(px(8.))
             .pt(px(4.));
-        let mut leading = view().flex_row().items_center().gap(px(8.));
+        let mut leading = view()
+            .style_with(move |s| super::super::field::inline_row(s, super::super::field::effective_rtl()))
+            .items_center()
+            .gap(px(8.));
         if is_edit && !read_only {
             leading = leading.child(
                 button(move || super::super::field::local("Delete", "删除"))
@@ -255,7 +328,7 @@ pub fn PowerSearchFilterEditor(
         }
         footer = footer.child(leading).child(
             view()
-                .flex_row()
+                .style_with(move |s| super::super::field::inline_row(s, super::super::field::effective_rtl()))
                 .items_center()
                 .gap(px(8.))
                 .child(
@@ -293,14 +366,23 @@ pub fn PowerSearchFilterEditor(
                 .child(view().gap(px(6.)).child(value_editor))
                 .into_element()
         };
-        view()
+        let is_empty_type = current.operator.value.r#type.as_str() == "empty";
+        let root = view()
             .flex_col()
             .gap(px(8.))
             .w_full()
             .min_w(px(260.))
             .text_color(theme::foreground())
-            .child(fields)
-            .child(footer)
-            .into_element()
+            .on_key_down(move |event: &KeyEvent| {
+                if event.key == "Escape" {
+                    cancel();
+                }
+            })
+            .child(fields);
+        if is_empty_type {
+            root.into_element()
+        } else {
+            root.child(footer).into_element()
+        }
     })
 }

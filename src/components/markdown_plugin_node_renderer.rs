@@ -1,13 +1,10 @@
 //! Renders one Markdown plugin extension node exactly as `Markdown` does.
 use super::markdown_plugins::{MarkdownExtensionProps, MarkdownPlugins};
+use crate::theme;
 use nsh_core::{
     JsonValue,
     element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes},
     prelude::*,
-};
-use std::{
-    collections::hash_map::DefaultHasher,
-    hash::{Hash, Hasher},
 };
 
 /// One extension node from a parse with the supplied plugins.
@@ -70,10 +67,11 @@ impl JsValue for MarkdownExtensionNode {
         if !raw.is_object() {
             return Err(value.expected("a Markdown extension node"));
         }
-        if raw.get("plugin").and_then(JsonValue::as_str).is_none()
+        if raw.get("type").and_then(JsonValue::as_str) != Some("extension")
+            || raw.get("plugin").and_then(JsonValue::as_str).is_none()
             || raw.get("name").and_then(JsonValue::as_str).is_none()
         {
-            return Err(value.expected("a Markdown extension node with plugin and name"));
+            return Err(value.expected("a Markdown extension node"));
         }
         Ok(Self(raw))
     }
@@ -96,57 +94,65 @@ pub fn MarkdownPluginNodeRenderer(
     props: MarkdownPluginNodeRendererProps,
     cx: Scope<NoEvent>,
 ) -> impl IntoElement {
+    theme::enable_icon_foreground_inheritance();
     let owner = Owner::current();
     let host = cx.__host();
     let projected = signal(None::<SharedString>);
+    let projected_generation = stored(0u64);
     effect(move || {
         let node = props.node.get();
         let plugins = props.plugins.get();
-        let plugin_name = node.plugin().to_owned();
-        let name = node.name().to_owned();
+        let generation = projected_generation.get().wrapping_add(1);
+        projected_generation.replace(generation);
+        projected.set(None);
         if node.source().is_some() {
-            projected.set(None);
             return;
         }
-        let plugin = plugins.0.into_iter().find(|plugin| plugin.name.as_ref() == plugin_name);
+        let plugin_name = node.plugin().to_owned();
+        let name = node.name().to_owned();
+        let plugin = plugins
+            .0
+            .into_iter()
+            .find(|plugin| plugin.name.as_ref() == plugin_name);
         let Some(callback) = plugin.and_then(|plugin| plugin.text_renderer_for(&name)) else {
-            projected.set(None);
             return;
         };
         let done = callback.call(node.0.clone());
-        owner.run(|| {
+        let task = owner.run(|| {
             spawn(async move {
-                if let Ok(text) = done.await {
-                    projected.set(Some(text));
+                let result = done.await.ok();
+                if projected_generation.get() == generation {
+                    projected.set(result);
                 }
-            });
+            })
         });
+        cleanup(move || task.cancel());
     });
     dynamic(move || {
         let node = props.node.get();
         let plugins = props.plugins.get();
         let plugin_name = node.plugin().to_owned();
         let name = node.name().to_owned();
-        let renderer = plugins
+        let plugin = plugins
             .0
             .iter()
-            .find(|plugin| plugin.name.as_ref() == plugin_name)
-            .and_then(|plugin| plugin.renderer_for(&name));
+            .find(|plugin| plugin.name.as_ref() == plugin_name);
+        let renderer = plugin.and_then(|plugin| plugin.renderer_for(&name));
         if let Some(renderer) = renderer {
-            let mut hasher = DefaultHasher::new();
-            node.0.to_string().hash(&mut hasher);
-            let key = format!(
-                "markdown-plugin-node:{plugin_name}:{name}:{:x}",
-                hasher.finish()
+            let identity = plugin
+                .and_then(|plugin| plugin.renderer_identity(&name))
+                .unwrap_or(0);
+            let key = format!("markdown-plugin-node:{plugin_name}:{name}:{identity}");
+            let rendered = renderer.render_snapshot(
+                host,
+                key,
+                MarkdownExtensionProps {
+                    node: node.0.clone(),
+                },
             );
-            return renderer
-                .render(
-                    host,
-                    key,
-                    MarkdownExtensionProps {
-                        node: node.0.clone(),
-                    },
-                )
+            return view()
+                .text_color(theme::foreground())
+                .child(rendered)
                 .into_element();
         }
         let fallback = node
@@ -154,7 +160,7 @@ pub fn MarkdownPluginNodeRenderer(
             .or_else(|| projected.get())
             .unwrap_or_default();
         if fallback.is_empty() {
-            return view().into_element();
+            return dynamic(|| ());
         }
         crate::text(fallback).into_element()
     })

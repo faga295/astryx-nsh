@@ -160,6 +160,12 @@ impl MarkdownPlugin {
     pub(crate) fn text_renderer_for(&self, name: &str) -> Option<CallbackProp<JsonValue, SharedString>> {
         self.text_renderers.get(name).cloned()
     }
+    pub(crate) fn renderer_identity(&self, name: &str) -> Option<u64> {
+        match self.renderers.get(name)? {
+            super::content_renderer::ContentRenderer::Script(script) => Some(script.identity()),
+            super::content_renderer::ContentRenderer::Native(_) => None,
+        }
+    }
     /// Register a native renderer for a custom extension node name.
     pub fn with_renderer(
         mut self,

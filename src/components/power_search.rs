@@ -705,9 +705,13 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                     })
                 {
                     let original = ed.original.as_ref().map(|(_, f)| f);
-                    return render.render_value(
+                    let key = format!(
+                        "override-editor:{}:{}",
+                        ed.field.key, ed.operator.key
+                    );
+                    return render.render_snapshot(
                         editor_host,
-                        "override-editor".into(),
+                        key,
                         PowerSearchEditorProps {
                             config: props.config.get(),
                             filter: PowerSearchPartialFilter {

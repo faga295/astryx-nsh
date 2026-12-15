@@ -2,22 +2,26 @@
 use super::{
     action_lifecycle::OptimisticAction,
     field::{effective_rtl, field_props, inline_row, local},
-    transfer_list::{TransferListBusy, TransferListOption, TransferListReorderable},
+    transfer_list::{TransferListBusy, TransferListOption, TransferListReorderable, TransferListReorderMove},
 };
 use crate::{
-    ButtonSize, ButtonVariant, CallbackProp, FieldSize, LayerPlacement, NodeContent,
+    ButtonSize, ButtonVariant, CallbackProp, ContentRenderer, FieldSize, LayerPlacement, NodeContent,
     SyncCallbackProp, button, theme,
 };
-use nsh_core::{
-    element::Settles,
-    prelude::*,
-};
+use nsh_core::{element::Settles, prelude::*};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
 pub enum TransferListSelectorCommitBehavior {
     #[default]
     Immediate,
     Staged,
+}
+
+fn move_value(value: &[SharedString], key: &SharedString, to: usize) -> Vec<SharedString> {
+    let mut next: Vec<SharedString> = value.iter().filter(|item| *item != key).cloned().collect();
+    let at = to.min(next.len());
+    next.insert(at, key.clone());
+    next
 }
 
 field_props!(TransferListSelectorProps {
@@ -57,12 +61,14 @@ field_props!(TransferListSelectorProps {
     /// Shows Clear for transfer-enabled selected options.
     #[prop(default)]
     pub has_clear: Prop<bool>,
+    /// Customizes row content without changing built-in actions.
+    pub render_option: Prop<Option<ContentRenderer<TransferListOption>>>,
     /// Message shown when the selected list is empty.
     pub selected_empty_text: Prop<Option<SharedString>>,
     /// Message shown when every option has been selected.
     pub available_empty_text: Prop<Option<SharedString>>,
     /// Shown in a list while the search matches none of its options.
-    pub empty_search_text: Prop<Option<SharedString>>,
+    pub empty_search_text: Prop<Option<NodeContent>>,
     /// Show loading state on the trigger and disable transfer interaction while busy.
     #[prop(default)]
     pub is_loading: Prop<bool>,
@@ -78,12 +84,14 @@ field_props!(TransferListSelectorProps {
 #[component]
 pub fn TransferListSelector(
     props: TransferListSelectorProps,
-    _cx: Scope<NoEvent>,
+    cx: Scope<NoEvent>,
 ) -> impl IntoElement {
     let _ = props.field();
+    let host = cx.__host();
     let owner = Owner::current();
+    let initial = props.value.get_untracked();
     let open = signal(false);
-    let draft = signal(props.value.get_untracked());
+    let draft = signal(initial.clone());
     let lifecycle = OptimisticAction::<Vec<SharedString>>::new();
     let applied = computed(move || lifecycle.value(|| props.value.get()));
     let busy = computed(move || props.is_loading.get() || lifecycle.is_pending());
@@ -92,15 +100,22 @@ pub fn TransferListSelector(
     };
     let frozen = move || props.is_disabled.get();
 
+    // Reset the draft only when the applied value or commit behavior changes.
+    let source = stored(Some((
+        initial,
+        props.commit_behavior.get_untracked(),
+    )));
     effect(move || {
-        let value = props.value.get();
-        if !open.get() {
+        let value = applied.get();
+        let behavior = props.commit_behavior.get();
+        let previous = source.replace(Some((value.clone(), behavior)));
+        let changed = previous
+            .as_ref()
+            .is_none_or(|(old_value, old_behavior)| {
+                old_value != &value || *old_behavior != behavior
+            });
+        if changed {
             draft.set(value);
-        }
-    });
-    effect(move || {
-        if open.get() {
-            draft.set(props.value.get());
         }
     });
 
@@ -113,70 +128,91 @@ pub fn TransferListSelector(
             .get_untracked()
             .map(|callback| callback.call(next.clone()));
         let action = props.change_action.get_untracked();
+        let job = action.map(|callback| callback.call(next.clone()));
+        let has_action = job.is_some();
+        if has_action {
+            lifecycle.begin_action(next.clone());
+        }
         owner.run(|| {
             spawn(async move {
-                let result = match handler {
-                    Some(job) => job.await,
-                    None => Ok(()),
-                };
-                if let Err(error) = result {
+                if let Some(handler) = handler
+                    && let Err(error) = handler.await
+                {
                     eprintln!("TransferListSelector onChange: {error}");
+                    if has_action {
+                        lifecycle.end_action();
+                    }
                     return;
                 }
-                if let Some(job) = action
-                    && let Err(error) = lifecycle
-                        .run_action(next.clone(), job.call(next.clone()))
-                        .await
+                if let Some(job) = job
+                    && let Err(error) = job.await
                 {
                     eprintln!("TransferListSelector changeAction: {error}");
+                }
+                if has_action {
+                    lifecycle.end_action();
                 }
             })
         });
     };
+    let cancel = move || {
+        draft.set(applied.get_untracked());
+        open.set(false);
+    };
+    let staged_reorder = SyncCallbackProp::new(move |mv: TransferListReorderMove| {
+        let current = draft.get_untracked();
+        draft.set(move_value(&current, &mv.key, mv.to as usize));
+    });
+    let reorderable = Prop::bind(move || {
+        let owner_reorderable = props.reorderable.get()?;
+        if is_staged() {
+            Some(TransferListReorderable {
+                on_reorder: Some(staged_reorder.clone()),
+                is_reorderable: owner_reorderable.is_reorderable,
+            })
+        } else {
+            Some(owner_reorderable)
+        }
+    });
 
     let content = NodeContent::new(move || {
-        let staged = is_staged();
-        let shown = if staged { draft.get() } else { applied.get() };
         provide_context(TransferListBusy(Prop::bind(move || busy.get())));
-        let mut surface = view()
-            .flex_col()
-            .w_full()
-            .min_w(px(0.))
-            .max_h(px(480.))
-            .bg(theme::surface())
-            .text_color(theme::portal_foreground())
-            .rounded(theme::radius_container)
-            .overflow_hidden();
-        surface = surface.child(
-            crate::transfer_list()
-                .label(props.label)
-                .is_label_hidden(true)
-                .options(props.options)
-                .is_disabled(props.is_disabled)
-                .value(shown)
-                .on_change(Some(SyncCallbackProp::new(
-                    move |next: Vec<SharedString>| {
-                        if is_staged() {
-                            draft.set(next);
-                        } else {
-                            commit(next);
-                        }
-                    },
-                )))
-                .selected_label(props.selected_label)
-                .available_label(props.available_label)
-                .has_search(props.has_search)
-                .search_label(props.search_label)
-                .search_placeholder(props.search_placeholder)
-                .reorderable(props.reorderable)
-                .has_select_all(props.has_select_all)
-                .has_clear(props.has_clear)
-                .selected_empty_text(props.selected_empty_text)
-                .available_empty_text(props.available_empty_text)
-                .empty_search_text(props.empty_search_text),
-        );
-        if staged {
-            surface = surface.child(
+        let list = crate::transfer_list()
+            .label(props.label)
+            .is_label_hidden(true)
+            .options(props.options)
+            .is_disabled(props.is_disabled)
+            .value(Prop::bind(move || {
+                if is_staged() {
+                    draft.get()
+                } else {
+                    applied.get()
+                }
+            }))
+            .on_change(Some(SyncCallbackProp::new(
+                move |next: Vec<SharedString>| {
+                    if is_staged() {
+                        draft.set(next);
+                    } else {
+                        commit(next);
+                    }
+                },
+            )))
+            .selected_label(props.selected_label)
+            .available_label(props.available_label)
+            .has_search(props.has_search)
+            .search_label(props.search_label)
+            .search_placeholder(props.search_placeholder)
+            .reorderable(reorderable)
+            .has_select_all(props.has_select_all)
+            .has_clear(props.has_clear)
+            .render_option(props.render_option)
+            .selected_empty_text(props.selected_empty_text)
+            .available_empty_text(props.available_empty_text)
+            .empty_search_text(props.empty_search_text);
+        let footer = when(
+            move || is_staged(),
+            move || {
                 view()
                     .style_with(move |s| inline_row(s, effective_rtl()))
                     .items_center()
@@ -195,10 +231,7 @@ pub fn TransferListSelector(
                         })
                         .variant(ButtonVariant::Ghost)
                         .size(ButtonSize::Sm)
-                        .on_click(move || {
-                            draft.set(props.value.get_untracked());
-                            open.set(false);
-                        }),
+                        .on_click(move || cancel()),
                     )
                     .child(
                         button(move || {
@@ -213,17 +246,28 @@ pub fn TransferListSelector(
                         .is_loading(move || busy.get())
                         .on_click(move || {
                             let value = draft.get_untracked();
-                            if value != props.value.get_untracked() {
+                            if value != applied.get_untracked() {
                                 commit(value);
                             }
                             open.set(false);
                         }),
-                    ),
-            );
-        }
-        surface
+                    )
+            },
+        );
+        view()
+            .flex_col()
+            .w_full()
+            .min_w(px(0.))
+            .max_h(px(480.))
+            .bg(theme::surface())
+            .text_color(theme::portal_foreground())
+            .rounded(theme::radius_container)
+            .overflow_hidden()
+            .child(list)
+            .child(footer)
     });
 
+    let forwarded_trigger = NodeContent::forward_opt(props.trigger_label, host);
     crate::complex_selector()
         .label(props.label)
         .description(props.description)
@@ -232,14 +276,19 @@ pub fn TransferListSelector(
         .is_required(props.is_required)
         .is_disabled(props.is_disabled)
         .label_tooltip(props.label_tooltip)
-        .width(props.width)
+        .width(Prop::bind(move || {
+            Some(props.width.get().unwrap_or_else(|| {
+                let cap = (window().width.0 - 32.0).clamp(240.0, 656.0);
+                px(cap).into()
+            }))
+        }))
         .size(props.size)
         .placement(props.placement)
         .status(props.status)
         .status_variant(move || Some(props.status_variant.get()))
         .is_loading(move || busy.get())
         .trigger_label(move || {
-            props.trigger_label.get().or_else(|| {
+            forwarded_trigger().or_else(|| {
                 Some(NodeContent::from(format!(
                     "{} {}",
                     applied.get().len(),
@@ -254,7 +303,7 @@ pub fn TransferListSelector(
                 return;
             }
             if next || is_staged() {
-                draft.set(props.value.get_untracked());
+                draft.set(applied.get_untracked());
             }
             open.set(next);
         })

@@ -55,9 +55,14 @@ with sync_playwright() as pw:
     expect(stage.get_by_text("name, owner, status, team", exact=True)).to_be_visible()
 
     search = stage.locator('input[aria-label="Search Visible columns"]')
-    search.fill("team")
+    search.click()
+    page.keyboard.type("team")
     page.wait_for_timeout(120)
-    expect(stage.get_by_role("list").last.get_by_text("Team", exact=True)).to_be_visible()
+    focused = page.evaluate(
+        "() => document.activeElement === document.querySelector('#stage input[aria-label=\"Search Visible columns\"]')"
+    )
+    assert focused, "typing in TransferList search must keep the input focused"
+    expect(stage.get_by_role("button", name="Remove Team")).to_be_visible()
     expect(stage.get_by_role("button", name="Remove Status")).to_have_count(0)
     search.fill("")
     page.wait_for_timeout(120)
@@ -85,6 +90,19 @@ with sync_playwright() as pw:
     trigger = stage.get_by_role("combobox", name="Visible fields")
     expect(trigger).to_contain_text("2 selected")
     expect(stage.get_by_text("name, status", exact=True)).to_be_visible()
+
+    trigger.click()
+    page.wait_for_timeout(150)
+    stage.get_by_role("button", name="Add Team").click()
+    expect(stage.get_by_role("button", name="Remove Team")).to_be_visible()
+    stage.get_by_role("button", name="Move up Team").click()
+    # A staged reorder must stay in the draft until Apply.
+    expect(stage.get_by_text("name, status", exact=True)).to_be_visible()
+    expect(trigger).to_contain_text("2 selected")
+    stage.get_by_role("button", name="Cancel").click()
+    page.wait_for_timeout(150)
+    expect(stage.get_by_text("name, status", exact=True)).to_be_visible()
+    expect(trigger).to_contain_text("2 selected")
 
     trigger.click()
     page.wait_for_timeout(150)
@@ -138,6 +156,15 @@ with sync_playwright() as pw:
     old_panel = stage.locator("[aria-label='Setup details']")
     if old_panel.count() > 0:
         expect(old_panel.first).to_have_css("pointer-events", "none")
+        old_tabs = old_panel.locator("[tabindex='0']").count()
+        assert old_tabs == 0, f"outgoing panel must be inert, found {old_tabs} tab stops"
+    focus_in_new = page.evaluate(
+        """() => {
+          const dlg = document.querySelector('#stage [role="dialog"][aria-label="Choose preferences"]');
+          return Boolean(dlg && dlg.contains(document.activeElement));
+        }"""
+    )
+    assert focus_in_new, "focus must move into the entering sheet on handoff"
 
     new_dialog = stage.get_by_role("dialog", name="Choose preferences")
     new_dialog.get_by_role("button", name="Continue").click()

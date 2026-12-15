@@ -41,10 +41,11 @@ export { PowerSearchFilterEditor, PowerSearchToken };
 export { createPowerSearchConfig, usePowerSearchConfig } from "./power_search/config";
 export type { FieldDefinition, InferData } from "./power_search/config";
 export type {
-  PowerSearchChangeType, PowerSearchComponentOverride, PowerSearchConfig, PowerSearchCustomEditorProps,
-  PowerSearchEditorProps, PowerSearchField, PowerSearchFilter, PowerSearchFilterValue, PowerSearchHandle,
+  PowerSearchChangeType, PowerSearchComponentOverride, PowerSearchConfig,
+  PowerSearchCustomEditorProps, PowerSearchEditorMode, PowerSearchEditorProps, PowerSearchField,
+  PowerSearchFilter, PowerSearchFilterEditorProps, PowerSearchFilterValue, PowerSearchHandle,
   PowerSearchOperator, PowerSearchOperatorValue, PowerSearchPartialFilter, PowerSearchPresentation,
-  PowerSearchFilterEditorProps, PowerSearchProps, PowerSearchTokenProps,
+  PowerSearchProps, PowerSearchTokenOverrideProps, PowerSearchTokenProps,
   FieldSize as PowerSearchSize,
 } from "astryx-nsh/native";
 

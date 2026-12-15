@@ -147,8 +147,59 @@ pub(super) fn value_text(
                 .unwrap_or_else(|| model::label(raw)),
             limit,
         ),
-        Some("custom" | "time" | "integer" | "float" | "boolean") => model::label(raw),
-        Some("date_range") => local("date range", "日期范围").to_owned(),
+        Some("integer" | "float") => {
+            let base = model::label(raw);
+            match kind.units.as_ref() {
+                Some(units) if !units.is_empty() => format!("{base} {units}"),
+                _ => base,
+            }
+        }
+        Some("custom" | "time" | "boolean") => model::label(raw),
+        Some("date_range") => {
+            let range = raw;
+            let now = nsh_core::time::unix_ms() / 1000.;
+            let zone = dates::zone(timezone, true);
+            let language = nsh_core::element::locale()
+                .as_str()
+                .parse()
+                .unwrap_or(icu_locale_core::Locale::UNKNOWN);
+            let read = |which: &str| -> Option<String> {
+                let part = range.get(which)?;
+                let seconds = match part.get("type").and_then(Value::as_str)? {
+                    "NOW" => now,
+                    "ABSOLUTE" => part.get("unixSeconds")?.as_f64()?,
+                    "RELATIVE" => {
+                        let back = part.get("backValue")?.as_f64()?;
+                        let unit = match part.get("unit").and_then(Value::as_str)? {
+                            "second" => 1.,
+                            "minute" => 60.,
+                            "hour" => 3600.,
+                            "day" => 86400.,
+                            "week" => 604800.,
+                            "month" => 2592000.,
+                            "year" => 31536000.,
+                            _ => return None,
+                        };
+                        now - back * unit
+                    }
+                    _ => return None,
+                };
+                chrono::DateTime::from_timestamp(seconds as i64, 0).map(|t| {
+                    timestamp::format::absolute(
+                        t.with_timezone(&zone),
+                        crate::TimestampAbsoluteFormat::Date,
+                        &language,
+                        false,
+                        false,
+                    )
+                })
+            };
+            match (read("start"), read("end")) {
+                (Some(start), Some(end)) if start == end => truncate(start, limit),
+                (Some(start), Some(end)) => truncate(format!("{start} – {end}"), limit),
+                _ => local("date range", "日期范围").to_owned(),
+            }
+        }
         Some("date_relative") => {
             let key = raw.as_str().unwrap_or_default();
             truncate(

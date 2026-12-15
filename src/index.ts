@@ -681,6 +681,7 @@ export {
   type PowerSearchComponentOverride,
   type PowerSearchConfig,
   type PowerSearchCustomEditorProps,
+  type PowerSearchEditorMode,
   type PowerSearchEditorProps,
   type PowerSearchFilterEditorProps,
   type PowerSearchField,
@@ -693,6 +694,7 @@ export {
   type PowerSearchPresentation,
   type PowerSearchProps,
   type PowerSearchSize,
+  type PowerSearchTokenOverrideProps,
   type PowerSearchTokenProps,
 } from "astryx-nsh/PowerSearch";
 

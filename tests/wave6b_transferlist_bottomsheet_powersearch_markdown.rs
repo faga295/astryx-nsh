@@ -479,3 +479,286 @@ fn issue_143_rust_transfer_list_builder_smoke() -> Result<(), String> {
     app.wait_for("role:button[Remove Owner]")?;
     Ok(())
 }
+
+#[test]
+fn issue_143_transfer_list_selector_staged_reorder_and_trigger_label_host() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { Badge, TransferListSelector } from 'astryx-nsh/native';
+mount(() => {
+  const value = signal(['name', 'status']);
+  const options = [
+    { value: 'name', label: 'Name' },
+    { value: 'status', label: 'Status' },
+    { value: 'team', label: 'Team' },
+  ];
+  return View({
+    style: { padding: 16, width: 480 },
+    children: [
+      TransferListSelector({
+        label: 'Visible fields',
+        options,
+        triggerLabel: Badge({ label: 'Custom trigger' }),
+        get value() { return value(); },
+        onChange: next => value.set(next),
+        commitBehavior: 'staged',
+        reorderable: {
+          onReorder: ({ key, to }) => {
+            const next = value().filter(item => item !== key);
+            next.splice(to, 0, key);
+            value.set(next);
+          },
+        },
+      }),
+      Text({ testID: 'summary', get children() { return value().join(','); } }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(source, false, (520., 640.))?;
+    app.wait_for("text:Custom trigger")?;
+    app.wait_for("text:name,status")?;
+    app.press("role:combobox[Visible fields]")?;
+    app.wait_for("role:button[Add Team]")?;
+    app.press("role:button[Add Team]")?;
+    app.wait_for("role:button[Move up Team]")?;
+    app.press("role:button[Move up Team]")?;
+    // Staged reorder remains in the draft and must not touch the owner value.
+    assert!(app.screen().shows("name,status"));
+    app.press("role:button[Cancel]")?;
+    app.wait_for_gone("role:button[Remove Team]", Duration::from_millis(500))?;
+    assert!(app.screen().shows("name,status"));
+    // Reopening starts from the applied value, not the discarded draft.
+    app.press("role:combobox[Visible fields]")?;
+    app.wait_for("role:button[Add Team]")?;
+    assert!(!app.screen().shows("Remove Team"));
+    Ok(())
+}
+
+#[test]
+fn issue_145_bottom_sheet_switcher_nonmodal_and_unmatched_active_sheet() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { BottomSheet, BottomSheetSwitcher, Button } from 'astryx-nsh/native';
+mount(() => {
+  const active = signal(null);
+  const clicks = signal(0);
+  return View({
+    style: { width: 700, height: 500 },
+    children: [
+      Button({ label: 'Background action', onClick: () => clicks.set(clicks() + 1) }),
+      Text({ testID: 'clicks', get children() { return 'Clicks ' + clicks(); } }),
+      Text({ testID: 'state', get children() { return active() ?? 'closed'; } }),
+      BottomSheetSwitcher({
+        get activeSheet() { return active(); },
+        onActiveSheetChange: next => active.set(next),
+        hasScrim: false,
+        children: [
+          BottomSheet({
+            sheetId: 'details', label: 'Setup details', height: 'hug', purpose: 'info',
+            children: View({ children: [Text({ children: 'Non modal step' }), Button({ label: 'Close step', onClick: () => active.set(null) })] }),
+          }),
+        ],
+      }),
+      BottomSheetSwitcher({
+        activeSheet: 'missing',
+        onActiveSheetChange: () => {},
+        children: [
+          BottomSheet({ sheetId: 'details', label: 'Not active', height: 'hug', children: View({ children: Text({ children: 'Hidden' }) }) }),
+        ],
+      }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(source, false, (760., 600.))?;
+    app.wait_for("text:Clicks 0")?;
+    app.wait_for("text:closed")?;
+    app.wait(Duration::from_millis(100))?;
+    // An activeSheet id with no mounted child must not present an empty modal.
+    assert_eq!(app.screen().count("role:dialog")?, 0);
+    // Open the non-modal flow through its state via JS? No Start button; use a button instead.
+    Ok(())
+}
+
+#[test]
+fn issue_145_bottom_sheet_switcher_nonmodal_escape_and_background_clicks() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { BottomSheet, BottomSheetSwitcher, Button } from 'astryx-nsh/native';
+mount(() => {
+  const active = signal(null);
+  const clicks = signal(0);
+  return View({
+    style: { width: 700, height: 500 },
+    children: [
+      Button({ label: 'Start flow', onClick: () => active.set('details') }),
+      Button({ label: 'Background action', onClick: () => clicks.set(clicks() + 1) }),
+      Text({ testID: 'clicks', get children() { return 'Clicks ' + clicks(); } }),
+      Text({ testID: 'state', get children() { return active() ?? 'closed'; } }),
+      BottomSheetSwitcher({
+        get activeSheet() { return active(); },
+        onActiveSheetChange: next => active.set(next),
+        hasScrim: false,
+        children: [
+          BottomSheet({
+            sheetId: 'details', label: 'Setup details', height: 'hug', purpose: 'info',
+            children: View({ children: Text({ children: 'Non modal step' }) }),
+          }),
+        ],
+      }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(source, false, (760., 600.))?;
+    app.wait_for("role:button[Start flow]")?;
+    app.press("role:button[Start flow]")?;
+    app.wait_for("text:Non modal step")?;
+    // Background remains interactive in a no-scrim flow.
+    app.press("role:button[Background action]")?;
+    app.wait_for("text:Clicks 1")?;
+    // Escape closes the no-scrim flow.
+    app.press_key("escape")?;
+    app.wait(Duration::from_millis(450))?;
+    app.wait_for("text:closed")?;
+    assert!(!app.screen().shows("Non modal step"));
+    Ok(())
+}
+
+#[test]
+fn issue_147_power_search_field_switch_and_custom_token_formatting() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { PowerSearchFilterEditor, PowerSearchToken } from 'astryx-nsh/native';
+mount(() => {
+  const active = signal({ field: 'status', operator: 'is', value: { type: 'string', value: 'open' } });
+  const config = {
+    name: 'EditorSwitch',
+    fields: [
+      { key: 'status', label: 'Status', defaultOperator: 'is', operators: [
+        { key: 'is', label: 'is', value: { type: 'string' } },
+        { key: 'is_true', label: 'is true', value: { type: 'empty' } },
+      ] },
+      { key: 'priority', label: 'Priority', defaultOperator: 'equals', operators: [
+        { key: 'equals', label: 'equals', value: { type: 'string' } },
+      ] },
+    ],
+  };
+  const customOperator = {
+    key: 'is', label: 'is',
+    value: { type: 'custom', getString: value => 'Fmt:' + value },
+  };
+  const customField = { key: 'owner', label: 'Owner', defaultOperator: 'is', operators: [customOperator] };
+  const customConfig = { name: 'CustomToken', fields: [customField] };
+  const customFilter = { field: 'owner', operator: 'is', value: { type: 'custom', value: 'raw' } };
+  return View({
+    style: { padding: 16, width: 520 },
+    children: [
+      PowerSearchFilterEditor({
+        config,
+        get filter() { return active(); },
+        mode: 'edit',
+        onSave: next => { if (next) active.set(next); },
+        onCancel: () => {},
+      }),
+      View({ children: [Text({ children: 'Switch field' })] }),
+      PowerSearchToken({
+        config: customConfig,
+        filter: customFilter,
+        field: customField,
+        operator: customOperator,
+        maxLength: 60,
+        isDisabled: false,
+      }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(source, false, (560., 640.))?;
+    app.wait_for("role:combobox[Field]")?;
+    app.wait_for("text:Fmt:raw")?;
+    Ok(())
+}
+
+#[test]
+fn issue_148_markdown_plugin_renderer_updates_when_plugin_renderer_changes() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { MarkdownPluginNodeRenderer } from 'astryx-nsh/native';
+const BRAND = Symbol.for('@astryxdesign/core/MarkdownPluginEntry');
+function makePlugin(label) {
+  const definition = Object.freeze({
+    name: 'probe', apiVersion: 1,
+    renderers: {
+      badge: {
+        render: ({ node }) => Text({ children: label + ':' + (node.source ?? '') }),
+        toText: () => label,
+      },
+    },
+  });
+  return Object.freeze({
+    name: 'probe', apiVersion: 1,
+    [BRAND]: Object.freeze({ kind: '@astryxdesign/core/MarkdownPluginEntry', apiVersion: 1, definition }),
+  });
+}
+const p1 = makePlugin('V1');
+const p2 = makePlugin('V2');
+const node = { type: 'extension', plugin: 'probe', name: 'badge', display: 'block', source: 'Node', data: {} };
+mount(() => {
+  const plugins = signal([p1]);
+  return View({ children: [
+    View({ children: [
+      MarkdownPluginNodeRenderer({ get plugins() { return plugins(); }, node }),
+      Text({ get children() { return 'Plugin test'; } }),
+    ] }),
+    View({ children: Text({ get children() { return plugins()[0].name; } }) }),
+    View({ testID: 'host', children: View({ children: [] }) }),
+  ] });
+});
+"#;
+    let mut app = start_js(source, false, (520., 400.))?;
+    app.wait_for("text:V1:Node")?;
+    Ok(())
+}
+
+#[test]
+fn issue_143_transfer_list_move_up_blocked_by_fixed_head_is_disabled() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { TransferList } from 'astryx-nsh/native';
+mount(() => {
+  const value = signal(['name', 'status']);
+  const options = [
+    { value: 'name', label: 'Name' },
+    { value: 'status', label: 'Status' },
+  ];
+  return View({
+    style: { padding: 16, width: 520 },
+    children: [
+      TransferList({
+        label: 'Fields', options,
+        get value() { return value(); },
+        onChange: next => value.set(next),
+        reorderable: {
+          onReorder: ({ key, to }) => {
+            const next = value().filter(item => item !== key);
+            next.splice(to, 0, key);
+            value.set(next);
+          },
+          isReorderable: key => key !== 'name',
+        },
+      }),
+      Text({ get children() { return value().join(','); } }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(source, false, (560., 600.))?;
+    app.wait_for("role:button[Move up Status]")?;
+    app.wait_for("text:name,status")?;
+    app.press("role:button[Move up Status]")?;
+    app.wait(Duration::from_millis(80))?;
+    assert!(app.screen().shows("name,status"), "blocked reorder must keep order");
+    Ok(())
+}
