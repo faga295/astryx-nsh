@@ -1,14 +1,14 @@
 //! Swipe definitions and native row gesture handling.
 use super::{
     callback::CallbackProp,
+    field::effective_rtl,
     node_content::{NodeContent, RetainedJsValue, retain_js_value},
 };
 use crate::theme;
 use nsh_core::{
     NodeId, PanActivation, PointerEvents, PointerType, TouchEvent, TouchPhase,
     element::{
-        Callback, JsHost, JsIn, JsKind, JsOwned, PanEvent, PropError, Spring, TsTypes, layout_rtl,
-        reduce_motion,
+        Callback, JsHost, JsIn, JsKind, JsOwned, PanEvent, PropError, Spring, TsTypes, reduce_motion,
     },
     prelude::*,
 };
@@ -406,7 +406,7 @@ pub(crate) fn wrap_swipe(
     let was_confirmed = stored(false);
     let active_side = signal(0_i8);
     let group = use_context::<SwipeGroup>();
-    let direction = move || if layout_rtl() { -1. } else { 1. };
+    let direction = move || if effective_rtl() { -1. } else { 1. };
     let enabled =
         move || !disabled() && !link() && !entries.get().empty() && !held.get() && !pending.get();
     let close = move || {
@@ -494,7 +494,7 @@ pub(crate) fn wrap_swipe(
             .bottom(px(0.))
             .flex_row()
             .style_with(move |style| {
-                if (side > 0) != layout_rtl() {
+                if (side > 0) != effective_rtl() {
                     style.left(px(0.))
                 } else {
                     style.right(px(0.))
@@ -555,6 +555,7 @@ pub(crate) fn wrap_swipe(
                                 .label(entry.label.clone())
                                 .focusable(live)
                                 .disabled(entry.disabled)
+                                .style_when(move || !entry.disabled, |s| s.cursor_pointer())
                                 .opacity(if entry.disabled { 0.5_f32 } else { 1. })
                                 .on_press(move || {
                                     if untracked(live) {
@@ -676,7 +677,6 @@ pub(crate) fn wrap_swipe(
         .child(panel(-1))
         .child(
             view()
-                .bg(theme::surface)
                 .bind_translate_x(&offset)
                 .pointer_events(move || {
                     if rest.get() != 0. && !dragging.get() && !held.get() {

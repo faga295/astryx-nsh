@@ -1,6 +1,6 @@
 use super::field::local;
 use crate::{TextColor, TextSize, TextType, TextWeight};
-use nsh_core::prelude::*;
+use nsh_core::{WebElement, prelude::*};
 use std::time::Duration;
 
 const ONE_SECOND_MS: u64 = 1000;
@@ -68,9 +68,9 @@ pub(crate) fn format_timer(elapsed_ms: u64, format: TimerFormat, zh: bool) -> (S
     let minutes = total_minutes % 60;
     let represented = total_minutes * 60;
     let display = if zh {
-        format!("{hours}小时{minutes}分")
+        format!("{hours}小时{minutes:02}分")
     } else {
-        format!("{hours}h {minutes}m")
+        format!("{hours}h {minutes:02}m")
     };
     (display, format!("PT{represented}S"))
 }
@@ -119,13 +119,24 @@ pub fn Timer(props: TimerProps) -> impl IntoElement {
     let presentation =
         computed(move || format_timer(elapsed_ms.get(), props.format.get(), local("en", "zh") == "zh"));
     view()
-        .self_start()
+        .web_element(WebElement::Time)
         .label(move || presentation.get().0)
+        .style_with(|s| s.tabular_nums())
         .child(
             crate::text(move || presentation.get().0)
                 .text_type(props.text_type)
                 .size(props.size)
                 .color(move || Some(props.color.get()))
-                .weight(props.weight),
+                .weight(props.weight)
+                .has_tabular_numbers(true),
         )
+        .child(dynamic(move || {
+            let iso = presentation.get().1;
+            view()
+                .size(px(0.))
+                .invisible()
+                .pointer_events(PointerEvents::None)
+                .accessibility_elements_hidden(true)
+                .test_id(&format!("astryx-datetime:{iso}"))
+        }))
 }

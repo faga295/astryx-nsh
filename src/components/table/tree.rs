@@ -1,3 +1,4 @@
+use crate::components::field::effective_rtl;
 use super::{
     Appearance, DataRow, TableColumn, TableDensity, TablePlugin, TablePlugins, TableRecord,
     binding::TableBinding, local,
@@ -6,7 +7,7 @@ use crate::{
     ContentRenderer, IconColor, IconSize, SyncCallbackProp, components::callback::UiCommand, theme,
 };
 use nsh_core::{
-    element::{Instance, layout_rtl},
+    element::Instance,
     prelude::*,
 };
 use std::{collections::HashMap, rc::Rc};
@@ -388,17 +389,21 @@ pub(super) fn chevron(
 ) -> View {
     toggle_button(style, open, label, controls, toggle).child(
         view().accessibility_elements_hidden(true).child(
-            crate::icon(move || {
-                if open() {
-                    "chevronDown"
-                } else if layout_rtl() {
-                    "chevronLeft"
-                } else {
-                    "chevronRight"
-                }
-            })
-            .size(size)
-            .color(IconColor::Secondary),
+            crate::icon("chevronRight")
+                .size(size)
+                .color(IconColor::Secondary)
+                .style_with(move |s| {
+                    let s = theme::transition_transform(s, theme::MotionSpec::FAST);
+                    let is_open = open();
+                    let rtl = effective_rtl();
+                    let angle = if is_open {
+                        if rtl { -90. } else { 90. }
+                    } else {
+                        0.
+                    };
+                    let s = s.rotate(nsh_core::element::deg(angle));
+                    if rtl { s.scale_x(-1.0) } else { s }
+                }),
         ),
     )
 }

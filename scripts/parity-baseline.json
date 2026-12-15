@@ -6,8 +6,7 @@
     "chat-composer",
     "chat-dictation-button",
     "chat-layout",
-    "internationalization-provider",
-    "tree-list"
+    "internationalization-provider"
   ],
   "focusableOptions": [],
   "upstreamNonHookCatalogGaps": [

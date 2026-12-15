@@ -59,7 +59,7 @@ const iconNames = [
   "scissors", "cut", "clipboard", "paste", "arrowLeft", "bookmarkFilled",
   "speaker", "volume", "audio", "folder", "helpCircle", "help",
   "userCircle", "apps", "grid", "layoutGrid", "user", "person",
-  "refresh", "rotateCcw", "thumbsUp", "thumbsDown",
+  "refresh", "rotateCcw", "thumbsUp", "thumbsDown", "drag",
 ] as const;
 type IconName = typeof iconNames[number];
 const points = { xsm: 12, sm: 16, md: 20, lg: 24 };
@@ -86,7 +86,7 @@ const themeRuntime = Symbol("astryx-theme");
 
 interface ThemeRuntime {
   readonly customIcons: readonly IconName[];
-  renderIcon(request: { readonly name: string; readonly size: IconSize }): JSX.Element;
+  renderIcon(request: { readonly name: string; readonly size: IconSize; readonly variant?: string | null }): JSX.Element;
   renderRowExpand(expanded: boolean): JSX.Element;
 }
 
@@ -97,9 +97,9 @@ export function defineTheme<const V extends string = never>(theme: IconTheme<V>)
     : [];
   const runtime: ThemeRuntime = {
     customIcons,
-    renderIcon: ({ name, size }) =>
+    renderIcon: ({ name, size, variant }) =>
       iconNames.includes(name as IconName)
-        ? renderArtwork(theme, name as IconName, size)
+        ? renderArtwork(theme, name as IconName, size, (variant ?? undefined) as V | undefined)
         : null,
     renderRowExpand: (expanded) => rowExpandIcon(theme, expanded),
   };
@@ -120,8 +120,8 @@ function renderArtwork<V extends string>(
   return (
     <View
       style={{
-        width: points[size],
-        height: points[size],
+        minWidth: points[size],
+        minHeight: points[size],
         flexShrink: 0,
         alignItems: "center",
         justifyContent: "center",
@@ -139,7 +139,7 @@ function rowExpandIcon<V extends string>(theme: IconTheme<V>, expanded: boolean)
   if (request === null || request?.icon === null) return null;
   const name = request?.icon && iconNames.includes(request.icon) ? request.icon : "chevronRight";
   const size = request?.size && Object.hasOwn(points, request.size) ? request.size : "xsm";
-  return renderArtwork(theme, name, size, request?.variant);
+  return renderArtwork(theme, name, size, (request?.variant ?? undefined) as V | undefined);
 }
 
 /** Supply custom icon and component slot artwork within this subtree. */

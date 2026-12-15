@@ -373,6 +373,10 @@ impl Columns {
         self.window.is_some()
     }
 
+    pub fn len(&self) -> usize {
+        self.columns.len()
+    }
+
     pub fn width(&self) -> impl Fn() -> Points + 'static {
         let edges = self.edges;
         let measured = self.viewport_width;
@@ -451,7 +455,7 @@ impl Columns {
         &self,
         header: bool,
         highlight: Option<Memo<bool>>,
-        render: impl Fn(&TableColumn) -> nsh_core::element::View + 'static,
+        render: impl Fn(usize, &TableColumn) -> nsh_core::element::View + 'static,
     ) -> Vec<AnyElement> {
         let Some(window) = self.window else {
             return self
@@ -459,7 +463,7 @@ impl Columns {
                 .iter()
                 .enumerate()
                 .map(|(i, c)| {
-                    self.render_cell(i, header, None, render(c), highlight)
+                    self.render_cell(i, header, None, render(i, c), highlight)
                         .into_element()
                 })
                 .collect();
@@ -492,7 +496,7 @@ impl Columns {
                         index,
                         header,
                         reference,
-                        render(&this.columns[index]),
+                        render(index, &this.columns[index]),
                         highlight,
                     );
                     let Some(element) = reference else {

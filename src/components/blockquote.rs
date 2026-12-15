@@ -1,5 +1,7 @@
 use crate::{NodeContent, theme};
-use nsh_core::prelude::*;
+use super::field::effective_rtl;
+use super::section::{apply_border_inline, apply_padding_inline};
+use nsh_core::{LineHeight, WebElement, prelude::*};
 
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct BlockquoteProps {
@@ -13,11 +15,21 @@ pub struct BlockquoteProps {
 #[component]
 pub fn Blockquote(props: BlockquoteProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let host = cx.__host();
+    theme::enable_icon_foreground_inheritance();
     view()
-        .border_l(px(2.))
-        .border_color(theme::border)
-        .ps(px(16.))
+        .web_element(WebElement::Blockquote)
+        .style_with(|s| {
+            let rtl = effective_rtl();
+            let s = apply_border_inline(s, px(2.), px(0.), rtl);
+            let s = apply_padding_inline(s, px(16.), px(0.), rtl);
+            s.border_color(theme::adaptive(
+                "astryx-border-emphasized",
+                AdaptiveColor::rgb(0xd4d4d4, 0x525252),
+            ))
+        })
         .gap(px(8.))
+        .text_size(px(14.))
+        .line_height(LineHeight::Points(px(20.)))
         .text_color(theme::secondary_foreground)
         .child(dynamic(move || {
             props
@@ -30,6 +42,7 @@ pub fn Blockquote(props: BlockquoteProps, cx: Scope<NoEvent>) -> impl IntoElemen
             move || {
                 view()
                     .text_size(px(12.))
+                    .line_height(LineHeight::Points(px(20.)))
                     .text_color(theme::secondary_foreground)
                     .child(dynamic(move || {
                         props

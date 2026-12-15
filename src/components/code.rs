@@ -56,7 +56,6 @@ pub fn Code(props: CodeProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     .is_none()
                     .then(|| children.get().render(host, "children"))
             }))
-            .self_start()
             .max_w(relative(1.))
             .style_with(move |style| {
                 style.writing_direction(match props.dir.get() {

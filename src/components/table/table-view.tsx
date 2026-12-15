@@ -3,6 +3,9 @@ import { Table as NativeTable, type TableProps as NativeTableProps } from "astry
 import { orderedPlugins, type InstalledTablePlugin } from "./base-plugins";
 import type { TableColumn } from "./column-widths";
 
+
+import "../web-attributes";
+
 export type TableProps<T extends Record<string, unknown> = Record<string, unknown>> =
   Omit<NativeTableProps, "data" | "columns" | "idKey" | "plugins"> & {
     plugins?: Record<string, InstalledTablePlugin<T>> | null;

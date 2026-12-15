@@ -4,7 +4,7 @@ use crate::{
     SectionEdge, SectionVariant, SpacingStep,
 };
 use nsh_core::{
-    element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
+    element::{JsHost, JsIn, JsOwned, PropError, TsTypes, announce_for_accessibility},
     geometry::Axis,
     prelude::*,
 };
@@ -85,6 +85,26 @@ pub fn TableSelectionToolbar(
         });
     });
     let host = cx.__host();
+    let announced_count = stored(None::<u32>);
+    let mounted = stored(false);
+    effect(move || {
+        let state = props.selection.get();
+        let next = state.has_selection.then_some(state.selected_count);
+        let previous = announced_count.replace(next);
+        if !mounted.replace(true) {
+            return;
+        }
+        if let Some(count) = next
+            && previous != next
+        {
+            let label = if super::i18n::current_locale().as_str().split(['-', '_']).next().is_some_and(|lang| lang.eq_ignore_ascii_case("zh")) {
+                format!("已选择 {count} 项")
+            } else {
+                format!("{count} selected")
+            };
+            announce_for_accessibility(label);
+        }
+    });
     when(
         move || props.selection.get().has_selection,
         move || {
@@ -103,35 +123,34 @@ pub fn TableSelectionToolbar(
                 .gap(props.gap)
                 .variant(props.variant)
                 .dividers(props.dividers)
-                .end_content(Some(NodeContent::new(move || {
-                    view()
-                        .flex_row()
-                        .gap(px(8.))
-                        .items_center()
-                        .child(dynamic(move || {
-                            let count = props.selection.get().selected_count;
-                            if let Some(renderer) = props.render_selection_label.get() {
-                                renderer.render_value(cx.__host(), "selectionLabel".into(), count)
+                .end_content(Some(NodeContent::List(vec![
+                    NodeContent::new(move || -> AnyElement {
+                        let count = props.selection.get().selected_count;
+                        if let Some(renderer) = props.render_selection_label.get() {
+                            renderer.render_value(cx.__host(), "selectionLabel".into(), count)
+                        } else {
+                            text(if super::i18n::current_locale().as_str().split(['-', '_']).next().is_some_and(|lang| lang.eq_ignore_ascii_case("zh")) {
+                                format!("已选择 {count} 项")
                             } else {
-                                text(if nsh_core::element::locale().language() == "zh" {
-                                    format!("已选择 {count} 项")
-                                } else {
-                                    format!("{count} selected")
-                                })
-                                .into_element()
-                            }
-                        }))
-                        .child(
-                            crate::button(move || {
-                                props
-                                    .clear_label
-                                    .get()
-                                    .unwrap_or_else(|| local("Unselect All", "取消全选").into())
+                                format!("{count} selected")
                             })
-                            .variant(ButtonVariant::Ghost)
-                            .click_handler(Some(clear.clone())),
-                        )
-                })))
+                            .text_size(px(14.))
+                            .line_height(nsh_core::LineHeight::Points(px(20.)))
+                            .text_color(crate::theme::foreground())
+                            .into_element()
+                        }
+                    }),
+                    NodeContent::new(move || {
+                        crate::button(move || {
+                            props
+                                .clear_label
+                                .get()
+                                .unwrap_or_else(|| local("Unselect All", "取消全选").into())
+                        })
+                        .variant(ButtonVariant::Ghost)
+                        .click_handler(Some(clear.clone()))
+                    }),
+                ])))
         },
     )
 }
