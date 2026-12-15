@@ -1,13 +1,15 @@
 use super::{
     chat::{slot, visible},
-    field::local,
+    field::{effective_rtl, inline_row, local},
     scrollable_area::{
         ContainerPadding, provide_container_padding, reset_container_padding,
         use_container_bleed_allowed, use_container_block_bleed, use_container_padding,
     },
+    section::{apply_border_inline, apply_margin_inline, apply_padding_inline},
 };
 use crate::{CodeBlockLength, NodeContent, ResizeController, SpacingStep, theme};
 use nsh_core::{PointerEvents, element::watch_scroll, prelude::*};
+use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, PropEnum)]
 pub enum LayoutHeight {
@@ -30,6 +32,8 @@ struct LayoutDefaults {
     inherited_outer_x: Option<Memo<Points>>,
     inherited_outer_y: Option<Memo<Points>>,
     content_width: Prop<Option<CodeBlockLength>>,
+    start: Prop<Option<NodeContent>>,
+    end: Prop<Option<NodeContent>>,
     fill: Memo<bool>,
     has_header: Memo<bool>,
     has_footer: Memo<bool>,
@@ -39,7 +43,43 @@ struct LayoutDefaults {
     end_handle_ref: Signal<Option<ElementRef>>,
 }
 
+fn contains_host(content: &NodeContent, host: nsh_core::NodeId) -> bool {
+    match content {
+        NodeContent::List(children) => children.iter().any(|child| contains_host(child, host)),
+        content => content.node_id() == Some(host),
+    }
+}
+
 impl LayoutDefaults {
+    /// Resolve which `Layout` slot (`Start` / `End`) owns `host`.
+    /// `ScriptSlot` render holders inherit `Layout`'s root owner rather than a child
+    /// `when(...)` owner, so we match `host` against `start` / `end` when `Area`
+    /// context is not directly visible.
+    fn area_for(&self, host: nsh_core::NodeId) -> Option<Area> {
+        if let Some(area) = use_context::<Area>() {
+            return Some(area);
+        }
+        if host != 0 {
+            if self
+                .start
+                .get_untracked()
+                .as_ref()
+                .is_some_and(|c| contains_host(c, host))
+            {
+                return Some(Area::Start);
+            }
+            if self
+                .end
+                .get_untracked()
+                .as_ref()
+                .is_some_and(|c| contains_host(c, host))
+            {
+                return Some(Area::End);
+            }
+        }
+        None
+    }
+
     fn base_x(&self) -> Points {
         self.padding
             .get()
@@ -57,19 +97,56 @@ impl LayoutDefaults {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct LayoutRowMetrics {
+    pub(super) row_width: Signal<Points>,
+    pub(super) start_width: Signal<Points>,
+    pub(super) end_width: Signal<Points>,
+}
+
+type ResizeOverlayRender = Rc<dyn Fn(LayoutRowMetrics) -> AnyElement>;
+
+#[derive(Clone)]
+struct ResizeOverlayEntry {
+    id: u64,
+    render: ResizeOverlayRender,
+}
+
+impl PartialEq for ResizeOverlayEntry {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+#[derive(Clone, Copy)]
+struct LayoutOverlayHost {
+    overlays: Signal<Vec<ResizeOverlayEntry>>,
+    next_id: Stored<u64>,
+}
+
 /// Registers an adjacent `ResizeHandle`'s focusable node so a collapsing
 /// `LayoutPanel` in the same `Layout` slot can hand focus to its handle.
-pub(super) fn register_layout_resize_handle(handle: ElementRef) {
-    let Some(defaults) = use_context::<LayoutDefaults>() else {
-        return;
-    };
-    let Some(area) = use_context::<Area>() else {
-        return;
-    };
-    let slot_signal = match area {
-        Area::Start => defaults.start_handle_ref,
-        Area::End => defaults.end_handle_ref,
-        _ => return,
+/// Returns `Some(true)` if the handle was resolved to `Area::End`,
+/// `Some(false)` for `Area::Start`, or `None` if it is in a fragment thunk
+/// whose slot could not be resolved directly from `Area` or `NodeContent`.
+pub(super) fn register_layout_resize_handle(
+    host: nsh_core::NodeId,
+    handle: ElementRef,
+    fallback_end: bool,
+) -> Option<bool> {
+    let defaults = use_context::<LayoutDefaults>()?;
+    let resolved = defaults.area_for(host);
+    let slot_signal = match resolved {
+        Some(Area::End) => defaults.end_handle_ref,
+        Some(Area::Start) => defaults.start_handle_ref,
+        None => {
+            if fallback_end {
+                defaults.end_handle_ref
+            } else {
+                defaults.start_handle_ref
+            }
+        }
+        _ => return None,
     };
     untracked(|| {
         let _ = slot_signal.try_set(Some(handle));
@@ -77,6 +154,38 @@ pub(super) fn register_layout_resize_handle(handle: ElementRef) {
     cleanup(move || {
         let _ = slot_signal.try_set(None);
     });
+    match resolved {
+        Some(Area::End) => Some(true),
+        Some(Area::Start) => Some(false),
+        _ => None,
+    }
+}
+
+/// Projects a non-focusable `ResizeHandle` pointer+pill overlay to the end of
+/// `Layout`'s middle row so both `start` and `end` handles float above adjacent
+/// panes on Web without reordering any focusable node in DOM/Tab order.
+pub(super) fn register_layout_resize_overlay(
+    render: impl Fn(LayoutRowMetrics) -> AnyElement + 'static,
+) -> bool {
+    let Some(Some(host)) = use_context::<Option<LayoutOverlayHost>>() else {
+        return false;
+    };
+    let id = host.next_id.get() + 1;
+    host.next_id.replace(id);
+    let render: ResizeOverlayRender = Rc::new(render);
+    untracked(|| {
+        if let Some(mut list) = host.overlays.try_get() {
+            list.push(ResizeOverlayEntry { id, render });
+            let _ = host.overlays.try_set(list);
+        }
+    });
+    cleanup(move || {
+        if let Some(mut list) = untracked(|| host.overlays.try_get()) {
+            list.retain(|entry| entry.id != id);
+            let _ = host.overlays.try_set(list);
+        }
+    });
+    true
 }
 
 /// Returns the default layout padding when a component is placed directly in a
@@ -130,12 +239,25 @@ pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let footer_has_divider = signal(None::<bool>);
     let start_handle_ref = signal(None::<ElementRef>);
     let end_handle_ref = signal(None::<ElementRef>);
+    let row_metrics = LayoutRowMetrics {
+        row_width: signal(px(0.)),
+        start_width: signal(px(0.)),
+        end_width: signal(px(0.)),
+    };
+    let resize_overlays: Signal<Vec<ResizeOverlayEntry>> = signal(Vec::new());
+    let next_overlay_id = stored(0_u64);
+    provide_context(Some(LayoutOverlayHost {
+        overlays: resize_overlays,
+        next_id: next_overlay_id,
+    }));
     provide_context(LayoutDefaults {
         divider,
         padding: props.padding,
         inherited_outer_x,
         inherited_outer_y,
         content_width: props.content_width,
+        start: props.start,
+        end: props.end,
         fill: fill_memo,
         has_header,
         has_footer,
@@ -160,21 +282,22 @@ pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .on_layout(move |_: &Bounds<Points>| bleed.note_layout())
         .min_w(px(0.))
         .min_h(px(0.))
-        .ms(move || {
-            container_padding
+        .style_with(move |s| {
+            let start = container_padding
                 .filter(|_| allow_bleed.get())
-                .map_or(px(0.), |p| -p.inline_start.get())
-        })
-        .me(move || {
-            container_padding
+                .map_or(px(0.), |p| -p.inline_start.get());
+            let end = container_padding
                 .filter(|_| allow_bleed.get())
-                .map_or(px(0.), |p| -p.inline_end.get())
+                .map_or(px(0.), |p| -p.inline_end.get());
+            apply_margin_inline(s, start, end, effective_rtl())
         })
         .style_when(fill, |s| s.flex_1().h(relative(1.)))
         .child(area(Area::Header, props.header, "header"))
         .child(
             view()
-                .flex_row()
+                .relative()
+                .style_with(|s| inline_row(s, effective_rtl()))
+                .on_layout(move |b: &Bounds<Points>| row_metrics.row_width.set(b.size.width))
                 .min_h(px(0.))
                 .min_w(px(0.))
                 .style_when(fill, |s| s.flex_1())
@@ -182,16 +305,14 @@ pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     move || props.start.get().as_ref().is_some_and(visible),
                     move || {
                         provide_context(Area::Start);
-                        // Keep start-slot ResizeHandle hit zones above the following content area
-                        // (nsh-platform-web scopes z_index to immediate parent siblings, so a
-                        // ResizeHandle inside a ScriptSlot host cannot stack above LayoutContent
-                        // unless the start slot itself layers above content).
                         view()
-                            .flex_row()
+                            .style_with(|s| inline_row(s, effective_rtl()))
                             .min_h(px(0.))
                             .flex_shrink_0()
                             .self_stretch()
-                            .z_index(1)
+                            .on_layout(move |b: &Bounds<Points>| {
+                                row_metrics.start_width.set(b.size.width);
+                            })
                             .child(dynamic(move || {
                                 props.start.get().map(|n| n.render(cx.__host(), "start"))
                             }))
@@ -218,7 +339,43 @@ pub fn Layout(props: LayoutProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                 .child(area(Area::Content, body, "content")),
                         ),
                 )
-                .child(area(Area::End, props.end, "end")),
+                .child(when(
+                    move || props.end.get().as_ref().is_some_and(visible),
+                    move || {
+                        provide_context(Area::End);
+                        view()
+                            .style_with(|s| inline_row(s, effective_rtl()))
+                            .min_h(px(0.))
+                            .flex_shrink_0()
+                            .self_stretch()
+                            .on_layout(move |b: &Bounds<Points>| {
+                                row_metrics.end_width.set(b.size.width);
+                            })
+                            .child(dynamic(move || {
+                                props.end.get().map(|n| n.render(cx.__host(), "end"))
+                            }))
+                    },
+                ))
+                .child(when(
+                    move || resize_overlays.with(|v| !v.is_empty()),
+                    move || {
+                        view()
+                            .absolute()
+                            .top(px(0.))
+                            .left(px(0.))
+                            .right(px(0.))
+                            .bottom(px(0.))
+                            .pointer_events(PointerEvents::BoxNone)
+                            .accessibility_elements_hidden(true)
+                            .child(dynamic(move || {
+                                resize_overlays
+                                    .get()
+                                    .into_iter()
+                                    .map(|entry| (entry.render)(row_metrics))
+                                    .collect::<Vec<_>>()
+                            }))
+                    },
+                )),
         )
         .child(area(Area::Footer, props.footer, "footer"))
 }
@@ -308,6 +465,7 @@ macro_rules! layout_band {
         #[component]
         pub fn $name(props:$props,cx:Scope<NoEvent>)->impl IntoElement{
             let parent=use_context::<LayoutDefaults>();
+            provide_context(None::<LayoutOverlayHost>);
             let has_divider=computed(move ||props.has_divider.get().unwrap_or_else(||parent.is_some_and(|p|p.divider.get())));
             if let Some(parent)=parent {
                 let divider_slot = if $header { parent.header_has_divider } else { parent.footer_has_divider };
@@ -328,13 +486,19 @@ macro_rules! layout_band {
                 .on_layout(move |_: &Bounds<Points>| rp.layout_tick.update(|n| *n += 1))
                 .min_w(px(0.))
                 .w(relative(1.))
-                .ps(move || padding.inline_start.get())
-                .pe(move || padding.inline_end.get())
                 .pt(move || padding.effective_block_start.get())
                 .pb(move || padding.effective_block_end.get())
-                .style_with(move |s| match content_width() {
-                    Some(w) => s.max_w(w),
-                    None => s,
+                .style_with(move |s| {
+                    let s = apply_padding_inline(
+                        s,
+                        padding.inline_start.get(),
+                        padding.inline_end.get(),
+                        effective_rtl(),
+                    );
+                    match content_width() {
+                        Some(w) => s.max_w(w),
+                        None => s,
+                    }
                 })
                 .child(slot(props.children,cx.__host(),"children"));
             view()
@@ -461,8 +625,14 @@ fn region(
                         .min_h(px(0.))
                         .flex_shrink_0()
                         .style_when(fill, |s| s.h(relative(1.)))
-                        .ps(move || rp.padding.inline_start.get())
-                        .pe(move || rp.padding.inline_end.get())
+                        .style_with(move |s| {
+                            apply_padding_inline(
+                                s,
+                                rp.padding.inline_start.get(),
+                                rp.padding.inline_end.get(),
+                                effective_rtl(),
+                            )
+                        })
                         .pt(move || rp.padding.effective_block_start.get())
                         .pb(move || rp.padding.effective_block_end.get())
                         .child(slot(children, host, "children")),
@@ -475,8 +645,14 @@ fn region(
                 .min_w(px(0.))
                 .min_h(px(0.))
                 .style_when(fill, |s| s.flex_auto().h(relative(1.)))
-                .ps(move || rp.padding.inline_start.get())
-                .pe(move || rp.padding.inline_end.get())
+                .style_with(move |s| {
+                    apply_padding_inline(
+                        s,
+                        rp.padding.inline_start.get(),
+                        rp.padding.inline_end.get(),
+                        effective_rtl(),
+                    )
+                })
                 .pt(move || rp.padding.effective_block_start.get())
                 .pb(move || rp.padding.effective_block_end.get())
                 .optional_label(label)
@@ -490,6 +666,7 @@ fn region(
 #[component]
 pub fn LayoutContent(props: LayoutContentProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let parent = use_context::<LayoutDefaults>();
+    provide_context(None::<LayoutOverlayHost>);
     let fill = move || parent.is_none_or(|p| p.fill.get());
     let zero = computed(|| px(0.));
     let inline = computed(move || {
@@ -565,8 +742,11 @@ pub struct LayoutPanelProps {
 /// A logical side panel whose width can follow a ResizeHandle controller.
 #[component]
 pub fn LayoutPanel(props: LayoutPanelProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    let area = use_context::<Area>();
     let parent = use_context::<LayoutDefaults>();
+    provide_context(None::<LayoutOverlayHost>);
+    let area = parent
+        .and_then(|p| p.area_for(cx.__host()))
+        .or_else(use_context::<Area>);
     let fill = move || parent.is_none_or(|p| p.fill.get());
     let zero = computed(|| px(0.));
     let width = move || {
@@ -579,19 +759,24 @@ pub fn LayoutPanel(props: LayoutPanelProps, cx: Scope<NoEvent>) -> impl IntoElem
     let is_zero_width = computed(move || {
         if let Some(r) = props.resizable.get() {
             let p = r.props();
-            return p.is_collapsed || p.size <= 0.;
+            return p.is_collapsed || (p.collapsible && p.size <= 0.);
         }
         matches!(
             props.width.get().and_then(|v| v.length()),
             Some(DefiniteLength::Absolute(nsh_core::geometry::AbsoluteLength::Points(pts))) if pts.0 <= 0.
         )
     });
+    let panel_ref = element_ref();
+    let panel_focus_within = signal(false);
+    panel_ref.on_focus_in(move || panel_focus_within.set(true));
+    panel_ref.on_focus_out(move || panel_focus_within.set(false));
     let was_collapsed = stored(is_zero_width.get_untracked());
     effect(move || {
         let collapsed = is_zero_width.get();
         let prev = was_collapsed.replace(collapsed);
         if collapsed
             && !prev
+            && panel_focus_within.get_untracked()
             && let Some(parent) = parent
         {
             let handle = match area {
@@ -647,6 +832,7 @@ pub fn LayoutPanel(props: LayoutPanelProps, cx: Scope<NoEvent>) -> impl IntoElem
         zero,
     );
     view()
+        .element_ref(&panel_ref)
         .min_h(px(0.))
         .style_when(fill, |s| s.h(relative(1.)))
         .flex_shrink_0()
@@ -665,9 +851,14 @@ pub fn LayoutPanel(props: LayoutPanelProps, cx: Scope<NoEvent>) -> impl IntoElem
                 None => s,
             };
             if props.has_divider.get() && !is_zero_width.get() {
+                let rtl = effective_rtl();
                 match area {
-                    Some(Area::Start) => s.border_e(px(1.)).border_color(theme::border),
-                    Some(Area::End) => s.border_s(px(1.)).border_color(theme::border),
+                    Some(Area::Start) => {
+                        apply_border_inline(s, px(0.), px(1.), rtl).border_color(theme::border)
+                    }
+                    Some(Area::End) => {
+                        apply_border_inline(s, px(1.), px(0.), rtl).border_color(theme::border)
+                    }
                     _ => s,
                 }
             } else {

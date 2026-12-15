@@ -1,7 +1,11 @@
 //! Page shell with responsive navigation and a named main scroll region.
 use super::{
-    field::effective_rtl,
+    field::{effective_rtl, inline_row},
     interaction::{self, FocusRingTone},
+    section::{
+        apply_border_inline, apply_padding_inline, provide_surface_background,
+        reset_section_propagated_padding,
+    },
 };
 use crate::{CallbackProp, NodeContent, SpacingStep, theme};
 use nsh_core::{
@@ -249,7 +253,15 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
         top_nav: props.top_nav,
     });
     super::scrollable_area::reset_container_padding();
-    super::section::reset_section_propagated_padding();
+    reset_section_propagated_padding();
+    let main_surface_bg = computed(move || {
+        if props.variant.get() == AppShellVariant::Wash {
+            wash_bg()
+        } else {
+            theme::surface()
+        }
+    });
+    provide_surface_background(main_surface_bg);
     super::list::provide_list_padding(|| px(0.), || px(0.));
     let fill = move || props.height.get() == AppShellHeight::Fill;
     let section = move || props.variant.get() == AppShellVariant::Section;
@@ -282,6 +294,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let side_prev_width = stored(None::<f32>);
     let content_glide_x = signal(0.0_f32);
     let content_glide_opacity = signal(1.0_f32);
+    let content_glide_snap = signal(false);
     let content_glide_seq = stored(0_u64);
     let skip_focused = signal(false);
     let skip_focus = signal(false);
@@ -294,6 +307,10 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
             && has_side()
             && props.top_nav.get().is_some()
     };
+    // Keep the focusable skip link permanently at child index 0 with default z_index
+    // (nsh-core physically reorders DOM children by z_index, so changing z_index on focus
+    // would move the link to the end of AppShell and break Tab order). When focused, a
+    // non-focusable visual mirror rendered at the end of AppShell paints it over sticky headers.
     let skip = interaction::interactive_cursor(view(), || true)
         .absolute()
         .role(AccessibilityRole::Link)
@@ -311,7 +328,6 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     .text_color(theme::text_accent())
                     .font_weight(FontWeight::SEMIBOLD)
                     .rounded(theme::radius_element())
-                    .z_index(9999)
                     .opacity(1.);
                 if effective_rtl() {
                     s.right(px(8.))
@@ -333,6 +349,36 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
             main.focus();
         })
         .child(text("Skip to main content"));
+    let skip_visual_overlay = when(move || skip_focused.get(), move || {
+        interaction::non_button_pointer_activate(
+            interaction::interactive_cursor(view(), || true)
+                .absolute()
+                .top(px(8.))
+                .px(px(16.))
+                .py(px(8.))
+                .bg(theme::surface())
+                .text_color(theme::text_accent())
+                .font_weight(FontWeight::SEMIBOLD)
+                .rounded(theme::radius_element())
+                .outline(px(2.))
+                .outline_offset(px(2.))
+                .outline_color(theme::focus)
+                .accessibility_elements_hidden(true)
+                .style_with(|s| {
+                    if effective_rtl() {
+                        s.right(px(8.))
+                    } else {
+                        s.left(px(8.))
+                    }
+                })
+                .child(text("Skip to main content")),
+            || false,
+            move |_| {
+                skip_focus.set(true);
+                main.focus();
+            },
+        )
+    });
     let body = move || {
         view()
             .p(move || padding.get().points())
@@ -371,8 +417,15 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     s.outline(px(2.))
                         .outline_offset(px(-2.))
                         .outline_color(theme::focus)
-                        .rounded_ss(move || {
-                            if should_elevate_corner() {
+                        .rounded_tl(move || {
+                            if should_elevate_corner() && !effective_rtl() {
+                                theme::radius_page()
+                            } else {
+                                px(0.)
+                            }
+                        })
+                        .rounded_tr(move || {
+                            if should_elevate_corner() && effective_rtl() {
                                 theme::radius_page()
                             } else {
                                 px(0.)
@@ -429,7 +482,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 ))
                 .child(
                     view()
-                        .flex_row()
+                        .style_with(|s| inline_row(s, effective_rtl()))
                         .items_center()
                         .style_when(sidenav_only_mobile_topbar, |s| {
                             s.h(px(48.)).px(px(8.)).justify_between()
@@ -487,7 +540,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
             view()
                 .flex_1()
                 .min_h(px(0.))
-                .flex_row()
+                .style_with(|s| inline_row(s, effective_rtl()))
                 .child(when(has_side, move || {
                     view()
                         .element_ref(&rail)
@@ -497,14 +550,18 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .on_layout(move |bounds: &Bounds<Points>| {
                             let next_w = bounds.size.width.0;
                             let prev = side_prev_width.replace(Some(next_w));
+                            // Only trigger FLIP glide on discrete collapse/expand transitions
+                            // (involving collapsed rail width <= 64px), not continuous drag resizing.
                             if let Some(old_w) = prev
                                 && old_w > 0.
-                                && (old_w - next_w).abs() > 8.
+                                && (old_w <= 64. || next_w <= 64.)
+                                && (old_w - next_w).abs() >= 40.
                             {
                                 let delta = old_w - next_w;
                                 let dir = if effective_rtl() { -1. } else { 1. };
                                 let seq = content_glide_seq.get() + 1;
                                 content_glide_seq.replace(seq);
+                                content_glide_snap.set(true);
                                 if reduce_motion() {
                                     content_glide_x.set(0.);
                                     content_glide_opacity.set(0.92);
@@ -514,6 +571,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                 }
                                 after_answer(move || {
                                     if content_glide_seq.get() == seq {
+                                        content_glide_snap.set(false);
                                         content_glide_x.set(0.);
                                         content_glide_opacity.set(1.);
                                     }
@@ -542,14 +600,21 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                     })
                             },
                         )
-                        .ps(move || {
-                            if effective_rtl() {
+                        .style_with(move |s| {
+                            let rtl = effective_rtl();
+                            let inset = if rtl {
                                 cx.insets().right
                             } else {
                                 cx.insets().left
-                            }
+                            };
+                            let s = apply_padding_inline(s, inset, px(0.), rtl);
+                            apply_border_inline(
+                                s,
+                                px(0.),
+                                px(if section() { 1. } else { 0. }),
+                                rtl,
+                            )
                         })
-                        .border_e(move || px(if section() { 1. } else { 0. }))
                         .border_color(theme::border)
                         .child(dynamic(move || {
                             props
@@ -565,7 +630,9 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .min_h(px(0.))
                         .overflow_hidden()
                         .style_with(move |s| {
-                            let s = if reduce_motion() {
+                            let s = if content_glide_snap.get() {
+                                s.transition_none()
+                            } else if reduce_motion() {
                                 theme::transition_opacity(s, theme::MotionSpec::REDUCED_FADE)
                             } else {
                                 theme::transition_surface(s, theme::MotionSpec::MEDIUM)
@@ -574,18 +641,16 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                 .translate_x(px(content_glide_x.get()))
                                 .opacity(content_glide_opacity.get());
                             if should_elevate_corner() {
-                                s.rounded_ss(theme::radius_page())
+                                if effective_rtl() {
+                                    s.rounded_tr(theme::radius_page())
+                                } else {
+                                    s.rounded_tl(theme::radius_page())
+                                }
                             } else {
                                 s
                             }
                         })
-                        .bg(move || {
-                            if props.variant.get() == AppShellVariant::Wash {
-                                wash_bg()
-                            } else {
-                                theme::surface()
-                            }
-                        })
+                        .bg(move || main_surface_bg.get())
                         .pt(move || {
                             if has_header() {
                                 px(0.)
@@ -611,6 +676,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .child(main_content),
                 ),
         )
+        .child(skip_visual_overlay)
         .child(when(drawer_node, move || {
             dynamic(move || match props.mobile_nav.get() {
                 Some(AppShellMobileNav::Content(c)) => Some(c.render(cx.__host(), "custom-mobile")),

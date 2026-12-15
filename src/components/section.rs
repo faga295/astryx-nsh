@@ -1,6 +1,7 @@
 use super::{
     card::container_size,
     chat::slot,
+    field::effective_rtl,
     list::{ListContainerPadding, provide_list_padding},
     scrollable_area::{
         ContainerPadding, provide_container_padding, use_container_block_bleed,
@@ -9,7 +10,7 @@ use super::{
     theme_variant::theme_variant,
 };
 use crate::{CodeBlockLength, NodeContent, SpacingStep, theme};
-use nsh_core::prelude::*;
+use nsh_core::{element::StyleRefinement, prelude::*};
 
 theme_variant!(
     SectionVariant,
@@ -70,6 +71,62 @@ struct SectionPropagatedPadding(Memo<Option<Points>>);
 pub(super) fn reset_section_propagated_padding() {
     if use_context::<SectionPropagatedPadding>().is_some() {
         provide_context(SectionPropagatedPadding(computed(|| None)));
+    }
+}
+
+/// Nearest opaque container surface background for overlays like `Carousel` edge fades.
+#[derive(Clone, Copy)]
+struct SurfaceBackground(Memo<AdaptiveColor>);
+
+pub(super) fn provide_surface_background(bg: Memo<AdaptiveColor>) {
+    provide_context(SurfaceBackground(bg));
+}
+
+pub(super) fn current_surface_background() -> AdaptiveColor {
+    use_context::<SurfaceBackground>()
+        .map(|ctx| ctx.0.get())
+        .unwrap_or_else(theme::surface)
+}
+
+/// Apply logical inline start/end padding using subtree `effective_rtl()`.
+pub(super) fn apply_padding_inline(
+    style: StyleRefinement,
+    start: Points,
+    end: Points,
+    rtl: bool,
+) -> StyleRefinement {
+    if rtl {
+        style.pl(end).pr(start)
+    } else {
+        style.pl(start).pr(end)
+    }
+}
+
+/// Apply logical inline start/end margins using subtree `effective_rtl()`.
+pub(super) fn apply_margin_inline(
+    style: StyleRefinement,
+    start: Points,
+    end: Points,
+    rtl: bool,
+) -> StyleRefinement {
+    if rtl {
+        style.ml(end).mr(start)
+    } else {
+        style.ml(start).mr(end)
+    }
+}
+
+/// Apply logical inline start/end border widths using subtree `effective_rtl()`.
+pub(super) fn apply_border_inline(
+    style: StyleRefinement,
+    start: Points,
+    end: Points,
+    rtl: bool,
+) -> StyleRefinement {
+    if rtl {
+        style.border_l(end).border_r(start)
+    } else {
+        style.border_l(start).border_r(end)
     }
 }
 
@@ -134,20 +191,36 @@ pub fn Section(props: SectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
     );
     provide_container_padding(p);
     provide_list_padding(move || p.inline_start.get(), move || p.inline_end.get());
+    let inherited_surface = use_context::<SurfaceBackground>();
+    let surface_bg = computed(move || {
+        let v = props.variant.get();
+        if v == SectionVariant::Transparent {
+            inherited_surface
+                .map(|ctx| ctx.0.get())
+                .unwrap_or_else(theme::surface)
+        } else {
+            v.fill()
+        }
+    });
+    provide_surface_background(surface_bg);
     view()
         .element_ref(&node_ref)
         .on_layout(move |_: &Bounds<Points>| {
             bleed.note_layout();
             layout_tick.update(|n| *n += 1);
         })
-        .ps(move || p.inline_start.get())
-        .pe(move || p.inline_end.get())
         .pt(move || p.effective_block_start.get())
         .pb(move || p.effective_block_end.get())
-        .ms(move || outer_inline.map_or(px(0.), |p| -p.inline(true)))
-        .me(move || outer_inline.map_or(px(0.), |p| -p.inline(false)))
         .bg(move || props.variant.get().fill())
         .style_with(move |s| {
+            let rtl = effective_rtl();
+            let s = apply_padding_inline(s, p.inline_start.get(), p.inline_end.get(), rtl);
+            let s = apply_margin_inline(
+                s,
+                outer_inline.map_or(px(0.), |p| -p.inline(true)),
+                outer_inline.map_or(px(0.), |p| -p.inline(false)),
+                rtl,
+            );
             let s = if props.variant.get() != SectionVariant::Transparent
                 || !theme::inherits_surface_foreground()
             {
@@ -163,13 +236,18 @@ pub fn Section(props: SectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 props.min_height,
             )
             .border_color(theme::border());
+            let mut b_start = px(0.);
+            let mut b_end = px(0.);
             for edge in props.dividers.get() {
-                s = match edge {
-                    SectionEdge::Top => s.border_t_1(),
-                    SectionEdge::Bottom => s.border_b_1(),
-                    SectionEdge::Start => s.border_s(px(1.)),
-                    SectionEdge::End => s.border_e(px(1.)),
-                };
+                match edge {
+                    SectionEdge::Top => s = s.border_t_1(),
+                    SectionEdge::Bottom => s = s.border_b_1(),
+                    SectionEdge::Start => b_start = px(1.),
+                    SectionEdge::End => b_end = px(1.),
+                }
+            }
+            if b_start.0 > 0. || b_end.0 > 0. {
+                s = apply_border_inline(s, b_start, b_end, rtl);
             }
             s
         })

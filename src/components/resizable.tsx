@@ -1,11 +1,33 @@
-import { signal } from "nsh";
-import type { Axis, ResizableProps, ResizableRegion } from "astryx-nsh/native";
+import { signal, windowSize, type JSX } from "nsh";
+import {
+  LayoutPanel as NativeLayoutPanel,
+  ResizeHandle as NativeResizeHandle,
+  type Axis,
+  type LayoutPanelProps,
+  type ResizableProps,
+  type ResizableRegion,
+  type ResizeHandleProps,
+} from "astryx-nsh/native";
 
 export type ResizableDirection = Axis;
+
+export interface ResizablePixelSize {
+  type: "pixel";
+  value: number;
+}
+
+export interface ResizablePercentSize {
+  type: "percent";
+  value: number;
+  min?: number | ResizablePixelSize;
+  max?: number | ResizablePixelSize;
+}
 
 export type ResizableSize =
   | number
   | string
+  | ResizablePixelSize
+  | ResizablePercentSize
   | { percent: number; min?: number; max?: number };
 
 export interface ResizableRegionConfig {
@@ -36,15 +58,174 @@ export interface UseResizableMultiConfig {
   autoSaveId?: string;
 }
 
-const DEFAULT_COLLAPSED_SIZE = 40;
+export type ResizableConfig = UseResizableSingleConfig | UseResizableMultiConfig;
 
-function resolvePx(value: ResizableSize | undefined, fallback: number): number {
+const DEFAULT_MIN = 50;
+const DEFAULT_SIZE_FALLBACK = 250;
+const DEFAULT_COLLAPSED_SIZE = 40;
+const DEFAULT_BASIS_FALLBACK = 1200;
+const STORAGE_PREFIX = "astryx-resizable:";
+
+interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+const memoryStorage = new Map<string, string>();
+
+function getHostStorage(): StorageLike | null {
+  try {
+    const g = globalThis as { localStorage?: StorageLike };
+    if (
+      g.localStorage &&
+      typeof g.localStorage.getItem === "function" &&
+      typeof g.localStorage.setItem === "function"
+    ) {
+      return g.localStorage;
+    }
+  } catch {
+    // Ignore restricted storage access.
+  }
+  return null;
+}
+
+function loadSavedState(
+  autoSaveId: string | undefined,
+): { size?: number; isCollapsed?: boolean } | null {
+  if (!autoSaveId) return null;
+  const key = `${STORAGE_PREFIX}${autoSaveId}`;
+  let raw: string | null = null;
+  const host = getHostStorage();
+  if (host) {
+    try {
+      raw = host.getItem(key);
+    } catch {
+      raw = null;
+    }
+  }
+  if (raw == null) {
+    raw = memoryStorage.get(key) ?? null;
+  }
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as {
+      size?: unknown;
+      isCollapsed?: unknown;
+    };
+    const result: { size?: number; isCollapsed?: boolean } = {};
+    if (typeof parsed.size === "number" && Number.isFinite(parsed.size)) {
+      result.size = parsed.size;
+    }
+    if (typeof parsed.isCollapsed === "boolean") {
+      result.isCollapsed = parsed.isCollapsed;
+    }
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+function saveState(
+  autoSaveId: string | undefined,
+  size: number,
+  isCollapsed: boolean,
+): void {
+  if (!autoSaveId) return;
+  const key = `${STORAGE_PREFIX}${autoSaveId}`;
+  const payload = JSON.stringify({ size, isCollapsed });
+  memoryStorage.set(key, payload);
+  const host = getHostStorage();
+  if (host) {
+    try {
+      host.setItem(key, payload);
+    } catch {
+      // Ignore quota / private-browsing storage errors.
+    }
+  }
+}
+
+export function percent(
+  value: number,
+  bounds?: {
+    min?: number | ResizablePixelSize;
+    max?: number | ResizablePixelSize;
+  },
+): ResizablePercentSize {
+  return {
+    type: "percent",
+    value,
+    ...(bounds?.min !== undefined ? { min: bounds.min } : {}),
+    ...(bounds?.max !== undefined ? { max: bounds.max } : {}),
+  };
+}
+
+export function isResizableRegion(value: unknown): value is ResizableRegion {
+  if (value == null || typeof value !== "object") return false;
+  const obj = value as Record<string, unknown>;
+  return (
+    typeof obj.collapse === "function" &&
+    typeof obj.expand === "function" &&
+    typeof obj.resize === "function" &&
+    "props" in obj
+  );
+}
+
+function getBasisPx(direction: ResizableDirection | undefined): number {
+  const win = windowSize();
+  const dim = direction === "vertical" ? win.height : win.width;
+  if (typeof dim === "number" && Number.isFinite(dim) && dim > 0) {
+    return dim;
+  }
+  try {
+    const g = globalThis as {
+      window?: { innerWidth?: number; innerHeight?: number };
+    };
+    const w = direction === "vertical" ? g.window?.innerHeight : g.window?.innerWidth;
+    if (typeof w === "number" && Number.isFinite(w) && w > 0) {
+      return w;
+    }
+  } catch {
+    // Non-browser environment.
+  }
+  return DEFAULT_BASIS_FALLBACK;
+}
+
+function resolveBoundPx(
+  bound: number | ResizablePixelSize | undefined,
+  fallback: number,
+): number {
+  if (bound == null) return fallback;
+  if (typeof bound === "number") {
+    return Number.isFinite(bound) ? bound : fallback;
+  }
+  if (
+    typeof bound === "object" &&
+    bound.type === "pixel" &&
+    Number.isFinite(bound.value)
+  ) {
+    return bound.value;
+  }
+  return fallback;
+}
+
+function resolvePx(
+  value: ResizableSize | undefined,
+  fallback: number,
+  direction: ResizableDirection | undefined,
+): number {
   if (value == null) return fallback;
   if (typeof value === "number") {
     return Number.isFinite(value) ? value : fallback;
   }
   if (typeof value === "string") {
     const trimmed = value.trim();
+    if (trimmed.endsWith("%")) {
+      const pct = Number.parseFloat(trimmed.slice(0, -1));
+      if (Number.isFinite(pct)) {
+        return (pct / 100) * getBasisPx(direction);
+      }
+      return fallback;
+    }
     if (trimmed.endsWith("px")) {
       const parsed = Number.parseFloat(trimmed.slice(0, -2));
       return Number.isFinite(parsed) ? parsed : fallback;
@@ -52,11 +233,23 @@ function resolvePx(value: ResizableSize | undefined, fallback: number): number {
     const parsed = Number.parseFloat(trimmed);
     return Number.isFinite(parsed) ? parsed : fallback;
   }
-  if (typeof value === "object" && typeof value.percent === "number") {
-    const base = (value.percent / 100) * 1000;
-    const min = value.min ?? 0;
-    const max = value.max ?? Number.POSITIVE_INFINITY;
-    return Math.min(Math.max(base, min), max);
+  if (typeof value === "object") {
+    if ("type" in value && value.type === "pixel") {
+      return Number.isFinite(value.value) ? value.value : fallback;
+    }
+    if ("type" in value && value.type === "percent") {
+      const pct = Number.isFinite(value.value) ? value.value : 0;
+      const base = (pct / 100) * getBasisPx(direction);
+      const min = resolveBoundPx(value.min, 0);
+      const max = resolveBoundPx(value.max, Number.POSITIVE_INFINITY);
+      return Math.min(Math.max(base, min), max);
+    }
+    if ("percent" in value && typeof value.percent === "number") {
+      const base = (value.percent / 100) * getBasisPx(direction);
+      const min = value.min ?? 0;
+      const max = value.max ?? Number.POSITIVE_INFINITY;
+      return Math.min(Math.max(base, min), max);
+    }
   }
   return fallback;
 }
@@ -90,86 +283,133 @@ function nearestSnap(
 }
 
 function createRegion(config: UseResizableSingleConfig): ResizableRegion {
-  const minPx = Math.max(0, resolvePx(config.minSize, 0));
-  const maxPx =
-    config.maxSize != null
-      ? Math.max(minPx, resolvePx(config.maxSize, Number.POSITIVE_INFINITY))
-      : Number.POSITIVE_INFINITY;
-  const collapsible = Boolean(config.collapsible);
-  const collapsedSize = config.collapsedSize ?? DEFAULT_COLLAPSED_SIZE;
-  const snaps = (config.snaps ?? []).filter((n) => Number.isFinite(n));
+  const getDirection = () => config.direction;
+  const getMinPx = () => {
+    const raw = config.minSize;
+    return Math.max(0, resolvePx(raw, DEFAULT_MIN, getDirection()));
+  };
+  const getMaxPx = () => {
+    const raw = config.maxSize;
+    const minPx = getMinPx();
+    if (raw == null) return Number.POSITIVE_INFINITY;
+    return Math.max(minPx, resolvePx(raw, Number.POSITIVE_INFINITY, getDirection()));
+  };
+  const isCollapsible = () => Boolean(config.collapsible);
+  const getCollapsedSize = () => config.collapsedSize ?? DEFAULT_COLLAPSED_SIZE;
+  const getSnaps = () =>
+    (config.snaps ?? []).filter((n) => Number.isFinite(n));
+  const getAutoSaveId = () => config.autoSaveId;
 
-  const initialExpanded = nearestSnap(
-    resolvePx(config.defaultSize, Math.max(minPx, 240)),
-    snaps,
-    minPx,
-    maxPx,
-  );
+  const saved = loadSavedState(getAutoSaveId());
+  const initMin = getMinPx();
+  const initMax = getMaxPx();
+  const initSnaps = getSnaps();
+  const rawInitial =
+    saved?.size ??
+    resolvePx(
+      config.defaultSize,
+      Math.max(initMin, DEFAULT_SIZE_FALLBACK),
+      getDirection(),
+    );
+  const initialExpanded = nearestSnap(rawInitial, initSnaps, initMin, initMax);
   const initialCollapsed =
-    collapsible &&
-    Boolean(config.isCollapsed ?? config.defaultIsCollapsed ?? false);
+    isCollapsible() &&
+    Boolean(
+      config.isCollapsed ?? saved?.isCollapsed ?? config.defaultIsCollapsed ?? false,
+    );
 
-  let sizeValue = initialCollapsed ? 0 : initialExpanded;
-  let collapsedValue = initialCollapsed;
-  const currentSize = signal(sizeValue);
-  const collapsed = signal(collapsedValue);
-  let lastExpandedSize = initialExpanded;
+  let expandedSizeValue = initialExpanded;
+  let uncontrolledCollapsedValue = initialCollapsed;
+  const expandedSize = signal(initialExpanded);
+  const uncontrolledCollapsed = signal(initialCollapsed);
+
   let dragStartSize = initialExpanded;
   let dragStartCollapsed = initialCollapsed;
   let pendingRawSize = initialExpanded;
 
+  const isControlledCollapsed = () => config.isCollapsed !== undefined;
+
+  const readCollapsed = (): boolean => {
+    if (!isCollapsible()) return false;
+    if (isControlledCollapsed()) return Boolean(config.isCollapsed);
+    return uncontrolledCollapsed();
+  };
+
+  const peekCollapsed = (): boolean => {
+    if (!isCollapsible()) return false;
+    if (isControlledCollapsed()) return Boolean(config.isCollapsed);
+    return uncontrolledCollapsedValue;
+  };
+
+  const readSize = (): number => {
+    if (readCollapsed()) return 0;
+    return clampSize(expandedSize(), getMinPx(), getMaxPx());
+  };
+
+  const peekSize = (): number => {
+    if (peekCollapsed()) return 0;
+    return clampSize(expandedSizeValue, getMinPx(), getMaxPx());
+  };
+
+  const setExpandedSize = (next: number) => {
+    if (expandedSizeValue !== next) {
+      expandedSizeValue = next;
+      expandedSize.set(next);
+      config.onSizeChange?.(next);
+    }
+  };
+
   const setCollapsedState = (next: boolean) => {
-    const prev = collapsedValue;
-    if (config.isCollapsed == null) {
-      collapsedValue = next;
-      collapsed.set(next);
+    const prev = peekCollapsed();
+    if (!isControlledCollapsed()) {
+      uncontrolledCollapsedValue = next;
+      uncontrolledCollapsed.set(next);
     }
     if (prev !== next) {
       config.onCollapseChange?.(next);
     }
   };
 
-  const setSizeState = (next: number) => {
-    if (sizeValue !== next) {
-      sizeValue = next;
-      currentSize.set(next);
-      config.onSizeChange?.(next);
-    }
+  const persistCurrent = () => {
+    saveState(getAutoSaveId(), expandedSizeValue, peekCollapsed());
   };
 
   const collapse = () => {
-    if (!collapsible) return;
-    if (!collapsedValue && sizeValue > 0) {
-      lastExpandedSize = sizeValue;
-    }
+    if (!isCollapsible()) return;
     setCollapsedState(true);
-    setSizeState(0);
+    persistCurrent();
   };
 
   const expand = () => {
-    if (!collapsedValue) return;
-    const restored = nearestSnap(lastExpandedSize, snaps, minPx, maxPx);
+    if (!peekCollapsed()) return;
+    const restored = nearestSnap(
+      expandedSizeValue,
+      getSnaps(),
+      getMinPx(),
+      getMaxPx(),
+    );
+    setExpandedSize(restored);
     setCollapsedState(false);
-    setSizeState(restored);
+    persistCurrent();
   };
 
   const resize = (nextSize: number) => {
     if (!Number.isFinite(nextSize)) return;
-    if (collapsible && nextSize <= 0) {
+    if (isCollapsible() && nextSize <= 0) {
       collapse();
       return;
     }
-    const target = nearestSnap(nextSize, snaps, minPx, maxPx);
-    lastExpandedSize = target;
-    if (collapsedValue) {
+    const target = nearestSnap(nextSize, getSnaps(), getMinPx(), getMaxPx());
+    setExpandedSize(target);
+    if (peekCollapsed()) {
       setCollapsedState(false);
     }
-    setSizeState(target);
+    persistCurrent();
   };
 
   const onResizeStart = () => {
-    dragStartCollapsed = collapsedValue;
-    dragStartSize = dragStartCollapsed ? 0 : sizeValue;
+    dragStartCollapsed = peekCollapsed();
+    dragStartSize = dragStartCollapsed ? 0 : peekSize();
     pendingRawSize = dragStartSize;
   };
 
@@ -177,65 +417,72 @@ function createRegion(config: UseResizableSingleConfig): ResizableRegion {
     if (!Number.isFinite(delta)) return;
     const raw = dragStartSize + delta;
     pendingRawSize = raw;
-    if (collapsible && raw < collapsedSize) {
-      if (!collapsedValue) {
-        if (dragStartSize > 0) {
-          lastExpandedSize = dragStartSize;
-        }
-        setCollapsedState(true);
-      }
-      setSizeState(0);
+    if (isCollapsible() && raw < getCollapsedSize()) {
+      setCollapsedState(true);
       return;
     }
-    const clamped = clampSize(raw, minPx, maxPx);
-    lastExpandedSize = clamped;
-    if (collapsedValue) {
+    const clamped = clampSize(raw, getMinPx(), getMaxPx());
+    setExpandedSize(clamped);
+    if (peekCollapsed()) {
       setCollapsedState(false);
     }
-    setSizeState(clamped);
   };
 
   const onResizeEnd = () => {
-    if (collapsedValue) return;
-    if (snaps.length > 0) {
-      const snapped = nearestSnap(pendingRawSize, snaps, minPx, maxPx);
-      lastExpandedSize = snapped;
-      setSizeState(snapped);
+    if (!peekCollapsed()) {
+      const snaps = getSnaps();
+      if (snaps.length > 0) {
+        const snapped = nearestSnap(
+          pendingRawSize,
+          snaps,
+          getMinPx(),
+          getMaxPx(),
+        );
+        setExpandedSize(snapped);
+      }
     }
+    persistCurrent();
   };
 
   const onResizeCancel = () => {
     if (dragStartCollapsed) {
       setCollapsedState(true);
-      setSizeState(0);
     } else {
       setCollapsedState(false);
-      setSizeState(dragStartSize);
+      setExpandedSize(dragStartSize);
     }
   };
 
-  const buildProps = (): ResizableProps => ({
-    _size: currentSize(),
-    _isCollapsed: collapsed(),
-    _minSizePx: minPx,
-    _maxSizePx: maxPx,
-    _snaps: snaps,
-    _collapsedSize: collapsedSize,
-    _collapsible: collapsible,
-    _onResizeStart: onResizeStart,
-    _onResizeMove: onResizeMove,
-    _onResizeEnd: onResizeEnd,
-    _onResizeCancel: onResizeCancel,
-    _direction: config.direction,
-    _isResizableProps: true,
-  });
+  const buildProps = (): ResizableProps => {
+    const isCollapsed = readCollapsed();
+    const size = isCollapsed
+      ? 0
+      : clampSize(expandedSize(), getMinPx(), getMaxPx());
+    return {
+      _size: size,
+      _isCollapsed: isCollapsed,
+      _minSizePx: getMinPx(),
+      _maxSizePx: getMaxPx(),
+      _snaps: getSnaps(),
+      _collapsedSize: getCollapsedSize(),
+      _collapsible: isCollapsible(),
+      _onResizeStart: onResizeStart,
+      _onResizeMove: onResizeMove,
+      _onResizeEnd: onResizeEnd,
+      _onResizeCancel: onResizeCancel,
+      _onCollapse: collapse,
+      _onExpand: expand,
+      _direction: getDirection(),
+      _isResizableProps: true,
+    };
+  };
 
   return {
     get size() {
-      return currentSize();
+      return readSize();
     },
     get isCollapsed() {
-      return collapsed();
+      return readCollapsed();
     },
     collapse,
     expand,
@@ -253,7 +500,7 @@ export function useResizable<T extends Record<string, ResizableRegionConfig>>(
   config: UseResizableMultiConfig & { regions: T },
 ): { [K in keyof T]: ResizableRegion };
 export function useResizable(
-  config: UseResizableSingleConfig | UseResizableMultiConfig = {},
+  config: ResizableConfig = {},
 ): ResizableRegion | Record<string, ResizableRegion> {
   if ("regions" in config && config.regions != null) {
     const result: Record<string, ResizableRegion> = {};
@@ -271,4 +518,39 @@ export function useResizable(
   return createRegion(config);
 }
 
-export type { ResizableProps, ResizableRegion };
+/**
+ * Thin reactive wrappers so canonical `<LayoutPanel resizable={region}>` and
+ * `<ResizeHandle resizable={region} />` subscribe to signal updates in NSH TSX.
+ */
+export function LayoutPanel(props: LayoutPanelProps): JSX.Element {
+  return (
+    <NativeLayoutPanel
+      {...props}
+      resizable={
+        isResizableRegion(props.resizable)
+          ? props.resizable.props
+          : props.resizable
+      }
+    />
+  );
+}
+
+export function ResizeHandle(props: ResizeHandleProps): JSX.Element {
+  return (
+    <NativeResizeHandle
+      {...props}
+      resizable={
+        isResizableRegion(props.resizable)
+          ? props.resizable.props
+          : props.resizable
+      }
+    />
+  );
+}
+
+export type {
+  LayoutPanelProps,
+  ResizableProps,
+  ResizableRegion,
+  ResizeHandleProps,
+};

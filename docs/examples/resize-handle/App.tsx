@@ -26,7 +26,7 @@ function App() {
           height="fill"
           start={
             <>
-              <LayoutPanel resizable={sidebar.props} hasDivider={false}>
+              <LayoutPanel resizable={sidebar} hasDivider={false}>
                 <VStack gap={2}>
                   <Heading level={4}>Sidebar</Heading>
                   <Text color="secondary">
@@ -39,7 +39,7 @@ function App() {
               <ResizeHandle
                 direction="horizontal"
                 hasDivider
-                resizable={sidebar.props}
+                resizable={sidebar}
                 label="Resize sidebar"
               />
             </>

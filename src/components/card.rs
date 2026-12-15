@@ -1,7 +1,9 @@
 use super::{
     chat::slot,
+    field::effective_rtl,
     list::provide_list_padding,
     scrollable_area::{ContainerPadding, direct_overflow_viewport, provide_container_padding},
+    section::{apply_padding_inline, current_surface_background, provide_surface_background},
     theme_variant::theme_variant,
 };
 use crate::{ButtonElevation, CodeBlockLength, NodeContent, SpacingStep, theme};
@@ -204,8 +206,14 @@ pub(super) fn card_content_viewport(
                         .h(relative(1.))
                         .min_h(px(0.))
                         .flex_shrink_0()
-                        .ps(move || padding.inline_start.get())
-                        .pe(move || padding.inline_end.get())
+                        .style_with(move |s| {
+                            apply_padding_inline(
+                                s,
+                                padding.inline_start.get(),
+                                padding.inline_end.get(),
+                                effective_rtl(),
+                            )
+                        })
                         .pt(move || padding.effective_block_start.get())
                         .pb(move || padding.effective_block_end.get())
                         .child(slot(children, host, "children")),
@@ -215,8 +223,14 @@ pub(super) fn card_content_viewport(
             let v = view()
                 .element_ref(&content_ref)
                 .on_layout(move |_: &Bounds<Points>| layout_tick.update(|n| *n += 1))
-                .ps(move || padding.inline_start.get())
-                .pe(move || padding.inline_end.get())
+                .style_with(move |s| {
+                    apply_padding_inline(
+                        s,
+                        padding.inline_start.get(),
+                        padding.inline_end.get(),
+                        effective_rtl(),
+                    )
+                })
                 .pt(move || padding.effective_block_start.get())
                 .pb(move || padding.effective_block_end.get())
                 .flex_grow(1.)
@@ -319,6 +333,16 @@ pub(super) fn card_surface(
     );
     provide_container_padding(container_padding);
     provide_list_padding(move || pad.get(), move || pad.get());
+    let inherited_bg = current_surface_background();
+    let card_surface_bg = computed(move || {
+        let v = variant.get();
+        if v == CardVariant::Transparent {
+            inherited_bg
+        } else {
+            v.fill()
+        }
+    });
+    provide_surface_background(card_surface_bg);
     let root = view()
         .min_w(px(0.))
         .rounded(theme::radius_container())

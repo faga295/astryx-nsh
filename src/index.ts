@@ -88,7 +88,6 @@ export {
   LayoutContent,
   LayoutFooter,
   LayoutHeader,
-  LayoutPanel,
   Link,
   LinkProvider,
   List,
@@ -109,7 +108,6 @@ export {
   ProgressBar,
   RadioList,
   RadioListItem,
-  ResizeHandle,
   RichTextEditor,
   RichTextEditorAutoLinkPlugin,
   RichTextEditorToolbar,
@@ -1044,8 +1042,15 @@ export {
 } from "./components/context-menu";
 
 export {
+  LayoutPanel,
+  ResizeHandle,
+  isResizableRegion,
+  percent,
   useResizable,
+  type ResizableConfig,
   type ResizableDirection,
+  type ResizablePercentSize,
+  type ResizablePixelSize,
   type ResizableRegionConfig,
   type ResizableSize,
   type UseResizableMultiConfig,

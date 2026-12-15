@@ -244,7 +244,9 @@ mount(() => (
         f"OverflowList must not leave duplicate measurement button in DOM (got {visible_buttons} buttons)"
     )
 
-    # 6) #106 & #172: ResizeHandle useResizable + pointer drag + perpendicular aria-orientation + transitions.
+    # 6) #106 & #172: ResizeHandle canonical useResizable (resizable={sidebar}), pointer drag,
+    # Enter collapse/expand restoring lastExpandedSize (280px!), perpendicular aria-orientation,
+    # plus Layout Web Tab order (Start -> Content -> End) and end-slot ResizeHandle drag!
     page.goto(urljoin(SITE_URL, "en/resize-handle/"))
     wait_ready(page)
     handle = stage.locator('[aria-label="Resize sidebar"]').first
@@ -264,10 +266,89 @@ mount(() => (
     page.wait_for_timeout(120)
     expect(stage).to_contain_text("280px wide")
 
-    # Keyboard ArrowRight also updates width cleanly.
+    # Enter collapses -> sidebar concealed & aria-valuetext="Collapsed"; Enter again expands and restores 280px!
     handle.focus()
+    page.keyboard.press("Enter")
+    expect(stage).not_to_contain_text("280px wide")
+    expect(handle).to_have_attribute("aria-valuetext", "Collapsed")
+    page.keyboard.press("Enter")
+    expect(stage).to_contain_text("280px wide")
+
+    # Keyboard ArrowRight also updates width cleanly.
     page.keyboard.press("ArrowRight")
     expect(stage).to_contain_text("290px wide")
+
+    # Verify Layout Web Tab order is Start -> Content -> End AND end-slot ResizeHandle drags cleanly!
+    run_source(
+        page,
+        """import { mount, View } from "nsh";
+import {
+  Button, Card, Layout, LayoutContent, LayoutPanel, ResizeHandle, Text, useResizable, VStack,
+} from "astryx-nsh";
+mount(() => {
+  const inspector = useResizable({ defaultSize: 160, minSize: 100, maxSize: 280 });
+  return (
+    <View class="p-4">
+      <Card height={220} width={520}>
+        <Layout
+          height="fill"
+          start={
+            <LayoutPanel width={120}>
+              <Button label="Start Btn" onClick={() => {}} />
+            </LayoutPanel>
+          }
+          content={
+            <LayoutContent isScrollable={false}>
+              <Button label="Content Btn" onClick={() => {}} />
+            </LayoutContent>
+          }
+          end={
+            <>
+              <ResizeHandle
+                direction="horizontal"
+                hasDivider
+                isReversed
+                resizable={inspector}
+                label="Resize inspector"
+              />
+              <LayoutPanel resizable={inspector} hasDivider={false}>
+                <VStack gap={1}>
+                  <Text>{`End:${Math.round(inspector.size)}`}</Text>
+                  <Button label="End Btn" onClick={() => {}} />
+                </VStack>
+              </LayoutPanel>
+            </>
+          }
+        />
+      </Card>
+    </View>
+  );
+});""",
+    )
+    expect(stage).to_contain_text("End:160")
+    start_btn = stage.get_by_role("button", name="Start Btn")
+    content_btn = stage.get_by_role("button", name="Content Btn")
+    end_grip = stage.locator('[aria-label="Resize inspector"]').first
+    end_btn = stage.get_by_role("button", name="End Btn")
+    start_btn.focus()
+    page.keyboard.press("Tab")
+    expect(content_btn).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(end_grip).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(end_btn).to_be_focused()
+
+    # Drag end-slot ResizeHandle left by 40px -> isReversed grows inspector 160 -> 200!
+    ebox = end_grip.bounding_box()
+    assert ebox is not None
+    ex = ebox["x"] + ebox["width"] / 2
+    ey = ebox["y"] + ebox["height"] / 2
+    page.mouse.move(ex, ey)
+    page.mouse.down()
+    page.mouse.move(ex - 40, ey, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(120)
+    expect(stage).to_contain_text("End:200")
 
     # 7) #172: ScrollableArea axis="both", overscroll="contain", stickyContainment="always".
     page.goto(urljoin(SITE_URL, "en/scrollable-area/"))

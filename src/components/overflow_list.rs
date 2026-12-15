@@ -1,3 +1,4 @@
+use super::field::{effective_rtl, inline_row};
 use crate::{ContentRenderer, NodeContent, SpacingStep};
 use nsh_core::{PointerEvents, geometry::Bounds, prelude::*};
 
@@ -122,23 +123,26 @@ fn items(content: NodeContent, all: &mut Vec<OverflowItem>) {
 /// Fold a horizontal list when the measured items no longer fit the available rows.
 #[component]
 pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> impl IntoElement {
+    let next_epoch = stored(0_u64);
     let all = computed(move || {
         let mut result = vec![];
         items(props.children.get(), &mut result);
-        result
+        let epoch = next_epoch.get() + 1;
+        next_epoch.replace(epoch);
+        (epoch, result)
     });
     let available = signal(None::<f32>);
     let indicator_width = signal(None::<f32>);
     let measure_indicator_needed = signal(true);
-    let measured = signal(Vec::<Option<f32>>::new());
-    let measured_heights = signal(Vec::<Option<f32>>::new());
+    let measured = signal(Vec::<(u64, Option<f32>)>::new());
+    let measured_heights = signal(Vec::<(u64, Option<f32>)>::new());
     let last_range = signal(None::<std::ops::Range<usize>>);
     let gap = move || props.gap.get().points().0;
 
     // Re-measure the indicator whenever the item count or overflow renderer changes,
     // keeping the prior width cached so folded items never flash visible.
     effect(move || {
-        let _ = all.with(Vec::len);
+        let _ = all.with(|(_, items)| items.len());
         let has_renderer = props.overflow_renderer.get().is_some();
         if has_renderer {
             measure_indicator_needed.set(true);
@@ -148,16 +152,22 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
         }
     });
 
-    let range = computed(move || {
-        let count = all.with(Vec::len);
-        let sizes = measured.get();
-        let Some(width) = available.get() else {
-            return None;
-        };
-        if sizes.len() != count {
+    let current_measured = computed(move || -> Option<Vec<f32>> {
+        let (epoch, count) = all.with(|(g, items)| (*g, items.len()));
+        let entries = measured.get();
+        if entries.len() != count {
             return None;
         }
-        let sizes = sizes.into_iter().collect::<Option<Vec<_>>>()?;
+        entries
+            .into_iter()
+            .map(|(g, w)| (g == epoch).then_some(w).flatten())
+            .collect::<Option<Vec<_>>>()
+    });
+
+    let range = computed(move || {
+        let (_, count) = all.with(|(g, items)| (*g, items.len()));
+        let sizes = current_measured.get()?;
+        let width = available.get().filter(|w| *w > 0.)?;
         let indicator = if props.overflow_renderer.get().is_some() {
             Some(indicator_width.get()?)
         } else {
@@ -182,7 +192,7 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
     // Preserve the last measured visible range during transient re-measurement after
     // children updates so folded items never flash visible for a frame.
     let display_range = computed(move || {
-        let count = all.with(Vec::len);
+        let count = all.with(|(_, items)| items.len());
         range.get().or_else(|| {
             last_range.get().map(|r| {
                 let start = r.start.min(count);
@@ -193,7 +203,7 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
     });
     let hidden = computed(move || {
         display_range.get().map(|visible| {
-            all.with(|items| {
+            all.with(|(_, items)| {
                 items
                     .iter()
                     .filter(|v| !visible.contains(&(v.index as usize)))
@@ -204,14 +214,15 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
     });
     let has_overflow = computed(move || hidden.get().is_some_and(|h| !h.is_empty()));
     let row_height = computed(move || {
+        let epoch = all.with(|(g, _)| *g);
         measured_heights
             .get()
             .into_iter()
-            .flatten()
+            .filter_map(|(g, h)| (g == epoch).then_some(h).flatten())
             .fold(0.0_f32, f32::max)
     });
     let unfolded_width = computed(move || {
-        let sizes = measured.get().into_iter().collect::<Option<Vec<_>>>()?;
+        let sizes = current_measured.get()?;
         if sizes.is_empty() {
             return None;
         }
@@ -219,8 +230,16 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
         let total = sizes.iter().copied().sum::<f32>() + g * (sizes.len().saturating_sub(1) as f32);
         Some(total)
     });
+    let last_unfolded_width = signal(None::<f32>);
+    effect(move || {
+        if let Some(full) = unfolded_width.get()
+            && full > 0.
+        {
+            last_unfolded_width.set(Some(full));
+        }
+    });
     let collapsed_floor = computed(move || {
-        let sizes = measured.get().into_iter().collect::<Option<Vec<_>>>()?;
+        let sizes = current_measured.get()?;
         let min_vis = (props.min_visible_items.get() as usize).min(sizes.len());
         let g = gap();
         let ind = props
@@ -242,7 +261,7 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
     let reported = stored(Vec::<OverflowItem>::new());
     effect(move || {
         if let Some(value) = range.get().map(|visible| {
-            all.with(|items| {
+            all.with(|(_, items)| {
                 items
                     .iter()
                     .filter(|v| !visible.contains(&(v.index as usize)))
@@ -278,7 +297,7 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
     // outside the visible flow, including size changes that would let them grow back.
     let content = view()
         .relative()
-        .flex_row()
+        .style_with(|s| inline_row(s, effective_rtl()))
         .min_w(px(0.))
         .overflow_hidden()
         .gap(move || px(gap()))
@@ -298,6 +317,17 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
                 {
                     s = s.min_w(px(floor));
                 }
+                if !observe_parent() {
+                    if let Some(full) = unfolded_width.get().or_else(|| last_unfolded_width.get())
+                        && full > 0.
+                    {
+                        // Match upstream preferred width + high flex-shrink so single-row
+                        // ObserveSelf lists shrink-to-fold in flex rows and grow back when widened.
+                        s = s.w(px(full.ceil())).max_w(relative(1.)).flex_shrink(1_000_000.);
+                    } else {
+                        s = s.w(relative(1.));
+                    }
+                }
             }
             if observe_parent() && has_overflow.get() {
                 s = s.w(relative(1.));
@@ -305,7 +335,10 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
             s
         })
         .on_layout(move |b: &Bounds<Points>| {
-            if props.behavior.get_untracked() == OverflowBehavior::ObserveSelf {
+            if b.size.width.0 > 0.
+                && (props.behavior.get_untracked() == OverflowBehavior::ObserveSelf
+                    || !has_overflow.get_untracked())
+            {
                 available.set(Some(b.size.width.0));
             }
         })
@@ -319,6 +352,7 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
                     .h(px(0.))
                     .overflow_hidden()
                     .invisible()
+                    .disabled(true)
                     .pointer_events(PointerEvents::None)
                     .accessibility_elements_hidden(true)
                     .focusable(false)
@@ -326,16 +360,15 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
                         view()
                             .flex_row()
                             .items_center()
+                            .disabled(true)
                             .on_layout(move |b: &Bounds<Points>| {
-                                if b.size.width.0 > 0. {
-                                    indicator_width.set(Some(b.size.width.0));
-                                    measure_indicator_needed.set(false);
-                                }
+                                indicator_width.set(Some(b.size.width.0.max(0.)));
+                                measure_indicator_needed.set(false);
                             })
                             .child(renderer.render_value(
                                 cx.__host(),
                                 "measureIndicator".into(),
-                                all.get(),
+                                all.with(|(_, items)| items.clone()),
                             )),
                     )
             })
@@ -348,15 +381,11 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
             }
         }))
         .child(dynamic(move || {
-            let entries = all.get();
+            let (epoch, entries) = all.get();
             let count = entries.len();
             untracked(|| {
-                measured.update(|v| {
-                    v.resize(count, None);
-                });
-                measured_heights.update(|v| {
-                    v.resize(count, None);
-                });
+                measured.set(vec![(epoch, None); count]);
+                measured_heights.set(vec![(epoch, None); count]);
             });
             entries
                 .into_iter()
@@ -364,6 +393,7 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
                 .map(|(index, entry)| {
                     let is_folded = move || display_range.get().is_some_and(|r| !r.contains(&index));
                     view()
+                        .key(format!("{epoch}:{index}"))
                         .flex_shrink(0.)
                         .style_when(is_folded, |s| s.absolute().invisible())
                         .pointer_events(move || {
@@ -375,23 +405,26 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
                         })
                         .accessibility_elements_hidden(is_folded)
                         .on_layout(move |b: &Bounds<Points>| {
+                            if b.size.width.0 <= 0. {
+                                return;
+                            }
                             let width = Some(b.size.width.0);
                             let height = Some(b.size.height.0);
-                            if measured
-                                .with_untracked(|v| v.get(index).is_some_and(|w| *w != width))
-                            {
+                            if measured.with_untracked(|v| {
+                                v.get(index).is_some_and(|slot| *slot != (epoch, width))
+                            }) {
                                 measured.update(|v| {
                                     if index < v.len() {
-                                        v[index] = width;
+                                        v[index] = (epoch, width);
                                     }
                                 });
                             }
-                            if measured_heights
-                                .with_untracked(|v| v.get(index).is_some_and(|h| *h != height))
-                            {
+                            if measured_heights.with_untracked(|v| {
+                                v.get(index).is_some_and(|slot| *slot != (epoch, height))
+                            }) {
                                 measured_heights.update(|v| {
                                     if index < v.len() {
-                                        v[index] = height;
+                                        v[index] = (epoch, height);
                                     }
                                 });
                             }
@@ -412,23 +445,36 @@ pub fn OverflowList(props: OverflowListProps, cx: Scope<OverflowListEvent>) -> i
         .max_w(relative(1.))
         .style_with(move |mut s| {
             if observe_parent() {
-                s = s.flex_1().w(relative(1.));
+                // Keep ObserveParent content-sized while everything fits; only expand
+                // to fill available space while overflowing so siblings stay tight and
+                // widening the parent still triggers grow-back.
+                if has_overflow.get() {
+                    s = s.flex_1().w(relative(1.));
+                }
                 if !is_multi_row()
                     && let Some(floor) = collapsed_floor.get()
                     && floor > 0.
                 {
                     s = s.min_w(px(floor));
                 }
-            } else if !is_multi_row()
-                && let Some(floor) = collapsed_floor.get()
-                && floor > 0.
-            {
-                s = s.min_w(px(floor));
+            } else if !is_multi_row() {
+                if let Some(full) = unfolded_width.get().or_else(|| last_unfolded_width.get())
+                    && full > 0.
+                {
+                    s = s.w(px(full.ceil())).flex_shrink(1_000_000.);
+                } else {
+                    s = s.w(relative(1.));
+                }
+                if let Some(floor) = collapsed_floor.get()
+                    && floor > 0.
+                {
+                    s = s.min_w(px(floor));
+                }
             }
             s
         })
         .on_layout(move |b: &Bounds<Points>| {
-            if props.behavior.get_untracked() == OverflowBehavior::ObserveParent {
+            if b.size.width.0 > 0. && props.behavior.get_untracked() == OverflowBehavior::ObserveParent {
                 available.set(Some(b.size.width.0));
             }
         })

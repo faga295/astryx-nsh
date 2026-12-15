@@ -1,8 +1,13 @@
-use super::{chat::visible, node_content::NodeContent};
+use super::{
+    chat::visible,
+    field::{effective_rtl, local},
+    node_content::NodeContent,
+    section::{apply_margin_inline, apply_padding_inline},
+};
 use crate::{SpacingStep, theme};
 use nsh_core::{
     ScrollbarSetting,
-    element::{PropEnum, Style, is_desktop, watch_scroll},
+    element::{KeyOptions, PropEnum, Style, is_desktop, on_key_with, watch_scroll},
     prelude::*,
 };
 
@@ -102,6 +107,7 @@ pub(super) struct ContainerPadding {
     pub(super) inline_start: Memo<Points>,
     pub(super) inline_end: Memo<Points>,
     pub(super) block_start: Memo<Points>,
+    #[allow(dead_code)]
     pub(super) block_end: Memo<Points>,
     pub(super) effective_block_start: Memo<Points>,
     pub(super) effective_block_end: Memo<Points>,
@@ -504,8 +510,14 @@ fn viewport(
     let inner_content = view()
         .element_ref(&content_ref)
         .on_layout(move |_: &Bounds<Points>| layout_tick.update(|n| *n += 1))
-        .ps(move || padding.inline_start.get())
-        .pe(move || padding.inline_end.get())
+        .style_with(move |s| {
+            apply_padding_inline(
+                s,
+                padding.inline_start.get(),
+                padding.inline_end.get(),
+                effective_rtl(),
+            )
+        })
         .pt(move || padding.effective_block_start.get())
         .pb(move || padding.effective_block_end.get())
         .child(dynamic(move || {
@@ -513,24 +525,22 @@ fn viewport(
                 .get()
                 .map(|content| content.render(host, "children"))
         }));
-    overflow_viewport(axis, inner_content)
+    let allow_bounce = computed(move || overscroll.get() == ScrollableAreaOverscroll::Allow);
+    overflow_viewport_with_options(axis, inner_content, allow_bounce)
         .scrollbar(neutral_scrollbar_setting)
-        .bounces(move || overscroll.get() == ScrollableAreaOverscroll::Allow)
+        .bounces(move || allow_bounce.get())
         .element_ref(&bleed_ref)
         .on_layout(move |_: &Bounds<Points>| bleed.note_layout())
         .min_w(px(0.))
         .flex_shrink(1.)
-        .ms(move || {
-            inherited
-                .filter(|_| is_full_bleed.get() && allow_bleed.get())
-                .map_or(px(0.), |padding| -padding.inline_start.get())
-        })
-        .me(move || {
-            inherited
-                .filter(|_| is_full_bleed.get() && allow_bleed.get())
-                .map_or(px(0.), |padding| -padding.inline_end.get())
-        })
         .style_with(move |mut style| {
+            let start = inherited
+                .filter(|_| is_full_bleed.get() && allow_bleed.get())
+                .map_or(px(0.), |padding| -padding.inline_start.get());
+            let end = inherited
+                .filter(|_| is_full_bleed.get() && allow_bleed.get())
+                .map_or(px(0.), |padding| -padding.inline_end.get());
+            style = apply_margin_inline(style, start, end, effective_rtl());
             if sticky_containment.get() == ScrollableAreaStickyContainment::Always {
                 style = style.relative();
             }
@@ -585,11 +595,22 @@ pub(crate) fn direct_overflow_viewport(
             }
         },
     );
+    let overflows = move || {
+        let viewport = viewport_height.get();
+        viewport > px(0.) && scroll_content_height.get() > viewport.0 + 1.
+    };
     scroll()
         .element_ref(&scroll_ref)
-        .focusable(move || {
-            let viewport = viewport_height.get();
-            focused.get() || (viewport > px(0.) && scroll_content_height.get() > viewport.0 + 1.)
+        .focusable(move || focused.get() || overflows())
+        .role(move || {
+            if focused.get() || overflows() {
+                AccessibilityRole::Group
+            } else {
+                AccessibilityRole::None
+            }
+        })
+        .optional_label(move || {
+            (focused.get() || overflows()).then(|| SharedString::new_static(local("Content", "内容")))
         })
         .on_focus(move || focused.set(true))
         .on_blur(move || focused.set(false))
@@ -606,9 +627,21 @@ pub(crate) fn direct_overflow_viewport(
 }
 
 pub(crate) fn overflow_viewport(axis: ScrollableAreaAxis, content: View) -> Scroll {
+    let default_bounce = computed(|| true);
+    overflow_viewport_with_options(axis, content, default_bounce)
+}
+
+fn overflow_viewport_with_options(
+    axis: ScrollableAreaAxis,
+    content: View,
+    allow_bounce: Memo<bool>,
+) -> Scroll {
     let viewport_size = signal((px(0.), px(0.)));
     let content_size = signal((px(0.), px(0.)));
     let focused = signal(false);
+    let inner_v_ref = element_ref();
+    let inner_v_offset = signal(0.0_f32);
+    let inner_v_max = signal(0.0_f32);
 
     let overflows = move || {
         let (vw, vh) = viewport_size.get();
@@ -622,16 +655,60 @@ pub(crate) fn overflow_viewport(axis: ScrollableAreaAxis, content: View) -> Scro
         }
     };
 
+    if axis == ScrollableAreaAxis::Both {
+        watch_scroll(
+            move || inner_v_ref.node(),
+            move |ev: &nsh_core::element::ScrollEvent| {
+                inner_v_offset.set(ev.offset.y.0.max(0.));
+                inner_v_max.set((ev.content_size.height.0 - ev.size.height.0).max(0.));
+            },
+        );
+        effect(move || {
+            if !focused.get() {
+                return;
+            }
+            let scroll_v = move |delta: f32| {
+                let max = inner_v_max.get_untracked();
+                if max <= 0.5 {
+                    return;
+                }
+                let next = (inner_v_offset.get_untracked() + delta).clamp(0., max);
+                inner_v_offset.set(next);
+                inner_v_ref.scroll_to(point(px(0.), px(next)), !reduce_motion());
+            };
+            let opts = KeyOptions {
+                for_focus: true,
+                repeat: true,
+                ..Default::default()
+            };
+            on_key_with("down", opts, move |_| scroll_v(40.));
+            on_key_with("up", opts, move |_| scroll_v(-40.));
+            on_key_with("pagedown", opts, move |_| {
+                let page = (viewport_size.get_untracked().1.0 * 0.85).max(80.);
+                scroll_v(page);
+            });
+            on_key_with("pageup", opts, move |_| {
+                let page = (viewport_size.get_untracked().1.0 * 0.85).max(80.);
+                scroll_v(-page);
+            });
+        });
+    }
+
+    // For `Both`, keep the horizontal scroll on the outer viewport so the horizontal
+    // scrollbar stays pinned at the visible bottom edge, while the inner vertical
+    // scroll fills the viewport height and handles vertical wheel + forwarded arrow keys.
     let viewport = match axis {
-        ScrollableAreaAxis::Inline => scroll().horizontal(),
-        ScrollableAreaAxis::Block | ScrollableAreaAxis::Both => scroll(),
+        ScrollableAreaAxis::Inline | ScrollableAreaAxis::Both => scroll().horizontal(),
+        ScrollableAreaAxis::Block => scroll(),
     };
     let child_element: AnyElement = if axis == ScrollableAreaAxis::Both {
         scroll()
-            .horizontal()
+            .element_ref(&inner_v_ref)
             .scrollbar(neutral_scrollbar_setting)
-            .w_full()
-            .min_w(px(0.))
+            .bounces(move || allow_bounce.get())
+            .h(relative(1.))
+            .min_h(px(0.))
+            .min_w(relative(1.))
             .flex_shrink_0()
             .child(content.flex_shrink_0().on_layout(move |bounds: &Bounds<Points>| {
                 content_size.set((bounds.size.width, bounds.size.height));

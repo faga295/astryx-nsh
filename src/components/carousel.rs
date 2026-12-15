@@ -4,6 +4,7 @@ use super::{
     control_ref::ControlRef,
     field::{effective_rtl, inline_row, local},
     interaction,
+    section::current_surface_background,
 };
 use crate::{ButtonElevation, IconSize, SpacingStep, theme};
 use nsh_core::{PointerEvents, SnapAlignment, prelude::*};
@@ -30,8 +31,10 @@ struct CarouselController {
     scroller: ElementRef,
     viewport_width: Signal<f32>,
     content_width: Signal<f32>,
+    track_origin_x: Signal<f32>,
     scroll_offset: Signal<f32>,
-    slide_rects: Signal<Vec<(usize, f32, f32)>>,
+    /// `(mount_id, current_index, screen_origin_x, width)`
+    slide_rects: Signal<Vec<(u64, usize, f32, f32)>>,
     has_loop: Prop<bool>,
     gap: Prop<SpacingStep>,
     padding: Prop<Option<SpacingStep>>,
@@ -54,19 +57,22 @@ impl CarouselController {
         if max <= 1. {
             return;
         }
+        let rtl = effective_rtl();
         let current = self.scroll_offset.get_untracked();
+        let logical = if rtl { (max - current).max(0.) } else { current };
         if self.has_loop.get_untracked() {
-            if direction > 0 && current >= max - 1. {
-                self.scroll_to_offset(0.);
+            if direction > 0 && logical >= max - 1. {
+                self.scroll_to_offset(if rtl { max } else { 0. });
                 return;
             }
-            if direction < 0 && current <= 1. {
-                self.scroll_to_offset(max);
+            if direction < 0 && logical <= 1. {
+                self.scroll_to_offset(if rtl { 0. } else { max });
                 return;
             }
         }
         let step = (self.viewport_width.get_untracked() * 0.8).max(120.);
-        self.scroll_to_offset(current + (direction as f32) * step);
+        let phys_dir = if rtl { -direction } else { direction } as f32;
+        self.scroll_to_offset(current + phys_dir * step);
     }
 
     fn scroll_to_index(&self, index: i32) {
@@ -74,26 +80,30 @@ impl CarouselController {
         if max <= 1. {
             return;
         }
+        let rtl = effective_rtl();
         let pad = self.padding.get_untracked().map_or(0., |s| s.points().0);
+        let vw = self.viewport_width.get_untracked();
+        let track_x = self.track_origin_x.get_untracked();
         let rects = self.slide_rects.get_untracked();
         if !rects.is_empty() {
             let mut sorted = rects;
-            sorted.sort_by_key(|(idx, _, _)| *idx);
+            sorted.sort_by_key(|(_, idx, _, _)| *idx);
             let clamped = (index.max(0) as usize).min(sorted.len() - 1);
-            let (_, origin_x, width) = sorted[clamped];
-            let target = if effective_rtl() {
-                let cw = self.content_width.get_untracked();
-                (cw - (origin_x + width) - pad).max(0.)
+            let (_, _, origin_x, width) = sorted[clamped];
+            let local_x = (origin_x - track_x).max(0.);
+            let target = if rtl {
+                ((local_x + width + pad) - vw).clamp(0., max)
             } else {
-                (origin_x - pad).max(0.)
+                (local_x - pad).clamp(0., max)
             };
             self.scroll_to_offset(target);
             return;
         }
         let clamped_index = index.max(0) as f32;
         let gap = self.gap.get_untracked().points().0;
-        let est_item = (self.viewport_width.get_untracked() * 0.5).max(120.);
-        let target = (clamped_index * (est_item + gap) - pad).max(0.);
+        let est_item = (vw * 0.5).max(120.);
+        let logical = (clamped_index * (est_item + gap) - pad).clamp(0., max);
+        let target = if rtl { max - logical } else { logical };
         self.scroll_to_offset(target);
     }
 }
@@ -161,16 +171,21 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
     let host_width = signal(0.0f32);
     let viewport_width = signal(0.0f32);
     let content_width = signal(0.0f32);
+    let track_origin_x = signal(0.0f32);
     let scroll_offset = signal(0.0f32);
     let focused = signal(false);
+    let handing_off_focus = signal(false);
     let focused_nav = signal(None::<NavSide>);
-    let slide_rects = signal(Vec::<(usize, f32, f32)>::new());
+    let slide_rects = signal(Vec::<(u64, usize, f32, f32)>::new());
+    let next_slide_id = stored(0_u64);
     let slide_count = signal(0usize);
+    let rtl_aligned = stored(false);
 
     let ctrl = CarouselController {
         scroller,
         viewport_width,
         content_width,
+        track_origin_x,
         scroll_offset,
         slide_rects,
         has_loop: props.has_loop,
@@ -183,18 +198,41 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
         vw > 0. && content_width.get() > vw + 1.
     });
     effect(move || {
-        if !has_overflow.get() && scroll_offset.get_untracked() > 0. {
+        let rtl = effective_rtl();
+        let overflowing = has_overflow.get();
+        let max = (content_width.get() - viewport_width.get()).max(0.);
+        if !overflowing {
+            rtl_aligned.replace(false);
+            if scroll_offset.get_untracked() > 0. {
+                scroll_offset.set(0.);
+                scroller.scroll_to(point(px(0.), px(0.)), false);
+            }
+        } else if rtl && max > 1. && !rtl_aligned.get() {
+            rtl_aligned.replace(true);
+            scroll_offset.set(max);
+            scroller.scroll_to(point(px(max), px(0.)), false);
+        } else if !rtl && rtl_aligned.get() {
+            rtl_aligned.replace(false);
             scroll_offset.set(0.);
             scroller.scroll_to(point(px(0.), px(0.)), false);
         }
     });
-    let overflow_start = computed(move || has_overflow.get() && scroll_offset.get() > 1.);
+    let logical_offset = computed(move || {
+        let max = (content_width.get() - viewport_width.get()).max(0.);
+        let raw = scroll_offset.get();
+        if effective_rtl() {
+            (max - raw).max(0.)
+        } else {
+            raw
+        }
+    });
+    let overflow_start = computed(move || has_overflow.get() && logical_offset.get() > 1.);
     let overflow_end = computed(move || {
         if !has_overflow.get() {
             return false;
         }
         let max = (content_width.get() - viewport_width.get()).max(0.);
-        scroll_offset.get() < max - 1.
+        logical_offset.get() < max - 1.
     });
     let can_prev = computed(move || {
         if !has_overflow.get() {
@@ -215,7 +253,15 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
         }
     });
 
-    // Hand focus back to the scroller when the currently focused edge button disables.
+    // Clear stale nav focus state whenever floating buttons are hidden/unmounted.
+    effect(move || {
+        if !props.has_buttons.get() {
+            focused_nav.set(None);
+        }
+    });
+
+    // Hand focus back to the scroller when the currently focused edge button disables,
+    // keeping scroller focusable during the hand-off even if overflow just vanished.
     let prev_edges = stored((false, false));
     effect(move || {
         let now = (can_prev.get(), can_next.get());
@@ -229,7 +275,10 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
         };
         if disabled_now {
             focused_nav.set(None);
-            scroller.focus();
+            handing_off_focus.set(true);
+            after_answer(move || {
+                scroller.focus();
+            });
         }
     });
 
@@ -286,17 +335,28 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
         if !props.has_snap.get() {
             return Vec::new();
         }
+        let rtl = effective_rtl();
         let pad = props.padding.get().map_or(0., |s| s.points().0);
-        let max = (content_width.get() - viewport_width.get()).max(0.);
-        let mut rects = slide_rects.get();
+        let vw = viewport_width.get();
+        let track_x = track_origin_x.get();
+        let max = (content_width.get() - vw).max(0.);
+        let rects = slide_rects.get();
         if rects.is_empty() {
             return vec![px(0.)];
         }
-        rects.sort_by_key(|(idx, _, _)| *idx);
         let mut points: Vec<Points> = rects
             .into_iter()
-            .map(|(_, x, _)| px((x - pad).clamp(0., max)))
+            .map(|(_, _, x, w)| {
+                let local_x = (x - track_x).max(0.);
+                let pos = if rtl {
+                    ((local_x + w + pad) - vw).clamp(0., max)
+                } else {
+                    (local_x - pad).clamp(0., max)
+                };
+                px(pos)
+            })
             .collect();
+        points.sort_by(|a, b| a.0.total_cmp(&b.0));
         points.dedup_by(|a, b| (a.0 - b.0).abs() < 0.5);
         if points.is_empty() {
             points.push(px(0.));
@@ -398,9 +458,15 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
                 .min_w(px(0.))
                 .role(AccessibilityRole::Group)
                 .label(carousel_label)
-                .focusable(move || focused.get() || has_overflow.get())
-                .on_focus(move || focused.set(true))
-                .on_blur(move || focused.set(false))
+                .focusable(move || focused.get() || handing_off_focus.get() || has_overflow.get())
+                .on_focus(move || {
+                    focused.set(true);
+                    handing_off_focus.set(false);
+                })
+                .on_blur(move || {
+                    focused.set(false);
+                    handing_off_focus.set(false);
+                })
                 .focus_visible(|s| {
                     s.outline(px(2.))
                         .outline_offset(px(-2.))
@@ -416,22 +482,25 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
                 })
                 .child(
                     view()
-                        .flex_row()
+                        .style_with(|s| inline_row(s, effective_rtl()))
                         .items_center()
                         .flex_shrink_0()
                         .gap(move || props.gap.get().points())
                         .px(move || props.padding.get().map_or(px(0.), SpacingStep::points))
                         .on_layout(move |bounds: &Bounds<Points>| {
+                            track_origin_x.set(bounds.origin.x.0);
                             content_width.set(bounds.size.width.0);
                         })
                         .children_each(props.children, move |child, at| {
+                            let mount_id = next_slide_id.get() + 1;
+                            next_slide_id.replace(mount_id);
                             untracked(|| {
                                 slide_count.update(|n| *n += 1);
                             });
                             cleanup(move || {
-                                let idx = at.index();
                                 slide_count.update(|n| *n = n.saturating_sub(1));
-                                slide_rects.update(|rects| rects.retain(|(i, _, _)| *i != idx));
+                                slide_rects
+                                    .update(|rects| rects.retain(|(id, _, _, _)| *id != mount_id));
                             });
                             view()
                                 .flex_shrink_0()
@@ -454,12 +523,13 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
                                     let w = bounds.size.width.0;
                                     slide_rects.update(|rects| {
                                         if let Some(entry) =
-                                            rects.iter_mut().find(|(i, _, _)| *i == idx)
+                                            rects.iter_mut().find(|(id, _, _, _)| *id == mount_id)
                                         {
-                                            entry.1 = x;
-                                            entry.2 = w;
+                                            entry.1 = idx;
+                                            entry.2 = x;
+                                            entry.3 = w;
                                         } else {
-                                            rects.push((idx, x, w));
+                                            rects.push((mount_id, idx, x, w));
                                         }
                                     });
                                 })
@@ -473,7 +543,7 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
                 .absolute()
                 .top(px(0.))
                 .bottom(px(0.))
-                .w(px(20.))
+                .w(px(12.))
                 .pointer_events(PointerEvents::None)
                 .accessibility_elements_hidden(true)
                 .style_with(move |s| {
@@ -483,7 +553,7 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
                     } else {
                         s.left(px(0.)).bg_linear_to_r()
                     };
-                    let bg = theme::surface();
+                    let bg = current_surface_background();
                     theme::transition_opacity(s, theme::MotionSpec::FAST)
                         .gradient_from(bg)
                         .gradient_to(bg.opacity(0.))
@@ -495,7 +565,7 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
                 .absolute()
                 .top(px(0.))
                 .bottom(px(0.))
-                .w(px(20.))
+                .w(px(12.))
                 .pointer_events(PointerEvents::None)
                 .accessibility_elements_hidden(true)
                 .style_with(move |s| {
@@ -505,7 +575,7 @@ pub fn Carousel(props: CarouselProps) -> impl IntoElement {
                     } else {
                         s.right(px(0.)).bg_linear_to_l()
                     };
-                    let bg = theme::surface();
+                    let bg = current_surface_background();
                     theme::transition_opacity(s, theme::MotionSpec::FAST)
                         .gradient_from(bg)
                         .gradient_to(bg.opacity(0.))

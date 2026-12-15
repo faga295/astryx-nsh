@@ -2,10 +2,11 @@ use super::{
     card::{card_content_viewport, card_surface},
     field::local,
     interaction::{self, DisabledTabStop, FocusRingTone},
+    link::{LinkClick, LinkRenderHost, LinkRenderProps, anchor_rel},
 };
 use crate::{
     ButtonClickEvent, ButtonClickHandler, ButtonElevation, CardVariant, CodeBlockLength,
-    NodeContent, SpacingStep, theme,
+    LinkComponentType, LinkDestination, NodeContent, SpacingStep, theme,
 };
 use nsh_core::{
     AccessibilityState, Checked, PointerEvents, element::open_url, keymap::Keystroke,
@@ -27,10 +28,22 @@ fn overlay_pressed() -> AdaptiveColor {
     theme::button_pressed(interaction::transparent_fill())
 }
 
-fn card_activation_keys() -> KeyCapture {
+fn selectable_card_keys() -> KeyCapture {
     KeyCapture::keys(
-        ["space", "enter"].map(|k| Keystroke::parse_with(k, false).expect("valid activation key")),
+        ["space", "enter", "shift+space", "shift+enter"]
+            .map(|k| Keystroke::parse_with(k, false).expect("valid activation key")),
     )
+}
+
+fn clickable_card_keys(is_link: bool) -> KeyCapture {
+    if is_link {
+        KeyCapture::keys(
+            ["enter", "shift+enter"]
+                .map(|k| Keystroke::parse_with(k, false).expect("valid activation key")),
+        )
+    } else {
+        selectable_card_keys()
+    }
 }
 
 fn hover_press_overlay(
@@ -198,13 +211,16 @@ pub fn SelectableCard(
                     .on_blur(move || proxy_focused.set(false)),
                 disabled,
                 DisabledTabStop::Focusable,
-                card_activation_keys,
+                selectable_card_keys,
             ),
             disabled,
             move |_| toggle(),
         ),
         disabled,
         move |event: &KeyEvent| {
+            if event.repeat {
+                return;
+            }
             if interaction::is_activation_key(event.key.as_ref()) {
                 toggle();
             }
@@ -260,56 +276,123 @@ pub fn ClickableCard(props: ClickableCardProps, cx: Scope<NoEvent>) -> impl Into
         );
     };
 
-    let proxy = interaction::guarded_key_down(
-        interaction::guarded_press(
-            interaction::apply_disabled_contract_with_keys(
-                view()
-                    .absolute()
-                    .top(px(0.))
-                    .left(px(0.))
-                    .w(px(1.))
-                    .h(px(1.))
-                    .overflow_hidden()
-                    .opacity(0.)
-                    .role(move || {
-                        if destination.get().is_some() {
-                            AccessibilityRole::Link
-                        } else {
-                            AccessibilityRole::Button
-                        }
-                    })
-                    .label(props.label)
-                    .optional_accessibility_description(move || {
-                        let base = opens_new_tab
-                            .get()
-                            .then(|| SharedString::new_static(local("Opens in new tab", "在新标签页中打开")));
-                        interaction::disabled_accessibility_description(disabled(), None, base)
-                    })
-                    .__link_href(move || {
-                        if disabled() {
-                            None
-                        } else {
-                            destination.get()
-                        }
-                    })
-                    .on_focus(move || proxy_focused.set(true))
-                    .on_blur(move || proxy_focused.set(false)),
+    let router = computed(move || {
+        if disabled() || destination.get().is_none() {
+            return None;
+        }
+        match crate::use_link_component(None) {
+            LinkComponentType::Custom(renderer) => Some(renderer),
+            LinkComponentType::Anchor => None,
+        }
+    });
+    let render_host = if cx.__host() != 0 {
+        cx.__host()
+    } else {
+        use_context::<LinkRenderHost>().map_or(cx.__host(), |h| h.0)
+    };
+    let proxy = dynamic(move || {
+        if let Some(renderer) = router.get()
+            && let Some(href) = destination.get()
+        {
+            let target = props.target.get();
+            let rel = anchor_rel(target.as_deref(), None);
+            let link_dest = LinkDestination::Path(href);
+            return view()
+                .absolute()
+                .top(px(0.))
+                .left(px(0.))
+                .w(px(1.))
+                .h(px(1.))
+                .overflow_hidden()
+                .opacity(0.)
+                .child(renderer.render_snapshot(
+                    render_host,
+                    "clickable-card-link".into(),
+                    LinkRenderProps {
+                        to: Some(link_dest.clone()),
+                        href: Some(link_dest),
+                        target,
+                        rel,
+                        download: None,
+                        referrer_policy: None,
+                        label: Some(props.label.get()),
+                        children: NodeContent::Empty,
+                        on_click: props.click_handler.get().map(LinkClick::Caller),
+                        is_disabled: false,
+                        is_loading: false,
+                        is_external_link: opens_new_tab.get(),
+                        has_underline: false,
+                        new_tab_label: None,
+                        is_standalone: false,
+                        tooltip: None,
+                        text_type: crate::LinkTextType::default(),
+                        display: crate::TextDisplay::Inline,
+                        max_lines: 0,
+                        color: None,
+                        size: None,
+                        weight: None,
+                    },
+                ))
+                .into_element();
+        }
+        interaction::guarded_key_down(
+            interaction::guarded_press(
+                interaction::apply_disabled_contract_with_keys(
+                    view()
+                        .absolute()
+                        .top(px(0.))
+                        .left(px(0.))
+                        .w(px(1.))
+                        .h(px(1.))
+                        .overflow_hidden()
+                        .opacity(0.)
+                        .role(move || {
+                            if destination.get().is_some() {
+                                AccessibilityRole::Link
+                            } else {
+                                AccessibilityRole::Button
+                            }
+                        })
+                        .label(props.label)
+                        .optional_accessibility_description(move || {
+                            let base = opens_new_tab.get().then(|| {
+                                SharedString::new_static(local(
+                                    "Opens in new tab",
+                                    "在新标签页中打开",
+                                ))
+                            });
+                            interaction::disabled_accessibility_description(disabled(), None, base)
+                        })
+                        .__link_href(move || {
+                            if disabled() {
+                                None
+                            } else {
+                                destination.get()
+                            }
+                        })
+                        .on_focus(move || proxy_focused.set(true))
+                        .on_blur(move || proxy_focused.set(false)),
+                    disabled,
+                    DisabledTabStop::Focusable,
+                    move || clickable_card_keys(destination.get().is_some()),
+                ),
                 disabled,
-                DisabledTabStop::Focusable,
-                card_activation_keys,
+                move |press: &PressEvent| fire(*press),
             ),
             disabled,
-            move |press: &PressEvent| fire(*press),
-        ),
-        disabled,
-        move |event: &KeyEvent| {
-            let key = event.key.as_ref();
-            let is_link = destination.get_untracked().is_some();
-            if key == "Enter" || (!is_link && key == " ") {
-                fire(PressEvent::default());
-            }
-        },
-    );
+            move |event: &KeyEvent| {
+                if event.repeat {
+                    return;
+                }
+                let key = event.key.as_ref();
+                let is_link = destination.get_untracked().is_some();
+                if key == "Enter" || (!is_link && key == " ") {
+                    fire(PressEvent::default());
+                }
+            },
+        )
+        .into_element()
+    });
 
     let (root, content) = props.surface(hovered, pressed, proxy_focused, cx.__host());
     let card = interaction::non_button_pointer_activate(root, disabled, move |press| fire(*press));

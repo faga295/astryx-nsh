@@ -590,3 +590,385 @@ fn issue_172_scrollable_area_both_axis_overscroll_and_sticky_containment() -> Re
     assert!(app.screen().matches("role:group[Matrix viewport]")?);
     Ok(())
 }
+
+#[test]
+fn stage1_layout_tab_order_focus_guard_and_app_shell_skip_tab_order() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, Text, View } from 'nsh';
+import {
+  AppShell, Button, Layout, LayoutContent, LayoutHeader, LayoutPanel, ResizeHandle, TopNav
+} from 'astryx-nsh/native';
+mount(() => {
+  const collapsed = signal(false);
+  const log = signal('');
+  return View({
+    style: { width: 760, height: 500 },
+    children: [
+      AppShell({
+        height: 'fill',
+        mobileNav: { breakpoint: 'none' },
+        topNav: TopNav({
+          children: Button({ label: 'Nav Button', onClick: () => log.set('nav') }),
+        }),
+        children: [
+          Layout({
+            height: 'auto',
+            header: LayoutHeader({
+              children: Button({
+                label: 'External Toggle',
+                onClick: () => { log.set('external'); collapsed.set(!collapsed()); },
+              }),
+            }),
+            start: [
+              LayoutPanel({
+                get resizable() {
+                  return {
+                    _size: collapsed() ? 0 : 160,
+                    _isCollapsed: collapsed(),
+                    _minSizePx: 100,
+                    _maxSizePx: 260,
+                    _snaps: [],
+                    _collapsedSize: 40,
+                    _collapsible: true,
+                    _onResizeStart: () => {},
+                    _onResizeMove: () => {},
+                    _onResizeEnd: () => {},
+                    _isResizableProps: true,
+                  };
+                },
+                children: Button({
+                  label: 'Start Btn',
+                  onClick: () => log.set('start'),
+                }),
+              }),
+              ResizeHandle({
+                label: 'Start Grip',
+                direction: 'horizontal',
+                get resizable() {
+                  return {
+                    _size: collapsed() ? 0 : 160,
+                    _isCollapsed: collapsed(),
+                    _minSizePx: 100,
+                    _maxSizePx: 260,
+                    _snaps: [],
+                    _collapsedSize: 40,
+                    _collapsible: true,
+                    _onResizeStart: () => {},
+                    _onResizeMove: () => {},
+                    _onResizeEnd: () => {},
+                    _isResizableProps: true,
+                  };
+                },
+              }),
+            ],
+            content: LayoutContent({
+              isScrollable: false,
+              children: Button({
+                label: 'Content Btn',
+                onClick: () => log.set('content'),
+              }),
+            }),
+            end: LayoutPanel({
+              width: 140,
+              children: Button({
+                label: 'End Btn',
+                onClick: () => log.set('end'),
+              }),
+            }),
+          }),
+          Text({ get children() { return 'ACT=' + log(); } }),
+        ],
+      }),
+    ],
+  });
+});
+"#;
+    let (mut app, _, _) = start_js(source, false, 800., 560.)?;
+    app.wait_for("End Btn")?;
+    app.wait(Duration::from_millis(50))?;
+
+    // Tab 1 -> Skip link; Tab 2 -> Nav Button (must NOT escape AppShell!)
+    app.press_key("tab")?;
+    app.wait(Duration::from_millis(25))?;
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    app.wait_for("ACT=nav")?;
+
+    // Tab 3 -> External Toggle; Tab 4 -> Start Btn; Tab 5 -> Start Grip; Tab 6 -> Content Btn; Tab 7 -> End Btn
+    app.press_key("tab")?;
+    app.wait(Duration::from_millis(20))?;
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    app.wait_for("ACT=start")?;
+    app.press_key("tab")?; // Start Grip
+    app.wait(Duration::from_millis(20))?;
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    app.wait_for("ACT=content")?;
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    app.wait_for("ACT=end")?;
+
+    // Collapsing Start panel while focus is on External Toggle must NOT hijack focus to ResizeHandle!
+    app.press("role:button[External Toggle]")?;
+    app.wait_for_gone("Start Btn", Duration::from_secs(2))?;
+    app.wait(Duration::from_millis(50))?;
+    // Pressing Space/Enter now should NOT trigger Start Grip (Enter on collapsed grip would expand or stay collapsed),
+    // instead focus stays outside Start Grip: pressing ArrowRight must keep panel collapsed!
+    app.press_key("right")?;
+    app.wait(Duration::from_millis(40))?;
+    assert!(
+        !app.screen().shows("Start Btn"),
+        "Collapsing LayoutPanel from external control must not steal focus to ResizeHandle"
+    );
+    Ok(())
+}
+
+#[test]
+fn stage1_rtl_app_shell_layout_and_carousel_consistency() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, Text, View } from 'nsh';
+import {
+  AppShell, Button, Carousel, InternationalizationProvider, Layout, LayoutContent, LayoutPanel,
+  SideNav, SideNavItem, TopNav
+} from 'astryx-nsh/native';
+mount(() => {
+  let handle = null;
+  const info = signal('');
+  const showDivider = signal(false);
+  return InternationalizationProvider({
+    locale: 'ar-SA',
+    children: View({
+      style: { width: 640, gap: 12 },
+      children: [
+        AppShell({
+          height: 'fill',
+          mobileNav: { breakpoint: 'none' },
+          topNav: TopNav({ children: Text({ children: 'Header' }) }),
+          sideNav: SideNav({ testID: 'rtl-sidenav', children: SideNavItem({ label: 'Home' }) }),
+          children: View({
+            testID: 'rtl-main',
+            style: { gap: 12 },
+            children: [
+              Text({ children: 'Main' }),
+              Layout({
+                height: 'auto',
+                start: LayoutPanel({
+                  testID: 'rtl-start-panel',
+                  width: 120,
+                  get hasDivider() { return showDivider(); },
+                  children: Text({ children: 'Start' }),
+                }),
+                content: LayoutContent({
+                  testID: 'rtl-content',
+                  isScrollable: false,
+                  children: Text({ children: 'Middle' }),
+                }),
+              }),
+              Button({ label: 'Enable RTL divider', onClick: () => showDivider.set(true) }),
+              View({
+                style: { width: 280 },
+                children: Carousel({
+                  label: 'RTL strip',
+                  handleRef: h => { handle = h; },
+                  children: [
+                    View({ testID: 'rtl-s0', style: { width: 140, height: 40 }, children: Text({ children: 'S0' }) }),
+                    View({ testID: 'rtl-s1', style: { width: 140, height: 40 }, children: Text({ children: 'S1' }) }),
+                    View({ testID: 'rtl-s2', style: { width: 140, height: 40 }, children: Text({ children: 'S2' }) }),
+                  ],
+                }),
+              }),
+              Button({
+                label: 'Probe RTL',
+                onClick: () => info.set('prev=' + handle.canScrollPrev() + ',next=' + handle.canScrollNext()),
+              }),
+              Text({ get children() { return info(); } }),
+            ],
+          }),
+        }),
+      ],
+    }),
+  });
+});
+"#;
+    let (mut app, styles, _) = start_js(source, false, 700., 640.)?;
+    app.wait_for("Probe RTL")?;
+    app.wait(Duration::from_millis(80))?;
+
+    // AppShell mirrors SideNav to the RIGHT of Main in RTL, and top-right corner gets 28px.
+    let sidenav = app.screen().layout("id:rtl-sidenav")?.unwrap().bounds;
+    let main = app.screen().layout("id:rtl-main")?.unwrap().bounds;
+    assert!(
+        sidenav.origin.x.0 > main.origin.x.0,
+        "AppShell RTL must place SideNav on the right: sidenav={sidenav:?}, main={main:?}"
+    );
+    let has_tr_28 = styles.lock().unwrap().values().any(|st| {
+        let tr = st.corner_radius.top_right.map_or(st.border_radius.0, |p| p.0);
+        (tr - 28.0).abs() < 0.5
+    });
+    assert!(has_tr_28, "AppShell elevated RTL corner must apply 28px to top-right");
+
+    // Layout mirrors Start panel to the RIGHT of Content in RTL, with divider on left edge.
+    let panel = app.screen().layout("id:rtl-start-panel")?.unwrap().bounds;
+    let content = app.screen().layout("id:rtl-content")?.unwrap().bounds;
+    assert!(
+        panel.origin.x.0 > content.origin.x.0,
+        "Layout RTL must mirror Start panel to the right: panel={panel:?}, content={content:?}"
+    );
+    // Enable RTL LayoutPanel divider after observer is attached so ViewStyle is guaranteed captured.
+    app.press("role:button[Enable RTL divider]")?;
+    app.wait(Duration::from_millis(50))?;
+    let all_borders: Vec<_> = styles
+        .lock()
+        .unwrap()
+        .values()
+        .map(|st| st.borders.widths)
+        .filter(|w| w.left.0 > 0.0 || w.right.0 > 0.0 || w.top.0 > 0.0 || w.bottom.0 > 0.0)
+        .collect();
+    let has_left_divider = all_borders
+        .iter()
+        .any(|w| w.left.0 >= 1.0 && w.right.0 == 0.0);
+    assert!(
+        has_left_divider,
+        "RTL Start LayoutPanel divider must be on left (content-facing) edge; seen borders={all_borders:?}"
+    );
+
+    // Carousel RTL: Slide 0 is to the RIGHT of Slide 2, and initial state has canPrev=false, canNext=true.
+    let s0 = app.screen().layout("id:rtl-s0")?.unwrap().bounds;
+    let s2 = app.screen().layout("id:rtl-s2")?.unwrap().bounds;
+    assert!(
+        s0.origin.x.0 > s2.origin.x.0,
+        "Carousel RTL track must place Slide 0 on the right: s0={s0:?}, s2={s2:?}"
+    );
+    app.press("role:button[Probe RTL]")?;
+    app.wait_for("prev=false,next=true")?;
+    Ok(())
+}
+
+#[test]
+fn stage1_interactive_card_shift_keys_link_provider_and_fixed_scroll_label() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, Text, View } from 'nsh';
+import { Card, ClickableCard, LinkProvider, SelectableCard } from 'astryx-nsh/native';
+mount(() => {
+  const selected = signal(false);
+  const toggles = signal(0);
+  const routerSeen = signal('none');
+  const CustomLink = (p) => {
+    routerSeen.set('to=' + p.to + ',target=' + p.target);
+    return View({ role: 'link', accessibilityLabel: p.label, children: Text({ children: 'custom' }) });
+  };
+  return View({
+    style: { width: 500, padding: 16, gap: 12 },
+    children: [
+      SelectableCard({
+        label: 'Shift Option',
+        get isSelected() { return selected(); },
+        onChange: next => { selected.set(next); toggles.update(n => n + 1); },
+        children: Text({ get children() { return 'Toggles=' + toggles() + ',Sel=' + selected(); } }),
+      }),
+      LinkProvider({
+        component: CustomLink,
+        children: ClickableCard({
+          label: 'Routed Card',
+          href: '/settings',
+          target: '_blank',
+          children: Text({ children: 'Go Settings' }),
+        }),
+      }),
+      Card({
+        height: 44,
+        children: View({
+          children: Array.from({ length: 6 }, (_, i) => Text({ children: 'Row ' + i })),
+        }),
+      }),
+      Text({ get children() { return 'ROUTER=' + routerSeen(); } }),
+    ],
+  });
+});
+"#;
+    let (mut app, _, _) = start_js(source, false, 600., 500.)?;
+    app.wait_for("ROUTER=to=/settings,target=_blank")?;
+
+    // Focus SelectableCard via Tab and press Shift+Space: must toggle ONCE (not double-fire!).
+    app.press_key("tab")?;
+    app.wait(Duration::from_millis(30))?;
+    app.press_key("shift+space")?;
+    app.wait_for("Toggles=1,Sel=true")?;
+
+    // Fixed-height overflowing Card viewport must have an accessible group name ("Content").
+    assert!(
+        app.screen().matches("role:group[Content]")?,
+        "Overflowing fixed-height Card viewport must expose role=group[Content]"
+    );
+    Ok(())
+}
+
+#[test]
+fn stage1_overflow_list_same_length_update_and_observe_parent_content_size() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, Text, View } from 'nsh';
+import { Button, OverflowList } from 'astryx-nsh/native';
+mount(() => {
+  const wide = signal(true);
+  const events = signal([]);
+  return View({
+    style: { width: 420, padding: 12, gap: 12 },
+    children: [
+      // 1. ObserveParent stays content-sized when all items fit (sibling sits right beside it).
+      View({
+        testID: 'toolbar-row',
+        style: { flexDirection: 'row', width: 380, alignItems: 'center', gap: 8 },
+        children: [
+          OverflowList({
+            testID: 'obs-parent-list',
+            behavior: 'observeParent',
+            children: [
+              View({ style: { width: 40, height: 24 }, children: Text({ children: 'A' }) }),
+              View({ style: { width: 40, height: 24 }, children: Text({ children: 'B' }) }),
+            ],
+          }),
+          Button({ testID: 'sibling-btn', label: 'Add', onClick: () => {} }),
+        ],
+      }),
+      // 2. Same-length children replacement resets stale widths instead of reporting stale overflow.
+      View({
+        style: { width: 200 },
+        children: OverflowList({
+          get children() {
+            return wide()
+              ? [
+                  View({ style: { width: 160, height: 24 }, children: Text({ children: 'W1' }) }),
+                  View({ style: { width: 160, height: 24 }, children: Text({ children: 'W2' }) }),
+                ]
+              : [
+                  View({ style: { width: 30, height: 24 }, children: Text({ children: 'N1' }) }),
+                  View({ style: { width: 30, height: 24 }, children: Text({ children: 'N2' }) }),
+                ];
+          },
+          onOverflowChange: items => events.update(arr => [...arr, (wide() ? 'W' : 'N') + items.length]),
+        }),
+      }),
+      Button({ label: 'Swap narrow', onClick: () => wide.set(false) }),
+      Text({ get children() { return 'EV=' + JSON.stringify(events()); } }),
+    ],
+  });
+});
+"#;
+    let (mut app, _, _) = start_js(source, false, 480., 400.)?;
+    app.wait_for("EV=[\"W1\"]")?;
+    app.wait(Duration::from_millis(50))?;
+
+    // Sibling button in ObserveParent row sits adjacent to the 2 narrow items (< 180px), NOT pushed to right edge!
+    let row = app.screen().layout("id:toolbar-row")?.unwrap().bounds;
+    let sibling = app.screen().layout("id:sibling-btn")?.unwrap().bounds;
+    assert!(
+        sibling.origin.x.0 - row.origin.x.0 < 180.0,
+        "ObserveParent OverflowList must remain content-sized when fitting: row={row:?}, sibling={sibling:?}"
+    );
+
+    // Swapping to 2 narrow items must transition cleanly ["W1"] -> ["W1", "N0"] with zero stale spikes!
+    app.press("role:button[Swap narrow]")?;
+    app.wait_for("EV=[\"W1\",\"N0\"]")?;
+    Ok(())
+}

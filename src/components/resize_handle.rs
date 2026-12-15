@@ -49,6 +49,10 @@ pub struct ResizableProps {
     pub on_resize_end: CallbackProp<()>,
     #[prop(rename = "_onResizeCancel")]
     pub on_resize_cancel: Option<CallbackProp<()>>,
+    #[prop(rename = "_onCollapse")]
+    pub on_collapse: Option<CallbackProp<()>>,
+    #[prop(rename = "_onExpand")]
+    pub on_expand: Option<CallbackProp<()>>,
     #[prop(rename = "_direction")]
     pub direction: Option<Axis>,
     #[prop(rename = "_isResizableProps")]
@@ -316,7 +320,11 @@ pub fn ResizeHandle(props: ResizeHandleProps, cx: Scope<ResizeHandleEvent>) -> i
             .is_some_and(|controller| controller.props().is_collapsed)
     };
     let handle_ref = element_ref();
-    super::layout::register_layout_resize_handle(handle_ref);
+    let layout_slot = super::layout::register_layout_resize_handle(
+        cx.__host(),
+        handle_ref,
+        props.is_reversed.get_untracked(),
+    );
     let step_controller = move |region: ResizableProps, delta: f32| {
         // Queue all three callbacks in order in the same engine turn. Controller
         // state is synchronous, even though the bridge returns an Answer.
@@ -354,14 +362,30 @@ pub fn ResizeHandle(props: ResizeHandleProps, cx: Scope<ResizeHandleEvent>) -> i
                         }
                     });
                 }
-                ResizeController::Props(region) => step_controller(
-                    region.clone(),
-                    if region.is_collapsed {
-                        region.min_size_px
+                ResizeController::Props(region) => {
+                    let direct = if region.is_collapsed {
+                        region.on_expand.as_ref()
                     } else {
-                        -region.size
-                    },
-                ),
+                        region.on_collapse.as_ref()
+                    };
+                    if let Some(callback) = direct {
+                        let result = callback.call(());
+                        spawn(async move {
+                            if let Err(error) = result.await {
+                                cx.emit(ResizeHandleEvent::CallbackError(error.into()));
+                            }
+                        });
+                    } else {
+                        step_controller(
+                            region.clone(),
+                            if region.is_collapsed {
+                                region.min_size_px.max(region.collapsed_size)
+                            } else {
+                                -region.size
+                            },
+                        );
+                    }
+                }
             }
         }
     };
@@ -568,6 +592,100 @@ pub fn ResizeHandle(props: ResizeHandleProps, cx: Scope<ResizeHandleEvent>) -> i
                 .map(|k| Keystroke::parse_with(k, false).expect("valid resize key")),
         ),
     };
+    let start_drag = move || {
+        if untracked(disabled) {
+            return;
+        }
+        let start_size = range().current;
+        if let Some(controller) = props.resizable.get_untracked() {
+            active_controller.replace(Some(controller.props().clone()));
+            let result = controller.props().on_resize_start.call(());
+            spawn(async move {
+                if let Err(error) = result.await {
+                    cx.emit(ResizeHandleEvent::CallbackError(error.into()));
+                }
+            });
+        }
+        drag.set(Some(Drag {
+            axis: untracked(axis),
+            direction: physical_direction(),
+            start_size,
+            last_size: start_size,
+        }));
+    };
+    let has_layout_overlay =
+        super::layout::register_layout_resize_overlay(move |metrics| {
+            interaction::non_button_pointer_activate(
+                view()
+                    .absolute()
+                    .justify_center()
+                    .items_center()
+                    .accessibility_elements_hidden(true)
+                    .pointer_events(move || {
+                        if axis() == Axis::Horizontal {
+                            PointerEvents::Auto
+                        } else {
+                            PointerEvents::None
+                        }
+                    })
+                    .style_with(move |s| {
+                        if axis() != Axis::Horizontal {
+                            return s.w(px(0.)).h(px(0.));
+                        }
+                        let is_end = layout_slot.unwrap_or_else(|| props.is_reversed.get());
+                        let rtl = effective_rtl();
+                        let row_w = metrics.row_width.get();
+                        let slot_w = if is_end {
+                            metrics.end_width.get()
+                        } else {
+                            metrics.start_width.get()
+                        };
+                        let t = thickness();
+                        let seam_x = if is_end == rtl {
+                            slot_w - t / 2.
+                        } else {
+                            row_w - slot_w + t / 2.
+                        };
+                        s.left(seam_x - HIT_WIDTH / 2.)
+                            .top(px(0.))
+                            .bottom(px(0.))
+                            .w(HIT_WIDTH)
+                            .cursor(if disabled() {
+                                Cursor::Default
+                            } else {
+                                Cursor::ColResize
+                            })
+                    })
+                    .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
+                    .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
+                    .claim_touches(TouchClaim::on_start().ask(move |claim: &ClaimRequest| {
+                        if !untracked(disabled) && untracked(axis) == Axis::Horizontal {
+                            claim.claim();
+                        }
+                    }))
+                    .keep_touches(true)
+                    .on_responder_grant(move |_: &ResponderEvent| start_drag())
+                    .on_responder_move(move_drag)
+                    .on_responder_release(move |event: &ResponderEvent| {
+                        move_drag(event);
+                        finish_drag(false);
+                    })
+                    .on_responder_terminate(move |_: &ResponderEvent| {
+                        finish_drag(true);
+                    })
+                    .child(when(
+                        move || props.children.get().is_none() && axis() == Axis::Horizontal,
+                        grip,
+                    )),
+                disabled,
+                move |event: &PressEvent| {
+                    if event.clicks == 2 {
+                        toggle_collapse();
+                    }
+                },
+            )
+            .into_element()
+        });
     let handle = interaction::apply_disabled_contract_with_keys(
         view().element_ref(&handle_ref),
         disabled,
@@ -602,14 +720,24 @@ pub fn ResizeHandle(props: ResizeHandleProps, cx: Scope<ResizeHandleEvent>) -> i
     .style_when(disabled, |s| s.opacity(0.45))
     .child(divider)
     .child(
-        when(move || props.children.get().is_none(), grip).otherwise(move || {
-            view().absolute().child(dynamic(move || {
-                props
-                    .children
-                    .get()
-                    .map(|content| content.render(cx.__host(), "children"))
-            }))
-        }),
+        when(
+            move || {
+                props.children.get().is_none()
+                    && !(has_layout_overlay && axis() == Axis::Horizontal)
+            },
+            grip,
+        ).otherwise(
+            move || {
+                when(move || props.children.get().is_some(), move || {
+                    view().absolute().child(dynamic(move || {
+                        props
+                            .children
+                            .get()
+                            .map(|content| content.render(cx.__host(), "children"))
+                    }))
+                })
+            },
+        ),
     )
     .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
     .accessible(true)
@@ -670,27 +798,7 @@ pub fn ResizeHandle(props: ResizeHandleProps, cx: Scope<ResizeHandleEvent>) -> i
         }
     }))
     .keep_touches(true)
-    .on_responder_grant(move |_: &ResponderEvent| {
-        if untracked(disabled) {
-            return;
-        }
-        let start_size = range().current;
-        if let Some(controller) = props.resizable.get_untracked() {
-            active_controller.replace(Some(controller.props().clone()));
-            let result = controller.props().on_resize_start.call(());
-            spawn(async move {
-                if let Err(error) = result.await {
-                    cx.emit(ResizeHandleEvent::CallbackError(error.into()));
-                }
-            });
-        }
-        drag.set(Some(Drag {
-            axis: untracked(axis),
-            direction: physical_direction(),
-            start_size,
-            last_size: start_size,
-        }));
-    })
+    .on_responder_grant(move |_: &ResponderEvent| start_drag())
     .on_responder_move(move_drag)
     .on_responder_release(move |event: &ResponderEvent| {
         move_drag(event);
@@ -746,6 +854,8 @@ mod tests {
             on_resize_move: CallbackProp::sync(|_| {}),
             on_resize_end: CallbackProp::sync(|()| {}),
             on_resize_cancel: None,
+            on_collapse: None,
+            on_expand: None,
             direction: None,
             is_resizable_props: true,
         }

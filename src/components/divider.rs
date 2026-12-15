@@ -1,5 +1,9 @@
 use super::{
-    chat::visible, list::ListContainerPadding, scrollable_area::use_container_padding,
+    chat::visible,
+    field::effective_rtl,
+    list::ListContainerPadding,
+    scrollable_area::use_container_padding,
+    section::apply_margin_inline,
     theme_variant::theme_variant,
 };
 use crate::{NodeContent, theme};
@@ -84,16 +88,23 @@ pub fn Divider(props: DividerProps, cx: Scope<NoEvent>) -> impl IntoElement {
             if horizontal() {
                 let style = style.flex_row();
                 if let Some(p) = inline.filter(|_| props.is_full_bleed.get()) {
-                    return style.ms(-p.inline(true)).me(-p.inline(false));
+                    return apply_margin_inline(
+                        style,
+                        -p.inline(true),
+                        -p.inline(false),
+                        effective_rtl(),
+                    );
                 }
                 style
             } else {
                 let style = style.flex_col();
                 if let Some(p) = padding.filter(|_| props.is_full_bleed.get()) {
                     // Omit `h(relative(1.))` when full-bleed so flex cross-axis
-                    // stretching expands the divider across the negative block
-                    // margins (`100% + block_start + block_end`) edge-to-edge.
-                    return style.mt(-p.block_start.get()).mb(-p.block_end.get());
+                    // stretching expands the divider across the effective block
+                    // margins edge-to-edge without overflowing already-bled edges.
+                    return style
+                        .mt(-p.effective_block_start.get())
+                        .mb(-p.effective_block_end.get());
                 }
                 style.h(relative(1.))
             }
