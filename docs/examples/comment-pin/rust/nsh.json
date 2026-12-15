@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Comment Pin",
+  "id": "dev.astryx.nsh.comment.pin",
+  "rust": "../../settings",
+  "root": "CommentPinExample"
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Input Clear Button",
+  "id": "dev.astryx.nsh.input.clear.button",
+  "rust": "../../settings",
+  "root": "InputClearButtonExample"
+}

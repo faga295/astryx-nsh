@@ -9,7 +9,7 @@ export const components = loadCatalog(root);
 export const pages = [...components, ...Object.values(guides)];
 export type Page = (typeof pages)[number];
 
-export const samples = ["Blank", ...components.map(({ id }) => id), "Theme"];
+export const samples = Array.from(new Set(["Blank", ...components.map(({ id }) => id), "Theme"]));
 
 export function pagePath(locale: Locale, slug: string) {
   return (locale === "en" ? "en/" : "") + slug;
@@ -61,7 +61,7 @@ const componentGroups: ReadonlyArray<{
     labelZh: "按钮",
     members: ["Button", "ButtonGroup", "IconButton", "ToggleButton", "ToggleButtonGroup"],
   },
-  { id: "card", label: "Card", labelZh: "卡片", members: ["Card", "ClickableCard", "SelectableCard"] },
+  { id: "card", label: "Card", labelZh: "卡片", members: ["Card", "ClickableCard", "SelectableCard", "SelectableCardGroup"] },
   {
     id: "chat",
     label: "Chat",
@@ -133,7 +133,7 @@ const componentGroups: ReadonlyArray<{
     id: "field",
     label: "Field",
     labelZh: "表单字段",
-    members: ["Field", "FieldLabel", "FieldStatus", "InputGroup", "InputGroupText"],
+    members: ["Field", "FieldLabel", "FieldStatus", "InputClearButton", "InputGroup", "InputGroupText"],
   },
   {
     id: "indicator",
@@ -240,6 +240,7 @@ const componentGroups: ReadonlyArray<{
       "LinkProvider",
       "MediaTheme",
       "SyntaxTheme",
+      "Theme",
     ],
     trailing: true,
   },

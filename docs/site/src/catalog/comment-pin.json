@@ -1,0 +1,24 @@
+{
+  "id": "CommentPin",
+  "slug": "comment-pin/",
+  "rustExample": "examples/comment-pin/rust/example.rs",
+  "tsxExample": "examples/comment-pin/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Open a single anchored comment thread or a grouped set of threads from an avatar-first annotation button. Single pins show the lead participant; grouped pins show up to three participant circles, the exact thread total, and an optional accent unread dot.",
+      "keyboard": "Tab reaches the pin; Enter and Space activate it. A disabled pin stays in the tab order and is announced as disabled through aria-disabled, with every activation path blocked and no tooltip.",
+      "notes": [
+        "participants is an ordered list of distinct CommentUser records (lead first). Grouped pins render at most three circles: up to three Avatars, or two Avatars plus an ellipsis overflow circle when more than three distinct participants exist.",
+        "size accepts sm, md, or lg for 28, 32, or 36px heights with 20, 24, or 28px participant circles. threadCount switches to grouped presentation above one; unreadCount shows an accent dot capped to threadCount. isHighlighted draws a 2px accent outline outside the pin and is visual only. Pass aria-expanded and aria-controls from your popover or collapsible trigger props to expose open state."
+      ]
+    },
+    "zh": {
+      "description": "用头像优先的批注按钮打开单个锚定评论线程或线程组。单线程标记显示主要参与者；分组标记最多显示三个参与者圆形、准确的线程总数以及可选的强调色未读圆点。",
+      "keyboard": "Tab 可到达标记，Enter 和空格激活。禁用标记仍保留在 Tab 顺序中，并通过 aria-disabled 播报禁用状态，阻止所有激活路径且不显示提示。",
+      "notes": [
+        "participants 是按顺序排列的不同 CommentUser 记录列表（主要参与者在前）。分组标记最多显示三个圆形：不超过三个不同参与者时显示全部头像，超过三位时显示两个头像和省略号溢出圆形。",
+        "size 支持 sm、md、lg，对应 28、32、36px 高度与 20、24、28px 参与者头像圆形。threadCount 大于 1 时切换为分组样式；unreadCount 显示强调色未读圆点并限制为不超过 threadCount。isHighlighted 在标记外绘制 2px 强调色外框，仅为视觉效果。可从弹出层或折叠触发器属性传入 aria-expanded 与 aria-controls 以暴露展开状态。"
+      ]
+    }
+  }
+}

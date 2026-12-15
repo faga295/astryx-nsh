@@ -1,12 +1,66 @@
 //! Astryx Neutral colors. Root theme entries take precedence over the defaults.
+use crate::components::theme_provider::ThemeTokenOverrides;
 use nsh_core::prelude::*;
+use std::sync::Arc;
+
+/// Scoped theme context provided by the `Theme` provider. Nested providers
+/// merge token overrides over their parent, while a forced color mode applies
+/// until an inner `mode="system"` scope restores the ambient scheme.
+#[derive(Clone, Copy)]
+pub(crate) struct ThemeScope {
+    pub forced_dark: Memo<Option<bool>>,
+    pub tokens: Memo<Arc<ThemeTokenOverrides>>,
+}
+
+fn token_color(name: &str) -> Option<AdaptiveColor> {
+    if let Some(scope) = use_context::<ThemeScope>()
+        && let Some(color) = scope.tokens.get().get_color(name)
+    {
+        return Some(color);
+    }
+    nsh_core::element::tokens().color(name)
+}
+
+fn apply_forced_scheme(color: AdaptiveColor) -> AdaptiveColor {
+    if media_side().is_some() {
+        return color;
+    }
+    if let Some(scope) = use_context::<ThemeScope>()
+        && let Some(dark) = scope.forced_dark.get()
+    {
+        let chosen = if dark { color.dark } else { color.light };
+        return AdaptiveColor::new(chosen, chosen);
+    }
+    color
+}
+
+fn color_or(name: &str, fallback: AdaptiveColor) -> AdaptiveColor {
+    apply_forced_scheme(token_color(name).unwrap_or(fallback))
+}
 
 fn named(name: &str, light: u32, dark: u32) -> AdaptiveColor {
     adaptive(name, AdaptiveColor::rgb(light, dark))
 }
 
 pub(crate) fn adaptive(name: &str, fallback: AdaptiveColor) -> AdaptiveColor {
-    nsh_core::element::tokens().color(name).unwrap_or(fallback)
+    apply_forced_scheme(token_color(name).unwrap_or(fallback))
+}
+
+/// Whether the effective appearance is dark, honoring a scoped `Theme` mode.
+pub fn is_dark() -> bool {
+    use crate::components::media_theme::ResolvedMediaSide;
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => true,
+        Some(ResolvedMediaSide::Light) => false,
+        None => {
+            if let Some(scope) = use_context::<ThemeScope>()
+                && let Some(dark) = scope.forced_dark.get()
+            {
+                return dark;
+            }
+            nsh_core::element::dark()
+        }
+    }
 }
 
 fn media_side() -> Option<crate::components::media_theme::ResolvedMediaSide> {
@@ -183,15 +237,13 @@ pub(crate) fn icon_secondary() -> AdaptiveColor {
 }
 pub(crate) fn toggle_pressed() -> AdaptiveColor {
     use crate::components::media_theme::ResolvedMediaSide;
-    let base = nsh_core::element::tokens()
-        .color("astryx-overlay-pressed")
-        .unwrap_or_else(|| {
-            AdaptiveColor::new(rgb(0).opacity(0.1), rgb(0xffffff).opacity(26. / 255.))
-        });
+    let base = token_color("astryx-overlay-pressed").unwrap_or_else(|| {
+        AdaptiveColor::new(rgb(0).opacity(0.1), rgb(0xffffff).opacity(26. / 255.))
+    });
     match media_side() {
         Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
         Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
-        None => base,
+        None => apply_forced_scheme(base),
     }
 }
 pub(crate) fn button_group_secondary_divider() -> AdaptiveColor {
@@ -200,7 +252,7 @@ pub(crate) fn button_group_secondary_divider() -> AdaptiveColor {
     match media_side() {
         Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
         Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
-        None => base,
+        None => apply_forced_scheme(base),
     }
 }
 pub(crate) fn text_accent() -> AdaptiveColor {
@@ -211,16 +263,14 @@ pub(crate) fn text_disabled() -> AdaptiveColor {
 }
 pub fn neutral() -> AdaptiveColor {
     use crate::components::media_theme::ResolvedMediaSide;
-    let base = nsh_core::element::tokens()
-        .color("astryx-neutral")
-        .unwrap_or(AdaptiveColor::new(
-            rgb(0).opacity(15. / 255.),
-            rgb(0xffffff).opacity(26. / 255.),
-        ));
+    let base = token_color("astryx-neutral").unwrap_or(AdaptiveColor::new(
+        rgb(0).opacity(15. / 255.),
+        rgb(0xffffff).opacity(26. / 255.),
+    ));
     match media_side() {
         Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
         Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
-        None => base,
+        None => apply_forced_scheme(base),
     }
 }
 pub fn danger() -> AdaptiveColor {
@@ -230,8 +280,8 @@ pub fn surface() -> AdaptiveColor {
     named("astryx-surface", 0xffffff, 0x262626)
 }
 pub fn focus() -> AdaptiveColor {
-    nsh_core::element::tokens()
-        .color("astryx-focus")
+    token_color("astryx-focus")
+        .map(apply_forced_scheme)
         .unwrap_or_else(accent)
 }
 pub fn border() -> AdaptiveColor {
@@ -249,9 +299,10 @@ pub fn on_danger() -> AdaptiveColor {
 }
 
 pub(crate) fn danger_muted() -> AdaptiveColor {
-    nsh_core::element::tokens()
-        .color("astryx-error-muted")
-        .unwrap_or_else(|| AdaptiveColor::new(rgb(0xffc4be), nsh_core::color::rgba(0xff98903d)))
+    color_or(
+        "astryx-error-muted",
+        AdaptiveColor::new(rgb(0xffc4be), nsh_core::color::rgba(0xff98903d)),
+    )
 }
 
 pub(crate) fn on_danger_muted() -> AdaptiveColor {
@@ -267,9 +318,10 @@ pub fn on_info() -> AdaptiveColor {
 }
 
 pub(crate) fn info_muted() -> AdaptiveColor {
-    nsh_core::element::tokens()
-        .color("astryx-info-muted")
-        .unwrap_or_else(|| AdaptiveColor::new(rgb(0xb9d7ff), nsh_core::color::rgba(0x88bcff3d)))
+    color_or(
+        "astryx-info-muted",
+        AdaptiveColor::new(rgb(0xb9d7ff), nsh_core::color::rgba(0x88bcff3d)),
+    )
 }
 
 pub(crate) fn on_info_muted() -> AdaptiveColor {
@@ -285,9 +337,10 @@ pub fn on_success() -> AdaptiveColor {
 }
 
 pub(crate) fn success_muted() -> AdaptiveColor {
-    nsh_core::element::tokens()
-        .color("astryx-success-muted")
-        .unwrap_or_else(|| AdaptiveColor::new(rgb(0xbce0bb), nsh_core::color::rgba(0x90ca903d)))
+    color_or(
+        "astryx-success-muted",
+        AdaptiveColor::new(rgb(0xbce0bb), nsh_core::color::rgba(0x90ca903d)),
+    )
 }
 
 pub(crate) fn on_success_muted() -> AdaptiveColor {
@@ -303,9 +356,10 @@ pub fn on_warning() -> AdaptiveColor {
 }
 
 pub(crate) fn warning_muted() -> AdaptiveColor {
-    nsh_core::element::tokens()
-        .color("astryx-warning-muted")
-        .unwrap_or_else(|| AdaptiveColor::new(rgb(0xfae19e), nsh_core::color::rgba(0xe2b6233d)))
+    color_or(
+        "astryx-warning-muted",
+        AdaptiveColor::new(rgb(0xfae19e), nsh_core::color::rgba(0xe2b6233d)),
+    )
 }
 
 pub(crate) fn on_warning_muted() -> AdaptiveColor {
@@ -352,9 +406,9 @@ pub(crate) fn button_overlay(fill: AdaptiveColor, key: &str, opacity: f32) -> Ad
     }
 
     use crate::components::media_theme::ResolvedMediaSide;
-    let base_overlay = nsh_core::element::tokens()
-        .color(key)
-        .unwrap_or_else(|| AdaptiveColor::rgb(0, 0xffffff).opacity(opacity));
+    let base_overlay = token_color(key)
+        .map(apply_forced_scheme)
+        .unwrap_or_else(|| apply_forced_scheme(AdaptiveColor::rgb(0, 0xffffff).opacity(opacity)));
     let overlay = if let Some(fg) = use_context::<ForegroundOverride>()
         .and_then(|ov| ov.0)
         .and_then(|ov| ov.try_get())
@@ -409,7 +463,10 @@ pub const RADIUS_CHAT: f32 = 28.0;
 pub const RADIUS_FULL: f32 = 9999.0;
 
 fn radius_token(name: &str, fallback: f32) -> Points {
-    px(nsh_core::element::tokens().number(name).unwrap_or(fallback))
+    let scoped = use_context::<ThemeScope>().and_then(|scope| scope.tokens.get().get_number(name));
+    px(scoped
+        .or_else(|| nsh_core::element::tokens().number(name))
+        .unwrap_or(fallback))
 }
 
 pub fn radius_none() -> Points {

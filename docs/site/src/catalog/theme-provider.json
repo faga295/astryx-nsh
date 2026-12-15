@@ -1,0 +1,24 @@
+{
+  "id": "Theme",
+  "slug": "theme-provider/",
+  "rustExample": "examples/theme-provider/rust/example.rs",
+  "tsxExample": "examples/theme-provider/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Scope an Astryx theme to a subtree: apply a color-scheme mode (light, dark, or system), override theme tokens such as accent, surface, text, and radius, and carry custom icon artwork and component icon slots from defineTheme().",
+      "keyboard": "Theme is a theme scope container and does not intercept keyboard focus or activation from its children.",
+      "notes": [
+        "mode accepts light, dark, or system (default). Nested Theme providers merge token overrides over their parent; a nested mode=system follows the page/system scheme instead of an outer forced mode.",
+        "defineTheme({ name, tokens, icons, componentIcons }) keeps existing custom icon and table-row-expand slot support and adds optional tokens: CSS custom property names such as --color-accent, --color-background-surface, --radius-container, or astryx-* aliases, with a string value or [light, dark] pair. Rust uses theme_provider().mode(ThemeMode::...).tokens(theme_tokens([...])). The root Theme also syncs browser chrome in TSX."
+      ]
+    },
+    "zh": {
+      "description": "将 Astryx 主题限定到子树：应用浅色、深色或跟随系统的配色模式，覆盖强调色、表面、文本与圆角等主题令牌，并保留 defineTheme() 的自定义图标及组件图标插槽。",
+      "keyboard": "Theme 是主题作用域容器，不会拦截子节点的键盘焦点或激活。",
+      "notes": [
+        "mode 接受 light、dark 或 system（默认）。嵌套的 Theme 会将令牌覆盖合并到父级之上；嵌套的 mode=system 会跟随页面/系统配色，而不是外层强制模式。",
+        "defineTheme({ name, tokens, icons, componentIcons }) 保留原有自定义图标与 table-row-expand 插槽支持，并新增可选 tokens：使用 --color-accent、--color-background-surface、--radius-container 等 CSS 自定义属性名或 astryx-* 别名，值为单个字符串或 [light, dark] 数组。Rust 使用 theme_provider().mode(ThemeMode::...).tokens(theme_tokens([...]))。TSX 根 Theme 还会同步浏览器外观。"
+      ]
+    }
+  }
+}
