@@ -296,6 +296,7 @@ pub fn Icon(props: IconProps, cx: Scope<NoEvent>) -> impl IntoElement {
         let source = props.icon_source.get();
         let variant = props.variant.get();
         let current_size = size();
+        let mut themed_custom = false;
         let artwork = match source {
             IconSource::Name(name) => {
                 let themed = theme_icons.and_then(|ctx| {
@@ -307,6 +308,7 @@ pub fn Icon(props: IconProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .flatten()
                 });
                 if let Some((provider_host, render)) = themed {
+                    themed_custom = true;
                     Some(render.render_snapshot(
                         provider_host,
                         format!("theme-icon:{icon_id}:{name}:{variant:?}:{current_size:?}"),
@@ -333,11 +335,17 @@ pub fn Icon(props: IconProps, cx: Scope<NoEvent>) -> impl IntoElement {
             ),
         };
         artwork.map(|art| {
-            view()
-                .size(move || size().points())
+            let root = view()
                 .flex_shrink_0()
                 .items_center()
-                .justify_center()
+                .justify_center();
+            let root = if themed_custom {
+                root.min_w(move || size().points())
+                    .min_h(move || size().points())
+            } else {
+                root.size(move || size().points())
+            };
+            root
                 .style_with(move |style| match props.color.get() {
                     Some(IconColor::Inherit) => style,
                     Some(color) => match color.resolve() {

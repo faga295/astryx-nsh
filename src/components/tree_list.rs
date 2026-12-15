@@ -1,9 +1,9 @@
 //! Keyed tree rows with separate focus, expansion and caller-owned selection.
-use super::{chat::visible, collection_focus::{CollectionFocus, bind}};
+use super::{chat::visible, collection_focus::{CollectionFocus, bind}, field::effective_rtl};
 use crate::{ButtonClickEvent, ButtonClickHandler, NodeContent, theme};
 use nsh_core::{
     LayoutCurve, LayoutTransition, LineHeight, NodeId,
-    element::{PropEnum, Style, deg, layout_rtl},
+    element::{PropEnum, Style, deg},
     prelude::*,
     time::{Instant, now},
 };
@@ -379,7 +379,7 @@ fn row(
         if keys.focus.focused.get() != Some(node) {
             return;
         }
-        let rtl = layout_rtl();
+        let rtl = effective_rtl();
         let right = keys.clone();
         bind(if rtl { "left" } else { "right" }, move || {
             if folder.get_untracked() {
@@ -460,12 +460,15 @@ fn row(
                         .color(crate::IconColor::Secondary)
                         .style_with(move |s| {
                             let s = theme::transition_transform(s, theme::MotionSpec::FAST);
-                            let s = s.rotate(deg(if expanded.get() { 90. } else { 0. }));
-                            if layout_rtl() {
-                                s.scale_x(-1.0)
+                            let open = expanded.get();
+                            let rtl = effective_rtl();
+                            let angle = if open {
+                                if rtl { -90. } else { 90. }
                             } else {
-                                s
-                            }
+                                0.
+                            };
+                            let s = s.rotate(deg(angle));
+                            if rtl { s.scale_x(-1.0) } else { s }
                         }),
                 )
         },
@@ -655,7 +658,7 @@ fn guides(ancestors: &[Memo<bool>], last: Memo<bool>) -> View {
         let line = view()
             .absolute()
             .style_with(move |s| {
-                if layout_rtl() {
+                if effective_rtl() {
                     s.right(px(15. + level as f32 * 16.))
                 } else {
                     s.left(px(15. + level as f32 * 16.))

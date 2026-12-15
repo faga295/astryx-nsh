@@ -436,6 +436,13 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
         });
         let color = move || props.color.get().unwrap_or(ThemedTextColor::Builtin(TextColor::Accent));
         let active = move || !props.is_disabled.get() && (!anchor() || href.get().is_some());
+        let interactive = move || {
+            props.is_disabled.get()
+                || props.click_handler.get().is_some()
+                || popover.get().is_some()
+                || !anchor()
+                || href.get().is_some()
+        };
         let tooltip_text = move || props.tooltip.get().filter(|s| !s.is_empty());
         let show_tip = signal(false);
         let link_view = view()
@@ -533,35 +540,6 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                 s.outline(px(2.))
                     .outline_offset(px(2.))
                     .outline_color(theme::focus)
-            })
-            .on_press(move |p: &PressEvent| {
-                if props.is_disabled.get_untracked() {
-                    return;
-                }
-                let event = ButtonClickEvent::new(*p);
-                let handler = props
-                    .click_handler
-                    .get_untracked()
-                    .map(|handler| event.dispatch_to(&handler));
-                let destination = href.get_untracked();
-                spawn(async move {
-                    if let Some(handler) = handler
-                        && handler.await.is_err()
-                    {
-                        return;
-                    }
-                    if event.action_prevented() {
-                        return;
-                    }
-                    if let Some(activate) = popover.get().and_then(|context| context.activate) {
-                        activate();
-                    }
-                    if let Some(url) = destination
-                        && check_url(&url).is_ok()
-                    {
-                        drop(open_url(url.to_string()));
-                    }
-                });
             })
             .tooltip(
                 nsh_base::tooltip()
@@ -665,11 +643,44 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
                             )),
                     )
             }));
-        super::interaction::apply_disabled_contract(
-            link_view,
-            move || props.is_disabled.get(),
-            super::interaction::DisabledTabStop::Focusable,
-        )
+        if interactive() {
+            let link_view = link_view.on_press(move |p: &PressEvent| {
+                if props.is_disabled.get_untracked() {
+                    return;
+                }
+                let event = ButtonClickEvent::new(*p);
+                let handler = props
+                    .click_handler
+                    .get_untracked()
+                    .map(|handler| event.dispatch_to(&handler));
+                let destination = href.get_untracked();
+                spawn(async move {
+                    if let Some(handler) = handler
+                        && handler.await.is_err()
+                    {
+                        return;
+                    }
+                    if event.action_prevented() {
+                        return;
+                    }
+                    if let Some(activate) = popover.get().and_then(|context| context.activate) {
+                        activate();
+                    }
+                    if let Some(url) = destination
+                        && check_url(&url).is_ok()
+                    {
+                        drop(open_url(url.to_string()));
+                    }
+                });
+            });
+            super::interaction::apply_disabled_contract(
+                link_view,
+                move || props.is_disabled.get(),
+                super::interaction::DisabledTabStop::Focusable,
+            )
+        } else {
+            link_view
+        }
     };
     dynamic(move || {
         let Some(renderer) = router.get() else {

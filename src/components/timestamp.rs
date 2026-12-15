@@ -1,16 +1,18 @@
 pub(super) mod format;
+use super::button::ButtonElevation;
 use super::field::local;
 use crate::{
-    ButtonSize, ButtonVariant, IconColor, IconSize, LinkComponentType, LinkDestination,
+    LayerPlacement, ButtonSize, ButtonVariant, IconColor, IconSize, LinkComponentType, LinkDestination,
     NodeContent, TextColor, TextSize, TextType, TextWeight, ThemedTextColor, theme,
 };
 use chrono::{DateTime, SecondsFormat, Utc};
 use chrono_tz::Tz;
 use nsh_core::{
     element::{JsHost, JsIn, JsOwned, PropError, Spawned, TsTypes, locale_settings, set_timeout},
+    overlay::OverlayAnchor,
     prelude::*,
 };
-use std::time::Duration;
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum TimestampValue {
@@ -158,10 +160,11 @@ struct TimestampCopyButtonProps {
 fn TimestampCopyButton(props: TimestampCopyButtonProps) -> impl IntoElement {
     let copied = signal(false);
     let failed = signal(false);
-    let generation = stored(0_u64);
-    let reset = stored(None::<Spawned<()>>);
+    let generation = Rc::new(std::cell::Cell::new(0_u64));
+    let reset: Rc<RefCell<Option<Spawned<()>>>> = Rc::new(RefCell::new(None));
+    let reset_cleanup = Rc::clone(&reset);
     cleanup(move || {
-        if let Some(task) = reset.replace(None) {
+        if let Some(task) = reset_cleanup.borrow_mut().take() {
             task.cancel();
         }
     });
@@ -169,6 +172,8 @@ fn TimestampCopyButton(props: TimestampCopyButtonProps) -> impl IntoElement {
         let value = props.value.get_untracked();
         failed.set(false);
         let job = set_clipboard_text(value.to_string());
+        let generation = Rc::clone(&generation);
+        let reset = Rc::clone(&reset);
         spawn(async move {
             let result = job.await;
             if result == nsh_core::element::ClipboardWrite::Failed {
@@ -180,19 +185,20 @@ fn TimestampCopyButton(props: TimestampCopyButtonProps) -> impl IntoElement {
                 copied.set(true);
                 announce_for_accessibility(local("Copied", "已复制"));
                 let stamp = generation.get().wrapping_add(1);
-                generation.replace(stamp);
-                if let Some(old) = reset.replace(None) {
+                generation.set(stamp);
+                if let Some(old) = reset.borrow_mut().take() {
                     old.cancel();
                 }
-                reset.replace(Some(set_timeout(
+                let timer_generation = Rc::clone(&generation);
+                *reset.borrow_mut() = Some(set_timeout(
                     Duration::from_millis(COPY_FEEDBACK_MS),
                     move || {
-                        if generation.get() == stamp {
+                        if timer_generation.get() == stamp {
                             copied.set(false);
                             failed.set(false);
                         }
                     },
-                )));
+                ));
             }
         });
     };
@@ -283,38 +289,27 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
     let focused = signal(false);
     let card_open = signal(false);
     let pointer_inside = signal(false);
-    let focus_token = stored(0_u64);
-    effect(move || {
-        // Changing the input or the live flag reads a fresh clock even after a long idle period.
-        let _ = (
-            instant.get(),
-            props.is_live.get(),
-            props.format.get(),
-            focused.get(),
-        );
-        if !focused.get_untracked() {
-            now.set(nsh_core::time::unix_ms());
+    let panel_focused = signal(false);
+    let close_task = stored(None::<Spawned<()>>);
+    let cancel_close = move || {
+        if let Some(task) = close_task.replace(None) {
+            task.cancel();
         }
-    });
-    effect(move || {
-        if !props.is_live.get()
-            || focused.get()
-            || instant.get().is_none()
-            || matches!(effective.get(), TimestampFormat::Absolute(_))
-        {
-            return;
-        }
-        let delay = match seconds.get().unsigned_abs() {
-            0..60 => 1,
-            60..3600 => 30,
-            3600..86400 => 60,
-            _ => 300,
-        };
-        let handle = nsh_core::element::set_timeout(Duration::from_secs(delay), move || {
-            now.set(nsh_core::time::unix_ms())
+    };
+    let schedule_close = move || {
+        cancel_close();
+        let task = set_timeout(Duration::from_millis(180), move || {
+            if !focused.get_untracked()
+                && !panel_focused.get_untracked()
+                && !pointer_inside.get_untracked()
+            {
+                card_open.set(false);
+            }
         });
-        cleanup(move || handle.cancel());
-    });
+        close_task.replace(Some(task));
+    };
+    cleanup(move || cancel_close());
+    let anchor_ref = element_ref();
     let display = computed(move || {
         let _ = calendar.get();
         let Some(i) = instant.get() else {
@@ -366,6 +361,28 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
                 TimestampFormat::Relative | TimestampFormat::RelativeShort
             ) || entries_configured.get())
     });
+    anchor_ref.on_focus_in(move || {
+        focused.set(true);
+        cancel_close();
+        if show_tooltip.get_untracked() {
+            card_open.set(true);
+        }
+    });
+    anchor_ref.on_focus_out(move || {
+        focused.set(false);
+        panel_focused.set(false);
+        pointer_inside.set(false);
+        card_open.set(false);
+    });
+    let panel_ref = element_ref();
+    panel_ref.on_focus_in(move || {
+        panel_focused.set(true);
+        cancel_close();
+    });
+    panel_ref.on_focus_out(move || {
+        panel_focused.set(false);
+        schedule_close();
+    });
     let color = move || {
         Some(
             props
@@ -385,19 +402,14 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
             })
             .on_focus(move || {
                 focused.set(true);
+                cancel_close();
                 if show_tooltip.get_untracked() {
                     card_open.set(true);
                 }
             })
             .on_blur(move || {
                 focused.set(false);
-                let stamp = focus_token.get().wrapping_add(1);
-                focus_token.replace(stamp);
-                let _ = set_timeout(Duration::from_millis(180), move || {
-                    if focus_token.get() == stamp && !pointer_inside.get_untracked() {
-                        card_open.set(false);
-                    }
-                });
+                schedule_close();
             })
             .app_class(Some("w-fit".into()))
             .max_w(relative(1.))
@@ -421,125 +433,176 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
             }))
             .into_element()
     };
-    let content = move || -> AnyElement {
-        let body = if is_linked.get() {
-            crate::link(NodeContent::new(time_content))
-                .href(move || linked_href.get().map(LinkDestination::Path))
-                .link_as(props.link_as)
-                .target(props.target)
-                .rel(props.rel)
-                .label(move || Some(spoken.get()))
-                .color(Some(ThemedTextColor::Builtin(TextColor::Inherit)))
-                .into_element()
-        } else {
-            time_content()
-        };
-        view()
-            .on_mouse_enter(move |_: &nsh_core::MouseEvent| pointer_inside.set(true))
-            .on_mouse_leave(move |_: &nsh_core::MouseEvent| pointer_inside.set(false))
-            .child(body)
-            .into_element()
-    };
     when(
         move || instant.get().is_some(),
         move || {
-            dynamic(move || {
-                if !show_tooltip.get() {
-                    return content();
+            let body = move || -> AnyElement {
+                if is_linked.get() {
+                    crate::link(NodeContent::new(time_content))
+                        .href(move || linked_href.get().map(LinkDestination::Path))
+                        .link_as(props.link_as)
+                        .target(props.target)
+                        .rel(props.rel)
+                        .label(move || Some(spoken.get()))
+                        .color(Some(ThemedTextColor::Builtin(TextColor::Inherit)))
+                        .into_element()
+                } else {
+                    time_content()
                 }
-                crate::hover_card()
-                    .is_open(move || Some(card_open.get()))
-                    .on_open_change(move |open: &bool| card_open.set(*open))
-                    .children(Some(NodeContent::new(content)))
-                    .content(NodeContent::new(move || {
-                        let Some(i) = instant.get() else {
-                            return view();
+            };
+            let panel = move || -> AnyElement {
+                let Some(i) = instant.get() else {
+                    return view().into_element();
+                };
+                let mut entries = props.tooltip_entries.get();
+                if entries.is_empty() {
+                    entries.push(TimestampTooltipEntry {
+                        timezone_id: Some("local".into()),
+                        is_copyable: Some(true),
+                        ..Default::default()
+                    });
+                }
+                struct Line {
+                    label: Option<SharedString>,
+                    zone_name: SharedString,
+                    value: SharedString,
+                    copyable: bool,
+                }
+                let lines: Vec<Line> = entries
+                    .into_iter()
+                    .map(|entry| {
+                        let zone = match entry.timezone_id.as_deref() {
+                            None | Some("local") => display_zone.get(),
+                            x => zone(x, viewer.get()),
                         };
-                        let mut entries = props.tooltip_entries.get();
-                        if entries.is_empty() {
-                            entries.push(TimestampTooltipEntry {
-                                timezone_id: Some("local".into()),
-                                is_copyable: Some(true),
-                                ..Default::default()
-                            });
+                        let zone_date = i.with_timezone(&zone);
+                        let value = format::absolute(
+                            zone_date,
+                            entry.format.unwrap_or_default(),
+                            &language.get(),
+                            true,
+                            false,
+                        )
+                        .into();
+                        Line {
+                            label: entry.label.filter(|s| !s.trim().is_empty()),
+                            zone_name: time_zone_label(&zone_date),
+                            value,
+                            copyable: entry.is_copyable == Some(true),
                         }
-                        struct Line {
-                            label: Option<SharedString>,
-                            zone_name: SharedString,
-                            value: SharedString,
-                            copyable: bool,
-                        }
-                        let lines: Vec<Line> = entries
-                            .into_iter()
-                            .map(|entry| {
-                                let zone = match entry.timezone_id.as_deref() {
-                                    None | Some("local") => display_zone.get(),
-                                    x => zone(x, viewer.get()),
-                                };
-                                let zone_date = i.with_timezone(&zone);
-                                let value = format::absolute(
-                                    zone_date,
-                                    entry.format.unwrap_or_default(),
-                                    &language.get(),
-                                    true,
-                                    false,
-                                )
-                                .into();
-                                Line {
-                                    label: entry.label.filter(|s| !s.trim().is_empty()),
-                                    zone_name: time_zone_label(&zone_date),
-                                    value,
-                                    copyable: entry.is_copyable == Some(true),
-                                }
-                            })
-                            .collect();
-                        let has_label = lines.iter().any(|line| line.label.is_some());
-                        let has_copy = lines.iter().any(|line| line.copyable);
-                        let columns = match (has_label, has_copy) {
-                            (true, true) => "auto 1fr auto",
-                            (true, false) => "auto 1fr",
-                            (false, true) => "1fr auto",
-                            (false, false) => "1fr",
-                        };
-                        let mut grid = view()
-                            .grid()
-                            .grid_template_columns(columns)
-                            .style_with(|s| s.gap_x(px(16.)).gap_y(px(8.)).items_center());
-                        for line in lines {
-                            if has_label {
-                                if let Some(label) = line.label.clone() {
-                                    grid = grid.child(
+                    })
+                    .collect();
+                let has_label = lines.iter().any(|line| line.label.is_some());
+                let has_copy = lines.iter().any(|line| line.copyable);
+                let columns = match (has_label, has_copy) {
+                    (true, true) => "auto 1fr auto",
+                    (true, false) => "auto 1fr",
+                    (false, true) => "1fr auto",
+                    (false, false) => "1fr",
+                };
+                let mut grid = view()
+                    .grid()
+                    .test_id("astryx-tag:dl")
+                    .grid_template_columns(columns)
+                    .style_with(|s| s.gap_x(px(16.)).gap_y(px(8.)).items_center());
+                for line in lines {
+                    if has_label {
+                        if let Some(label) = line.label.clone() {
+                            grid = grid.child(
+                                view()
+                                    .test_id("astryx-tag:dt")
+                                    .child(
                                         text(label)
                                             .text_size(px(12.))
                                             .line_height(nsh_core::LineHeight::Points(px(20.)))
                                             .text_color(theme::secondary_foreground()),
-                                    );
-                                } else {
-                                    grid = grid.child(crate::visually_hidden(line.zone_name.clone()));
-                                }
-                            }
-                            grid = grid.child(
+                                    ),
+                            );
+                        } else {
+                            grid = grid.child(crate::visually_hidden(line.zone_name.clone()));
+                        }
+                    }
+                    grid = grid.child(
+                        view()
+                            .test_id("astryx-tag:dd")
+                            .child(
                                 text(line.value.clone())
                                     .text_size(px(14.))
                                     .line_height(nsh_core::LineHeight::Points(px(20.)))
                                     .text_color(theme::foreground()),
+                            ),
+                    );
+                    if has_copy {
+                        if line.copyable {
+                            grid = grid.child(
+                                view().flex_row().justify_end().items_center().child(
+                                    timestamp_copy_button().value(line.value.clone()),
+                                ),
                             );
-                            if has_copy {
-                                if line.copyable {
-                                    grid = grid.child(
-                                        view().flex_row().justify_end().items_center().child(
-                                            timestamp_copy_button().value(line.value.clone()),
-                                        ),
-                                    );
-                                } else {
-                                    grid = grid.child(view());
-                                }
-                            }
+                        } else {
+                            grid = grid.child(view());
                         }
-                        grid
-                    }))
+                    }
+                }
+                view()
+                    .element_ref(&panel_ref)
+                    .rounded(theme::radius_container)
+                    .p(px(12.))
+                    .bg(theme::surface())
+                    .text_color(theme::portal_foreground())
+                    .role(AccessibilityRole::Group)
+                    .style_with(|s| ButtonElevation::Med.style(s))
+                    .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
+                        pointer_inside.set(true);
+                        cancel_close();
+                    })
+                    .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
+                        pointer_inside.set(false);
+                        schedule_close();
+                    })
+                    .child(grid)
                     .into_element()
-            })
+            };
+            view()
+                .element_ref(&anchor_ref)
+                .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
+                    pointer_inside.set(true);
+                    cancel_close();
+                    if show_tooltip.get_untracked() {
+                        card_open.set(true);
+                    }
+                })
+                .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
+                    pointer_inside.set(false);
+                    schedule_close();
+                })
+                .on_key_down(move |event: &KeyEvent| {
+                    if event.key.as_ref() == "Escape" {
+                        card_open.set(false);
+                    }
+                })
+                .child(body())
+                .child(when(
+                    move || card_open.get() && show_tooltip.get(),
+                    move || {
+                        overlay()
+                            .anchor_to(move || {
+                                anchor_ref
+                                    .node()
+                                    .map(OverlayAnchor::Content)
+                                    .unwrap_or(OverlayAnchor::None)
+                            })
+                            .placement(move || {
+                                LayerPlacement::Above.physical(super::field::effective_rtl())
+                            })
+                            .align(Align::Center)
+                            .offset(px(6.))
+                            .on_press_outside(move |_: &Point<Points>| card_open.set(false))
+                            .on_cancel(move || card_open.set(false))
+                            .child(super::table::layer_content(move || panel()))
+                    },
+                ))
+                .into_element()
         },
     )
 }

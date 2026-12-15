@@ -112,6 +112,7 @@ pub fn MetadataList(props: MetadataListProps, cx: Scope<NoEvent>) -> impl IntoEl
     let content = element_ref();
     view()
         .flex_col()
+        .w_full()
         .text_color(theme::foreground)
         .child(when(
             move || props.title.get().as_ref().is_some_and(visible),
@@ -130,6 +131,8 @@ pub fn MetadataList(props: MetadataListProps, cx: Scope<NoEvent>) -> impl IntoEl
             };
             view()
                 .element_ref(&content)
+                .w_full()
+                .test_id("astryx-tag:dl")
                 .role(AccessibilityRole::List)
                 .optional_label(props.accessibility_label)
                 .style_with(move |s| {
@@ -153,18 +156,21 @@ pub fn MetadataList(props: MetadataListProps, cx: Scope<NoEvent>) -> impl IntoEl
                                 16.
                             }))
                     } else {
-                        let template = match props.columns.get() {
-                            MetadataColumns::Single => "1fr".to_owned(),
+                        let columns = props.columns.get();
+                        let single = matches!(columns, MetadataColumns::Single | MetadataColumns::Count(0 | 1));
+                        let template = match columns {
+                            MetadataColumns::Single | MetadataColumns::Count(0 | 1) => "1fr".to_owned(),
                             MetadataColumns::Multi => {
                                 "repeat(auto-fill, minmax(280px, 1fr))".to_owned()
                             }
-                            MetadataColumns::Count(n) => {
-                                format!("repeat({}, auto minmax(0, 1fr))", n.max(1))
-                            }
+                            MetadataColumns::Count(n) => format!("repeat({}, 1fr)", n.max(1)),
                         };
-                        s.grid()
-                            .grid_template_columns(template)
-                            .gap(px(if matches!(props.columns.get(), MetadataColumns::Single) { 8. } else { 16. }))
+                        let s = s.grid().grid_template_columns(template);
+                        if single {
+                            s.gap_y(px(8.)).gap_x(px(16.))
+                        } else {
+                            s.gap(px(16.))
+                        }
                     }
                 })
                 .children(
@@ -233,8 +239,12 @@ pub fn MetadataListItem(props: MetadataListItemProps, cx: Scope<NoEvent>) -> imp
     let label_ref = element_ref();
     let label = view()
         .element_ref(&label_ref)
+        .test_id("astryx-tag:dt")
         .when_some(config, move |v, cfg| {
             v.on_layout(move |bounds: &Bounds<Points>| {
+                if cfg.top.get() {
+                    return;
+                }
                 let width = bounds.size.width.0;
                 if width > 0. && width > cfg.max_label_width.get_untracked() + 0.5 {
                     cfg.max_label_width.set(width);
@@ -274,23 +284,27 @@ pub fn MetadataListItem(props: MetadataListItemProps, cx: Scope<NoEvent>) -> imp
     let value = dynamic(move || {
         props.children.get().render(cx.__host(), "children")
     });
-    if stacked() {
-        view()
-            .min_w(px(0.))
-            .text_color(theme::foreground)
-            .flex_col()
-            .gap(px(2.))
-            .child(label)
-            .child(value)
-    } else {
-        view()
-            .min_w(px(0.))
-            .min_h(px(24.))
-            .text_color(theme::foreground)
-            .flex_row()
-            .items_start()
-            .gap(px(16.))
-            .child(label)
-            .child(view().flex_1().min_w(px(0.)).min_h(px(24.)).child(value))
-    }
+    view()
+        .min_w(px(0.))
+        .text_color(theme::foreground)
+        .style_with(move |s| {
+            if stacked() {
+                s.flex_col().gap(px(2.))
+            } else {
+                s.flex_row().items_start().gap(px(16.)).min_h(px(24.))
+            }
+        })
+        .child(label)
+        .child(
+            view()
+                .test_id("astryx-tag:dd")
+                .style_with(move |s| {
+                    if stacked() {
+                        s
+                    } else {
+                        s.flex_1().min_w(px(0.)).min_h(px(24.))
+                    }
+                })
+                .child(value),
+        )
 }

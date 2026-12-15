@@ -6,6 +6,7 @@ use super::{
 };
 use crate::theme;
 use nsh_core::{AccessibilityCurrent, LineHeight, WebElement, open_url::check_url, prelude::*};
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
 pub enum ListDensity {
@@ -109,19 +110,41 @@ pub(crate) fn provide_list_spacing(density: Prop<ListDensity>) {
 
 #[derive(Clone, Copy)]
 struct ListHitAreas {
-    refs: Stored<Vec<(nsh_core::NodeId, ElementRef)>>,
+    refs: Signal<Vec<(nsh_core::NodeId, ElementRef)>>,
     rects: Signal<Vec<(nsh_core::NodeId, nsh_core::Measurement)>>,
+    order: Signal<HashMap<nsh_core::NodeId, u32>>,
+    generation: Signal<u64>,
 }
 impl ListHitAreas {
     fn refresh(self) {
+        self.generation.update(|current| *current += 1);
+        let generation = self.generation.get_untracked();
         let references = self.refs.get();
+        let _ = generation;
         spawn(async move {
-            let mut rects = Vec::with_capacity(references.len());
+            let mut measured_rows = Vec::with_capacity(references.len());
             for (id, reference) in references {
                 if let Some(measured) = reference.measure().await {
-                    rects.push((id, measured));
+                    measured_rows.push((id, reference.node(), measured));
                 }
             }
+            let rects: Vec<_> = measured_rows
+                .iter()
+                .map(|(id, _, measured)| (*id, measured.clone()))
+                .collect();
+            measured_rows.sort_by(|(_, _, a), (_, _, b)| {
+                a.page
+                    .y
+                    .0
+                    .total_cmp(&b.page.y.0)
+                    .then_with(|| a.page.x.0.total_cmp(&b.page.x.0))
+            });
+            let order = measured_rows
+                .iter()
+                .enumerate()
+                .map(|(index, (id, _, _))| (*id, index as u32))
+                .collect();
+            self.order.try_set(order);
             self.rects.try_set(rects);
         });
     }
@@ -228,7 +251,13 @@ pub fn List(props: ListProps, cx: Scope<NoEvent>) -> impl IntoElement {
     provide_context(ListMarkerInfo {
         style: props.list_style,
         start: props.start,
-        next: stored(0_u32),
+        width: signal(0.0_f32),
+    });
+    provide_context(ListHitAreas {
+        refs: signal(Vec::new()),
+        rects: signal(Vec::new()),
+        order: signal(HashMap::new()),
+        generation: signal(0_u64),
     });
     provide_context(props.clone());
     list_projection().child(dynamic(move || {
@@ -245,16 +274,8 @@ struct ListProjectionProps {
 fn ListProjection(projection: ListProjectionProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let props = use_context::<ListProps>().expect("List provides its layout");
     super::list_swipe::provide_swipe_group();
-    let hit_areas = ListHitAreas {
-        refs: stored(Vec::new()),
-        rects: signal(Vec::new()),
-    };
-    provide_context(hit_areas);
-    provide_context(ListMarkerInfo {
-        style: props.list_style,
-        start: props.start,
-        next: stored(0_u32),
-    });
+    let hit_areas = use_context::<ListHitAreas>().expect("List provides hit areas");
+    let marker_info = use_context::<ListMarkerInfo>().expect("List provides marker info");
     let host = cx.__host();
     let spacing = ListSpacing {
         density: props.density,
@@ -297,7 +318,7 @@ fn ListProjection(projection: ListProjectionProps, cx: Scope<NoEvent>) -> impl I
                     .child(dynamic(move || props.header.get().render(host, "header")))
             },
         ))
-        .child(dynamic(move || {
+        .child(
             view()
                 .role(AccessibilityRole::List)
                 .optional_label(move || {
@@ -308,15 +329,20 @@ fn ListProjection(projection: ListProjectionProps, cx: Scope<NoEvent>) -> impl I
                         Some(plain.into())
                     }
                 })
-                .web_element(if props.list_style.get() == ListStyle::Decimal {
-                    WebElement::Ol
-                } else {
-                    WebElement::Ul
-                })
+                .web_element(WebElement::Ul)
                 .ms(move || px(-spacing.outset(true)))
                 .me(move || px(-spacing.outset(false)))
                 .gap(move || px(if props.has_dividers.get() { 0. } else { 2. }))
                 .children_each(projection.children, move |child, at| {
+                    let index = Prop::bind(move || at.index() as u32);
+                    let fallback = move || {
+                        marker_info.style.get() != ListStyle::None
+                            && !hit_areas
+                                .order
+                                .get()
+                                .values()
+                                .any(|claimed| *claimed == at.index() as u32)
+                    };
                     view()
                         .on_layout(move |_: &Bounds<Points>| hit_areas.refresh())
                         .web_element(WebElement::Li)
@@ -328,16 +354,96 @@ fn ListProjection(projection: ListProjectionProps, cx: Scope<NoEvent>) -> impl I
                             })
                         })
                         .border_b_color(theme::border)
+                        .flex_row()
+                        .items_center()
+                        .gap(move || px(if fallback() { 8. } else { 0. }))
+                        .child(when(fallback, move || {
+                            view()
+                                .test_id("astryx-list-fallback-marker")
+                                .child(render_list_marker(marker_info, index))
+                        }))
                         .child(view().flex_1().min_w(px(0.)).child(child))
-                })
-        }))
+                }),
+        )
 }
 
 #[derive(Clone, Copy)]
 struct ListMarkerInfo {
     style: Prop<ListStyle>,
     start: Prop<i32>,
-    next: Stored<u32>,
+    width: Signal<f32>,
+}
+
+
+fn render_list_marker(info: ListMarkerInfo, index: Prop<u32>) -> AnyElement {
+    dynamic(move || {
+        let style = info.style.get();
+        if style == ListStyle::None {
+            return view().into_element();
+        }
+        match style {
+            ListStyle::Disc | ListStyle::Circle | ListStyle::Square => {
+                let dot = view().size(px(6.)).flex_shrink_0();
+                let dot = match style {
+                    ListStyle::Disc => dot.rounded_full().bg(theme::foreground()),
+                    ListStyle::Circle => dot
+                        .rounded_full()
+                        .border_1()
+                        .border_color(theme::foreground()),
+                    ListStyle::Square => dot.bg(theme::foreground()),
+                    _ => dot,
+                };
+                view()
+                    .w(px(16.))
+                    .flex_shrink_0()
+                    .self_start()
+                    .pt(px(7.))
+                    .items_center()
+                    .justify_center()
+                    .accessibility_elements_hidden(true)
+                    .child(dot)
+                    .into_element()
+            }
+            ListStyle::Decimal => {
+                let width = info.width;
+                view()
+                    .flex_shrink_0()
+                    .self_start()
+                    .whitespace_nowrap()
+                    .style_with(move |s| {
+                        s.min_w(px(16.))
+                            .w(px(width.get().max(16.)))
+                            .items_center()
+                            .justify_end()
+                    })
+                    .child(
+                        view()
+                            .on_layout(move |bounds: &Bounds<Points>| {
+                                let measured = bounds.size.width.0.ceil();
+                                if measured > width.get_untracked() + 0.5 {
+                                    width.set(measured);
+                                }
+                            })
+                            .child(
+                                text(move || {
+                                    format!(
+                                        "{}.",
+                                        i64::from(info.start.get()) + i64::from(index.get())
+                                    )
+                                })
+                                .text_size(px(14.))
+                                .line_height(LineHeight::Points(px(20.)))
+                                .font_weight(FontWeight::MEDIUM)
+                                .tabular_nums()
+                                .text_color(theme::foreground())
+                                .whitespace_nowrap(),
+                            ),
+                    )
+                    .into_element()
+            }
+            ListStyle::None => view().into_element(),
+        }
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -402,13 +508,6 @@ pub fn ListItem(props: ListItemProps, cx: Scope<ListItemEvent>) -> impl IntoElem
         container: None,
     });
     let marker_info = use_context::<ListMarkerInfo>();
-    let marker_index = marker_info.map(|info| {
-        info.next.with(|next| {
-            let index = *next;
-            *next += 1;
-            index
-        })
-    });
     let href = computed(move || {
         props
             .href
@@ -449,12 +548,18 @@ pub fn ListItem(props: ListItemProps, cx: Scope<ListItemEvent>) -> impl IntoElem
     let row_height = signal(px(44.));
     let row_ref = element_ref();
     let hit_areas = use_context::<ListHitAreas>();
+    let marker_index = Prop::bind(move || {
+        hit_areas
+            .and_then(|areas| areas.order.get().get(&host).copied())
+            .unwrap_or(0)
+    });
     if let Some(areas) = hit_areas {
-        areas.refs.with(|refs| refs.push((host, row_ref)));
+        areas.refs.update(|refs| refs.push((host, row_ref)));
         cleanup(move || {
-            areas
-                .refs
-                .try_with(|refs| refs.retain(|(id, _)| *id != host));
+            if let Some(mut refs) = areas.refs.try_get() {
+                refs.retain(|(id, _)| *id != host);
+                areas.refs.try_set(refs);
+            }
             if let Some(mut rects) = areas.rects.try_get() {
                 rects.retain(|(id, _)| *id != host);
                 areas.rects.try_set(rects);
@@ -626,59 +731,18 @@ pub fn ListItem(props: ListItemProps, cx: Scope<ListItemEvent>) -> impl IntoElem
                     cx.emit(ListItemEvent::Press);
                 })
             })
-            .child(when(
-                move || marker_info.is_some_and(|m| m.style.get() != ListStyle::None),
-                move || {
-                    let info = marker_info.expect("checked marker context");
-                    let style = move || info.style.get();
-                    match style() {
-                        ListStyle::Disc | ListStyle::Circle | ListStyle::Square => {
-                            let dot = view().size(px(6.)).flex_shrink_0();
-                            let dot = match style() {
-                                ListStyle::Disc => dot
-                                    .rounded_full()
-                                    .bg(theme::foreground()),
-                                ListStyle::Circle => dot
-                                    .rounded_full()
-                                    .border_1()
-                                    .border_color(theme::foreground()),
-                                ListStyle::Square => dot.bg(theme::foreground()),
-                                _ => dot,
-                            };
-                            view()
-                                .w(px(16.))
-                                .flex_shrink_0()
-                                .self_start()
-                                .pt(px(7.))
-                                .items_center()
-                                .justify_center()
-                                .accessibility_elements_hidden(true)
-                                .child(dot)
-                        }
-                        ListStyle::Decimal => view()
-                            .w(px(16.))
-                            .flex_shrink_0()
-                            .self_start()
-                            .items_center()
-                            .justify_end()
-                            .child(
-                                text(move || {
-                                    format!(
-                                        "{}.",
-                                        i64::from(info.start.get())
-                                            + marker_index.unwrap_or(0) as i64
-                                    )
-                                })
-                                .text_size(px(14.))
-                                .line_height(LineHeight::Points(px(20.)))
-                                .font_weight(FontWeight::MEDIUM)
-                                .tabular_nums()
-                                .text_color(theme::foreground),
-                            ),
-                        ListStyle::None => view(),
-                    }
-                },
-            ))
+            .child(dynamic(move || {
+                let Some(info) = marker_info else {
+                    return view().into_element();
+                };
+                if info.style.get() == ListStyle::None {
+                    return view().into_element();
+                }
+                view()
+                    .test_id("astryx-list-item-marker")
+                    .child(render_list_marker(info, marker_index))
+                    .into_element()
+            }))
             .child(when(
                 move || props.start_content.get().is_some(),
                 move || {

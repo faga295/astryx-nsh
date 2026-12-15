@@ -1,3 +1,4 @@
+import "./web-attributes";
 import type { JSX } from "nsh";
 import { Link, NativeRouterLink, type LinkComponentType, type LinkProps } from "astryx-nsh/native";
 export { Link, LinkProvider } from "astryx-nsh/native";

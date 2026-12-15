@@ -1,11 +1,12 @@
 use super::heading::HeadingProps;
 use super::node_content::NodeContent;
 use crate::theme;
+use super::field::effective_rtl;
 use nsh_base::tooltip;
 use nsh_core::{
     LineHeight, PropertyValue, StyleDecl, StyleKey, TextAlign, WebElement,
     element::{
-        FontWeight, JsHost, JsIn, JsOwned, JsValue, PropError, Style, TsTypes, layout_rtl, os,
+        FontWeight, JsHost, JsIn, JsOwned, JsValue, PropError, Style, TsTypes, os,
     },
     platform::Os,
     prelude::*,
@@ -143,7 +144,7 @@ impl TextSize {
 }
 
 /// A semantic foreground color or a theme-supplied custom color name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TextColor {
     Primary,
     Secondary,
@@ -151,11 +152,11 @@ pub enum TextColor {
     Placeholder,
     Accent,
     Inherit,
-    Custom(&'static str),
+    Custom(SharedString),
 }
 
 impl TextColor {
-    pub(super) fn resolve(self) -> Option<AdaptiveColor> {
+    pub(super) fn resolve(&self) -> Option<AdaptiveColor> {
         Some(match self {
             Self::Primary => {
                 if theme::inherits_surface_foreground() {
@@ -176,10 +177,7 @@ impl TextColor {
     pub(crate) fn from_themed(color: ThemedTextColor) -> Self {
         match color {
             ThemedTextColor::Builtin(color) => color,
-            ThemedTextColor::Custom(name) => {
-                let leaked: &'static str = Box::leak(name.to_string().into_boxed_str());
-                Self::Custom(leaked)
-            }
+            ThemedTextColor::Custom(name) => Self::Custom(name),
         }
     }
 }
@@ -198,10 +196,7 @@ impl JsValue for TextColor {
             Some("placeholder") => Ok(Self::Placeholder),
             Some("accent") => Ok(Self::Accent),
             Some("inherit") => Ok(Self::Inherit),
-            Some(name) => {
-                let leaked: &'static str = Box::leak(name.to_owned().into_boxed_str());
-                Ok(Self::Custom(leaked))
-            }
+            Some(name) => Ok(Self::Custom(name.to_owned().into())),
             None => Err(value.expected("a text color name")),
         }
     }
@@ -213,18 +208,9 @@ impl JsValue for TextColor {
             Self::Placeholder => "placeholder",
             Self::Accent => "accent",
             Self::Inherit => "inherit",
-            Self::Custom(name) => name,
+            Self::Custom(name) => return name.to_js(host),
         };
-        SharedString::new_static(match name {
-            "primary" => "primary",
-            "secondary" => "secondary",
-            "disabled" => "disabled",
-            "placeholder" => "placeholder",
-            "accent" => "accent",
-            "inherit" => "inherit",
-            other => return SharedString::from(other.to_owned()).to_js(host),
-        })
-        .to_js(host)
+        SharedString::new_static(name).to_js(host)
     }
 }
 
@@ -543,10 +529,28 @@ pub(super) fn render_paragraph(
                         .pointer_events(PointerEvents::None)
                 },
             ));
-        let root = root.when_some(
-            heading.and_then(|h| h.id.get()),
-            super::outline::heading_target,
-        );
+        let root = root
+            .when_some(
+                heading.and_then(|h| h.id.get()),
+                super::outline::heading_target,
+            )
+            .child(when(move || props.text_as.get() == TextAs::Label, || {
+                view()
+                    .size(px(0.))
+                    .invisible()
+                    .pointer_events(PointerEvents::None)
+                    .accessibility_elements_hidden(true)
+                    .test_id("astryx-text-label")
+            }))
+            .child(view()
+                .size(px(0.))
+                .invisible()
+                .pointer_events(PointerEvents::None)
+                .accessibility_elements_hidden(true)
+                .test_id(match props.word_break.get() {
+                    Some(WordBreak::BreakAll) => "astryx-word-break:break-all",
+                    _ => "astryx-word-break:break-word",
+                }));
         text_root(root, props, full_text, truncated, trim, heading).into_element()
     } else {
         let text = text.when_some(heading.and_then(|h| h.id.get()), |text, id| {
@@ -587,7 +591,7 @@ fn text_root<E: Interactive + Accessible>(
     trim: Signal<(f32, f32)>,
     heading: Option<HeadingProps>,
 ) -> E {
-    let rtl = layout_rtl();
+    let rtl = effective_rtl();
     let lines = move || effective_lines(props.max_lines.get(), props.has_capsize.get());
     let root = if props.text_as.get() == TextAs::P {
         root.web_element(WebElement::P)
@@ -619,7 +623,8 @@ fn text_root<E: Interactive + Accessible>(
             let style = if lines() > 0 || props.has_capsize.get() {
                 style.self_stretch()
             } else if props.display.get() == TextDisplay::Block
-                && heading.is_some_and(|h| h.justify.get().is_some())
+                && (heading.is_none()
+                    || heading.is_some_and(|h| h.justify.get().is_some()))
             {
                 style.w_full()
             } else {
@@ -675,14 +680,17 @@ fn style_text<E: Element>(
 ) -> E {
     root.min_w(px(0.0))
         .inline_style(move || {
+            let rtl = effective_rtl();
             let align = match props.justify.get() {
+                TextJustify::Start if rtl => TextAlign::Right,
                 TextJustify::Start => TextAlign::Left,
                 TextJustify::Center => TextAlign::Center,
+                TextJustify::End if rtl => TextAlign::Left,
                 TextJustify::End => TextAlign::Right,
             };
             Style::from_decls([StyleDecl::Set(
                 StyleKey::TextAlign,
-                PropertyValue::TextAlign(Some(align), false),
+                PropertyValue::TextAlign(Some(align), true),
             )])
         })
         .style_with(move |mut style| {

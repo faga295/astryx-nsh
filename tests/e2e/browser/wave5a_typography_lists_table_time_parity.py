@@ -569,6 +569,223 @@ mount(() => (
     page.wait_for_timeout(1500)
     expect(stage.locator("[role=button][aria-label^='Copy']").first).to_be_visible()
 
+
+    # Stage 1 adversarial regressions: Theme variant/drag, wordBreak/RTL/label, subpath Link,
+    # reactive List/MetadataList, children Table, Timestamp tab-out, Item interactiveRef.
+    run_source(
+        page,
+        """import { mount, View } from "nsh";
+import { Heading, InternationalizationProvider, Text } from "astryx-nsh";
+import { defineTheme, Theme } from "astryx-nsh/Theme";
+import { Icon } from "astryx-nsh";
+const theme = defineTheme({
+  name: "probe",
+  iconVariants: ["filled"],
+  icons: {
+    star: ({ variant }) => <Text>{"STAR:" + (variant ?? "NONE")}</Text>,
+    drag: () => <Text>CUSTOM-DRAG</Text>,
+  },
+});
+mount(() => (
+  <View class="p-6 flex-col gap-3" style={{ width: 400 }}>
+    <Theme theme={theme}><View style={{ width: 200 }}><Icon icon="star" variant="filled" /><Icon icon="drag" /></View></Theme>
+    <View style={{ width: 60 }}><Text testID="wb-all" wordBreak="break-all">AAAABBBBCCCCDDDDEEEEFFFF</Text></View>
+    <Text as="label">LabelText</Text>
+    <InternationalizationProvider locale="ar-SA" dir="rtl">
+      <View testID="rtl-box" style={{ width: 300 }}>
+        <Heading testID="rtl-h-end" level={3} justify="end">HEndRTL</Heading>
+      </View>
+    </InternationalizationProvider>
+  </View>
+));""",
+    )
+    stage = page.locator("#stage")
+    stage_text = stage.inner_text()
+    assert "STAR:filled" in stage_text and "CUSTOM-DRAG" in stage_text, stage_text
+    assert stage.locator("label").count() >= 1
+    wb = stage.locator("[data-testid='wb-all']")
+    assert css(wb, "wordBreak") == "break-all"
+    assert css(wb, "overflowWrap") == "break-word"
+    rtl = stage.evaluate(
+        """() => {
+            const box = document.querySelector('[data-testid="rtl-box"]').getBoundingClientRect();
+            const span = document.querySelector('[data-testid="rtl-h-end"] span').getBoundingClientRect();
+            return {left: span.left - box.left, right: box.right - span.right};
+        }"""
+    )
+    assert rtl["left"] <= 1.5 and rtl["right"] > 50, rtl
+
+    run_source(
+        page,
+        """import { mount, View } from "nsh";
+import { Link } from "astryx-nsh/Link";
+mount(() => (
+  <View class="p-6 flex-col gap-3">
+    <Link href="https://example.com" target="_blank" rel="noopener">ExternalSubpath</Link>
+    <Link href="#x" isDisabled>DisabledSubpath</Link>
+  </View>
+));""",
+    )
+    stage = page.locator("#stage")
+    ext = stage.locator("a").first
+    expect(ext).to_have_attribute("target", "_blank")
+    assert "noopener" in (ext.get_attribute("rel") or "")
+    disabled = stage.locator("[role=link]").filter(has_text="DisabledSubpath").first
+    expect(disabled).to_have_attribute("tabindex", "0")
+    expect(disabled).to_have_attribute("aria-disabled", "true")
+
+    run_source(
+        page,
+        """import { mount, signal, View } from "nsh";
+import { Button, List, ListItem, Text } from "astryx-nsh";
+mount(() => {
+  const items = signal(["One", "Two", "Three"]);
+  const style = signal("disc");
+  return (
+    <View class="p-5 flex-col gap-3">
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Button label="RemoveFirst" onClick={() => items.set(["Two", "Three"])} />
+        <Button label="ToDecimal" onClick={() => style.set("decimal")} />
+      </View>
+      <List listStyle={style()}><>{items().map((t) => <ListItem label={t} />)}</></List>
+      <List listStyle="disc"><View><Text>PlainText</Text></View></List>
+    </View>
+  );
+});""",
+    )
+    stage = page.locator("#stage")
+    page.get_by_role("button", name="ToDecimal").click()
+    page.wait_for_timeout(250)
+    assert stage.get_by_text("1.", exact=True).count() == 1
+    assert stage.get_by_text("2.", exact=True).count() == 1
+    page.get_by_role("button", name="RemoveFirst").click()
+    page.wait_for_timeout(250)
+    assert stage.get_by_text("1.", exact=True).count() == 1
+    assert stage.get_by_text("2.", exact=True).count() == 1
+    plain_dot = stage.evaluate(
+        """() => Array.from(document.querySelectorAll('#stage div')).some(el => {
+            const r = el.getBoundingClientRect();
+            return Math.abs(r.width - 6) < 0.6 && Math.abs(r.height - 6) < 0.6;
+        })"""
+    )
+    assert plain_dot, "non-ListItem List children must keep their geometric marker"
+
+    run_source(
+        page,
+        """import { mount, View } from "nsh";
+import { MetadataList, MetadataListItem } from "astryx-nsh";
+mount(() => (
+  <View class="p-6 flex-col gap-4" style={{ width: 560 }}>
+    <View testID="m1">
+      <MetadataList columns={1}>
+        <MetadataListItem label="A">Alpha</MetadataListItem>
+        <MetadataListItem label="B">Beta</MetadataListItem>
+      </MetadataList>
+    </View>
+    <View testID="m2">
+      <MetadataList columns={2} label={{ position: "start" }}>
+        <MetadataListItem label="C">Gamma</MetadataListItem>
+        <MetadataListItem label="D">Delta</MetadataListItem>
+        <MetadataListItem label="E">Epsilon</MetadataListItem>
+      </MetadataList>
+    </View>
+  </View>
+));""",
+    )
+    meta = page.evaluate(
+        """() => {
+            const leaf = (id, txt) => {
+                const root = document.querySelector(`[data-testid="${id}"]`);
+                const el = Array.from(root.querySelectorAll('span')).find((s) => s.textContent === txt);
+                return el ? el.getBoundingClientRect() : null;
+            };
+            const a = leaf('m1', 'Alpha'), b = leaf('m1', 'Beta');
+            const c = leaf('m2', 'Gamma'), e = leaf('m2', 'Epsilon');
+            return {sameColumn: Math.abs(a.x - b.x) < 1 && b.y > a.y, twoColumns: e.y > c.y};
+        }"""
+    )
+    assert meta["sameColumn"] and meta["twoColumns"], meta
+
+    run_source(
+        page,
+        """import { mount, View } from "nsh";
+import { Table, TableHeader, TableBody, TableRow, TableHeaderCell, TableCell } from "astryx-nsh";
+mount(() => (
+  <View class="p-5">
+    <Table label="Kids" isStriped hasHover={false} dividers="grid">
+      <TableHeader><TableRow isHeaderRow><TableHeaderCell>H1</TableHeaderCell><TableHeaderCell>H2</TableHeaderCell></TableRow></TableHeader>
+      <TableBody>
+        <TableRow><TableCell>R1C1</TableCell><TableCell>R1C2</TableCell></TableRow>
+        <TableRow><TableCell>R2C1</TableCell><TableCell>R2C2</TableCell></TableRow>
+      </TableBody>
+    </Table>
+  </View>
+));""",
+    )
+    kids = page.evaluate(
+        """() => {
+            const rows = Array.from(document.querySelectorAll('#stage [role=row]'));
+            const border = (cell, side) => {
+                const bd = cell?.querySelector(':scope > .nsh-border');
+                return bd ? getComputedStyle(bd)[side] : '0px';
+            };
+            const hdr0 = rows[0].querySelectorAll('[role=columnheader]')[0];
+            const lastCells = rows[2].querySelectorAll('[role=cell]');
+            return {
+                evenBg: getComputedStyle(rows[2]).backgroundColor,
+                lastBottom: border(lastCells[0], 'borderBottomWidth'),
+                headerDivider: border(hdr0, 'borderRightWidth'),
+                lastColDivider: border(lastCells[1], 'borderRightWidth'),
+            };
+        }"""
+    )
+    assert kids["evenBg"] == "rgb(241, 241, 241)", kids
+    assert kids["lastBottom"] == "0px" and kids["headerDivider"] == "1px" and kids["lastColDivider"] == "0px", kids
+
+    run_source(
+        page,
+        """import { mount, View } from "nsh";
+import { Button, Timestamp } from "astryx-nsh";
+mount(() => (
+  <View class="p-5 flex-col gap-3">
+    <Timestamp value="2026-03-25T12:00:00Z" format="relative" />
+    <Button label="AfterTimestamp" onClick={() => {}} />
+  </View>
+));""",
+    )
+    stage = page.locator("#stage")
+    rel_time = stage.locator("time").first
+    rel_time.evaluate(
+        """el => {
+            const probe = document.createElement('button');
+            probe.id = 'ts-probe';
+            el.parentElement.insertBefore(probe, el);
+            probe.focus();
+        }"""
+    )
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(220)
+    assert stage.locator("[role=group]").count() == 1
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(100)
+    assert stage.locator("[role=group]").count() == 1
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(300)
+    assert stage.locator("[role=group]").count() == 0
+    stage.get_by_role("button", name="AfterTimestamp").click()
+
+    run_source(
+        page,
+        """import { mount, View } from "nsh";
+import { Item } from "astryx-nsh";
+mount(() => (
+  <View class="p-5"><Item label="Delegated" interactiveRef={{ current: null }} /></View>
+));""",
+    )
+    row = page.locator("#stage [role=group]").first
+    expect(row).not_to_have_attribute("tabindex", "0")
+    assert css(row, "cursor") == "pointer"
+
     browser.close()
 
 print("Wave 5-A Chromium E2E passed.")

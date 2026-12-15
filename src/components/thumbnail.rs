@@ -1,3 +1,4 @@
+use super::field::effective_rtl;
 use crate::{ButtonClickHandler, IconColor, IconSize, ResizeMode, SpinnerSize, theme};
 use nsh_core::{
     AccessibilityState, MouseEvent,
@@ -232,7 +233,7 @@ pub fn Thumbnail(props: ThumbnailProps) -> impl IntoElement {
                     .absolute()
                     .top(px(4.))
                     .style_with(move |s| {
-                        if nsh_core::element::layout_rtl() {
+                        if effective_rtl() {
                             s.left(px(4.))
                         } else {
                             s.right(px(4.))

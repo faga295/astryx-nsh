@@ -86,12 +86,15 @@ pub fn TableSelectionToolbar(
     });
     let host = cx.__host();
     let announced_count = stored(None::<u32>);
+    let mounted = stored(false);
     effect(move || {
         let state = props.selection.get();
         let next = state.has_selection.then_some(state.selected_count);
         let previous = announced_count.replace(next);
+        if !mounted.replace(true) {
+            return;
+        }
         if let Some(count) = next
-            && previous.is_some()
             && previous != next
         {
             let label = if super::i18n::current_locale().as_str().split(['-', '_']).next().is_some_and(|lang| lang.eq_ignore_ascii_case("zh")) {

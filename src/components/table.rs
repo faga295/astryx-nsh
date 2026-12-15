@@ -42,7 +42,9 @@ pub use sticky::*;
 mod tree;
 pub use tree::*;
 mod virtualization;
-use super::field::local;
+use super::field::{effective_rtl, local};
+use super::section::apply_border_inline;
+use super::scrollable_area::{use_container_block_bleed, use_container_padding};
 use crate::{NodeContent, theme};
 pub use data::*;
 use nsh_core::prelude::*;
@@ -174,15 +176,14 @@ impl Appearance {
 fn row_styled(
     style: Appearance,
     is_header: bool,
-    bottom_border: bool,
+    base_fill: impl Fn() -> AdaptiveColor + Copy + 'static,
 ) -> nsh_core::element::View {
     view()
         .role(AccessibilityRole::Row)
         .flex_row()
         .min_w(px(0.))
         .min_h(move || style.height())
-        .border_color(theme::border)
-        .style_when(move || bottom_border, |s| s.border_b_1())
+        .bg(move || base_fill())
         .style_when(
             move || style.hover.get() && !is_header,
             |s| theme::transition_colors(s, theme::MotionSpec::FAST),
@@ -190,29 +191,16 @@ fn row_styled(
         .hover(move |s| {
             s.bg(move || {
                 if style.hover.get() && !is_header {
-                    theme::adaptive(
-                        "astryx-overlay-hover",
-                        AdaptiveColor::new(
-                            rgb(0).opacity(13. / 255.),
-                            rgb(0xffffff).opacity(13. / 255.),
-                        ),
-                    )
+                    theme::button_hover(base_fill())
                 } else {
-                    AdaptiveColor::TRANSPARENT
+                    base_fill()
                 }
             })
         })
 }
 
 fn row(style: Appearance) -> nsh_core::element::View {
-    row_styled(
-        style,
-        false,
-        matches!(
-            style.dividers.get(),
-            TableDividers::Rows | TableDividers::Grid
-        ),
-    )
+    row_styled(style, false, || AdaptiveColor::TRANSPARENT)
 }
 
 fn cell_styled(
@@ -241,11 +229,17 @@ fn cell_styled(
         })
         .px(move || px(style.cell_inset()))
         .py(move || px(style.cell_inset() - 4.))
-        .style_when(move || bottom_border, |s| {
-            s.border_b_1().border_color(theme::border)
-        })
-        .style_when(move || column_divider, |s| {
-            s.border_e(px(1.)).border_e_color(theme::border)
+        .style_with(move |s| {
+            let mut s = if bottom_border {
+                s.border_b_1().border_color(theme::border)
+            } else {
+                s
+            };
+            if column_divider {
+                s = apply_border_inline(s, px(0.), px(1.), effective_rtl())
+                    .border_color(theme::border);
+            }
+            s
         })
         .style_with(move |s| match style.vertical.get() {
             TableVerticalAlign::Middle => s.justify_center(),
@@ -278,7 +272,11 @@ fn cell(
         heading,
         width,
         align,
-        heading,
+        heading
+            || matches!(
+                style.dividers.get(),
+                TableDividers::Rows | TableDividers::Grid
+            ),
         matches!(
             style.dividers.get(),
             TableDividers::Columns | TableDividers::Grid
@@ -500,7 +498,7 @@ fn table_content(
         let has_detail = detail_plugin.is_some();
         let resize_surface = columns.resize_surface();
         let column_count = columns.len();
-        let mut head = row_styled(style, true, true);
+        let mut head = row_styled(style, true, || AdaptiveColor::TRANSPARENT);
         if let Some((_, hover)) = resize_surface {
             head = head
                 .on_mouse_enter(move |_: &MouseEvent| hover.set(true))
@@ -620,13 +618,26 @@ fn table_content(
                 return plugin.row(header, &id, style, viewport, host);
             }
             let item = row_data.item.clone();
-            let body = row_styled(
-                style,
-                false,
-                matches!(style.dividers.get(), TableDividers::Rows | TableDividers::Grid)
-                    && !last_row,
-            )
-            .key(id.clone());
+            let tree_key = tree_key.clone();
+            let bound = selection.as_ref().map(|plugin| {
+                selection::RowSelection::bind(plugin, item.clone(), host, &id)
+            });
+            let selected = bound.as_ref().map(|(selection, _)| *selection);
+            let highlight = selected.map(|s| s.highlighted);
+            let striped_now = striped;
+            let base_fill = move || {
+                if highlight.is_some_and(|s| s.get()) {
+                    selection::highlight_color()
+                } else if striped_now.get() && index % 2 == 1 {
+                    theme::adaptive(
+                        "astryx-background-muted",
+                        AdaptiveColor::rgb(0xf1f1f1, 0x1b1b1b),
+                    )
+                } else {
+                    AdaptiveColor::TRANSPARENT
+                }
+            };
+            let body = row_styled(style, false, base_fill).key(id.clone());
             let body = if let Some(branch) = &branch {
                 branch.attach(body, tree, item.clone(), host)
             } else {
@@ -637,31 +648,16 @@ fn table_content(
             } else {
                 body
             };
-            let tree_key = tree_key.clone();
-            let (body, selected) = if let Some(plugin) = &selection {
-                let (selected, observer) =
-                    selection::RowSelection::bind(plugin, item.clone(), host, &id);
-                (body.child(observer), Some(selected))
+            let body = if let Some((_, observer)) = bound {
+                body.child(observer)
             } else {
-                (body, None)
+                body
             };
-            let highlight = selected.map(|s| s.highlighted);
             let on_select = selection.as_ref().map(|p| p.on_select_item.clone());
-            body.style_when(
-                move || striped.get() && index % 2 == 1,
-                |s| s.bg(theme::adaptive(
-                    "astryx-background-muted",
-                    AdaptiveColor::rgb(0xf1f1f1, 0x1b1b1b),
-                )),
-            )
-            .accessibility_state(move || nsh_core::AccessibilityState {
+            body.accessibility_state(move || nsh_core::AccessibilityState {
                 selected: selected.is_some_and(|s| s.state.with(|v| v.selected)),
                 ..Default::default()
             })
-            .style_when(
-                move || highlight.is_some_and(|s| s.get()),
-                |s| s.bg(selection::highlight_color),
-            )
             .children(columns.cells(false, highlight, move |index, col| {
                 let has_column_divider = index + 1 < column_count
                     && matches!(
@@ -850,7 +846,12 @@ fn table_content(
             .into_element()
     };
     let container_inline = use_context::<super::list::ListContainerPadding>();
+    let bleed_ref = element_ref();
+    let outer_padding = use_container_padding();
+    let bleed = use_container_block_bleed(outer_padding, bleed_ref, || true);
     view()
+        .element_ref(&bleed_ref)
+        .on_layout(move |_: &Bounds<Points>| bleed.note_layout())
         .role(move || {
             if loading.marker.with(Option::is_some) {
                 AccessibilityRole::None
@@ -862,8 +863,12 @@ fn table_content(
             if let Some(padding) = container_inline {
                 let start = padding.inline(true).0;
                 let end = padding.inline(false).0;
+                let rtl = effective_rtl();
+                if rtl {
+                    return s.ml(px(-end)).mr(px(-start));
+                }
                 if start > 0. || end > 0. {
-                    return s.ms(px(-start)).me(px(-end));
+                    return s.ml(px(-start)).mr(px(-end));
                 }
             }
             s
@@ -928,7 +933,25 @@ macro_rules! section {
     };
 }
 section!(TableHeader, TableHeaderProps);
-section!(TableBody, TableBodyProps);
+#[derive(Clone, Copy)]
+struct TableBodyRows {
+    next: Stored<u32>,
+}
+#[derive(Clone, Debug, PartialEq, Props)]
+pub struct TableBodyProps {
+    pub children: Prop<NodeContent>,
+}
+#[component]
+pub fn TableBody(props: TableBodyProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    provide_context(TableBodyRows {
+        next: stored(0_u32),
+    });
+    view()
+        .role(AccessibilityRole::RowGroup)
+        .child(dynamic(move || {
+            props.children.get().render(cx.__host(), "children")
+        }))
+}
 section!(TableFooter, TableFooterProps);
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct TableRowProps {
@@ -939,21 +962,42 @@ pub struct TableRowProps {
 #[component]
 pub fn TableRow(props: TableRowProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let style = appearance();
-    row_styled(
-        style,
-        props.is_header_row.get(),
-        matches!(
-            style.dividers.get(),
-            TableDividers::Rows | TableDividers::Grid
-        ),
-    )
-    .style_when(props.is_header_row, |s| {
-        s.font_weight(FontWeight::SEMIBOLD)
-            .text_color(theme::secondary_foreground())
-    })
-    .child(dynamic(move || {
-        props.children.get().render(cx.__host(), "children")
-    }))
+    let is_header = props.is_header_row.get();
+    let body_index = if is_header {
+        0
+    } else {
+        use_context::<TableBodyRows>().map_or(0, |rows| {
+            rows.next.with(|next| {
+                let index = *next;
+                *next += 1;
+                index
+            })
+        })
+    };
+    let context = use_table_context();
+    let striped = if is_header {
+        Prop::from(false)
+    } else {
+        Prop::bind(move || context.get().is_some_and(|value| value.is_striped))
+    };
+    let base_fill = move || {
+        if !is_header && striped.get() && body_index % 2 == 1 {
+            theme::adaptive(
+                "astryx-background-muted",
+                AdaptiveColor::rgb(0xf1f1f1, 0x1b1b1b),
+            )
+        } else {
+            AdaptiveColor::TRANSPARENT
+        }
+    };
+    row_styled(style, is_header, base_fill)
+        .style_when(is_header, |s| {
+            s.font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme::secondary_foreground())
+        })
+        .child(dynamic(move || {
+            props.children.get().render(cx.__host(), "children")
+        }))
 }
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct TableCellProps {
@@ -973,13 +1017,17 @@ pub struct TableHeaderCellProps {
 }
 #[component]
 pub fn TableHeaderCell(props: TableHeaderCellProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let style = appearance();
     cell_styled(
-        appearance(),
+        style,
         true,
         None,
         TableColumnAlign::Start,
         true,
-        false,
+        matches!(
+            style.dividers.get(),
+            TableDividers::Columns | TableDividers::Grid
+        ),
     )
     .font_weight(FontWeight::SEMIBOLD)
     .text_color(theme::secondary_foreground())

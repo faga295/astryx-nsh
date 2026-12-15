@@ -5,7 +5,7 @@ use super::{
     callback::CallbackProp,
     chat::visible,
     list_swipe::{ItemSwipeActions, ItemSwipeBehavior, ListItemKey, Swipe},
-    node_content::NodeContent,
+    node_content::{NodeContent, RetainedJsValue, retain_js_value},
 };
 use crate::{ListDensity, ListItemAlign, theme};
 use nsh_core::{
@@ -67,6 +67,22 @@ pub enum ItemAs {
     Span,
 }
 
+/// A caller ref pointing at the nested control that owns the row action.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemInteractiveRef(RetainedJsValue);
+
+impl JsValue for ItemInteractiveRef {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "{ current: ViewRef | null } | ViewRef".into()
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        retain_js_value(value).map(Self)
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        self.0.to_js(host)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct ItemProps {
     /// HTML root tag on web targets. Defaults to div.
@@ -99,6 +115,9 @@ pub struct ItemProps {
     /// Click handler giving the row button semantics.
     #[prop(rename = "onClick")]
     pub click_handler: Prop<Option<ButtonClickHandler>>,
+    /// Ref to a nested control that owns the action; row surface clicks delegate to it.
+    #[prop(rename = "interactiveRef")]
+    pub interactive_ref: Prop<Option<ItemInteractiveRef>>,
     /// Destination URL giving the row link semantics.
     pub href: Prop<Option<SharedString>>,
     /// Browsing-context target hint for href.
@@ -187,7 +206,8 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let disabled = move || props.is_disabled.get();
     let selected = move || props.is_selected.get();
     let highlighted = move || props.is_highlighted.get();
-    let interactive = move || props.click_handler.get().is_some() || href.get().is_some();
+    let delegate = move || props.interactive_ref.get().is_some();
+    let interactive = move || props.click_handler.get().is_some() || href.get().is_some() || delegate();
 
     let label_ref = element_ref();
     let description_ref = element_ref();
@@ -236,6 +256,8 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
         let effective_role = move || {
             if let Some(role) = props.role.get() {
                 role
+            } else if delegate() {
+                AccessibilityRole::Group
             } else if href.get().is_some() {
                 AccessibilityRole::Link
             } else if props.click_handler.get().is_some() {
@@ -298,6 +320,39 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
             })
             .style_when(disabled, |s| s.opacity(0.5))
             .when(action, |v| {
+                if delegate() {
+                    return v
+                        .focusable(false)
+                        .style_with(|s| {
+                            theme::transition_colors(
+                                s,
+                                theme::MotionSpec::new(
+                                    theme::DURATION_FAST_MIN,
+                                    theme::EASE_STANDARD,
+                                ),
+                            )
+                        })
+                        .style_when(move || !disabled(), |s| s.cursor_pointer())
+                        .hover(move |s| {
+                            s.bg(move || {
+                                if disabled() {
+                                    fill()
+                                } else {
+                                    theme::button_hover(fill())
+                                }
+                            })
+                        })
+                        .active(move |s| {
+                            s.bg(move || {
+                                if disabled() {
+                                    fill()
+                                } else {
+                                    theme::button_pressed(fill())
+                                }
+                            })
+                        })
+                        .on_press(move |_: &PressEvent| {});
+                }
                 v.on_focus(refresh_label)
                     .focusable(true)
                     .disabled(disabled)
@@ -363,6 +418,14 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         }
                     })
             })
+            .child(when(delegate, || {
+                view()
+                    .size(px(0.))
+                    .invisible()
+                    .pointer_events(PointerEvents::None)
+                    .accessibility_elements_hidden(true)
+                    .test_id("astryx-item-delegate")
+            }))
             .child(when(
                 move || props.marker.get().as_ref().is_some_and(visible),
                 move || {
