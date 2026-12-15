@@ -824,3 +824,163 @@ fn stage1_interrogate_regressions() -> Result<(), String> {
 
     Ok(())
 }
+
+/// Stage 3 interrogation regressions:
+/// - B1: MultiSelector Tab closes overlay and does not hijack Space/Enter in adjacent TextInput
+/// - B3: Typeahead second Escape while editing exits editing without closing enclosing PowerSearch dialog
+#[test]
+fn stage3_interrogate_regressions() -> Result<(), String> {
+    #[component]
+    fn Stage3Scene() -> impl IntoElement {
+        let multi_vals = signal(Vec::<SharedString>::new());
+        let notes = signal(SharedString::default());
+        let opts = vec![
+            SelectorItem::Option(SelectorOptionData {
+                value: "alpha".into(),
+                label: Some("Alpha".into()),
+                ..Default::default()
+            }),
+            SelectorItem::Option(SelectorOptionData {
+                value: "beta".into(),
+                label: Some("Beta".into()),
+                ..Default::default()
+            }),
+        ];
+        let author_source = SearchSource {
+            bootstrap: CallbackProp::sync(|()| {
+                vec![
+                    SearchableItem {
+                        id: "alice".into(),
+                        label: "Alice".into(),
+                        ..Default::default()
+                    },
+                    SearchableItem {
+                        id: "alex".into(),
+                        label: "Alex".into(),
+                        ..Default::default()
+                    },
+                ]
+            }),
+            search: CallbackProp::sync(|(q, _): (SharedString, _)| {
+                let q = q.to_lowercase();
+                [("alice", "Alice"), ("alex", "Alex")]
+                    .into_iter()
+                    .filter(|(_, label)| label.to_lowercase().contains(&q))
+                    .map(|(id, label)| SearchableItem {
+                        id: id.into(),
+                        label: label.into(),
+                        ..Default::default()
+                    })
+                    .collect()
+            }),
+            cancel: None,
+        };
+        let ps_config = PowerSearchConfig {
+            name: "records".into(),
+            fields: vec![PowerSearchField {
+                key: "author".into(),
+                label: "Author".into(),
+                default_operator: Some("is".into()),
+                operators: vec![PowerSearchOperator {
+                    key: "is".into(),
+                    label: Some("is".into()),
+                    i18n_key: None,
+                    value: PowerSearchOperatorValue {
+                        r#type: "string".into(),
+                        search_source: Some(author_source),
+                        ..Default::default()
+                    },
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let ps_filters = signal(vec![PowerSearchFilter {
+            field: "author".into(),
+            operator: "is".into(),
+            value: PowerSearchFilterValue(serde_json::json!({
+                "type": "string",
+                "value": "Alice"
+            })),
+            is_read_only: None,
+        }]);
+
+        view()
+            .w(px(520.))
+            .gap(px(12.))
+            .child(
+                multi_selector()
+                    .label("TabMulti")
+                    .options(opts)
+                    .value(multi_vals)
+                    .on_change(Some(SyncCallbackProp::new(move |(next, _)| {
+                        multi_vals.set(next)
+                    }))),
+            )
+            .child(
+                astryx_nsh::text_input("NextNotes")
+                    .value(notes)
+                    .on_change(Some(SyncCallbackProp::new(move |(v, _)| notes.set(v)))),
+            )
+            .child(text(move || {
+                format!(
+                    "notes=[{}] multi={}",
+                    notes.get(),
+                    multi_vals.with(Vec::len)
+                )
+            }))
+            .child(
+                power_search()
+                    .label("NestedPS")
+                    .config(ps_config)
+                    .filters(ps_filters)
+                    .on_change(Some(SyncCallbackProp::new(move |(next, _, _)| {
+                        ps_filters.set(next)
+                    }))),
+            )
+    }
+
+    let mut app = Headless::start(desktop_config::<Stage3Scene>()).map_err(|e| e.to_string())?;
+    app.wait_for("role:combobox[TabMulti]")?;
+
+    // B1: Open MultiSelector -> Tab dismisses overlay -> Space in adjacent TextInput is NOT hijacked.
+    app.press("role:combobox[TabMulti]")?;
+    app.wait_for("role:option[Alpha]")?;
+    app.press_key("tab")?;
+    app.wait_for_gone("role:listbox", std::time::Duration::from_secs(2))?;
+    app.type_text("role:textbox[NextNotes]", "hi there")?;
+    app.wait_for("notes=[hi there] multi=0")?;
+
+    // B1 bonus: End key moves active option to Beta and Space toggles it while staying open.
+    app.press("role:combobox[TabMulti]")?;
+    app.wait_for("role:option[Beta]")?;
+    app.press_key("end")?;
+    app.press_key("space")?;
+    app.wait_for("notes=[hi there] multi=1")?;
+    assert!(app.screen().matches("role:listbox")?);
+    app.press_key("escape")?;
+    app.wait_for_gone("role:listbox", std::time::Duration::from_secs(2))?;
+
+    // B3: PowerSearch Edit Popover with nested Typeahead -> click token -> Escape #1 closes menu ->
+    // Escape #2 exits editing back to token while keeping PowerSearch dialog open.
+    app.press("role:button[Author: is Alice]")?;
+    app.wait_for("role:dialog")?;
+    app.wait_for("role:button[Alice]")?;
+    app.press("role:button[Alice]")?;
+    app.wait_for("role:option[Alice]")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("role:option[Alice]", std::time::Duration::from_secs(2))?;
+    assert!(
+        app.screen().matches("role:dialog")?,
+        "First Escape should only close Typeahead listbox, keeping PowerSearch dialog open"
+    );
+    app.press_key("escape")?;
+    app.wait_for("role:button[Alice]")?;
+    assert!(
+        app.screen().matches("role:dialog")?,
+        "Second Escape while Typeahead is editing must exit editing, NOT close PowerSearch dialog"
+    );
+    app.press_key("escape")?;
+    app.wait_for_gone("role:dialog", std::time::Duration::from_secs(2))?;
+    Ok(())
+}

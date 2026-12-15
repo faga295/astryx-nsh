@@ -1,4 +1,4 @@
-import { signal, type JSX } from "nsh";
+import { computed, signal, untracked, type JSX } from "nsh";
 import {
   ComplexSelector as NativeComplexSelector,
   type ComplexSelectorHandle,
@@ -7,6 +7,7 @@ import {
   type FieldSize,
   type InputStatus,
 } from "astryx-nsh/native";
+import { resetMediaScope } from "./media-scope";
 
 export type ComplexSelectorSize = FieldSize;
 export type ComplexSelectorStatus = InputStatus;
@@ -119,6 +120,16 @@ export function ComplexSelector<Value>(props: ComplexSelectorProps<Value>): JSX.
     }
   };
 
+  const content = computed((): JSX.Element => {
+    const rendered = props.children(currentValue(), commitValue, close, {
+      isOpen: isOpen(),
+      isBusy: isBusy(),
+      triggerId,
+      contentId,
+    });
+    return rendered == null ? rendered : untracked(() => resetMediaScope(rendered));
+  });
+
   return (
     <TypedNativeComplexSelector
       {...props}
@@ -148,12 +159,7 @@ export function ComplexSelector<Value>(props: ComplexSelectorProps<Value>): JSX.
             })
           : undefined
       }
-      content={props.children(currentValue(), commitValue, close, {
-        isOpen: isOpen(),
-        isBusy: isBusy(),
-        triggerId,
-        contentId,
-      })}
+      content={content()}
     />
   );
 }

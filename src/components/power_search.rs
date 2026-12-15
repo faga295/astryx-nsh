@@ -166,8 +166,14 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
     let restore_focus = move |token_index: Option<usize>| {
         owner.run(|| {
             after_answer(move || {
+                if editor.get_untracked().is_some() {
+                    return;
+                }
                 owner.run(|| {
                     after_answer(move || {
+                        if editor.get_untracked().is_some() {
+                            return;
+                        }
                         if let Some(tok) =
                             token_index.and_then(|i| token_refs.with(|map| map.get(&i).copied()))
                         {
@@ -293,6 +299,10 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
     });
     let items = move || {
         props.filters.with(|filters| {
+            let len = filters.len();
+            token_refs.with(|map| {
+                map.split_off(&len);
+            });
             let config = props.config.get();
             filters
                 .iter()
@@ -520,7 +530,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
     });
     let end_lane = NodeContent::new(move || {
         view()
-            .flex_row()
+            .style_with(move |s| super::field::inline_row(s, super::field::effective_rtl()))
             .items_center()
             .gap(px(4.))
             .child(dynamic(move || {

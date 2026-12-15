@@ -18,7 +18,7 @@ pub fn TypeaheadItem(props: TypeaheadItemProps, cx: Scope<NoEvent>) -> impl Into
             return custom.render(cx.__host(), "element");
         }
         view()
-            .flex_row()
+            .style_with(move |s| super::field::inline_row(s, super::field::effective_rtl()))
             .items_center()
             .gap(px(8.))
             .min_h(px(0.))

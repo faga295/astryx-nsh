@@ -1,5 +1,6 @@
 """Playwright browser regressions for Wave 3-B (#103 Tokenizer, #110, #129, #130, #165, #166)."""
 import os
+import re
 from urllib.parse import urljoin
 
 from playwright.sync_api import expect, sync_playwright
@@ -26,7 +27,9 @@ def set_mode(page, mode: str) -> None:
 
 
 def run_playground(page, code: str) -> None:
-    page.goto(urljoin(site, "en/playground/"), wait_until="domcontentloaded", timeout=30000)
+    if page.url.rstrip("/").endswith("/en/playground"):
+        page.goto("about:blank")
+    page.goto(urljoin(site, "en/playground/"), wait_until="load", timeout=30000)
     source = page.locator("#source")
     expect(source).to_be_visible(timeout=30000)
     source.fill(code)
@@ -708,6 +711,169 @@ mount(App);''',
     assert rtl_metrics["selClearX"] < rtl_metrics["selTextX"], f"RTL Selector clear must be left of text: {rtl_metrics}"
     assert rtl_metrics["taClearX"] < rtl_metrics["taTokenX"], f"RTL Typeahead clear must be left of token: {rtl_metrics}"
     assert rtl_metrics["remTagX"] < rtl_metrics["tagSpanX"], f"RTL Token remove must be left of label: {rtl_metrics}"
+
+    # 10) Stage 3/4 regressions (real Chromium):
+    # - B1: MultiSelector chevron click focuses combobox; Tab dismisses overlay and adjacent TextInput receives Space
+    # - B2: <MediaTheme mode="dark"> on light page does NOT leak white-on-white into MultiSelector/ComplexSelector/Typeahead portals
+    # - B3: PowerSearch Edit Popover with nested Typeahead stays open across Escape #1 (close menu) + Escape #2 (exit editing)
+    run_playground(
+        page,
+        '''import { mount, signal, View, Text } from "nsh";
+import {
+  ComplexSelector,
+  MediaTheme,
+  MultiSelector,
+  PowerSearch,
+  TextInput,
+  Typeahead,
+} from "astryx-nsh";
+
+const taSource = {
+  bootstrap: () => [{ id: "alice", label: "Alice" }, { id: "alex", label: "Alex" }],
+  search: (q: string) =>
+    [{ id: "alice", label: "Alice" }, { id: "alex", label: "Alex" }].filter((i) =>
+      i.label.toLowerCase().includes(q.toLowerCase()),
+    ),
+};
+
+const psConfig = {
+  name: "records",
+  fields: [
+    {
+      key: "author",
+      label: "Author",
+      defaultOperator: "is",
+      operators: [
+        {
+          key: "is",
+          label: "is",
+          value: { type: "string", searchSource: taSource },
+        },
+      ],
+    },
+  ],
+};
+
+function App() {
+  const tabMultiVals = signal<string[]>([]);
+  const notes = signal("");
+  const mediaMultiVals = signal<string[]>([]);
+  const mediaTaVal = signal<{ id: string; label: string } | null>(null);
+  const psFilters = signal([
+    { field: "author", operator: "is", value: { type: "string", value: "Alice" } },
+  ]);
+  return (
+    <View class="p-3 gap-2 w-[420px]">
+      <MultiSelector
+        label="TabMulti"
+        options={[{ value: "a", label: "Alpha" }, { value: "b", label: "Beta" }]}
+        value={tabMultiVals()}
+        onChange={(v) => tabMultiVals.set(v)}
+      />
+      <TextInput label="NextNotes" value={notes()} onChange={(v) => notes.set(v)} />
+
+      <MediaTheme mode="dark">
+        <View class="p-2 gap-2 bg-black">
+          <MultiSelector
+            label="MediaMulti"
+            options={[{ value: "a", label: "Alpha", description: <Text>MediaMultiDesc</Text> }]}
+            value={mediaMultiVals()}
+            onChange={(v) => mediaMultiVals.set(v)}
+          />
+          <ComplexSelector label="MediaComplex" value="x" triggerLabel="PickMedia">
+            {() => <Text>MediaComplexBody</Text>}
+          </ComplexSelector>
+          <Typeahead
+            label="MediaTa"
+            hasEntriesOnFocus
+            searchSource={taSource}
+            value={mediaTaVal()}
+            onChange={(v) => mediaTaVal.set(v)}
+            renderItem={(item) => <Text>{`MediaTa:${item.label}`}</Text>}
+          />
+        </View>
+      </MediaTheme>
+
+      <PowerSearch
+        label="NestedPS"
+        config={psConfig}
+        filters={psFilters()}
+        onChange={(next) => psFilters.set(next)}
+      />
+    </View>
+  );
+}
+mount(App);''',
+    )
+
+    # 10a) B1: Clicking MultiSelector trailing chevron focuses combobox, then Tab dismisses & TextInput gets Space
+    tab_multi = stage.get_by_role("combobox", name="TabMulti")
+    expect(tab_multi).to_be_visible()
+    chev_pos = tab_multi.evaluate(
+        """el => {
+            const box = el.parentElement;
+            const r = box.getBoundingClientRect();
+            return { x: r.right - 10, y: r.y + r.height / 2 };
+        }"""
+    )
+    page.mouse.click(chev_pos["x"], chev_pos["y"])
+    expect(stage.get_by_role("option", name="Alpha")).to_be_visible()
+    active_after_chev = page.evaluate("() => document.activeElement?.getAttribute('aria-label') || ''")
+    assert active_after_chev == "TabMulti", f"Chevron click must focus TabMulti combobox, got {active_after_chev!r}"
+    page.keyboard.press("Tab")
+    expect(stage.get_by_role("listbox")).to_be_hidden()
+    active_after_tab = page.evaluate("() => document.activeElement?.getAttribute('aria-label') || ''")
+    assert active_after_tab == "NextNotes", f"Tab must move focus to NextNotes, got {active_after_tab!r}"
+    page.keyboard.type("hi there")
+    next_notes = stage.get_by_role("textbox", name="NextNotes")
+    assert next_notes.input_value() == "hi there", f"Space must not be hijacked, got {next_notes.input_value()!r}"
+    assert "selected" not in (tab_multi.text_content() or ""), tab_multi.text_content()
+
+    # 10b) B2: <MediaTheme mode="dark"> portal text stays dark/readable on light page
+    def assert_readable_dark_text(text_label: str) -> None:
+        rgb = page.evaluate(
+            """label => {
+                const span = Array.from(document.querySelectorAll('span')).find(s => (s.textContent || '').trim() === label);
+                return span ? getComputedStyle(span).color : null;
+            }""",
+            text_label,
+        )
+        assert rgb is not None, f"Could not find portal text {text_label!r}"
+        nums = [int(n) for n in re.findall(r"\d+", rgb)[:3]]
+        lum = (0.299 * nums[0] + 0.587 * nums[1] + 0.114 * nums[2]) / 255.0
+        assert lum < 0.55, f"Portal text {text_label!r} leaked MediaTheme dark white text: {rgb}"
+
+    stage.get_by_role("combobox", name="MediaMulti").click()
+    expect(stage.get_by_text("MediaMultiDesc")).to_be_visible()
+    assert_readable_dark_text("MediaMultiDesc")
+    page.keyboard.press("Escape")
+    expect(stage.get_by_text("MediaMultiDesc")).to_be_hidden()
+
+    stage.get_by_role("combobox", name="MediaComplex").click()
+    expect(stage.get_by_text("MediaComplexBody")).to_be_visible()
+    assert_readable_dark_text("MediaComplexBody")
+    page.keyboard.press("Escape")
+    expect(stage.get_by_text("MediaComplexBody")).to_be_hidden()
+
+    stage.get_by_role("combobox", name="MediaTa").click()
+    expect(stage.get_by_text("MediaTa:Alice")).to_be_visible()
+    assert_readable_dark_text("MediaTa:Alice")
+    page.keyboard.press("Escape")
+    expect(stage.get_by_text("MediaTa:Alice")).to_be_hidden()
+
+    # 10c) B3: PowerSearch Edit Popover with nested Typeahead stays open across Escape x2
+    stage.get_by_role("button", name="Author: is Alice", exact=True).click()
+    expect(stage.get_by_role("dialog")).to_be_visible()
+    stage.get_by_role("button", name="Alice", exact=True).click()
+    expect(stage.get_by_role("option", name="Alice")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(stage.get_by_role("option", name="Alice")).to_be_hidden()
+    expect(stage.get_by_role("dialog")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(stage.get_by_role("button", name="Alice", exact=True)).to_be_visible()
+    expect(stage.get_by_role("dialog")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(stage.get_by_role("dialog")).to_be_hidden()
 
     browser.close()
 print("PASSED: wave3b_selectors_search_parity browser checks")

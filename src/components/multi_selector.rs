@@ -153,6 +153,8 @@ impl Choice {
 /// Select multiple options without closing the list. Bulk changes apply to enabled matches.
 #[component]
 pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -> impl IntoElement {
+    let outer_media = super::media_theme::current_media_scope();
+    super::media_theme::reset_media_theme_scope();
     let input_group = use_context::<super::input_group::InputGroupState>();
     let in_group = input_group.is_some();
     let effective_size =
@@ -165,8 +167,15 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
     let owner = Owner::current();
     let frozen = computed(move || effective_disabled.get() || props.is_read_only.get());
     let open = signal(props.is_default_open.get_untracked() && !frozen.get_untracked());
+    let sheet = super::popover::latched_sheet_open(
+        move || open.get(),
+        move || props.presentation.get(),
+    );
     let query = signal(String::new());
     let focused = signal(false);
+    let search_focused = signal(false);
+    let clear_focused = signal(false);
+    let list_focused = signal(false);
     let composing = signal(false);
     let active = signal(None::<usize>);
     let lifecycle = super::action_lifecycle::OptimisticAction::<Vec<SharedString>>::new();
@@ -229,8 +238,25 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
         }
         open.set(next);
         cx.emit(MultiSelectorEvent::OpenChange(next));
-        if next && props.has_search.get() {
-            after_answer(move || search.focus());
+        if next {
+            let has_search = props.has_search.get_untracked();
+            let custom_trigger = props.render_trigger.get_untracked().is_some();
+            owner.run(|| {
+                after_answer(move || {
+                    if !open.get_untracked() {
+                        return;
+                    }
+                    if has_search {
+                        search.focus();
+                    } else if !custom_trigger {
+                        if sheet.get_untracked() {
+                            list.focus();
+                        } else {
+                            trigger.focus();
+                        }
+                    }
+                });
+            });
         }
     };
     super::control_ref::ControlRef::install(props.handle_ref, move || {
@@ -370,11 +396,46 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
             super::collection_focus::reveal(node);
         }
     };
+    let move_active_edge = move |last: bool| {
+        let indexes = choices.with_untracked(|r| {
+            r.iter()
+                .enumerate()
+                .filter(|(_, r)| r.enabled())
+                .map(|(i, _)| i)
+                .collect::<Vec<_>>()
+        });
+        let Some(&i) = (if last { indexes.last() } else { indexes.first() }) else {
+            return;
+        };
+        active.set(Some(i));
+        if let Some(node) = refs.with_untracked(|r| r.get(i).copied()) {
+            super::collection_focus::reveal(node);
+        }
+    };
     let key_accept_guard = stored(false);
     let press_accept_guard = stored(false);
     effect(move || {
-        if frozen.get() || composing.get() || (!open.get() && !focused.get()) {
+        let has_focus =
+            focused.get() || search_focused.get() || clear_focused.get() || list_focused.get();
+        if frozen.get() || composing.get() || !has_focus {
             return;
+        }
+        if focused.get()
+            && !open.get()
+            && !props.has_search.get()
+            && props.has_clear.get()
+            && !selected.with(Vec::is_empty)
+        {
+            for key in ["delete", "backspace"] {
+                on_key_with(
+                    key,
+                    KeyOptions {
+                        when: When::Always,
+                        ..Default::default()
+                    },
+                    move |_| commit(vec![], None),
+                );
+            }
         }
         for (key, down) in [("down", true), ("up", false)] {
             on_key_with(
@@ -387,24 +448,77 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                 move |_| move_active(down),
             );
         }
-        if open.get() && !props.has_search.get() {
-            for key in ["return", "space"] {
+        if open.get() {
+            for (key, last) in [
+                ("home", false),
+                ("end", true),
+                ("pageup", false),
+                ("pagedown", true),
+            ] {
+                if search_focused.get() && matches!(key, "home" | "end") {
+                    continue;
+                }
                 on_key_with(
                     key,
                     KeyOptions {
                         when: When::Always,
+                        repeat: true,
                         ..Default::default()
                     },
-                    move |_| {
-                        if press_accept_guard.replace(false) {
-                            return;
-                        }
-                        key_accept_guard.replace(true);
-                        accept();
-                        after_answer(move || {
-                            key_accept_guard.replace(false);
-                        });
+                    move |_| move_active_edge(last),
+                );
+            }
+            if !props.has_search.get() {
+                for key in ["return", "space"] {
+                    on_key_with(
+                        key,
+                        KeyOptions {
+                            when: When::Always,
+                            ..Default::default()
+                        },
+                        move |_| {
+                            if press_accept_guard.replace(false) {
+                                return;
+                            }
+                            key_accept_guard.replace(true);
+                            accept();
+                            owner.run(|| {
+                                after_answer(move || {
+                                    key_accept_guard.replace(false);
+                                });
+                            });
+                        },
+                    );
+                }
+            }
+            on_key_with(
+                "escape",
+                KeyOptions {
+                    when: When::Always,
+                    ..Default::default()
+                },
+                move |_| {
+                    set_open(false);
+                    if props.render_trigger.get_untracked().is_none() {
+                        trigger.focus();
+                    }
+                },
+            );
+            for key in ["tab", "shift+tab"] {
+                if !query.get().is_empty()
+                    && ((search_focused.get() && key == "tab")
+                        || (clear_focused.get() && key == "shift+tab"))
+                {
+                    continue;
+                }
+                on_key_with(
+                    key,
+                    KeyOptions {
+                        when: When::Always,
+                        pass_through: true,
+                        ..Default::default()
                     },
+                    move |_| set_open(false),
                 );
             }
         }
@@ -444,15 +558,18 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                                 accept();
                             }
                         })),
-                        |_| {},
+                        move |f| search_focused.set(f),
                         move |c| composing.set(c),
-                        |_| {},
+                        move |f| clear_focused.set(f),
                     )
                 },
             ))
             .child(
                 scroll()
                     .element_ref(&list)
+                    .focusable(move || sheet.get())
+                    .on_focus(move || list_focused.set(true))
+                    .on_blur(move || list_focused.set(false))
                     .native_id(&list_id.get())
                     .role(AccessibilityRole::Listbox)
                     .label(props.label)
@@ -678,12 +795,7 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
     };
     let trigger_width = signal(px(0.));
     let room = signal(px(360.));
-    let outer_media = use_context::<super::media_theme::MediaThemeScope>();
     let control = move || {
-        let sheet = super::popover::latched_sheet_open(
-            move || open.get(),
-            move || props.presentation.get(),
-        );
         provide_context(Some(disclosure));
         if props.render_trigger.with(Option::is_some) {
             return crate::popover()
@@ -733,8 +845,10 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                     if !key_accept_guard.replace(false) && !props.has_search.get_untracked() {
                         press_accept_guard.replace(true);
                         accept();
-                        after_answer(move || {
-                            press_accept_guard.replace(false);
+                        owner.run(|| {
+                            after_answer(move || {
+                                press_accept_guard.replace(false);
+                            });
                         });
                     }
                 } else {

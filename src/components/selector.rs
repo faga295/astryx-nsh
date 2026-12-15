@@ -159,7 +159,7 @@ pub struct SelectorOptionProps {
 #[component]
 pub fn SelectorOption(props: SelectorOptionProps, cx: Scope<NoEvent>) -> impl IntoElement {
     view()
-        .flex_row()
+        .style_with(move |s| inline_row(s, effective_rtl()))
         .gap(px(8.))
         .items_center()
         .child(dynamic(move || {
@@ -174,7 +174,7 @@ pub fn SelectorOption(props: SelectorOptionProps, cx: Scope<NoEvent>) -> impl In
                 .min_w(px(0.))
                 .style_with(move |s| {
                     if props.layout.get() == SelectorOptionLayout::Inline {
-                        s.flex_row().gap(px(4.))
+                        inline_row(s, effective_rtl()).gap(px(4.))
                     } else {
                         s.flex_col()
                     }
