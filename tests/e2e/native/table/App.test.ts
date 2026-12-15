@@ -186,7 +186,7 @@ test("table context follows the nearest table and stops at a dialog or popover",
   await app.press("role:button[Change density]");
   await app.press("role:button[Show dialog]");
   await app.waitFor("text:Dialog: none");
-  await app.press("role:button[Close dialog]");
+  await app.press("role:button[Close]");
   await app.press("role:button[Show popup]");
   await app.waitFor("text:Popup: none");
   await app.waitFor("text:Anchor: spacious / grid / true / true / top / wrap");

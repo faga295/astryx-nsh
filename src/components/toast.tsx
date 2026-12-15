@@ -69,6 +69,7 @@ interface ToastEntry {
   id: string;
   rowKey: string;
   revision: number;
+  isExiting: boolean;
   options: ToastOptions;
 }
 
@@ -125,6 +126,7 @@ export function ToastViewport(props: ToastViewportProps): JSX.Element {
             id: entry.id,
             rowKey: existing.rowKey,
             revision: existing.revision + 1,
+            isExiting: false,
             options: entry.options,
           };
           return updated;
@@ -135,15 +137,31 @@ export function ToastViewport(props: ToastViewportProps): JSX.Element {
     return true;
   };
 
+  const exitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  cleanup(() => {
+    for (const timer of exitTimers.values()) {
+      clearTimeout(timer);
+    }
+    exitTimers.clear();
+  });
+
   const removeToast = (id: string, reason: ToastDismissReason): void => {
-    let removed: ToastEntry | undefined;
+    let dismissed: ToastEntry | undefined;
     entries.update((prev) => {
-      const index = prev.findIndex((item) => item.id === id);
+      const index = prev.findIndex((item) => item.id === id && !item.isExiting);
       if (index === -1) return prev;
-      removed = prev[index];
-      return [...prev.slice(0, index), ...prev.slice(index + 1)];
+      dismissed = prev[index];
+      const updated = [...prev];
+      updated[index] = { ...dismissed, isExiting: true };
+      return updated;
     });
-    removed?.options.onHide?.(reason);
+    if (!dismissed) return;
+    dismissed.options.onHide?.(reason);
+    const timer = setTimeout(() => {
+      exitTimers.delete(id);
+      entries.update((prev) => prev.filter((item) => item.id !== id));
+    }, 125);
+    exitTimers.set(id, timer);
   };
 
   const ctxValue: ToastContextValue = { addToast, removeToast };
@@ -175,6 +193,7 @@ export function ToastViewport(props: ToastViewportProps): JSX.Element {
       autoHideDuration: entry.options.autoHideDuration ?? 5000,
       endContent: entry.options.endContent ?? undefined,
       renderContent: entry.options.renderContent ?? undefined,
+      isExiting: entry.isExiting,
     }));
 
   const viewportProps = props as unknown as NativeToastViewportProps;
@@ -223,6 +242,7 @@ export function useToast(): ShowToastFn {
       id,
       rowKey: id,
       revision: 0,
+      isExiting: false,
       options,
     });
     if (!accepted) {

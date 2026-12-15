@@ -236,8 +236,8 @@ mount(() => {
         .cloned()
         .ok_or("missing ViewStyle for inline Dialog card")?;
     assert!(
-        inline_style.borders.is_visible(),
-        "inline Dialog card must render a visible border, got {:?}",
+        !inline_style.borders.is_visible(),
+        "inline Dialog card must render borderless in normal mode (shadow-only), got {:?}",
         inline_style.borders
     );
     assert!(
@@ -276,8 +276,8 @@ mount(() => {
         .cloned()
         .ok_or("missing ViewStyle for modal Dialog card")?;
     assert!(
-        modal_card_style.borders.is_visible(),
-        "modal standard Dialog card must render a visible border, got {:?}",
+        !modal_card_style.borders.is_visible(),
+        "modal standard Dialog card must render borderless in normal mode (shadow-only), got {:?}",
         modal_card_style.borders
     );
     assert!(
@@ -328,8 +328,8 @@ mount(() => {
         .cloned()
         .ok_or("missing ViewStyle for inline AlertDialog card")?;
     assert!(
-        card_style.borders.is_visible(),
-        "inline AlertDialog card must render a visible border, got {:?}",
+        !card_style.borders.is_visible(),
+        "inline AlertDialog card must render borderless in normal mode (shadow-only), got {:?}",
         card_style.borders
     );
     assert!(

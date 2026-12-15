@@ -114,18 +114,38 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .gap(px(8.))
             .p(px(12.))
             .text_color(theme::foreground)
+            .accessibility_elements_hidden(move || !shown.get())
             .on_layout(move |b: &Bounds<Points>| surface_height.set(b.size.height))
             .style_with(move |mut s| {
-                s = match props.position.get() {
+                let pos = props.position.get();
+                let is_shown = shown.get();
+                s = match pos {
                     OverlayPosition::Fill => s.inset_0(),
                     OverlayPosition::Top => s.top(px(0.)),
                     OverlayPosition::Bottom => s.bottom(px(0.)),
                 };
-                match props.align.get() {
+                s = match props.align.get() {
                     Align::Start => s.items_start(),
                     Align::Center => s.items_center().justify_center(),
                     Align::End => s.items_end(),
-                }
+                };
+                let slide_y = if is_shown || reduce_motion() {
+                    0.0_f32
+                } else {
+                    match pos {
+                        OverlayPosition::Fill => 0.0_f32,
+                        OverlayPosition::Top => -1.0_f32,
+                        OverlayPosition::Bottom => 1.0_f32,
+                    }
+                };
+                theme::transition_surface(s, theme::MotionSpec::FAST)
+                    .opacity(if is_shown { 1.0_f32 } else { 0.0_f32 })
+                    .translate_y(relative(slide_y))
+                    .pointer_events(if is_shown {
+                        PointerEvents::Auto
+                    } else {
+                        PointerEvents::None
+                    })
             })
             .bg(move || match props.scrim.get() {
                 OverlayScrim::None => AdaptiveColor::TRANSPARENT,
@@ -133,14 +153,6 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     theme::adaptive("astryx-overlay", AdaptiveColor::rgb(0, 0).opacity(0.55))
                 }
                 OverlayScrim::Light => AdaptiveColor::rgb(0xffffff, 0xffffff).opacity(0.6),
-            })
-            .opacity(move || if shown.get() { 1.0_f32 } else { 0. })
-            .style_with(move |s| {
-                s.pointer_events(if shown.get() {
-                    PointerEvents::BoxNone
-                } else {
-                    PointerEvents::None
-                })
             })
             .child(dynamic(move || {
                 props.content.get().render(cx.__host(), "content")
@@ -150,6 +162,7 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .element_ref(&anchor)
         .relative()
         .overflow_hidden()
+        .app_class("rounded-[inherit]")
         .text_color(theme::foreground)
         .style_with(move |s| {
             if shown.get()
@@ -164,7 +177,7 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .on_mouse_enter(move |_: &nsh_core::MouseEvent| hovered.set(true))
         .on_mouse_leave(move |_: &nsh_core::MouseEvent| hovered.set(false))
         .child(slot(props.children, cx.__host(), "children"))
-        .child(when(move || props.is_open.get() != Some(false), surface));
+        .child(when(|| true, surface));
     if touch() {
         root.focusable(false).on_press(move || {
             if props.is_open.get_untracked().is_none() && shows_on_hover() {

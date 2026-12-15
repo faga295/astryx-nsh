@@ -191,11 +191,22 @@ mount(() => {
         Os::MacOs,
     )?;
     app.wait_for("Photo")?;
-    assert!(!app.screen().shows("Review annotation"));
+    assert!(
+        app.screen().accessibility(Some("text:Review annotation"))?.is_none(),
+        "Controlled Overlay with isOpen=false keeps surface mounted & accessibility-hidden"
+    );
     app.press("role:button[Annotate]")?;
     app.wait_for("Review annotation")?;
+    assert!(
+        app.screen().accessibility(Some("text:Review annotation"))?.is_some(),
+        "Controlled Overlay with isOpen=true exposes content"
+    );
     app.press("role:button[Annotate]")?;
-    assert!(!app.screen().shows("Review annotation"));
+    app.wait(std::time::Duration::from_millis(60))?;
+    assert!(
+        app.screen().accessibility(Some("text:Review annotation"))?.is_none(),
+        "Controlled Overlay back to isOpen=false hides content from accessibility"
+    );
     let tip = "role:button[About review]";
     app.press(tip)?;
     app.wait_for("Visible to editors")?;
@@ -563,7 +574,7 @@ mount(()=>{
     app.press_key("escape")?;
     app.wait_for("role:button[Done]")?;
     app.press("role:button[Done]")?;
-    assert!(!app.screen().shows("Done"));
+    app.wait_for_gone("Done", std::time::Duration::from_secs(2))?;
     app.press("role:button[Launch]")?;
     app.wait_for("role:button[Done]")?;
     Ok(())

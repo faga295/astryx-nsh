@@ -1,7 +1,12 @@
-use super::{collection_focus, field::local};
+use super::{
+    collection_focus,
+    field::{effective_rtl, local},
+    interaction,
+};
 use crate::{ButtonSize, ButtonVariant, IconSize, NodeContent, theme};
 use nsh_core::{
-    element::{ImageSrc, JsHost, JsIn, JsOwned, PropError, TsTypes, layout_rtl},
+    ResizeMode, WheelEvent,
+    element::{ImageSrc, JsHost, JsIn, JsOwned, PropError, TsTypes, video},
     prelude::*,
 };
 
@@ -12,9 +17,61 @@ pub enum LightboxMediaType {
     Video,
 }
 
+/// Media source accepted by `Lightbox`: keeps full `ImageSrc` support while also
+/// preserving the raw URL string for `<Video>` playback.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LightboxMediaSrc {
+    pub image: ImageSrc,
+    pub url: SharedString,
+}
+
+impl From<SharedString> for LightboxMediaSrc {
+    fn from(url: SharedString) -> Self {
+        Self {
+            image: ImageSrc::from(url.clone()),
+            url,
+        }
+    }
+}
+
+impl From<String> for LightboxMediaSrc {
+    fn from(url: String) -> Self {
+        Self::from(SharedString::from(url))
+    }
+}
+
+impl From<&'static str> for LightboxMediaSrc {
+    fn from(url: &'static str) -> Self {
+        Self::from(SharedString::new_static(url))
+    }
+}
+
+impl JsValue for LightboxMediaSrc {
+    fn ts_type(types: &mut TsTypes) -> String {
+        ImageSrc::ts_type(types)
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        let url = if let Some(s) = value.as_string() {
+            SharedString::from(s)
+        } else if let Ok(json) = value.to_json() {
+            json.get("uri")
+                .and_then(|u| u.as_str())
+                .map(|s| SharedString::from(s.to_owned()))
+                .unwrap_or_default()
+        } else {
+            SharedString::default()
+        };
+        let image = ImageSrc::from_js(value)?;
+        Ok(Self { image, url })
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        self.image.to_js(host)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct LightboxMedia {
-    pub src: ImageSrc,
+    pub src: LightboxMediaSrc,
     pub alt: SharedString,
     pub caption: Option<NodeContent>,
     #[prop(rename = "type")]
@@ -67,6 +124,12 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
     let announcements = super::announcements::Announcements::provide_modal(move || props.is_open.get());
     let internal_index = signal(props.default_index.get_untracked());
     let zoom = signal(1.0f32);
+    let pan_x = signal(0.0f32);
+    let pan_y = signal(0.0f32);
+    let dismiss_y = signal(0.0f32);
+    let dragging = signal(false);
+    let drag_origin = stored(None::<(f32, f32, f32, f32)>);
+    let stage_size = signal((800.0f32, 600.0f32));
 
     let items = computed(move || props.media.get().0);
     let count = computed(move || items.get().len());
@@ -79,9 +142,24 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
         raw.min(len - 1)
     });
 
+    let clamp_pan = move |x: f32, y: f32, z: f32| -> (f32, f32) {
+        if z <= 1.0 {
+            return (0.0, 0.0);
+        }
+        let (sw, sh) = stage_size.get_untracked();
+        let max_x = (sw * (z - 1.0) * 0.5).max(0.0);
+        let max_y = (sh * (z - 1.0) * 0.5).max(0.0);
+        (x.clamp(-max_x, max_x), y.clamp(-max_y, max_y))
+    };
+
     effect(move || {
         let _ = (props.is_open.get(), active_index.get());
         zoom.set(1.0);
+        pan_x.set(0.0);
+        pan_y.set(0.0);
+        dismiss_y.set(0.0);
+        dragging.set(false);
+        drag_origin.replace(None);
     });
 
     let close = move || cx.emit(LightboxEvent::OpenChange(false));
@@ -114,7 +192,32 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
         if !props.has_zoom.get_untracked() {
             return;
         }
-        zoom.set(next.clamp(1.0, 3.0));
+        let clamped = next.clamp(1.0, 3.0);
+        zoom.set(clamped);
+        let (cx_pan, cy_pan) = clamp_pan(pan_x.get_untracked(), pan_y.get_untracked(), clamped);
+        pan_x.set(cx_pan);
+        pan_y.set(cy_pan);
+    };
+
+    let toggle_zoom = move || {
+        if !props.has_zoom.get_untracked() {
+            return;
+        }
+        if zoom.get_untracked() > 1.01 {
+            adjust_zoom(1.0);
+        } else {
+            adjust_zoom(2.0);
+        }
+    };
+
+    let pan_by = move |dx: f32, dy: f32| {
+        let z = zoom.get_untracked();
+        if z <= 1.01 {
+            return;
+        }
+        let (nx, ny) = clamp_pan(pan_x.get_untracked() + dx, pan_y.get_untracked() + dy, z);
+        pan_x.set(nx);
+        pan_y.set(ny);
     };
 
     let host = cx.__host();
@@ -125,8 +228,34 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
             provide_context(super::media_theme::MediaThemeScope(computed(|| {
                 Some(super::media_theme::ResolvedMediaSide::Dark)
             })));
-            collection_focus::bind("left", move || step(if layout_rtl() { 1 } else { -1 }));
-            collection_focus::bind("right", move || step(if layout_rtl() { -1 } else { 1 }));
+            let entered = signal(reduce_motion() && is_desktop());
+            if !entered.get_untracked() {
+                after_answer(move || entered.set(true));
+            }
+            collection_focus::bind("left", move || {
+                if zoom.get_untracked() > 1.01 {
+                    pan_by(60.0, 0.0);
+                } else {
+                    step(if effective_rtl() { 1 } else { -1 });
+                }
+            });
+            collection_focus::bind("right", move || {
+                if zoom.get_untracked() > 1.01 {
+                    pan_by(-60.0, 0.0);
+                } else {
+                    step(if effective_rtl() { -1 } else { 1 });
+                }
+            });
+            collection_focus::bind("up", move || {
+                if zoom.get_untracked() > 1.01 {
+                    pan_by(0.0, 60.0);
+                }
+            });
+            collection_focus::bind("down", move || {
+                if zoom.get_untracked() > 1.01 {
+                    pan_by(0.0, -60.0);
+                }
+            });
             collection_focus::bind("plus", move || adjust_zoom(zoom.get_untracked() + 0.5));
             collection_focus::bind("=", move || adjust_zoom(zoom.get_untracked() + 0.5));
             collection_focus::bind("-", move || adjust_zoom(zoom.get_untracked() - 0.5));
@@ -152,6 +281,9 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
             });
             let has_prev = computed(move || active_index.get() > 0);
             let has_next = computed(move || active_index.get() + 1 < count.get());
+            let dismiss_fade = move || {
+                (1.0 - (dismiss_y.get().abs() / 260.0).clamp(0.0, 0.75)).max(0.25)
+            };
 
             nsh_base::dialog()
                 .animation(ModalAnimation::None)
@@ -162,20 +294,45 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                 .close_on_swipe(false)
                 .on_cancel(close)
                 .flex_1()
-                .child(
+                .child(interaction::non_button_pointer_activate(
                     view()
                         .absolute()
                         .inset_0()
-                        .bg(AdaptiveColor::rgb(0x111111, 0x0a0a0a).opacity(0.92))
-                        .on_press(close)
-                        .focusable(false),
-                )
+                        .accessibility_elements_hidden(true)
+                        .backdrop_blur(px(2.))
+                        .bg(|| {
+                            theme::adaptive(
+                                "astryx-overlay",
+                                AdaptiveColor::new(rgb(0).opacity(0.5), rgb(0).opacity(0.8)),
+                            )
+                        })
+                        .style_with(move |s| {
+                            let target = if entered.get() { dismiss_fade() } else { 0.0_f32 };
+                            if dragging.get() {
+                                s.transition_none().opacity(target)
+                            } else {
+                                theme::transition_opacity(s, theme::MotionSpec::MEDIUM)
+                                    .opacity(target)
+                            }
+                        }),
+                    || false,
+                    move |_: &PressEvent| close(),
+                ))
                 .child(
                     view()
                         .flex_1()
                         .size_full()
                         .p(px(16.))
                         .justify_between()
+                        .style_with(move |s| {
+                            let target = if entered.get() { dismiss_fade() } else { 0.0_f32 };
+                            if dragging.get() {
+                                s.transition_none().opacity(target)
+                            } else {
+                                theme::transition_opacity(s, theme::MotionSpec::MEDIUM)
+                                    .opacity(target)
+                            }
+                        })
                         .child(
                             view()
                                 .z_index(1)
@@ -280,42 +437,172 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                 .child(
                                     view()
                                         .flex_1()
+                                        .h_full()
                                         .min_h(px(0.))
                                         .min_w(px(0.))
                                         .overflow_hidden()
                                         .items_center()
                                         .justify_center()
-                                        .on_press(|| {})
+                                        .focusable(move || props.has_zoom.get() && is_image.get())
+                                        .focus_visible(|s| {
+                                            interaction::focus_ring_style(
+                                                s,
+                                                interaction::FocusRingTone::Accent,
+                                            )
+                                        })
+                                        .cursor(move || {
+                                            if !is_image.get() || !props.has_zoom.get() {
+                                                Cursor::Default
+                                            } else if zoom.get() > 1.01 {
+                                                if dragging.get() {
+                                                    Cursor::Grabbing
+                                                } else {
+                                                    Cursor::Grab
+                                                }
+                                            } else {
+                                                Cursor::ZoomIn
+                                            }
+                                        })
+                                        .on_layout(move |b: &Bounds<Points>| {
+                                            stage_size.set((
+                                                b.size.width.0.max(160.),
+                                                b.size.height.0.max(120.),
+                                            ));
+                                        })
+                                        .on_press(move |press: &PressEvent| {
+                                            if is_image.get_untracked()
+                                                && props.has_zoom.get_untracked()
+                                                && press.clicks >= 2
+                                            {
+                                                toggle_zoom();
+                                            }
+                                        })
+                                        .on_key_down(move |ev: &KeyEvent| {
+                                            if is_image.get_untracked()
+                                                && props.has_zoom.get_untracked()
+                                                && interaction::is_activation_key(ev.key.as_ref())
+                                            {
+                                                toggle_zoom();
+                                            }
+                                        })
+                                        .on_wheel(move |ev: &WheelEvent| {
+                                            if !is_image.get_untracked()
+                                                || !props.has_zoom.get_untracked()
+                                            {
+                                                return;
+                                            }
+                                            let (dx, dy) = ev.delta.xy();
+                                            if ev.modifiers.ctrl || ev.modifiers.cmd {
+                                                let factor = (-dy * 0.01).clamp(-0.5, 0.5);
+                                                adjust_zoom(zoom.get_untracked() + factor);
+                                            } else if zoom.get_untracked() > 1.01 {
+                                                pan_by(-dx, -dy);
+                                            }
+                                        })
+                                        .claim_touches(TouchClaim::on_move().ask(
+                                            move |claim: &ClaimRequest| {
+                                                if is_image.get_untracked() {
+                                                    claim.claim();
+                                                }
+                                            },
+                                        ))
+                                        .keep_touches(true)
+                                        .on_responder_grant(move |e: &ResponderEvent| {
+                                            dragging.set(true);
+                                            drag_origin.replace(Some((
+                                                e.gesture.position.x.0,
+                                                e.gesture.position.y.0,
+                                                pan_x.get_untracked(),
+                                                pan_y.get_untracked(),
+                                            )));
+                                        })
+                                        .on_responder_move(move |e: &ResponderEvent| {
+                                            if let Some((sx, sy, ox, oy)) = drag_origin.get() {
+                                                let dx = e.gesture.position.x.0 - sx;
+                                                let dy = e.gesture.position.y.0 - sy;
+                                                let z = zoom.get_untracked();
+                                                if z > 1.01 {
+                                                    let (nx, ny) = clamp_pan(ox + dx, oy + dy, z);
+                                                    pan_x.set(nx);
+                                                    pan_y.set(ny);
+                                                } else {
+                                                    dismiss_y.set(dy.max(0.0));
+                                                }
+                                            }
+                                        })
+                                        .on_responder_release(move |_: &ResponderEvent| {
+                                            dragging.set(false);
+                                            drag_origin.replace(None);
+                                            let dy = dismiss_y.get_untracked();
+                                            if zoom.get_untracked() <= 1.01 && dy > 100.0 {
+                                                dismiss_y.set(0.0);
+                                                close();
+                                            } else {
+                                                dismiss_y.set(0.0);
+                                            }
+                                        })
+                                        .on_responder_terminate(move |_: &ResponderEvent| {
+                                            dragging.set(false);
+                                            drag_origin.replace(None);
+                                            dismiss_y.set(0.0);
+                                        })
                                         .child(dynamic(move || {
                                             let Some(media) = current.get() else {
                                                 return view().into_element();
                                             };
-                                            let z = zoom.get();
-                                            let w = (window().width.0 * 0.7 * z).clamp(160., 1600.);
-                                            let h = (window().height.0 * 0.65 * z).clamp(120., 1200.);
                                             if media.media_type.unwrap_or_default()
                                                 == LightboxMediaType::Video
                                             {
-                                                view()
-                                                    .w(px(w))
-                                                    .h(px(h))
-                                                    .rounded(px(8.))
-                                                    .bg(AdaptiveColor::rgb(0x181818, 0x181818))
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .role(AccessibilityRole::Image)
-                                                    .label(media.alt.clone())
-                                                    .child(
-                                                        text(media.alt)
-                                                            .text_color(theme::foreground),
-                                                    )
+                                                let url = media.src.url.to_string();
+                                                video(url)
+                                                    .paused(move || !props.has_auto_play.get())
+                                                    .controls(true)
+                                                    .w_full()
+                                                    .h_full()
+                                                    .max_w(relative(1.0))
+                                                    .max_h(relative(1.0))
+                                                    .rounded(theme::radius_inner)
+                                                    .label(media.alt)
                                                     .into_element()
                                             } else {
-                                                image(media.src)
-                                                    .w(px(w))
-                                                    .h(px(h))
-                                                    .role(AccessibilityRole::Image)
-                                                    .label(media.alt)
+                                                let media_entered = signal(reduce_motion());
+                                                if !media_entered.get_untracked() {
+                                                    after_answer(move || media_entered.set(true));
+                                                }
+                                                view()
+                                                    .w_full()
+                                                    .h_full()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .style_with(move |s| {
+                                                        let z = zoom.get();
+                                                        let tx = pan_x.get();
+                                                        let ty = pan_y.get() + dismiss_y.get();
+                                                        let base = if dragging.get() {
+                                                            s.transition_none()
+                                                        } else {
+                                                            theme::transition_surface(
+                                                                s,
+                                                                theme::MotionSpec::MEDIUM,
+                                                            )
+                                                        };
+                                                        base.opacity(if media_entered.get() {
+                                                            1.0_f32
+                                                        } else {
+                                                            0.0_f32
+                                                        })
+                                                        .translate_x(px(tx))
+                                                        .translate_y(px(ty))
+                                                        .scale(z)
+                                                    })
+                                                    .child(
+                                                        image(media.src.image)
+                                                            .w_full()
+                                                            .h_full()
+                                                            .object_fit(ResizeMode::Contain)
+                                                            .role(AccessibilityRole::Image)
+                                                            .label(media.alt),
+                                                    )
                                                     .into_element()
                                             }
                                         })),

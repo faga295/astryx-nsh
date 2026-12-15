@@ -1,5 +1,5 @@
-use super::{chat::slot, field::tip, theme_variant::theme_variant};
-use crate::{NodeContent, theme};
+use super::{field::tip, icon::render_icon, theme_variant::theme_variant};
+use crate::{IconSize, NodeContent, theme};
 use nsh_core::{
     element::{Animation, Timing, reduce_motion},
     prelude::*,
@@ -51,6 +51,7 @@ pub struct StatusDotProps {
 #[component]
 pub fn StatusDot(props: StatusDotProps, cx: Scope<NoEvent>) -> impl IntoElement {
     theme::enable_icon_foreground_inheritance();
+    provide_context(super::icon::IconSlotSize(computed(|| IconSize::Xsm)));
     let opacity = animated_value(1.);
     effect(move || {
         opacity.set(1.);
@@ -65,10 +66,10 @@ pub fn StatusDot(props: StatusDotProps, cx: Scope<NoEvent>) -> impl IntoElement 
             cleanup(move || pulse.stop());
         }
     });
+    let host = cx.__host();
     view()
         .size(px(8.))
         .rounded_full()
-        .self_start()
         .flex_shrink_0()
         .items_center()
         .justify_center()
@@ -85,7 +86,20 @@ pub fn StatusDot(props: StatusDotProps, cx: Scope<NoEvent>) -> impl IntoElement 
         .child(
             view()
                 .size(px(8.))
+                .items_center()
+                .justify_center()
                 .accessibility_elements_hidden(true)
-                .child(slot(props.icon, cx.__host(), "icon")),
+                .child(dynamic(move || {
+                    props.icon.get().map(|content| match &content {
+                        NodeContent::Text(_) => render_icon(&content, host, "icon", px(8.)),
+                        _ => view()
+                            .size(px(12.))
+                            .items_center()
+                            .justify_center()
+                            .scale(8.0 / 12.0)
+                            .child(content.render(host, "icon"))
+                            .into_element(),
+                    })
+                })),
         )
 }

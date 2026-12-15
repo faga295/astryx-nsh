@@ -1,14 +1,24 @@
 //! Timed previews share a visibility owner and one cancellable delay per trigger.
-use super::chat::slot;
+use super::{
+    button::ButtonElevation,
+    chat::slot,
+    field::effective_rtl,
+    interaction::{self, FocusRingTone},
+};
 use crate::{LayerPlacement, NodeContent, theme};
 use nsh_core::{
-    MouseEvent,
-    element::{JsHost, JsIn, JsOwned, NodeRef, PropError, TsTypes, idiom, layout_rtl, set_timeout},
+    LineHeight, MouseEvent,
+    element::{JsHost, JsIn, JsOwned, NodeRef, PropError, TsTypes, idiom, set_timeout},
     overlay::OverlayAnchor,
     platform::Idiom,
     prelude::*,
 };
 use std::time::Duration;
+
+/// Grace period (ms) before hiding a tooltip on pointer leave when default
+/// `hideDelay` is 0, so the pointer can cross the gap onto the tooltip surface
+/// (WCAG 1.4.13 hoverable).
+const HOVER_BRIDGE_DELAY_MS: f64 = 100.0;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, PropEnum)]
 pub enum LayerFocusTrigger {
@@ -185,21 +195,57 @@ fn render_preview(
     if label.is_none() {
         theme::enable_surface_foreground_inheritance();
     }
+    let is_tooltip = label.is_none();
+    let is_text_only = computed(move || {
+        p.children
+            .get()
+            .is_some_and(|c| super::text::scalar_text(&c).is_some())
+    });
+    let show_hover_indication = move || match p.indication.get() {
+        HoverIndication::Enabled(enabled) => enabled,
+        HoverIndication::Auto => is_text_only.get(),
+    };
+    let pointer_leave_delay = move || {
+        let configured = p.hide_delay.get_untracked();
+        if is_tooltip && configured <= 0.0 {
+            HOVER_BRIDGE_DELAY_MS
+        } else {
+            configured
+        }
+    };
     let touch = matches!(idiom(), Idiom::Phone | Idiom::Pad);
     let trigger = view()
         .element_ref(&anchor)
-        .pointer_events(PointerEvents::BoxNone)
+        .pointer_events(move || {
+            if is_text_only.get() {
+                PointerEvents::Auto
+            } else {
+                PointerEvents::BoxNone
+            }
+        })
+        .focusable(move || is_text_only.get())
+        .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
         .style_with(move |s| {
-            if label.is_none() && !outer_surface && !outer_icon.is_some_and(|flag| flag.get()) {
+            let s = if label.is_none()
+                && !outer_surface
+                && !outer_icon.is_some_and(|flag| flag.get())
+            {
                 s.text_color(theme::ambient_foreground())
+            } else {
+                s
+            };
+            if show_hover_indication() {
+                s.underline()
+                    .text_decoration_dashed()
+                    .text_decoration_color(theme::adaptive(
+                        "astryx-border-emphasized",
+                        AdaptiveColor::rgb(0xd4d4d4, 0x525252),
+                    ))
+                    .underline_offset(px(2.))
             } else {
                 s
             }
         })
-        .style_when(
-            move || matches!(p.indication.get(), HoverIndication::Enabled(true)),
-            |s| s.underline(),
-        )
         .accessibility_described_by(move || shown.get().then_some(panel))
         .on_mouse_enter(move |_: &MouseEvent| {
             if !touch {
@@ -209,7 +255,7 @@ fn render_preview(
         })
         .on_mouse_leave(move |_: &MouseEvent| {
             over_anchor.set(false);
-            request(false, p.hide_delay.get_untracked());
+            request(false, pointer_leave_delay());
         })
         .child(slot(p.children, cx.__host(), "children"));
     let trigger = if touch {
@@ -229,6 +275,10 @@ fn render_preview(
                 over_panel.try_set(false);
                 focus_on_panel.try_set(false);
             });
+            let entered = signal(reduce_motion() && is_desktop());
+            if !entered.get_untracked() {
+                after_answer(move || entered.set(true));
+            }
             let layer = nsh_core::prelude::overlay()
                 .anchor_to(move || {
                     external
@@ -237,7 +287,7 @@ fn render_preview(
                         .or_else(|| anchor.node().map(OverlayAnchor::Content))
                         .unwrap_or(OverlayAnchor::None)
                 })
-                .placement(move || p.placement.get().physical(layout_rtl()))
+                .placement(move || p.placement.get().physical(effective_rtl()))
                 .align(p.align)
                 .offset(px(6.))
                 .on_press_outside(move |_: &Point<Points>| {
@@ -252,35 +302,60 @@ fn render_preview(
             let make_content = move || {
                 view()
                     .element_ref(&panel)
-                    .rounded(px(8.))
-                    .max_w(px(360.))
+                    .rounded(theme::radius_container)
+                    .style_with(move |s| {
+                        let rtl = effective_rtl();
+                        if reduce_motion() {
+                            if is_desktop() {
+                                s.transition_none().opacity(1.0)
+                            } else {
+                                theme::transition_opacity(s, theme::MotionSpec::REDUCED_FADE)
+                                    .opacity(if entered.get() { 1.0 } else { 0.0 })
+                            }
+                        } else {
+                            theme::layer_enter_style(
+                                s,
+                                entered.get(),
+                                p.placement.get().motion(rtl),
+                                rtl,
+                            )
+                        }
+                    })
                     .on_mouse_enter(move |_: &MouseEvent| {
                         over_panel.set(true);
                         cancel();
                     })
                     .on_mouse_leave(move |_: &MouseEvent| {
                         over_panel.set(false);
-                        request(false, p.hide_delay.get_untracked());
+                        request(false, pointer_leave_delay());
                     })
                     .child(dynamic(move || p.content.get().render(host, "content")))
             };
             let content = if let Some(name) = label {
                 super::table::layer_content(move || {
                     make_content()
-                        .role(AccessibilityRole::Dialog)
+                        .role(move || {
+                            if name.get().is_some_and(|s| !s.trim().is_empty()) {
+                                AccessibilityRole::Dialog
+                            } else {
+                                AccessibilityRole::Group
+                            }
+                        })
                         .optional_label(name)
                         .p(px(12.))
                         .bg(theme::surface)
                         .text_color(theme::portal_foreground)
-                        .border_1()
-                        .border_color(theme::portal_border)
+                        .style_with(|s| ButtonElevation::Med.style(s))
                 })
             } else {
                 super::table::layer_content(move || {
                     theme::inverse_surface_scope(move || {
                         make_content()
+                            .max_w(px(300.))
                             .px(px(8.))
                             .py(px(4.))
+                            .text_size(px(14.))
+                            .line_height(LineHeight::Points(px(20.)))
                             .bg(theme::inverse_surface)
                             .text_color(theme::surface)
                     })

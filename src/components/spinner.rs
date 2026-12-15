@@ -51,7 +51,10 @@ impl SpinnerShade {
                 "astryx-on-dark",
                 AdaptiveColor::rgb(0xffffff, 0xffffff),
             )),
-            (_, true) => Some(theme::adaptive("astryx-track", theme::neutral())),
+            (_, true) => Some(theme::adaptive(
+                "astryx-track",
+                AdaptiveColor::rgb(0xd4d4d4, 0x525252),
+            )),
             (Self::Default, false) => Some(theme::accent()),
             (Self::Subtle, false) => Some(theme::secondary_foreground()),
         }
@@ -160,10 +163,12 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .max(0.);
         px(diameter + 2. * stroke)
     };
-    let progress = move || {
+    let named_by_visible_string = computed(move || {
+        props.accessibility_label.get().is_none()
+            && matches!(props.label.get(), Some(NodeContent::Text(ref s)) if !s.trim().is_empty())
+    });
+    let progress_ring = move || {
         view()
-            .role(role)
-            .label(name)
             .size(frame_size)
             .flex_shrink_0()
             .child(dynamic(move || {
@@ -184,6 +189,7 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 ring(diameter, stroke, fraction, props.shade)
             }))
     };
+    let progress = move || progress_ring().role(role).label(name);
     let labeled = computed(move || has_visible_label(&props.label.get()));
     dynamic(move || {
         if !labeled.get() {
@@ -191,27 +197,51 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .accessibility_elements_hidden(props.accessibility_elements_hidden)
                 .into_element();
         }
-        view()
+        let by_visible = named_by_visible_string.get();
+        let wrapper = view()
             .items_center()
-            .self_start()
+            .app_class("w-fit")
             .max_w(relative(1.))
             .gap(px(8.))
             .flex_shrink_0()
-            .accessibility_elements_hidden(props.accessibility_elements_hidden)
-            .child(progress())
-            .child(dynamic(move || {
-                props.label.get().map(|label| match label {
-                    NodeContent::Text(value) => crate::text(value)
-                        .weight(crate::TextWeight::Bold)
-                        .into_element(),
-                    _ => view()
-                        .element_ref(&label_ref)
-                        .on_layout(move |_: &Bounds<Points>| refresh_rich())
-                        .child(label.render(cx.__host(), "label"))
-                        .into_element(),
-                })
-            }))
-            .into_element()
+            .accessibility_elements_hidden(props.accessibility_elements_hidden);
+        if by_visible {
+            // Let the visible string label name the progressbar directly without duplicating
+            // it as aria-label (preventing double screen-reader announcements).
+            wrapper
+                .role(role)
+                .child(progress_ring())
+                .child(dynamic(move || {
+                    props.label.get().map(|label| match label {
+                        NodeContent::Text(value) => crate::text(value)
+                            .element_ref(&label_ref)
+                            .weight(crate::TextWeight::Bold)
+                            .into_element(),
+                        _ => view()
+                            .element_ref(&label_ref)
+                            .on_layout(move |_: &Bounds<Points>| refresh_rich())
+                            .child(label.render(cx.__host(), "label"))
+                            .into_element(),
+                    })
+                }))
+                .into_element()
+        } else {
+            wrapper
+                .child(progress())
+                .child(dynamic(move || {
+                    props.label.get().map(|label| match label {
+                        NodeContent::Text(value) => crate::text(value)
+                            .weight(crate::TextWeight::Bold)
+                            .into_element(),
+                        _ => view()
+                            .element_ref(&label_ref)
+                            .on_layout(move |_: &Bounds<Points>| refresh_rich())
+                            .child(label.render(cx.__host(), "label"))
+                            .into_element(),
+                    })
+                }))
+                .into_element()
+        }
     })
 }
 
@@ -256,7 +286,6 @@ fn ring(diameter: f32, stroke: f32, fraction: f32, shade: Prop<SpinnerShade>) ->
         .relative()
         .size(px(frame))
         .rounded_full()
-        .overflow_hidden()
         .flex_shrink_0()
         .accessibility_elements_hidden(true)
         .child(circle(true).opacity(move || match shade.get() {

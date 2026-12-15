@@ -1,12 +1,13 @@
 use super::{chat::slot, field::tip, theme_variant::theme_variant};
 use crate::{NodeContent, theme};
-use nsh_core::prelude::*;
+use nsh_core::{LineHeight, prelude::*};
 
 theme_variant!(
     BadgeVariant,
     BadgeVariantMap,
     Neutral,
     Neutral = "neutral",
+    Gray = "gray",
     Info = "info",
     Success = "success",
     Warning = "warning",
@@ -25,7 +26,13 @@ theme_variant!(
 impl BadgeVariant {
     pub(super) fn colors(self) -> (AdaptiveColor, AdaptiveColor) {
         match self {
-            Self::Neutral => (theme::neutral(), theme::foreground()),
+            Self::Neutral | Self::Gray => (
+                theme::adaptive(
+                    "astryx-background-gray",
+                    AdaptiveColor::rgb(0xe2e2e2, 0x303030),
+                ),
+                theme::adaptive("astryx-text-gray", AdaptiveColor::rgb(0x1b1b1b, 0xd4d4d4)),
+            ),
             Self::Info => (theme::info(), theme::on_info()),
             Self::Success => (theme::success(), theme::on_success()),
             Self::Warning => (theme::warning(), theme::on_warning()),
@@ -114,20 +121,31 @@ pub struct BadgeProps {
 #[component]
 pub fn Badge(props: BadgeProps, cx: Scope<NoEvent>) -> impl IntoElement {
     theme::enable_icon_foreground_inheritance();
-    let colors = computed(move || props.variant.get().colors());
+    let fg_override = use_context::<theme::ForegroundOverride>().and_then(|ov| ov.0);
+    let colors = computed(move || {
+        let variant = props.variant.get();
+        if variant == BadgeVariant::Neutral
+            && let Some(Some(on_fill)) = fg_override.and_then(|ov| ov.try_get())
+        {
+            return (on_fill, theme::inverse_surface());
+        }
+        variant.colors()
+    });
     view()
-        .self_start()
         .flex_row()
+        .app_class("w-fit")
         .justify_center()
         .items_center()
         .gap(px(4.))
         .px(px(8.))
+        .h(px(20.))
         .min_h(px(20.))
         .min_w(px(0.))
         .max_w(relative(1.))
         .rounded_full()
         .overflow_hidden()
         .text_size(px(12.))
+        .line_height(LineHeight::Points(px(20.)))
         .font_weight(FontWeight::MEDIUM)
         .bg(move || colors.get().0)
         .text_color(move || colors.get().1)

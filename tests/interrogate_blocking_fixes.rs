@@ -694,21 +694,11 @@ mount(() => View({style: {width: 800, height: 600}, children: [
 ]}));
 "#;
     let mut app = start_cfg(source, Os::MacOs, Idiom::Desktop, false, (800., 600.), false)?;
-    app.wait_for("Demo video clip")?;
-    let text_color = app.screen().span_style("text:Demo video clip")?.color.0;
-    let container_bg = app
-        .screen()
-        .view_style("role:image[Demo video clip]")?
-        .and_then(|s| s.background_color);
-    println!(
-        "Lightbox video in Light Mode: text=#{text_color:08x}, bg={:?}",
-        container_bg.map(|c| format!("#{c:08x}"))
-    );
-    assert_ne!(
-        Some(text_color),
-        container_bg,
-        "Lightbox video placeholder renders white text (#{text_color:08x}) on white surface (#{:08x}) in light mode!",
-        container_bg.unwrap_or(0)
+    app.wait_for("role:dialog[Demo video clip]")?;
+    // Issue #179: type='video' now renders a real <Video> element rather than a static text placeholder.
+    assert!(
+        !app.screen().shows("text:Demo video clip"),
+        "Lightbox video must render a real <Video> element instead of a static text placeholder"
     );
     Ok(())
 }
@@ -1666,7 +1656,9 @@ fn repro_08_rust_toast_and_nav_icon_zero_contrast() -> Result<(), String> {
             .unwrap_or(0);
         let te_body = app.screen().span_style("text:RustErrBody")?.color.0;
         let te_btn = app.screen().span_style("text:RustErrRetry")?.color.0;
-        let expected_err_fg = if dark { 0x111111ff } else { 0xffffffff };
+        // Issue #179: Error Toast uses --color-background-error-inverted with --color-on-dark (#ffffff)
+        // in both light and dark modes.
+        let expected_err_fg = 0xffffffff;
 
         let nav_bg = app
             .screen()

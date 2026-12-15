@@ -194,10 +194,10 @@ mount(() => View({children: [
 "#,
         Idiom::Desktop,
     )?;
-    overlay_app.wait_for("role:button[Close dialog]")?;
+    overlay_app.wait_for("role:button[Close]")?;
     overlay_app.wait_for("role:button[Close popover]")?;
     assert!(!overlay_app.screen().shows("×"));
-    assert!(has_canvas_descendant(&overlay_app, "role:button[Close dialog]")?);
+    assert!(has_canvas_descendant(&overlay_app, "role:button[Close]")?);
     assert!(has_canvas_descendant(&overlay_app, "role:button[Close popover]")?);
 
     let mut shell_app = start(

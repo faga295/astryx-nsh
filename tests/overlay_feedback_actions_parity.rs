@@ -617,8 +617,8 @@ mount(() => {
     );
     let gap = dismiss.origin.x.0 - (action.origin.x.0 + action.size.width.0);
     assert!(
-        (gap - 12.0).abs() <= 1.5,
-        "Toast horizontal gap between endContent and dismiss button should be 12px, got {gap}"
+        (gap - 8.0).abs() <= 1.5,
+        "Toast horizontal gap between endContent and dismiss button should be 8px (--spacing-2), got {gap}"
     );
 
     app.press("role:button[Dismiss notification]")?;
@@ -1437,14 +1437,22 @@ mount(() => View({{
     assert_eq!(menu_trig_bg, 0xffffff1a, "DropdownMenu trigger on dark scrim must preserve dark secondary bg, got #{menu_trig_bg:08x}");
     assert_eq!(menu_trig_fg, 0xffffffff, "DropdownMenu trigger on dark scrim must preserve white text, got #{menu_trig_fg:08x}");
 
-    // Popover raw string content (B5) and portal border (N2) use light portal tokens.
+    // Popover raw string content uses light portal foreground and borderless low-elevation surface.
     let raw_pop_fg = app.screen().span_style("text:RawCanonString")?.color.0;
-    let raw_pop_border = view_style_for(&app, &styles, "role:dialog[RawStringPop]")?
-        .borders
-        .colors[0]
-        .0;
+    let raw_pop_style = view_style_for(&app, &styles, "role:dialog[RawStringPop]")?;
     assert_eq!(raw_pop_fg, 0x000000ff, "Popover raw string content must be black on white surface, got #{raw_pop_fg:08x}");
-    assert_eq!(raw_pop_border, 0xd4d4d4ff, "Popover border in light mode must use portal_border #d4d4d4ff, got #{raw_pop_border:08x}");
+    assert!(
+        !raw_pop_style.borders.is_visible(),
+        "Popover in normal mode must render borderless shadow-only surface, got {:?}",
+        raw_pop_style.borders
+    );
+    assert!(
+        raw_pop_style
+            .effects
+            .as_ref()
+            .is_some_and(|e| !e.box_shadows.is_empty()),
+        "Popover must render low-elevation box shadow"
+    );
 
     // HoverCard resets panel content while preserving dark trigger.
     let hover_fg = app.screen().span_style("text:HoverText")?.color.0;
