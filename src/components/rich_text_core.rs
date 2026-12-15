@@ -276,7 +276,7 @@ fn link_node_with_attrs(
 /// Scans a Markdown link `[label](url)` starting at byte 0 of `rest`, handling nested
 /// `[...]` inside the label and balanced `(...)` inside the destination URL.
 /// Returns `(label_slice, url_slice, total_consumed_bytes)`.
-fn scan_markdown_link(rest: &str) -> Option<(&str, &str, usize)> {
+pub(crate) fn scan_markdown_link(rest: &str) -> Option<(&str, &str, usize)> {
     if !rest.starts_with('[') {
         return None;
     }
@@ -329,6 +329,30 @@ fn scan_markdown_link(rest: &str) -> Option<(&str, &str, usize)> {
         }
     }
     None
+}
+
+/// Finds the last complete Markdown link `[label](url)` on a single line (skipping inline code
+/// spans), returning `(start_byte, end_byte, label, url)`.
+pub(crate) fn find_last_markdown_link(line: &str) -> Option<(usize, usize, String, String)> {
+    let mut last = None;
+    let mut i = 0;
+    while i < line.len() {
+        let rest = &line[i..];
+        if rest.starts_with('`')
+            && let Some(end) = rest[1..].find('`')
+        {
+            i += 1 + end + 1;
+            continue;
+        }
+        if let Some((label, url, consumed)) = scan_markdown_link(rest) {
+            last = Some((i, i + consumed, label.to_owned(), url.to_owned()));
+            i += consumed;
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        i += ch.len_utf8();
+    }
+    last
 }
 
 fn find_closing_delimiter(s: &str, delim: &str) -> Option<usize> {
@@ -1041,6 +1065,49 @@ pub(crate) fn serialize_plain_text(node: &Value) -> String {
             }
             parts.join("\n")
         }
+        "quote" | "tablecell" => {
+            let children = node.get("children").and_then(Value::as_array);
+            let Some(arr) = children else {
+                return String::new();
+            };
+            let has_blocks = arr.iter().any(|ch| {
+                matches!(
+                    ch.get("type").and_then(Value::as_str),
+                    Some("paragraph" | "heading" | "list" | "quote" | "code" | "table")
+                )
+            });
+            if has_blocks {
+                arr.iter()
+                    .map(serialize_plain_text)
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                arr.iter()
+                    .map(serialize_plain_text)
+                    .collect::<Vec<_>>()
+                    .join("")
+            }
+        }
+        "table" => node
+            .get("children")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .map(serialize_plain_text)
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_default(),
+        "tablerow" => node
+            .get("children")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .map(serialize_plain_text)
+                    .collect::<Vec<_>>()
+                    .join("\t")
+            })
+            .unwrap_or_default(),
         _ => node
             .get("children")
             .and_then(Value::as_array)
@@ -1087,10 +1154,10 @@ pub fn editor_state_json_to_markdown_strict(editor_state_json: &str) -> Result<S
                 blocks.push(format!("{prefix} {}", serialize_children_inline(child)));
             }
             "quote" => {
-                let body = serialize_children_inline(child);
+                let body = serialize_quote_markdown_body(child);
                 let quoted = body
-                    .lines()
-                    .map(|l| format!("> {l}"))
+                    .split('\n')
+                    .map(|l| if l.is_empty() { ">".to_owned() } else { format!("> {l}") })
                     .collect::<Vec<_>>()
                     .join("\n");
                 blocks.push(quoted);
@@ -1117,7 +1184,7 @@ pub fn editor_state_json_to_markdown_strict(editor_state_json: &str) -> Result<S
                                 let texts: Vec<String> = cells
                                     .iter()
                                     .map(|cell| {
-                                        serialize_children_inline(cell).replace('|', "\\|")
+                                        serialize_tablecell_markdown(cell).replace('|', "\\|")
                                     })
                                     .collect();
                                 Some(texts)
@@ -1150,6 +1217,54 @@ pub fn editor_state_json_to_markdown_strict(editor_state_json: &str) -> Result<S
         }
     }
     Ok(blocks.join("\n\n"))
+}
+
+fn has_block_children(node: &Value) -> bool {
+    node.get("children")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| {
+            arr.iter().any(|ch| {
+                matches!(
+                    ch.get("type").and_then(Value::as_str),
+                    Some("paragraph" | "heading" | "list" | "quote" | "code" | "table")
+                )
+            })
+        })
+}
+
+fn serialize_quote_markdown_body(node: &Value) -> String {
+    if !has_block_children(node) {
+        return serialize_children_inline(node);
+    }
+    node.get("children")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .map(|ch| {
+                    if ch.get("type").and_then(Value::as_str) == Some("list") {
+                        serialize_list_markdown(ch, 0)
+                    } else {
+                        serialize_children_inline(ch)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default()
+}
+
+fn serialize_tablecell_markdown(cell: &Value) -> String {
+    let Some(arr) = cell.get("children").and_then(Value::as_array) else {
+        return String::new();
+    };
+    if arr.len() > 1 && has_block_children(cell) {
+        arr.iter()
+            .map(serialize_children_inline)
+            .collect::<Vec<_>>()
+            .join("<br>")
+    } else {
+        serialize_children_inline(cell)
+    }
 }
 
 fn serialize_list_markdown(list: &Value, depth: usize) -> String {
@@ -1337,10 +1452,27 @@ pub fn editor_state_json_to_html(editor_state_json: &str) -> Result<String, Stri
                 html_blocks.push(format!("<{tag}>{}</{tag}>", serialize_children_html(child)));
             }
             "quote" => {
-                html_blocks.push(format!(
-                    "<blockquote>{}</blockquote>",
+                let inner = if has_block_children(child) {
+                    child
+                        .get("children")
+                        .and_then(Value::as_array)
+                        .map(|arr| {
+                            arr.iter()
+                                .map(|ch| {
+                                    if ch.get("type").and_then(Value::as_str) == Some("list") {
+                                        serialize_list_html(ch)
+                                    } else {
+                                        format!("<p>{}</p>", serialize_children_html(ch))
+                                    }
+                                })
+                                .collect::<Vec<_>>()
+                                .join("")
+                        })
+                        .unwrap_or_default()
+                } else {
                     serialize_children_html(child)
-                ));
+                };
+                html_blocks.push(format!("<blockquote>{inner}</blockquote>"));
             }
             "code" => {
                 let lang = child.get("language").and_then(Value::as_str).unwrap_or("");
@@ -1377,10 +1509,27 @@ pub fn editor_state_json_to_html(editor_state_json: &str) -> Result<String, Stri
                                                     .unwrap_or(0)
                                                     > 0;
                                                 let tag = if is_header { "th" } else { "td" };
-                                                format!(
-                                                    "<{tag}>{}</{tag}>",
-                                                    serialize_children_html(cell)
-                                                )
+                                                let cell_html = match cell
+                                                    .get("children")
+                                                    .and_then(Value::as_array)
+                                                {
+                                                    Some(arr)
+                                                        if arr.len() > 1
+                                                            && has_block_children(cell) =>
+                                                    {
+                                                        arr.iter()
+                                                            .map(|ch| {
+                                                                format!(
+                                                                    "<p>{}</p>",
+                                                                    serialize_children_html(ch)
+                                                                )
+                                                            })
+                                                            .collect::<Vec<_>>()
+                                                            .join("")
+                                                    }
+                                                    _ => serialize_children_html(cell),
+                                                };
+                                                format!("<{tag}>{cell_html}</{tag}>")
                                             })
                                             .collect::<Vec<_>>()
                                             .join("")

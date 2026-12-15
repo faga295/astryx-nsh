@@ -423,7 +423,7 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                 style = style
                     .border_1()
                     .rounded(theme::radius_element())
-                    .border_color(theme::border())
+                    .border_color(resolve_media_color(theme::border(), media_side.get()))
                     .bg(resolve_media_color(
                         color(
                             effective_syntax_theme(props.syntax_theme).as_ref(),
@@ -450,7 +450,7 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                     .py(px(8.))
                     .gap(px(4.))
                     .border_b(move || px(if props.has_line_numbers.get() { 1. } else { 0. }))
-                    .border_color(theme::border)
+                    .border_color(move || resolve_media_color(theme::border(), media_side.get()))
                     .child(dynamic(move || {
                         let title_text = move || title.get().unwrap_or_default();
                         let title_node = text(title_text)

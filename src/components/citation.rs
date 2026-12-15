@@ -139,9 +139,11 @@ pub fn Citation(props: CitationProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 let source = props.source.get();
                 let logo = match source.icon.filter(is_renderable_icon) {
                     Some(NodeContent::Text(url)) => {
-                        image(ImageSrc::from(source.src.unwrap_or(url)))
-                            .size(px(12.))
-                            .into_element()
+                        image(ImageSrc::from(
+                            source.src.filter(|s| !s.is_empty()).unwrap_or(url),
+                        ))
+                        .size(px(12.))
+                        .into_element()
                     }
                     Some(icon) => icon.render(cx.__host(), "icon"),
                     None => image(ImageSrc::from(source.src.filter(|s| !s.is_empty())?))

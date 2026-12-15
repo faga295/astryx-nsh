@@ -856,3 +856,230 @@ mount(() => View({
     assert_eq!(kw_fg, Color::rgba(0xef, 0xa8, 0xff, 0xff));
     Ok(())
 }
+
+#[test]
+fn stage4_rich_text_core_preserves_multi_paragraph_quote_and_tablecell_boundaries() {
+    let doc = r#"{"root":{"type":"root","version":1,"children":[
+      {"type":"quote","version":1,"children":[
+        {"type":"paragraph","version":1,"children":[{"type":"text","text":"First quote para","format":0,"version":1}]},
+        {"type":"paragraph","version":1,"children":[{"type":"text","text":"Second quote para","format":0,"version":1}]}
+      ]},
+      {"type":"table","version":1,"children":[
+        {"type":"tablerow","version":1,"children":[
+          {"type":"tablecell","headerState":1,"version":1,"children":[
+            {"type":"paragraph","version":1,"children":[{"type":"text","text":"H1","format":0,"version":1}]}
+          ]},
+          {"type":"tablecell","headerState":1,"version":1,"children":[
+            {"type":"paragraph","version":1,"children":[{"type":"text","text":"H2","format":0,"version":1}]}
+          ]}
+        ]},
+        {"type":"tablerow","version":1,"children":[
+          {"type":"tablecell","headerState":0,"version":1,"children":[
+            {"type":"paragraph","version":1,"children":[{"type":"text","text":"Line A","format":0,"version":1}]},
+            {"type":"paragraph","version":1,"children":[{"type":"text","text":"Line B","format":0,"version":1}]}
+          ]},
+          {"type":"tablecell","headerState":0,"version":1,"children":[
+            {"type":"paragraph","version":1,"children":[{"type":"text","text":"Cell 2","format":0,"version":1}]}
+          ]}
+        ]}
+      ]}
+    ]}}"#;
+
+    let md = editor_state_json_to_markdown_strict(doc).expect("md");
+    assert!(
+        md.contains("> First quote para\n> Second quote para"),
+        "quote paragraphs must stay separated in markdown: {md:?}"
+    );
+    assert!(
+        md.contains("Line A<br>Line B"),
+        "tablecell paragraphs must stay separated in markdown: {md:?}"
+    );
+
+    let html = editor_state_json_to_html(doc).expect("html");
+    assert!(
+        html.contains("<blockquote><p>First quote para</p><p>Second quote para</p></blockquote>"),
+        "quote paragraphs must render as <p> in html: {html:?}"
+    );
+    assert!(
+        html.contains("<td><p>Line A</p><p>Line B</p></td>"),
+        "multi-paragraph tablecell must render <p> in html: {html:?}"
+    );
+
+    let plain = astryx_nsh::editor_state_json_to_plain_text(doc).expect("plain");
+    assert!(
+        plain.contains("First quote para\nSecond quote para")
+            && plain.contains("H1\tH2")
+            && plain.contains("Line A\nLine B\tCell 2"),
+        "plain text must preserve paragraph/row/cell boundaries: {plain:?}"
+    );
+}
+
+#[test]
+fn stage4_editor_link_scan_controlled_multiline_and_inline_wrapper() -> Result<(), String> {
+    let source = r#"
+import { mount, View, Text, signal } from 'nsh';
+import {
+  RichTextEditor,
+  RichTextEditorToolbar,
+  Button,
+} from 'astryx-nsh/native';
+
+mount(() => {
+  const linkVal = signal('[Rust](https://en.wikipedia.org/wiki/Rust_(programming_language))');
+  const valPlain = signal('');
+  const mdOut = signal('');
+  let hLink = null;
+  let hCtrl = null;
+  let hMulti = null;
+
+  return View({
+    children: [
+      RichTextEditor({
+        label: 'LinkEd',
+        minHeight: 28,
+        get value() { return linkVal(); },
+        onChange: v => linkVal.set(v),
+        handleRef: h => { hLink = h; },
+        toolbar: RichTextEditorToolbar({ label: 'TB_Link' }),
+      }),
+      RichTextEditor({
+        label: 'CtrlPlain',
+        minHeight: 28,
+        hasMarkdownShortcuts: false,
+        maxLength: 20,
+        get value() { return valPlain(); },
+        onChange: v => valPlain.set(v),
+        handleRef: h => { hCtrl = h; },
+      }),
+      RichTextEditor({
+        label: 'MultiBold',
+        minHeight: 28,
+        defaultValue: '**Alpha** and **Beta**',
+        handleRef: h => { hMulti = h; },
+        toolbar: RichTextEditorToolbar({ label: 'TB_Multi', hasUndoRedo: false, hasBlockFormat: false, hasLink: false }),
+      }),
+      Button({ label: 'LoadNested', onClick: () => linkVal.set('[See [v1] docs](https://astryx.dev)') }),
+      Button({ label: 'LoadEmpty', onClick: () => linkVal.set('') }),
+      Button({ label: 'SnapAll', onClick: () => {
+        mdOut.set(`L=${hLink.getMarkdown()}|C=${hCtrl.getHTML()}|M=${hMulti.getMarkdown()}`);
+      }}),
+      Text({ get children() { return `SNAP:${mdOut()}`; } }),
+    ],
+  });
+});
+"#;
+
+    let (mut app, _) = js_app(source, false)?;
+    app.wait_for("role:button[SnapAll]")?;
+
+    // B6: `**Alpha** and **Beta**` must NOT falsely report Bold pressed
+    let multi_tb = app
+        .screen()
+        .accessibility(Some("role:toolbar[TB_Multi]"))?
+        .expect("TB_Multi");
+    let multi_bold_pressed = multi_tb
+        .children
+        .iter()
+        .find(|c| c.name == "Bold")
+        .and_then(|c| c.pressed);
+    assert_eq!(multi_bold_pressed, Some(Checked::False));
+
+    // B3a + B1: Remove link with balanced parens URL leaves clean `Rust` (no dangling `)`),
+    // and overlay does not wrap dialog in a spurious outer role:button
+    app.press("role:button[Insert link]")?;
+    app.wait_for("role:dialog[Insert link]")?;
+    app.press("role:button[Remove]")?;
+    app.press("role:button[SnapAll]")?;
+    app.wait_for("text:SNAP:L=Rust|C=<p></p>|M=**Alpha** and **Beta**")?;
+
+    // B3b: Remove link with nested brackets leaves clean `See [v1] docs`
+    app.press("role:button[LoadNested]")?;
+    app.press("role:button[Insert link]")?;
+    app.wait_for("role:dialog[Insert link]")?;
+    app.press("role:button[Remove]")?;
+    app.press("role:button[SnapAll]")?;
+    app.wait_for("text:SNAP:L=See [v1] docs|C=<p></p>|M=**Alpha** and **Beta**")?;
+
+    // B3c: Relative path `issues/7` is preserved without `https://` mangling
+    app.press("role:button[LoadEmpty]")?;
+    app.press("role:button[Insert link]")?;
+    app.wait_for("role:dialog[Insert link]")?;
+    app.type_text("Link URL", "issues/7")?;
+    app.type_text("Link text", "Issue 7")?;
+    app.press("role:button[Apply link]")?;
+
+    // B4: Controlled mode with hasMarkdownShortcuts=false preserves exact 2 lines & count 13/20
+    app.type_text("CtrlPlain", "Line 1")?;
+    app.press_key("shift+enter")?;
+    app.type_text("CtrlPlain", "Line 2")?;
+    assert_eq!(app.screen().input_text("CtrlPlain")?, Some("Line 1\nLine 2"));
+    app.wait_for("text:13 / 20")?;
+
+    app.press("role:button[SnapAll]")?;
+    app.wait_for("text:SNAP:L=[Issue 7](issues/7)|C=<p>Line 1</p><p>Line 2</p>|M=**Alpha** and **Beta**")?;
+    Ok(())
+}
+
+#[test]
+fn stage4_rich_text_view_wide_table_is_focusable_on_initial_layout() -> Result<(), String> {
+    let source = r#"
+import { mount, View, Text, signal } from 'nsh';
+import { RichTextView, Button } from 'astryx-nsh/native';
+
+const wideTableDoc = JSON.stringify({
+  root: {
+    type: 'root',
+    version: 1,
+    children: [
+      {
+        type: 'table',
+        version: 1,
+        children: [
+          {
+            type: 'tablerow',
+            version: 1,
+            children: ['C1','C2','C3','C4','C5','C6'].map(c => ({
+              type: 'tablecell',
+              headerState: 1,
+              version: 1,
+              children: [{ type: 'paragraph', version: 1, children: [{ type: 'text', text: c, format: 0, version: 1 }] }],
+            })),
+          },
+        ],
+      },
+    ],
+  },
+});
+
+mount(() => {
+  const hits = signal([]);
+  return View({
+    style: { width: 220 },
+    children: [
+      Button({ label: 'BeforeRTV', onClick: () => hits.set([...hits(), 'BeforeRTV']) }),
+      RichTextView({ value: wideTableDoc }),
+      Button({ label: 'AfterRTV', onClick: () => hits.set([...hits(), 'AfterRTV']) }),
+      Text({ get children() { return `HITS:${hits().join(',')}`; } }),
+    ],
+  });
+});
+"#;
+
+    let (mut app, _) = js_app(source, false)?;
+    app.wait_for("role:button[BeforeRTV]")?;
+    app.wait_for("role:button[AfterRTV]")?;
+
+    // B2: Overflowing RichTextView table (576px inside 220px) is immediately a Tab stop
+    app.press_key("tab")?;
+    app.press_key("return")?;
+    app.wait_for("text:HITS:BeforeRTV")?;
+    // Second Tab lands on the overflowing Table group, NOT AfterRTV
+    app.press_key("tab")?;
+    app.press_key("return")?;
+    app.wait_for("text:HITS:BeforeRTV")?;
+    // Third Tab lands on AfterRTV
+    app.press_key("tab")?;
+    app.press_key("return")?;
+    app.wait_for("text:HITS:BeforeRTV,AfterRTV")?;
+    Ok(())
+}

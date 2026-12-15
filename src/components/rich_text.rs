@@ -12,9 +12,8 @@ use super::rich_text_core::{
     FORMAT_STRIKETHROUGH, FORMAT_UNDERLINE, auto_link_markdown,
     auto_link_markdown_with_matchers_attrs, decode_initial_markdown, editor_state_json_to_html,
     editor_state_json_to_plain_text, empty_editor_state_json, extract_markdown_link_urls,
-    markdown_to_editor_state_json_with_link_attrs, new_tab_link_attributes,
-    parse_editor_state_json, sanitize_link_target, sanitize_url, serialize_plain_text,
-    validate_url,
+    find_last_markdown_link, markdown_to_editor_state_json_with_link_attrs,
+    new_tab_link_attributes, parse_editor_state_json, sanitize_link_target, serialize_plain_text,
 };
 use crate::{
     ButtonSize, ButtonVariant, FieldSize, FieldStatusPlacement, HeadingLevel, IconColor, IconSize,
@@ -248,9 +247,8 @@ impl RichTextEditorCtx {
                             let resolved = attrs_opt.unwrap_or_default();
                             ctx.set_link_attrs(&url, resolved);
                             let s: SharedString = url.into();
-                            if !next_urls.contains(&s) {
-                                next_urls.push(s);
-                            }
+                            next_urls.retain(|u| u != &s);
+                            next_urls.push(s);
                         }
                         let last_url = next_urls.last().cloned();
                         ctx.auto_link_urls.set(next_urls);
@@ -272,9 +270,8 @@ impl RichTextEditorCtx {
             for url in urls {
                 self.set_link_attrs(&url, default_attrs.clone());
                 let s: SharedString = url.into();
-                if !next_urls.contains(&s) {
-                    next_urls.push(s);
-                }
+                next_urls.retain(|u| u != &s);
+                next_urls.push(s);
             }
             let last_url = next_urls.last().cloned();
             self.auto_link_urls.set(next_urls);
@@ -323,12 +320,7 @@ impl RichTextEditorCtx {
 
     fn active_link_parts(&self) -> Option<(String, String)> {
         let line = self.active_line();
-        let open = line.rfind('[')?;
-        let close_rel = line[open + 1..].find("](")?;
-        let url_start = open + 1 + close_rel + 2;
-        let close_paren_rel = line[url_start..].find(')')?;
-        let label = line[open + 1..open + 1 + close_rel].to_owned();
-        let url = line[url_start..url_start + close_paren_rel].to_owned();
+        let (_, _, label, url) = find_last_markdown_link(&line)?;
         Some((label, url))
     }
 
@@ -414,11 +406,7 @@ impl RichTextEditorCtx {
         if !self.is_editable() {
             return false;
         }
-        let safe = if validate_url(url) {
-            sanitize_url(url)
-        } else if let Some(rel) = sanitize_link_target(url) {
-            rel
-        } else {
+        let Some(safe) = sanitize_link_target(url) else {
             return false;
         };
         let attrs = if open_in_new_tab {
@@ -432,22 +420,17 @@ impl RichTextEditorCtx {
         if replace_existing {
             let mut lines: Vec<String> = current.split('\n').map(ToOwned::to_owned).collect();
             if let Some(last) = lines.last_mut()
-                && let Some(open) = last.rfind('[')
-                && let Some(close_rel) = last[open + 1..].find("](")
+                && let Some((start, end, existing_label, _existing_url)) =
+                    find_last_markdown_link(last)
             {
-                let after_mid = open + 1 + close_rel + 2;
-                if let Some(paren_rel) = last[after_mid..].find(')') {
-                    let existing_label = last[open + 1..open + 1 + close_rel].to_owned();
-                    let next_label = if label.trim().is_empty() {
-                        existing_label
-                    } else {
-                        label.trim().to_owned()
-                    };
-                    let end = after_mid + paren_rel + 1;
-                    last.replace_range(open..end, &format!("[{next_label}]({safe})"));
-                    self.commit_markdown(lines.join("\n"), true);
-                    return true;
-                }
+                let next_label = if label.trim().is_empty() {
+                    existing_label
+                } else {
+                    label.trim().to_owned()
+                };
+                last.replace_range(start..end, &format!("[{next_label}]({safe})"));
+                self.commit_markdown(lines.join("\n"), true);
+                return true;
             }
         }
 
@@ -475,16 +458,10 @@ impl RichTextEditorCtx {
         let current = self.markdown.get_untracked();
         let mut lines: Vec<String> = current.split('\n').map(ToOwned::to_owned).collect();
         if let Some(last) = lines.last_mut()
-            && let Some(open) = last.rfind('[')
-            && let Some(close_rel) = last[open + 1..].find("](")
+            && let Some((start, end, label, _url)) = find_last_markdown_link(last)
         {
-            let after_mid = open + 1 + close_rel + 2;
-            if let Some(paren_rel) = last[after_mid..].find(')') {
-                let label = last[open + 1..open + 1 + close_rel].to_owned();
-                let end = after_mid + paren_rel + 1;
-                last.replace_range(open..end, &label);
-                self.commit_markdown(lines.join("\n"), true);
-            }
+            last.replace_range(start..end, &label);
+            self.commit_markdown(lines.join("\n"), true);
         }
     }
 
@@ -550,31 +527,63 @@ fn split_block_prefix(line: &str) -> (&str, &str) {
     (&line[..lead_len], trimmed)
 }
 
+fn has_single_unpaired_star(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'*' {
+            if bytes.get(i + 1) == Some(&b'*') {
+                i += 2;
+                continue;
+            }
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 fn has_inline_wrapper(stripped: &str, kind: InlineFormatKind) -> bool {
     match kind {
         InlineFormatKind::Bold => {
-            (stripped.starts_with("**") && stripped.ends_with("**") && stripped.len() >= 4)
-                || (stripped.starts_with("***")
-                    && stripped.ends_with("***")
-                    && stripped.len() >= 6)
+            if stripped.starts_with("***") && stripped.ends_with("***") && stripped.len() > 6 {
+                let inner = &stripped[3..stripped.len() - 3];
+                return !inner.contains("**");
+            }
+            stripped.starts_with("**")
+                && stripped.ends_with("**")
+                && stripped.len() > 4
+                && !stripped[2..stripped.len() - 2].contains("**")
         }
         InlineFormatKind::Italic => {
-            let triple =
-                stripped.starts_with("***") && stripped.ends_with("***") && stripped.len() >= 6;
-            let single_only = stripped.starts_with('*')
+            if stripped.starts_with("***") && stripped.ends_with("***") && stripped.len() > 6 {
+                let inner = &stripped[3..stripped.len() - 3];
+                return !inner.contains('*');
+            }
+            stripped.starts_with('*')
                 && stripped.ends_with('*')
-                && !(stripped.starts_with("**") && stripped.ends_with("**"))
-                && stripped.len() >= 2;
-            triple || single_only
+                && !stripped.starts_with("**")
+                && !stripped.ends_with("**")
+                && stripped.len() > 2
+                && !has_single_unpaired_star(&stripped[1..stripped.len() - 1])
         }
         InlineFormatKind::Underline => {
-            stripped.starts_with("<u>") && stripped.ends_with("</u>") && stripped.len() >= 7
+            stripped.starts_with("<u>")
+                && stripped.ends_with("</u>")
+                && stripped.len() > 7
+                && !stripped[3..stripped.len() - 4].contains("</u>")
         }
         InlineFormatKind::Strikethrough => {
-            stripped.starts_with("~~") && stripped.ends_with("~~") && stripped.len() >= 4
+            stripped.starts_with("~~")
+                && stripped.ends_with("~~")
+                && stripped.len() > 4
+                && !stripped[2..stripped.len() - 2].contains("~~")
         }
         InlineFormatKind::Code => {
-            stripped.starts_with('`') && stripped.ends_with('`') && stripped.len() >= 2
+            stripped.starts_with('`')
+                && stripped.ends_with('`')
+                && stripped.len() > 2
+                && !stripped[1..stripped.len() - 1].contains('`')
         }
     }
 }
@@ -965,6 +974,9 @@ fn render_lexical_block(
                 .label(local("Table", "表格"))
                 .focusable(overflows)
                 .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+                .on_layout(move |bounds: &Bounds<Points>| {
+                    overflows.set(bounds.size.width < min_width);
+                })
                 .on_scroll(move |ev: &ScrollEvent| {
                     overflows.set(ev.content_size.width > ev.size.width);
                 })
@@ -1244,13 +1256,23 @@ pub fn RichTextEditor(
     let editor_ref = element_ref();
     let focused = signal(false);
 
-    let initial_md = decode_initial_markdown(
-        props
-            .value
-            .get_untracked()
-            .or_else(|| props.default_value.get_untracked())
-            .as_deref(),
-    );
+    let decode_external = move |raw: &str| -> String {
+        let trimmed = raw.trim();
+        if !props.has_markdown_shortcuts.get_untracked()
+            && trimmed.starts_with('{')
+            && let Ok(plain) = editor_state_json_to_plain_text(trimmed)
+        {
+            return plain;
+        }
+        decode_initial_markdown(Some(raw))
+    };
+
+    let initial_md = props
+        .value
+        .get_untracked()
+        .or_else(|| props.default_value.get_untracked())
+        .map(|raw| decode_external(&raw))
+        .unwrap_or_default();
     let markdown = signal(SharedString::from(initial_md));
     let undo_stack = signal(Vec::<SharedString>::new());
     let redo_stack = signal(Vec::<SharedString>::new());
@@ -1268,14 +1290,33 @@ pub fn RichTextEditor(
     ));
     let link_shortcut_handler = Arc::new(Mutex::new(Option::<Arc<dyn Fn() + Send + Sync>>::None));
 
-    effect(move || {
-        if let Some(ext) = props.value.get() {
-            let decoded = decode_initial_markdown(Some(&ext));
-            if markdown.get_untracked().as_ref() != decoded.as_str() {
-                markdown.set(decoded.into());
+    let pending_emitted_json =
+        Arc::new(Mutex::new(std::collections::VecDeque::<SharedString>::new()));
+
+    {
+        let pending = pending_emitted_json.clone();
+        effect(move || {
+            if let Some(ext) = props.value.get() {
+                // Skip echoing back any JSON this editor recently emitted in controlled mode
+                // (JS onChange callbacks can flush asynchronously across rapid keystrokes),
+                // preserving raw multiline buffers, trailing newlines, and hasMarkdownShortcuts=false.
+                if let Ok(mut queue) = pending.lock() {
+                    if let Some(idx) = queue
+                        .iter()
+                        .position(|emitted| emitted.as_ref() == ext.as_ref())
+                    {
+                        queue.drain(..=idx);
+                        return;
+                    }
+                    queue.clear();
+                }
+                let decoded = decode_external(&ext);
+                if markdown.get_untracked().as_ref() != decoded.as_str() {
+                    markdown.set(decoded.into());
+                }
             }
-        }
-    });
+        });
+    }
 
     let snapshot = Arc::new(Mutex::new(RichTextSnapshot::default()));
     {
@@ -1304,9 +1345,18 @@ pub fn RichTextEditor(
         });
     }
 
-    let emit_change: Arc<dyn Fn(SharedString) + Send + Sync> = Arc::new(move |json| {
-        cx.emit(RichTextEditorEvent::Change(json));
-    });
+    let emit_change: Arc<dyn Fn(SharedString) + Send + Sync> = {
+        let pending = pending_emitted_json.clone();
+        Arc::new(move |json| {
+            if let Ok(mut queue) = pending.lock() {
+                if queue.len() >= 64 {
+                    queue.pop_front();
+                }
+                queue.push_back(json.clone());
+            }
+            cx.emit(RichTextEditorEvent::Change(json));
+        })
+    };
 
     let focus_fn: Arc<dyn Fn() + Send + Sync> = {
         let r = editor_ref.clone();
@@ -2238,7 +2288,6 @@ pub fn RichTextEditorToolbar(
                 };
 
                 overlay()
-                    .on_press(|| {})
                     .anchor_content(&link_anchor_ref)
                     .placement(Placement::Bottom)
                     .align(Align::Start)

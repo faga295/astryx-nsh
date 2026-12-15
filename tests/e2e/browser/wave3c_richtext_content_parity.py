@@ -185,6 +185,17 @@ with sync_playwright() as pw:
     bold_btn.click()
     expect(bold_btn).to_have_attribute("aria-pressed", "true")
 
+    # Stage 4 B1: Link popover dialog must NOT be wrapped in a spurious outer role=button
+    link_btn = stage.get_by_role("button", name="Insert link")
+    expect(link_btn).to_be_visible()
+    link_btn.click()
+    link_dialog = page.get_by_role("dialog", name="Insert link")
+    expect(link_dialog).to_be_visible()
+    wrapped_in_button = link_dialog.evaluate("el => el.closest('[role=\"button\"]') !== null")
+    assert not wrapped_in_button, "Link popover dialog must not have an outer role=button ancestor"
+    page.keyboard.press("Escape")
+    expect(link_dialog).to_be_hidden()
+
     # 5) RichTextView: no spurious role=region landmark
     page.goto(urljoin(site, "en/rich-text-view/"))
     wait_ready(page)
