@@ -6,7 +6,7 @@ use chrono_tz::Tz;
 use icu_calendar::cal::{Buddhist, Gregorian, Japanese, Roc};
 use icu_datetime::{
     FixedCalendarDateTimeFormatter,
-    fieldsets::{E, YM, YMD, YMDE},
+    fieldsets::{E, MD, YM, YMD, YMDE},
     input::Date as IcuDate,
 };
 use icu_locale_core::Locale;
@@ -62,6 +62,40 @@ macro_rules! format_icu_date {
         };
         (!value.is_empty()).then_some(value)
     }};
+}
+
+macro_rules! format_icu_date_field {
+    ($ty:ty, $cal:expr, $date:expr, $locale:expr, $fieldset:expr) => {{
+        let date: NaiveDate = $date;
+        let locale: &Locale = $locale;
+        let iso = IcuDate::try_new_iso(date.year(), date.month() as u8, date.day() as u8).ok()?;
+        let d = iso.to_calendar($cal);
+        let value = FixedCalendarDateTimeFormatter::<$ty, _>::try_new(locale.clone().into(), $fieldset)
+            .ok()?
+            .format(&d)
+            .to_string();
+        (!value.is_empty()).then_some(value)
+    }};
+}
+
+fn format_calendar_range_date(date: NaiveDate, with_year: bool) -> Option<String> {
+    let locale = active_locale();
+    let calendar = active_calendar();
+    macro_rules! month_day {
+        ($ty:ty, $cal:expr) => {
+            if with_year {
+                format_icu_date_field!($ty, $cal, date, &locale, YMD::medium())
+            } else {
+                format_icu_date_field!($ty, $cal, date, &locale, MD::medium())
+            }
+        };
+    }
+    match calendar.as_str() {
+        "buddhist" => month_day!(Buddhist, Buddhist),
+        "roc" => month_day!(Roc, Roc),
+        "japanese" => month_day!(Japanese, Japanese::new()),
+        _ => month_day!(Gregorian, Gregorian),
+    }
 }
 
 fn format_calendar_date(date: NaiveDate, format: DateInputFormat) -> Option<String> {
@@ -535,21 +569,30 @@ pub fn format_range_display(range: &DateRange, today: NaiveDate) -> SharedString
         return format!("{} - {}", range.start, range.end).into();
     };
     let same_this_year = start.year() == end.year() && start.year() == today.year();
-    let is_zh = is_zh_locale();
-    let fmt = |d: NaiveDate| {
-        if is_zh {
+    let format_part = |date: NaiveDate| -> String {
+        if let Some(value) = format_calendar_range_date(date, !same_this_year) {
+            return value;
+        }
+        if is_zh_locale() {
             if same_this_year {
-                format!("{}月{}日", d.month(), d.day())
+                format!("{}月{}日", date.month(), date.day())
             } else {
-                format!("{}年{}月{}日", d.year(), d.month(), d.day())
+                format!("{}年{}月{}日", date.year(), date.month(), date.day())
             }
         } else if same_this_year {
-            format!("{} {}", en_month_short(d.month()), d.day())
+            format!("{} {}", en_month_short(date.month()), date.day())
         } else {
-            format!("{} {}, {}", en_month_short(d.month()), d.day(), d.year())
+            format!("{} {}, {}", en_month_short(date.month()), date.day(), date.year())
         }
     };
-    format!("{} – {}", fmt(start), fmt(end)).into()
+    let start_text = format_part(start);
+    let end_text = format_part(end);
+    super::i18n::translate_key_with(
+        "@astryx.dateRangeInput.rangeValue",
+        "{start} – {end}",
+        "{start} – {end}",
+        &[("start", &start_text), ("end", &end_text)],
+    )
 }
 
 pub fn is_same_day(a: &str, b: &str) -> bool {

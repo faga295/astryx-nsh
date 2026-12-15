@@ -194,11 +194,11 @@ export interface UseSyntaxThemeReturn {
 const DIFF_TINTS: Record<"added" | "removed", Record<"light" | "dark", string>> = {
   added: {
     light: "rgba(188, 224, 187, 0.25)",
-    dark: "rgba(144, 202, 144, 0.23921569)",
+    dark: "rgba(144, 202, 144, 0.0598)",
   },
   removed: {
     light: "rgba(255, 196, 190, 0.25)",
-    dark: "rgba(255, 152, 144, 0.23921569)",
+    dark: "rgba(255, 152, 144, 0.0598)",
   },
 };
 
@@ -374,7 +374,6 @@ export function SyntaxTheme(props: SyntaxThemeProps): JSX.Element {
       return resolveSyntaxTheme(props.theme);
     },
   };
-  const resolved = resolveSyntaxTheme(props.theme);
   const domId = `astryx-syntax-theme-${++nextSyntaxThemeDomId}`;
   const refresh = () => {
     applySyntaxThemeToDom(domId, resolveSyntaxTheme(props.theme));
@@ -385,15 +384,21 @@ export function SyntaxTheme(props: SyntaxThemeProps): JSX.Element {
     const timer = setTimeout(() => applySyntaxThemeToDom(domId, theme), 0);
     return () => clearTimeout(timer);
   });
-  return (
-    <SyntaxThemeContext.Provider value={value}>
-      <NativeSyntaxTheme
-        theme={resolved as unknown as NativeSyntaxThemeDefinition}
-      >
+  const nativeProps = {
+    get theme() {
+      return resolveSyntaxTheme(props.theme) as unknown as NativeSyntaxThemeDefinition;
+    },
+    get children() {
+      return (
         <View testID={domId} onLayout={refresh}>
           {props.children}
         </View>
-      </NativeSyntaxTheme>
+      );
+    },
+  };
+  return (
+    <SyntaxThemeContext.Provider value={value}>
+      {(NativeSyntaxTheme as unknown as (p: typeof nativeProps) => JSX.Element)(nativeProps)}
     </SyntaxThemeContext.Provider>
   );
 }

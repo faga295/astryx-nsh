@@ -306,7 +306,10 @@ export function useSpeechRecognition(
   const startVolumePolling = () => {
     cancelled = false;
     void createVolumeAnalyser(getAudioContext).then((next) => {
-      if (cancelled || !next) return;
+      if (cancelled || !next) {
+        next?.cleanup();
+        return;
+      }
       analyser?.cleanup();
       analyser = next;
       poll();

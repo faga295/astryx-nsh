@@ -417,6 +417,14 @@ const ZH: &[(&str, &str)] = &[
     ("@astryx.common.confirm", "确认"),
 ];
 
+fn key_aliases(key: &str) -> &'static [&'static str] {
+    match key {
+        "@astryx.chatMessage.messageFrom" => &["@astryx.chat.messageFrom"],
+        "@astryx.chat.messageFrom" => &["@astryx.chatMessage.messageFrom"],
+        _ => &[],
+    }
+}
+
 /// Resolve a message key through overrides, supplied messages, shipped catalogs, and English fallback.
 pub(crate) fn resolve_message(
     locale: &str,
@@ -426,14 +434,30 @@ pub(crate) fn resolve_message(
     fallback_en: &str,
 ) -> Option<String> {
     let chain = locale_chain(locale);
+    let aliases = key_aliases(key);
     if let Some(value) = lookup_catalog(overrides, &chain, key, false) {
         return Some(value);
+    }
+    for alias in aliases {
+        if let Some(value) = lookup_catalog(overrides, &chain, alias, false) {
+            return Some(value);
+        }
     }
     if let Some(value) = lookup_catalog(messages, &chain, key, true) {
         return Some(value);
     }
+    for alias in aliases {
+        if let Some(value) = lookup_catalog(messages, &chain, alias, true) {
+            return Some(value);
+        }
+    }
     if let Some(value) = shipped_translation(locale, key) {
         return Some(value.to_owned());
+    }
+    for alias in aliases {
+        if let Some(value) = shipped_translation(locale, alias) {
+            return Some(value.to_owned());
+        }
     }
     if key == fallback_en {
         return None;
@@ -542,19 +566,307 @@ pub(crate) fn translate_key(key: &str, fallback_en: &str, fallback_zh: &str) -> 
     if primary == "zh" { fallback_zh } else { fallback_en }.to_owned().into()
 }
 
-/// Interpolate `{name}` values and a simple `{name}`/`#` replacement into a translated string.
+/// Interpolate values and ICU plural/select templates into a translated string.
 pub(crate) fn translate_key_with(
     key: &str,
     fallback_en: &str,
     fallback_zh: &str,
     values: &[(&str, &str)],
 ) -> SharedString {
-    let mut text = translate_key(key, fallback_en, fallback_zh).to_string();
-    for (name, value) in values {
-        text = text.replace(&format!("{{{name}}}"), value);
-        text = text.replace(&format!("{{ {name} }}"), value);
+    let text = translate_key(key, fallback_en, fallback_zh).to_string();
+    let locale = current_locale().to_lowercase();
+    format_icu_message(&text, values, &locale, None).into()
+}
+
+fn find_matching_brace(template: &str, start: usize) -> Option<usize> {
+    let mut depth = 1usize;
+    for (offset, ch) in template[start..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(start + offset);
+                }
+            }
+            _ => {}
+        }
     }
-    text.into()
+    None
+}
+
+fn split_top_level<'a>(input: &'a str, limit: usize) -> Vec<&'a str> {
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let mut depth = 0usize;
+    for (index, ch) in input.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 && parts.len() < limit => {
+                parts.push(&input[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&input[start..]);
+    parts
+}
+
+fn format_icu_number(value: f64) -> String {
+    if !value.is_finite() {
+        return value.to_string();
+    }
+    let negative = value < 0.0;
+    let abs = value.abs();
+    let rounded = (abs * 1_000_000.0).round() / 1_000_000.0;
+    let integer = rounded.trunc() as i64;
+    let fraction = rounded - integer as f64;
+    let mut digits = integer.to_string();
+    let mut grouped = String::new();
+    while digits.len() > 3 {
+        let tail = digits.split_off(digits.len() - 3);
+        if !grouped.is_empty() {
+            grouped.insert_str(0, ",");
+        }
+        grouped.insert_str(0, &tail);
+    }
+    if !grouped.is_empty() {
+        grouped.insert_str(0, ",");
+    }
+    let mut out = format!("{grouped}{digits}");
+    if fraction.abs() > 1e-9 {
+        let frac = format!("{:.6}", rounded - integer as f64);
+        let frac = frac.trim_start_matches('0').trim_end_matches('0');
+        out.push_str(frac);
+    }
+    if negative && out != "0" {
+        out.insert(0, '-');
+    }
+    out
+}
+
+fn plural_category(value: f64, locale: &str, ordinal: bool) -> &'static str {
+    let abs = value.abs();
+    if ordinal {
+        let rounded = abs.round() as i64;
+        let mod10 = rounded % 10;
+        let mod100 = rounded % 100;
+        return if mod10 == 1 && mod100 != 11 {
+            "one"
+        } else if mod10 == 2 && mod100 != 12 {
+            "two"
+        } else if mod10 == 3 && mod100 != 13 {
+            "few"
+        } else {
+            "other"
+        };
+    }
+    let primary = locale.split(['-', '_']).next().unwrap_or("en");
+    match primary {
+        "zh" | "ja" | "ko" | "th" | "vi" | "id" | "ms" => "other",
+        "fr" => {
+            if abs < 2.0 {
+                "one"
+            } else {
+                "other"
+            }
+        }
+        "pt" => {
+            if abs < 2.0 {
+                "one"
+            } else {
+                "other"
+            }
+        }
+        "ar" => {
+            if abs == 0.0 {
+                "zero"
+            } else if abs == 1.0 {
+                "one"
+            } else if abs == 2.0 {
+                "two"
+            } else if abs.fract() == 0.0 && abs % 100.0 >= 3.0 && abs % 100.0 <= 10.0 {
+                "few"
+            } else if abs.fract() == 0.0 && abs % 100.0 >= 11.0 {
+                "many"
+            } else {
+                "other"
+            }
+        }
+        _ => {
+            if abs == 1.0 {
+                "one"
+            } else {
+                "other"
+            }
+        }
+    }
+}
+
+fn find_arg<'a>(args: &'a [(&str, &str)], name: &str) -> Option<&'a str> {
+    args.iter()
+        .find(|(candidate, _)| *candidate == name)
+        .map(|(_, value)| *value)
+}
+
+fn parse_icu_branches(rest: &str) -> (f64, Vec<(String, String)>) {
+    let mut offset = 0.0;
+    let mut index = 0usize;
+    let trimmed = rest.trim_start();
+    index += rest.len() - trimmed.len();
+    if let Some(after) = trimmed.strip_prefix("offset:") {
+        let end = after
+            .find(|c: char| c.is_whitespace())
+            .unwrap_or(after.len());
+        if let Ok(value) = after[..end].parse::<f64>() {
+            offset = value;
+        }
+        index += "offset:".len() + end;
+    }
+    let mut branches = Vec::new();
+    let bytes = rest.as_bytes();
+    while index < rest.len() {
+        while index < rest.len() && bytes[index].is_ascii_whitespace() {
+            index += 1;
+        }
+        if index >= rest.len() {
+            break;
+        }
+        let selector_start = index;
+        while index < rest.len()
+            && !bytes[index].is_ascii_whitespace()
+            && bytes[index] != b'{'
+        {
+            index += 1;
+        }
+        let selector = rest[selector_start..index].to_string();
+        while index < rest.len() && bytes[index] != b'{' {
+            index += 1;
+        }
+        if index >= rest.len() {
+            break;
+        }
+        index += 1;
+        let body_start = index;
+        let Some(close_rel) = find_matching_brace(rest, index) else {
+            break;
+        };
+        let body = rest[body_start..close_rel].to_string();
+        branches.push((selector, body));
+        index = close_rel + 1;
+    }
+    (offset, branches)
+}
+
+fn format_icu_arg(
+    inner: &str,
+    args: &[(&str, &str)],
+    locale: &str,
+    pound: Option<f64>,
+) -> Option<String> {
+    let parts = split_top_level(inner, 2);
+    let name = parts.first()?.trim();
+    if parts.len() == 1 {
+        return find_arg(args, name).map(str::to_owned);
+    }
+    let kind = parts[1].trim();
+    let rest = parts.get(2).map(|value| value.trim());
+    let raw_value = find_arg(args, name)?;
+    match kind {
+        "number" => {
+            let numeric = raw_value.trim().parse::<f64>().ok()?;
+            if rest.is_some_and(|rest| rest.eq_ignore_ascii_case("integer")) {
+                Some(format_icu_number(numeric.trunc()))
+            } else {
+                Some(format_icu_number(numeric))
+            }
+        }
+        "plural" | "selectordinal" => {
+            let rest = rest?;
+            let numeric = raw_value.trim().parse::<f64>().ok();
+            let (offset, branches) = parse_icu_branches(rest);
+            let exact = numeric.and_then(|value| {
+                branches
+                    .iter()
+                    .find(|(selector, _)| {
+                        selector
+                            .strip_prefix('=')
+                            .and_then(|n| n.trim().parse::<f64>().ok())
+                            .is_some_and(|n| (n - value).abs() < 1e-9)
+                    })
+                    .map(|(_, body)| body.clone())
+            });
+            let category_value = numeric.map(|value| value - offset);
+            let category = match category_value {
+                Some(value) => plural_category(value, locale, kind == "selectordinal"),
+                None => "other",
+            };
+            let body = exact.or_else(|| {
+                branches
+                    .iter()
+                    .find(|(selector, _)| selector == category)
+                    .map(|(_, body)| body.clone())
+            }).or_else(|| {
+                branches
+                    .iter()
+                    .find(|(selector, _)| selector == "other")
+                    .map(|(_, body)| body.clone())
+            })?;
+            Some(format_icu_message(&body, args, locale, category_value.or(pound)))
+        }
+        "select" => {
+            let rest = rest?;
+            let (_, branches) = parse_icu_branches(rest);
+            let body = branches
+                .iter()
+                .find(|(selector, _)| selector == raw_value)
+                .or_else(|| branches.iter().find(|(selector, _)| selector == "other"))
+                .map(|(_, body)| body.as_str())?;
+            Some(format_icu_message(body, args, locale, pound))
+        }
+        _ => None,
+    }
+}
+
+fn format_icu_message(
+    template: &str,
+    args: &[(&str, &str)],
+    locale: &str,
+    pound: Option<f64>,
+) -> String {
+    let mut out = String::new();
+    let bytes = template.as_bytes();
+    let mut index = 0usize;
+    while index < template.len() {
+        let ch = template[index..].chars().next().unwrap_or(' ');
+        if ch == '#' && pound.is_some() {
+            out.push_str(&format_icu_number(pound.unwrap_or(0.0)));
+            index += 1;
+            continue;
+        }
+        if ch != '{' {
+            out.push(ch);
+            index += ch.len_utf8();
+            continue;
+        }
+        if let Some(close) = find_matching_brace(template, index + 1) {
+            let inner = &template[index + 1..close];
+            if let Some(rendered) = format_icu_arg(inner, args, locale, pound) {
+                out.push_str(&rendered);
+            } else {
+                out.push('{');
+                out.push_str(inner);
+                out.push('}');
+            }
+            index = close + 1;
+        } else {
+            out.push(bytes[index] as char);
+            index += 1;
+        }
+    }
+    out
 }
 
 /// Map a default English string to its Astryx catalog key, when known.

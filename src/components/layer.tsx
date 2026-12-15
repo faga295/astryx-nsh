@@ -51,6 +51,39 @@ export function useLayerContext(): LayerContextValue | null {
 
 const DEFAULT_TOAST_CONFIG: LayerToastConfig = {};
 
+function parseInsetLength(value: number | string | undefined): number | `${number}%` | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  const trimmed = value.trim().toLowerCase();
+  if (trimmed.endsWith("%")) {
+    const numeric = Number.parseFloat(trimmed);
+    return Number.isFinite(numeric) ? (`${numeric}%` as `${number}%`) : undefined;
+  }
+  const match = trimmed.match(/^(-?[\d.]+)\s*(px|rem|em|pt)?$/);
+  if (!match) return undefined;
+  const numeric = Number.parseFloat(match[1]);
+  if (!Number.isFinite(numeric)) return undefined;
+  const unit = match[2];
+  if (unit === "rem" || unit === "em") return numeric * 16;
+  return numeric;
+}
+
+function normalizeLayerInset(inset: LayerInset | undefined): NativeLayerInset | undefined {
+  if (!inset) return undefined;
+  const normalized: Record<string, number | string> = {};
+  const blockStart = parseInsetLength(inset.blockStart);
+  const blockEnd = parseInsetLength(inset.blockEnd);
+  const inlineStart = parseInsetLength(inset.inlineStart);
+  const inlineEnd = parseInsetLength(inset.inlineEnd);
+  if (blockStart !== undefined) normalized.blockStart = blockStart;
+  if (blockEnd !== undefined) normalized.blockEnd = blockEnd;
+  if (inlineStart !== undefined) normalized.inlineStart = inlineStart;
+  if (inlineEnd !== undefined) normalized.inlineEnd = inlineEnd;
+  return normalized as unknown as NativeLayerInset;
+}
+
 export function LayerProvider(props: LayerProviderProps): JSX.Element {
   const existing = useLayerContext();
 
@@ -69,7 +102,7 @@ export function LayerProvider(props: LayerProviderProps): JSX.Element {
     };
     return (
       <LayerContext.Provider value={nestedValue}>
-        <NativeLayerProvider inset={props.inset as NativeLayerInset}>
+        <NativeLayerProvider inset={normalizeLayerInset(props.inset)}>
           {props.children}
         </NativeLayerProvider>
       </LayerContext.Provider>
@@ -90,7 +123,7 @@ export function LayerProvider(props: LayerProviderProps): JSX.Element {
     <LayerContext.Provider value={rootValue}>
       <NativeLayerProvider
         toast={props.toast}
-        inset={props.inset as NativeLayerInset | undefined}
+        inset={normalizeLayerInset(props.inset)}
       >
         <ToastViewport>{props.children}</ToastViewport>
       </NativeLayerProvider>

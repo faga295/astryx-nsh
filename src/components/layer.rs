@@ -78,16 +78,17 @@ fn definite_points(length: Option<DefiniteLength>) -> Option<f32> {
 
 fn inset_margin(inset: Option<&LayerInset>) -> Option<Points> {
     let inset = inset?;
-    let max = [
-        inset.block_start,
-        inset.block_end,
+    // Overlay margins apply uniformly on all edges. The provider's inline
+    // gutter applies to both inline edges (max of start/end), matching the
+    // viewport gutter; block insets are carried to toasts separately.
+    let inline = [
         inset.inline_start,
         inset.inline_end,
     ]
     .into_iter()
     .filter_map(definite_points)
     .fold(0.0_f32, f32::max);
-    (max > 0.0).then_some(px(max))
+    (inline > 0.0).then_some(px(inline))
 }
 
 fn inset_to_toast(inset: Option<&LayerInset>, base: &mut LayerToastInset) {
@@ -218,188 +219,199 @@ pub fn NativeLayerSurface(
 ) -> impl IntoElement {
     crate::theme::restore_icon_foreground_inheritance(None);
     super::media_theme::reset_media_theme_scope();
+    let entered = signal(false);
+    effect(move || {
+        if props.is_open.get() {
+            if reduce_motion() {
+                entered.set(true);
+            } else {
+                entered.set(false);
+                after_answer(move || entered.set(true));
+            }
+        } else {
+            entered.set(false);
+        }
+    });
     when(
         move || props.is_open.get() || !props.lazy_mount.get(),
         move || {
+            let open = move || props.is_open.get();
             let dismiss = move || {
                 if props.light_dismiss.get_untracked() {
                     cx.emit(NativeLayerSurfaceEvent::Hide);
                 }
             };
-            let entered = signal(reduce_motion());
-            if !entered.get_untracked() {
-                after_answer(move || entered.set(true));
-            }
-            dynamic(move || {
-                let host = cx.__host();
-                if !props.is_open.get() {
-                    return view()
-                        .absolute()
-                        .invisible()
-                        .w(px(0.))
-                        .h(px(0.))
-                        .overflow_hidden()
-                        .accessibility_elements_hidden(true)
-                        .child(dynamic(move || {
-                            props
-                                .children
-                                .get()
-                                .render(host, "layer-surface:children")
-                        }))
-                        .into_element();
-                }
-                let declared_inset = use_context::<LayerContextScope>()
-                    .and_then(|scope| scope.inset.get());
-                let margin = inset_margin(declared_inset.as_ref());
-                let motion_placement = move |mode: LayerSurfaceMode| -> crate::theme::LayerMotionPlacement {
-                    match mode {
-                        LayerSurfaceMode::Fixed => crate::theme::LayerMotionPlacement::Below,
-                        LayerSurfaceMode::Context => {
-                            match props.placement.get().physical(layout_rtl()) {
-                                Placement::Top => crate::theme::LayerMotionPlacement::Above,
-                                Placement::Bottom => crate::theme::LayerMotionPlacement::Below,
-                                Placement::Left => crate::theme::LayerMotionPlacement::Start,
-                                Placement::Right => crate::theme::LayerMotionPlacement::End,
-                            }
+            let host = cx.__host();
+            let children = props.children.get_untracked();
+            let motion_placement = move |mode: LayerSurfaceMode| -> crate::theme::LayerMotionPlacement {
+                match mode {
+                    LayerSurfaceMode::Fixed => crate::theme::LayerMotionPlacement::Below,
+                    LayerSurfaceMode::Context => {
+                        match props.placement.get().physical(layout_rtl()) {
+                            Placement::Top => crate::theme::LayerMotionPlacement::Above,
+                            Placement::Bottom => crate::theme::LayerMotionPlacement::Below,
+                            Placement::Left => crate::theme::LayerMotionPlacement::Start,
+                            Placement::Right => crate::theme::LayerMotionPlacement::End,
                         }
                     }
-                };
-                let make_surface = move || {
-                    let surface = view()
-                        .text_color(crate::theme::portal_foreground)
-                        .child(dynamic(move || {
-                            props
-                                .children
-                                .get()
-                                .render(host, "layer-surface:children")
-                        }));
-                    let surface = crate::components::interaction::non_button_pointer_activate(
-                        surface,
-                        || false,
-                        move |_: &PressEvent| {},
-                    );
-                    let mode = props.mode.get();
-                    surface
-                        .role(move || {
-                            props
-                                .role
-                                .get()
-                                .unwrap_or(AccessibilityRole::Group)
-                        })
-                        .optional_label(props.label)
-                        .app_class(props.class_name)
-                        .inline_style(move || props.style.get().unwrap_or_default())
-                        .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
-                            if let Some(cb) = props.on_mouse_enter.get_untracked() {
-                                spawn(async move {
-                                    let _ = cb.call(()).await;
-                                });
-                            }
-                        })
-                        .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
-                            if let Some(cb) = props.on_mouse_leave.get_untracked() {
-                                spawn(async move {
-                                    let _ = cb.call(()).await;
-                                });
-                            }
-                        })
-                        .style_with(move |s| {
+                }
+            };
+            let make_surface = move || {
+                let surface_children = children.clone();
+                let surface = view()
+                    .text_color(crate::theme::portal_foreground)
+                    .child(dynamic(move || {
+                        surface_children.clone().render(host, "layer-surface:children")
+                    }));
+                let surface = crate::components::interaction::non_button_pointer_activate(
+                    surface,
+                    || false,
+                    move |_: &PressEvent| {},
+                );
+                let mode = props.mode.get();
+                surface
+                    .role(move || {
+                        props
+                            .role
+                            .get()
+                            .unwrap_or(AccessibilityRole::Group)
+                    })
+                    .optional_label(props.label)
+                    .app_class(props.class_name)
+                    .inline_style(move || props.style.get().unwrap_or_default())
+                    .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
+                        if let Some(cb) = props.on_mouse_enter.get_untracked() {
+                            spawn(async move {
+                                let _ = cb.call(()).await;
+                            });
+                        }
+                    })
+                    .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
+                        if let Some(cb) = props.on_mouse_leave.get_untracked() {
+                            spawn(async move {
+                                let _ = cb.call(()).await;
+                            });
+                        }
+                    })
+                    .accessibility_elements_hidden(move || !open())
+                    .pointer_events(move || {
+                        if open() {
+                            PointerEvents::Auto
+                        } else {
+                            PointerEvents::None
+                        }
+                    })
+                    .style_with(move |s| {
+                        let s = if open() {
                             crate::theme::layer_enter_style(
                                 s,
                                 entered.get(),
                                 motion_placement(mode),
                                 layout_rtl(),
                             )
-                        })
-                };
-
-                let layer = match props.mode.get() {
-                    LayerSurfaceMode::Fixed => {
-                        let overlay = nsh_core::prelude::overlay()
-                            .anchor_to(|| OverlayAnchor::None)
-                            .left(move || px(props.x.get().unwrap_or(0.)))
-                            .top(move || px(props.y.get().unwrap_or(0.)))
-                            .on_cancel(dismiss)
-                            .on_press_outside(move |_: &Point<Points>| dismiss());
-                        let overlay = if let Some(margin) = margin {
-                            overlay.margin(margin)
                         } else {
-                            overlay
+                            s
                         };
-                        overlay.child(super::table::layer_content(make_surface))
-                    }
-                    LayerSurfaceMode::Context => {
-                        let custom = move || {
-                            props
-                                .positioning
-                                .get()
-                                .as_deref()
-                                .is_some_and(|mode| mode == "custom")
-                        };
-                        let overlay = nsh_core::prelude::overlay()
-                            .anchor_to(move || {
-                                if custom() {
-                                    OverlayAnchor::None
-                                } else {
-                                    props
-                                        .anchor_ref
-                                        .get()
-                                        .map(|node| OverlayAnchor::Node(node.0))
-                                        .unwrap_or(OverlayAnchor::None)
-                                }
-                            })
-                            .placement(move || {
-                                if custom() {
-                                    Placement::Bottom
-                                } else {
-                                    props.placement.get().physical(layout_rtl())
-                                }
-                            })
-                            .align(move || {
-                                if custom() {
-                                    Align::Start
-                                } else {
-                                    props.alignment.get().align()
-                                }
-                            })
-                            .offset(move || {
-                                if custom() {
-                                    px(0.)
-                                } else {
-                                    px(props.offset.get())
-                                }
-                            })
-                            .on_cancel(dismiss)
-                            .on_press_outside(move |_: &Point<Points>| dismiss());
-                        let overlay = if let Some(margin) = margin {
-                            overlay.margin(margin)
+                        if open() {
+                            s
                         } else {
-                            overlay
-                        };
-                        overlay.child(super::table::layer_content(make_surface))
-                    }
-                };
+                            s.invisible().w(px(0.)).h(px(0.)).overflow_hidden()
+                        }
+                    })
+            };
 
-                if !props.light_dismiss.get() {
-                    return layer.into_element();
+            let layer = match props.mode.get() {
+                LayerSurfaceMode::Fixed => {
+                    let overlay = nsh_core::prelude::overlay()
+                        .anchor_to(|| OverlayAnchor::None)
+                        .left(move || px(props.x.get().unwrap_or(0.)))
+                        .top(move || px(props.y.get().unwrap_or(0.)))
+                        .on_cancel(dismiss)
+                        .on_press_outside(move |_: &Point<Points>| dismiss());
+                    let declared_inset = use_context::<LayerContextScope>()
+                        .and_then(|scope| scope.inset.get());
+                    let margin = inset_margin(declared_inset.as_ref());
+                    let overlay = if let Some(margin) = margin {
+                        overlay.margin(margin)
+                    } else {
+                        overlay
+                    };
+                    overlay.child(super::table::layer_content(make_surface))
                 }
+                LayerSurfaceMode::Context => {
+                    let custom = move || {
+                        props
+                            .positioning
+                            .get()
+                            .as_deref()
+                            .is_some_and(|mode| mode == "custom")
+                    };
+                    let overlay = nsh_core::prelude::overlay()
+                        .anchor_to(move || {
+                            if custom() {
+                                OverlayAnchor::None
+                            } else {
+                                props
+                                    .anchor_ref
+                                    .get()
+                                    .map(|node| OverlayAnchor::Node(node.0))
+                                    .unwrap_or(OverlayAnchor::None)
+                            }
+                        })
+                        .placement(move || {
+                            if custom() {
+                                Placement::Bottom
+                            } else {
+                                props.placement.get().physical(layout_rtl())
+                            }
+                        })
+                        .align(move || {
+                            if custom() {
+                                Align::Start
+                            } else {
+                                props.alignment.get().align()
+                            }
+                        })
+                        .offset(move || {
+                            if custom() {
+                                px(0.)
+                            } else {
+                                px(props.offset.get())
+                            }
+                        })
+                        .on_cancel(dismiss)
+                        .on_press_outside(move |_: &Point<Points>| dismiss());
+                    let declared_inset = use_context::<LayerContextScope>()
+                        .and_then(|scope| scope.inset.get());
+                    let margin = inset_margin(declared_inset.as_ref());
+                    let overlay = if let Some(margin) = margin {
+                        overlay.margin(margin)
+                    } else {
+                        overlay
+                    };
+                    overlay.child(super::table::layer_content(make_surface))
+                }
+            };
 
-                modal()
-                    .animation(ModalAnimation::None)
-                    .close_on_escape(false)
-                    .close_on_backdrop_press(false)
-                    .close_on_swipe(false)
-                    .on_cancel(dismiss)
-                    .child(
-                        crate::components::interaction::non_button_pointer_activate(
-                            view().absolute().inset_0().accessibility_elements_hidden(true),
-                            || false,
-                            move |_: &PressEvent| dismiss(),
-                        ),
-                    )
-                    .child(layer)
-                    .into_element()
-            })
+            if !props.light_dismiss.get() || !open() {
+                return layer.into_element();
+            }
+
+            modal()
+                .animation(ModalAnimation::None)
+                .close_on_escape(false)
+                .close_on_backdrop_press(false)
+                .close_on_swipe(false)
+                .on_cancel(dismiss)
+                .child(
+                    crate::components::interaction::non_button_pointer_activate(
+                        view().absolute().inset_0().accessibility_elements_hidden(true),
+                        || false,
+                        move |_: &PressEvent| dismiss(),
+                    ),
+                )
+                .child(layer)
+                .into_element()
         },
     )
 }

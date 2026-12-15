@@ -336,13 +336,30 @@ pub fn ChatComposer(props: ChatComposerProps, cx: Scope<ChatComposerEvent>) -> i
                         .items_center()
                         .gap(px(4.))
                         .pointer_events(move || {
-                            if props.is_disabled.get() && props.is_stop_shown.get() {
-                                PointerEvents::Auto
+                            if props.is_disabled.get() && !props.is_stop_shown.get() {
+                                PointerEvents::None
                             } else {
                                 PointerEvents::Auto
                             }
                         })
-                        .child(slot(props.send_actions, host, "sendActions"))
+                        .child(
+                            view().relative().child(slot(props.send_actions, host, "sendActions")).child(
+                                when(
+                                    move || props.is_disabled.get() && !props.is_stop_shown.get(),
+                                    move || {
+                                        super::interaction::non_button_pointer_activate(
+                                            view()
+                                                .absolute()
+                                                .inset_0()
+                                                .pointer_events(PointerEvents::Auto)
+                                                .accessibility_elements_hidden(true),
+                                            || false,
+                                            move |_: &PressEvent| {},
+                                        )
+                                    },
+                                ),
+                            ),
+                        )
                         .child(dynamic(move || {
                             props.send_button.get().map_or_else(
                                 || chat_send_button().into_element(),
@@ -449,6 +466,7 @@ pub fn ChatSendButton(
         })
     };
     let host = cx.__host();
+    theme::enable_icon_foreground_inheritance();
     view()
         .role(AccessibilityRole::Button)
         .focusable(true)
@@ -465,14 +483,7 @@ pub fn ChatSendButton(
         .line_height(LineHeight::Points(px(20.)))
         .style_with(move |s| {
             let s = theme::transition_surface(s, theme::MotionSpec::FAST)
-                .rounded(theme::radius_full())
-                .scale(move || {
-                    if !disabled() && !reduce_motion() {
-                        super::interaction::PRESS_SCALE_FACTOR
-                    } else {
-                        1.0
-                    }
-                });
+                .rounded(theme::radius_full());
             if disabled() {
                 s.opacity(0.5)
             } else {
@@ -502,6 +513,13 @@ pub fn ChatSendButton(
                     fill()
                 } else {
                     theme::button_pressed(fill())
+                }
+            })
+            .scale(move || {
+                if !disabled() && !reduce_motion() {
+                    super::interaction::PRESS_SCALE_FACTOR
+                } else {
+                    1.0
                 }
             })
         })

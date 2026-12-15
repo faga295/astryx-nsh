@@ -95,7 +95,7 @@ pub struct MediaThemeProps {
 /// Applies high-contrast inverted surface tokens without remounting children on mode switches.
 #[component]
 pub fn MediaTheme(props: MediaThemeProps, _cx: Scope<NoEvent>) -> impl IntoElement {
-    let ancestor_side = current_media_side();
+    let ancestor = current_media_scope();
     let resolved = computed(move || match props.mode.get() {
         MediaThemeMode::Dark => Some(ResolvedMediaSide::Dark),
         MediaThemeMode::Light => Some(ResolvedMediaSide::Light),
@@ -103,7 +103,7 @@ pub fn MediaTheme(props: MediaThemeProps, _cx: Scope<NoEvent>) -> impl IntoEleme
         MediaThemeMode::Auto => {
             // Prefer an enclosing media surface when one exists; otherwise use
             // the declared fallback (the ambient page already has readable text).
-            if let Some(side) = ancestor_side {
+            if let Some(side) = ancestor.and_then(|scope| scope.0.get()) {
                 return Some(side);
             }
             Some(match props.fallback.get() {
@@ -118,19 +118,23 @@ pub fn MediaTheme(props: MediaThemeProps, _cx: Scope<NoEvent>) -> impl IntoEleme
     // Overlay scrim).
     theme::restore_icon_foreground_inheritance(None);
     theme::bind_surface_foreground_boundary(move || resolved.get().is_none());
-    // `display: contents`: render children directly so a MediaTheme never
-    // introduces a layout-participating column box in HStack/Grid parents.
-    // Opaque surfaces above enable DOM color inheritance; only there do we
-    // need a boundary view carrying the resolved media foreground.
-    if theme::inherits_surface_foreground() {
-        view()
-            .style_with(move |s| {
-                if resolved.get().is_some() {
-                    s.text_color(theme::foreground)
-                } else {
-                    s
-                }
-            })
+    let stack = use_context::<super::stack::StackProps>();
+    let inherit_surface = theme::inherits_surface_foreground();
+    if stack.is_some() || inherit_surface {
+        let container = view().style_with(move |mut s| {
+            if let Some(stack) = stack {
+                s = match stack.direction.get() {
+                    super::stack::StackDirection::Horizontal => s.flex_row(),
+                    super::stack::StackDirection::Vertical => s.flex_col(),
+                };
+                s = s.gap(stack.gap.get().points());
+            }
+            if inherit_surface && resolved.get().is_some() {
+                s = s.text_color(theme::foreground);
+            }
+            s
+        });
+        container
             .child(Children::from(props.children))
             .into_element()
     } else {

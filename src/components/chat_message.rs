@@ -90,12 +90,18 @@ pub fn ChatMessage(props: ChatMessageProps, cx: Scope<NoEvent>) -> impl IntoElem
                     return measured;
                 }
             }
-            match sender.get() {
-                ChatMessageSender::Assistant => words("Message from assistant", "助手消息"),
-                ChatMessageSender::User => words("Message from user", "用户消息"),
-                ChatMessageSender::System => words("Message from system", "系统消息"),
-            }
-            .to_owned()
+            let sender_name = match sender.get() {
+                ChatMessageSender::Assistant => "assistant",
+                ChatMessageSender::User => "user",
+                ChatMessageSender::System => "system",
+            };
+            super::i18n::translate_key_with(
+                "@astryx.chatMessage.messageFrom",
+                "Message from {sender}",
+                "来自 {sender} 的消息",
+                &[("sender", sender_name)],
+            )
+            .to_string()
         })
         .items_start()
         .min_w(px(0.))
@@ -442,6 +448,7 @@ pub struct ChatSystemMessageProps {
 #[component]
 pub fn ChatSystemMessage(props: ChatSystemMessageProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let host = cx.__host();
+    theme::enable_icon_foreground_inheritance();
     let divider = move || props.variant.get() == ChatSystemMessageVariant::Divider;
     dynamic(move || {
         if divider() {
@@ -449,7 +456,7 @@ pub fn ChatSystemMessage(props: ChatSystemMessageProps, cx: Scope<NoEvent>) -> i
                 .w_full()
                 .child(
                     crate::divider()
-                        .label(Some(props.children.get()))
+                        .label(Some(props.children.get().with_host(host)))
                         .into_element(),
                 )
                 .into_element()

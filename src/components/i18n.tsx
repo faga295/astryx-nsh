@@ -518,37 +518,57 @@ function normalizeMessages(
   return result;
 }
 
-function pluralCategory(value: unknown, locale: string): string {
+function pluralCategory(value: unknown, locale: string, ordinal = false): string {
   try {
     if (typeof Intl !== "undefined" && typeof Intl.PluralRules === "function") {
-      return new Intl.PluralRules(locale).select(Number(value));
+      return new Intl.PluralRules(locale, { type: ordinal ? "ordinal" : "cardinal" }).select(
+        Number(value),
+      );
     }
   } catch {}
+  if (ordinal) {
+    const mod10 = Math.abs(Number(value)) % 10;
+    const mod100 = Math.abs(Number(value)) % 100;
+    if (mod10 === 1 && mod100 !== 11) return "one";
+    if (mod10 === 2 && mod100 !== 12) return "two";
+    if (mod10 === 3 && mod100 !== 13) return "few";
+    return "other";
+  }
   return Number(value) === 1 ? "one" : "other";
 }
 
-function renderArgument(
-  name: string,
-  type: string,
-  rest: string | undefined,
-  values: Record<string, unknown> | undefined,
-  locale: string,
-  poundValue?: unknown,
-): string {
-  if (!type) {
-    if (values && Object.hasOwn(values, name) && values[name] !== undefined) {
-      return String(values[name]);
+function formatNumberValue(value: unknown, locale: string, rest?: string): string {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return String(value);
+  const options: Intl.NumberFormatOptions = {};
+  const format = rest?.trim().toLowerCase();
+  if (format === "integer") {
+    options.maximumFractionDigits = 0;
+  } else if (format === "percent") {
+    options.style = "percent";
+  } else if (format === "currency" || format === "compact") {
+    if (format === "compact") options.notation = "compact";
+  }
+  try {
+    if (typeof Intl !== "undefined" && typeof Intl.NumberFormat === "function") {
+      return new Intl.NumberFormat(locale, options).format(numeric);
     }
-    return `{${name}}`;
-  }
-  if (!values || !Object.hasOwn(values, name)) {
-    return `{${name}, ${type}${rest ? `, ${rest}` : ""}}`;
-  }
-  const value = values[name];
-  if (!rest) return String(value);
-  // Parse `{ selector { body } ... }` branches.
+  } catch {}
+  return String(numeric);
+}
+
+function parseBranches(rest: string): {
+  offset: number;
+  branches: Array<{ selector: string; body: string }>;
+} {
   const branches: Array<{ selector: string; body: string }> = [];
   let index = 0;
+  let offset = 0;
+  const offsetMatch = rest.slice(index).match(/^\s*offset:(\d+(?:\.\d+)?)\s*/);
+  if (offsetMatch) {
+    offset = Number(offsetMatch[1]);
+    index += offsetMatch[0].length;
+  }
   while (index < rest.length) {
     while (index < rest.length && /\s/.test(rest[index])) index++;
     if (index >= rest.length) break;
@@ -568,23 +588,64 @@ function renderArgument(
     const body = rest.slice(bodyStart, index - 1);
     branches.push({ selector, body });
   }
-  let chosen: string | undefined;
-  if (type === "plural" || type === "selectordinal") {
-    const exact = branches.find((branch) => branch.selector === String(value));
-    const category = pluralCategory(value, locale);
-    chosen =
-      exact?.body ??
-      branches.find((branch) => branch.selector === category)?.body ??
-      branches.find((branch) => branch.selector === "other")?.body;
-    if (chosen !== undefined) {
-      return interpolateMessage(chosen.replace(/#/g, String(value)), values, locale);
+  return { offset, branches };
+}
+
+function renderArgument(
+  name: string,
+  type: string,
+  rest: string | undefined,
+  values: Record<string, unknown> | undefined,
+  locale: string,
+  poundValue?: string,
+): string {
+  if (!type) {
+    if (values && Object.hasOwn(values, name) && values[name] !== undefined) {
+      return String(values[name]);
     }
-  } else if (type === "select") {
-    chosen =
-      branches.find((branch) => branch.selector === String(value))?.body ??
-      branches.find((branch) => branch.selector === "other")?.body;
-    if (chosen !== undefined) {
-      return interpolateMessage(chosen, values, locale);
+    return `{${name}}`;
+  }
+  if (!values || !Object.hasOwn(values, name)) {
+    return `{${name}, ${type}${rest ? `, ${rest}` : ""}}`;
+  }
+  const value = values[name];
+  if (type === "number") {
+    return formatNumberValue(value, locale, rest);
+  }
+  if (!rest) return String(value);
+  if (type === "plural" || type === "selectordinal" || type === "select") {
+    const { offset, branches } = parseBranches(rest);
+    let chosenBody: string | undefined;
+    let effectivePound = poundValue;
+    if (type === "plural" || type === "selectordinal") {
+      const numeric = Number(value);
+      const exact = Number.isFinite(numeric)
+        ? branches.find(
+            (branch) =>
+              branch.selector.startsWith("=") &&
+              Number(branch.selector.slice(1)) === numeric,
+          )
+        : undefined;
+      const categoryValue = Number.isFinite(numeric) ? numeric - offset : value;
+      const category = pluralCategory(
+        categoryValue,
+        locale,
+        type === "selectordinal",
+      );
+      chosenBody =
+        exact?.body ??
+        branches.find((branch) => branch.selector === category)?.body ??
+        branches.find((branch) => branch.selector === "other")?.body;
+      if (Number.isFinite(numeric)) {
+        effectivePound = formatNumberValue(categoryValue, locale);
+      }
+    } else {
+      chosenBody =
+        branches.find((branch) => branch.selector === String(value))?.body ??
+        branches.find((branch) => branch.selector === "other")?.body;
+    }
+    if (chosenBody !== undefined) {
+      return interpolateMessage(chosenBody, values, locale, effectivePound);
     }
   }
   return String(value);
@@ -594,6 +655,7 @@ function interpolateMessage(
   template: string,
   values?: Record<string, unknown>,
   locale = "en",
+  poundValue?: string,
 ): string {
   if (!values) {
     return template;
@@ -602,6 +664,11 @@ function interpolateMessage(
   let index = 0;
   while (index < template.length) {
     const ch = template[index];
+    if (ch === "#" && poundValue !== undefined) {
+      out += poundValue;
+      index++;
+      continue;
+    }
     if (ch !== "{") {
       out += ch;
       index++;
@@ -622,14 +689,14 @@ function interpolateMessage(
     const inner = template.slice(index + 1, cursor - 1);
     const firstComma = inner.indexOf(",");
     if (firstComma === -1) {
-      out += renderArgument(inner.trim(), "", undefined, values, locale);
+      out += renderArgument(inner.trim(), "", undefined, values, locale, poundValue);
     } else {
       const name = inner.slice(0, firstComma).trim();
       const remainder = inner.slice(firstComma + 1);
       const secondComma = remainder.indexOf(",");
       const type = (secondComma === -1 ? remainder : remainder.slice(0, secondComma)).trim();
       const rest = secondComma === -1 ? undefined : remainder.slice(secondComma + 1).trim();
-      out += renderArgument(name, type, rest, values, locale);
+      out += renderArgument(name, type, rest, values, locale, poundValue);
     }
     index = cursor;
   }
@@ -685,11 +752,23 @@ function createTranslator(
     }
   }
 
+  const aliasKey = (key: string): string | undefined =>
+    key === "@astryx.chatMessage.messageFrom"
+      ? "@astryx.chat.messageFrom"
+      : key === "@astryx.chat.messageFrom"
+        ? "@astryx.chatMessage.messageFrom"
+        : undefined;
+  const resolveRaw = (key: string): string | undefined =>
+    lookup[key] ??
+    DEFAULT_ENGLISH_FALLBACK[key] ??
+    (shippedCatalogs.en as RuntimeCatalog)[key];
+
   return (key: string, values?: Record<string, unknown>): string => {
-    const raw =
-      lookup[key] ??
-      DEFAULT_ENGLISH_FALLBACK[key] ??
-      (shippedCatalogs.en as RuntimeCatalog)[key];
+    let raw = resolveRaw(key);
+    if (raw === undefined) {
+      const alias = aliasKey(key);
+      if (alias) raw = resolveRaw(alias);
+    }
     if (raw === undefined) {
       return key;
     }
@@ -799,38 +878,109 @@ export function useCalendarSystem(
 }
 
 /** Return a function that joins strings as a narrow conjunction list in the active locale. */
-export function useListFormatter(): (items: ReadonlyArray<string>) => string {
-  const locale = InternationalizationContext().locale;
-  if (typeof Intl !== "undefined" && typeof Intl.ListFormat === "function") {
-    try {
-      const format = new Intl.ListFormat(locale, {
-        type: "conjunction",
-        style: "narrow",
-      });
-      return (items) => format.format(items);
-    } catch {}
+function listConjunction(items: ReadonlyArray<string>, locale: string): string {
+  if (items.length <= 1) return items[0] ?? "";
+  const primary = locale.split(/[-_]/)[0].toLowerCase();
+  if (primary === "zh") {
+    if (items.length === 2) return `${items[0]}和${items[1]}`;
+    return `${items.slice(0, -1).join("、")}和${items[items.length - 1]}`;
   }
-  return (items) => items.join(", ");
+  if (primary === "ja") return items.join("、");
+  if (primary === "ko") {
+    if (items.length === 2) return `${items[0]} 및 ${items[1]}`;
+    return `${items.slice(0, -1).join(", ")} 및 ${items[items.length - 1]}`;
+  }
+  if (primary === "fr") {
+    if (items.length === 2) return `${items[0]} et ${items[1]}`;
+    return `${items.slice(0, -1).join(", ")} et ${items[items.length - 1]}`;
+  }
+  if (primary === "es") {
+    if (items.length === 2) return `${items[0]} y ${items[1]}`;
+    return `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`;
+  }
+  if (primary === "de") {
+    if (items.length === 2) return `${items[0]} und ${items[1]}`;
+    return `${items.slice(0, -1).join(", ")} und ${items[items.length - 1]}`;
+  }
+  if (primary === "pt") {
+    if (items.length === 2) return `${items[0]} e ${items[1]}`;
+    return `${items.slice(0, -1).join(", ")} e ${items[items.length - 1]}`;
+  }
+  return items.join(", ");
+}
+
+function listConjunctionParts(
+  items: ReadonlyArray<string>,
+  locale: string,
+): ReadonlyArray<{ type: "element" | "literal"; value: string }> {
+  const joined = listConjunction(items, locale);
+  if (items.length <= 1) return items.length ? [{ type: "element", value: items[0] }] : [];
+  const parts: Array<{ type: "element" | "literal"; value: string }> = [];
+  const primary = locale.split(/[-_]/)[0].toLowerCase();
+  const separators =
+    primary === "zh" ? ["、", "和"] :
+    primary === "ja" ? ["、"] :
+    ["fr", "es", "de", "pt", "ko"].includes(primary) ? [", ", primary === "ko" ? " 및 " : primary === "fr" ? " et " : primary === "es" ? " y " : primary === "de" ? " und " : " e "] :
+    [", "];
+  if (joined !== items.join(", ")) {
+    for (let i = 0; i < items.length; i++) {
+      parts.push({ type: "element", value: items[i] });
+      if (i < items.length - 1) {
+        const sep = i === items.length - 2 ? separators[separators.length - 1] : separators[0];
+        parts.push({ type: "literal", value: sep });
+      }
+    }
+    return parts;
+  }
+  for (let i = 0; i < items.length; i++) {
+    parts.push({ type: "element", value: items[i] });
+    if (i < items.length - 1) parts.push({ type: "literal", value: ", " });
+  }
+  return parts;
+}
+
+export function useListFormatter(): (items: ReadonlyArray<string>) => string {
+  return (items) => {
+    const locale = InternationalizationContext().locale ?? "en";
+    const primary = locale.split(/[-_]/)[0].toLowerCase();
+    if (
+      primary !== "zh" &&
+      typeof Intl !== "undefined" &&
+      typeof Intl.ListFormat === "function"
+    ) {
+      try {
+        const format = new Intl.ListFormat(locale, {
+          type: "conjunction",
+          style: "narrow",
+        });
+        return format.format(items);
+      } catch {}
+    }
+    return listConjunction(items, locale);
+  };
 }
 
 /** Return a function that joins strings as parts (items and separators) in the active locale. */
 export function useListPartsFormatter(): (
   items: ReadonlyArray<string>,
 ) => ReadonlyArray<{ type: "element" | "literal"; value: string }> {
-  const locale = InternationalizationContext().locale;
-  if (
-    typeof Intl !== "undefined" &&
-    typeof Intl.ListFormat === "function" &&
-    typeof (Intl.ListFormat.prototype as { formatToParts?: unknown }).formatToParts === "function"
-  ) {
-    try {
-      const format = new Intl.ListFormat(locale, {
-        type: "conjunction",
-        style: "narrow",
-      });
-      return (items) => format.formatToParts(items);
-    } catch {}
-  }
-  const join = useListFormatter();
-  return (items) => [{ type: "element", value: join(items) }];
+  return (items) => {
+    const locale = InternationalizationContext().locale ?? "en";
+    const primary = locale.split(/[-_]/)[0].toLowerCase();
+    if (
+      primary !== "zh" &&
+      typeof Intl !== "undefined" &&
+      typeof Intl.ListFormat === "function" &&
+      typeof (Intl.ListFormat.prototype as { formatToParts?: unknown }).formatToParts === "function"
+    ) {
+      try {
+        const format = new Intl.ListFormat(locale, {
+          type: "conjunction",
+          style: "narrow",
+        });
+        return format.formatToParts(items);
+      } catch {}
+    }
+    return listConjunctionParts(items, locale);
+  };
 }
