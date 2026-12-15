@@ -319,8 +319,9 @@ pub fn NativeLayerSurface(
                         }
                     })
             };
+            let make_surface = std::rc::Rc::new(make_surface);
 
-            let layer = match props.mode.get() {
+            let make_layer = std::rc::Rc::new(move || match props.mode.get() {
                 LayerSurfaceMode::Fixed => {
                     let overlay = nsh_core::prelude::overlay()
                         .anchor_to(|| OverlayAnchor::None)
@@ -336,7 +337,8 @@ pub fn NativeLayerSurface(
                     } else {
                         overlay
                     };
-                    overlay.child(super::table::layer_content(make_surface))
+                    let surface = std::rc::Rc::clone(&make_surface);
+                    overlay.child(super::table::layer_content(move || surface()))
                 }
                 LayerSurfaceMode::Context => {
                     let custom = move || {
@@ -389,29 +391,39 @@ pub fn NativeLayerSurface(
                     } else {
                         overlay
                     };
-                    overlay.child(super::table::layer_content(make_surface))
+                    let surface = std::rc::Rc::clone(&make_surface);
+                    overlay.child(super::table::layer_content(move || surface()))
                 }
-            };
+            });
 
-            if !props.light_dismiss.get() || !open() {
-                return layer.into_element();
+            if !props.light_dismiss.get() {
+                return make_layer().into_element();
             }
 
-            modal()
-                .animation(ModalAnimation::None)
-                .close_on_escape(false)
-                .close_on_backdrop_press(false)
-                .close_on_swipe(false)
-                .on_cancel(dismiss)
-                .child(
-                    crate::components::interaction::non_button_pointer_activate(
-                        view().absolute().inset_0().accessibility_elements_hidden(true),
-                        || false,
-                        move |_: &PressEvent| dismiss(),
-                    ),
-                )
-                .child(layer)
-                .into_element()
+            let make_layer_modal = std::rc::Rc::clone(&make_layer);
+            when(
+                open,
+                move || {
+                    let layer = make_layer_modal();
+                    modal()
+                        .animation(ModalAnimation::None)
+                        .close_on_escape(false)
+                        .close_on_backdrop_press(false)
+                        .close_on_swipe(false)
+                        .on_cancel(dismiss)
+                        .child(
+                            crate::components::interaction::non_button_pointer_activate(
+                                view().absolute().inset_0().accessibility_elements_hidden(true),
+                                || false,
+                                move |_: &PressEvent| dismiss(),
+                            ),
+                        )
+                        .child(layer)
+                        .into_element()
+                },
+            )
+            .otherwise(move || make_layer().into_element())
+            .into_element()
         },
     )
 }

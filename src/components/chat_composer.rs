@@ -343,8 +343,13 @@ pub fn ChatComposer(props: ChatComposerProps, cx: Scope<ChatComposerEvent>) -> i
                             }
                         })
                         .child(
-                            view().relative().child(slot(props.send_actions, host, "sendActions")).child(
-                                when(
+                            view()
+                                .relative()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(4.))
+                                .child(slot(props.send_actions, host, "sendActions"))
+                                .child(when(
                                     move || props.is_disabled.get() && !props.is_stop_shown.get(),
                                     move || {
                                         super::interaction::non_button_pointer_activate(
@@ -357,8 +362,7 @@ pub fn ChatComposer(props: ChatComposerProps, cx: Scope<ChatComposerEvent>) -> i
                                             move |_: &PressEvent| {},
                                         )
                                     },
-                                ),
-                            ),
+                                )),
                         )
                         .child(dynamic(move || {
                             props.send_button.get().map_or_else(

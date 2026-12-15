@@ -118,9 +118,15 @@ pub fn MediaTheme(props: MediaThemeProps, _cx: Scope<NoEvent>) -> impl IntoEleme
     // Overlay scrim).
     theme::restore_icon_foreground_inheritance(None);
     theme::bind_surface_foreground_boundary(move || resolved.get().is_none());
-    let stack = use_context::<super::stack::StackProps>();
     let inherit_surface = theme::inherits_surface_foreground();
-    if stack.is_some() || inherit_surface {
+    if inherit_surface {
+        let in_padded_container =
+            use_context::<super::scrollable_area::ContainerPadding>().is_some();
+        let stack = if in_padded_container {
+            None
+        } else {
+            use_context::<super::stack::StackProps>()
+        };
         let container = view().style_with(move |mut s| {
             if let Some(stack) = stack {
                 s = match stack.direction.get() {
@@ -129,7 +135,7 @@ pub fn MediaTheme(props: MediaThemeProps, _cx: Scope<NoEvent>) -> impl IntoEleme
                 };
                 s = s.gap(stack.gap.get().points());
             }
-            if inherit_surface && resolved.get().is_some() {
+            if resolved.get().is_some() {
                 s = s.text_color(theme::foreground);
             }
             s

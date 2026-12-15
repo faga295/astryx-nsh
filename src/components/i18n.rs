@@ -623,27 +623,26 @@ fn format_icu_number(value: f64) -> String {
     let rounded = (abs * 1_000_000.0).round() / 1_000_000.0;
     let integer = rounded.trunc() as i64;
     let fraction = rounded - integer as f64;
-    let mut digits = integer.to_string();
+    let digits = integer.abs().to_string();
     let mut grouped = String::new();
-    while digits.len() > 3 {
-        let tail = digits.split_off(digits.len() - 3);
-        if !grouped.is_empty() {
-            grouped.insert_str(0, ",");
+    for (index, ch) in digits.chars().rev().enumerate() {
+        if index > 0 && index % 3 == 0 {
+            grouped.push(',');
         }
-        grouped.insert_str(0, &tail);
+        grouped.push(ch);
     }
-    if !grouped.is_empty() {
-        grouped.insert_str(0, ",");
-    }
-    let mut out = format!("{grouped}{digits}");
+    let grouped: String = grouped.chars().rev().collect();
+    let mut out = if integer < 0 && grouped != "0" {
+        format!("-{grouped}")
+    } else {
+        grouped
+    };
     if fraction.abs() > 1e-9 {
         let frac = format!("{:.6}", rounded - integer as f64);
         let frac = frac.trim_start_matches('0').trim_end_matches('0');
         out.push_str(frac);
     }
-    if negative && out != "0" {
-        out.insert(0, '-');
-    }
+    let _ = negative;
     out
 }
 

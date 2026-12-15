@@ -146,54 +146,61 @@ export function MediaTheme(props: MediaThemeProps): JSX.Element {
     if (next) measured.set(next);
   };
   _effect(() => {
-    const mode = props.mode;
     void colorScheme();
-    if (mode !== "auto") {
-      measured.set(null);
-      return;
-    }
     let cancelled = false;
-    let frames = 0;
+    let rafId: number | null = null;
     const g = globalThis as {
       requestAnimationFrame?: (fn: () => void) => number;
       cancelAnimationFrame?: (handle: number) => void;
     };
     const tick = () => {
       if (cancelled) return;
-      frames += 1;
-      if (frames === 1 || frames % 4 === 0) refresh();
-      if (typeof g.requestAnimationFrame === "function") {
-        const id = g.requestAnimationFrame(tick);
-        return () => {
-          if (typeof g.cancelAnimationFrame === "function") g.cancelAnimationFrame(id);
-        };
+      if (props.mode === "auto") {
+        refresh();
+      } else {
+        measured.set(null);
       }
-      return undefined;
+      if (typeof g.requestAnimationFrame === "function") {
+        rafId = g.requestAnimationFrame(tick);
+      }
     };
-    const cleanup = tick();
+    tick();
     return () => {
       cancelled = true;
-      cleanup?.();
+      if (rafId !== null && typeof g.cancelAnimationFrame === "function") {
+        g.cancelAnimationFrame(rafId);
+      }
     };
   });
   const children = props.children;
   const items = Array.isArray(children) ? children : children == null ? [] : [children];
   const output: JSX.Element[] = [];
-  if (props.mode === "auto") {
-    output.push(
-      <View
-        testID={domId}
-        style={{
-          position: "absolute",
-          width: 1,
-          height: 1,
-          opacity: 0,
-          pointerEvents: "none",
-        }}
-        onLayout={refresh}
-      />,
-    );
-  }
+  const makeSentinel = () => (
+    <View
+      testID={domId}
+      style={{
+        position: "absolute",
+        width: 1,
+        height: 1,
+        opacity: 0,
+        pointerEvents: "none",
+      }}
+      onLayout={refresh}
+    />
+  );
+  output.push(
+    (View as unknown as (p: Record<string, unknown>) => JSX.Element)({
+      style: {
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 0,
+        height: 0,
+        pointerEvents: "none",
+      },
+      children: () => (props.mode === "auto" ? makeSentinel() : null),
+    }),
+  );
   if (items.length === 0) {
     output.push(
       (NativeMediaTheme as unknown as (p: Record<string, unknown>) => JSX.Element)({
