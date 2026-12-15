@@ -553,6 +553,9 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                                     .on_layout(move |_: &Bounds<Points>| {
                                         layout_tick.update(|n| *n += 1);
                                     })
+                                    .style_when(fixed_height, |s| {
+                                        s.h(relative(1.)).min_h(px(0.)).flex_shrink_0()
+                                    })
                                     .ps(move || container_padding.inline_start.get())
                                     .pe(move || container_padding.inline_end.get())
                                     .pt(move || container_padding.effective_block_start.get())

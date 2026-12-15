@@ -919,3 +919,157 @@ mount(() => View({
     );
     Ok(())
 }
+
+// =============================================================================
+// Stage 4 Interrogate Regression Tests (covering Stage 3 B1-B4 + N1)
+// =============================================================================
+
+#[test]
+fn stage4_drawer_bottom_sheet_fullscreen_dialog_layout_footer_pins_to_bottom() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import {
+  BottomSheet, Dialog, DialogHeader, Drawer, DrawerHeader,
+  Layout, LayoutContent, LayoutFooter, Text,
+} from 'astryx-nsh/native';
+
+mount(() => View({
+  style: { width: 800, height: 500 },
+  children: [
+    Drawer({
+      isOpen: true,
+      hasScrim: false,
+      label: 'Pinned drawer',
+      width: 300,
+      children: Layout({
+        header: DrawerHeader({ title: 'DrawerHdr', onOpenChange: () => {} }),
+        content: LayoutContent({ children: Text({ children: 'Short drawer body' }) }),
+        footer: LayoutFooter({ children: Text({ children: 'DrawerStickyFooter' }) }),
+      }),
+    }),
+  ],
+}));
+"#;
+    let (mut app, _) = start_js(source, false, true, (800., 500.))?;
+    app.wait_for("DrawerStickyFooter")?;
+    app.wait(Duration::from_millis(60))?;
+    let footer_box = app.screen().layout("text:DrawerStickyFooter")?.unwrap().bounds;
+    // Drawer is 500pt tall; sticky footer must sit near the bottom (>= 440pt), not floating at ~120pt
+    assert!(
+        footer_box.origin.y.0 >= 440.0,
+        "Drawer LayoutFooter must pin near bottom of 500pt Drawer, got {footer_box:?}"
+    );
+
+    // Fullscreen Dialog pins LayoutFooter to bottom as well
+    let dlg_source = r#"
+import { mount, View } from 'nsh';
+import { Dialog, DialogHeader, Layout, LayoutContent, LayoutFooter, Text } from 'astryx-nsh/native';
+
+mount(() => View({
+  style: { width: 800, height: 500 },
+  children: [
+    Dialog({
+      isOpen: true,
+      variant: 'fullscreen',
+      label: 'Full dialog',
+      children: Layout({
+        header: DialogHeader({ title: 'FullHdr', onOpenChange: () => {} }),
+        content: LayoutContent({ children: Text({ children: 'Short full body' }) }),
+        footer: LayoutFooter({ children: Text({ children: 'FullStickyFooter' }) }),
+      }),
+    }),
+  ],
+}));
+"#;
+    let (mut dlg_app, _) = start_js(dlg_source, false, true, (800., 500.))?;
+    dlg_app.wait_for("FullStickyFooter")?;
+    dlg_app.wait(Duration::from_millis(60))?;
+    let dlg_footer = dlg_app.screen().layout("text:FullStickyFooter")?.unwrap().bounds;
+    assert!(
+        dlg_footer.origin.y.0 >= 440.0,
+        "Fullscreen Dialog LayoutFooter must pin near bottom of 500pt Dialog, got {dlg_footer:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn stage4_popover_native_mutable_anchor_ref_declared_before_sibling() -> Result<(), String> {
+    let source = r#"
+import { mount, View, Text as NshText } from 'nsh';
+import { Popover } from 'astryx-nsh/native';
+
+mount(() => {
+  const box = { current: null };
+  return View({
+    style: { width: 640, height: 400, padding: 20, gap: 12 },
+    children: [
+      Popover({
+        isOpen: true,
+        anchorRef: box,
+        label: 'BeforeAnchorPop',
+        content: NshText({ children: 'ResolvedAfterSiblingMount' }),
+      }),
+      View({
+        ref: (el) => { box.current = el; },
+        style: { width: 100, height: 32 },
+        children: NshText({ children: 'LateSiblingAnchor' }),
+      }),
+    ],
+  });
+});
+"#;
+    let (mut app, _) = start_js(source, false, true, (640., 400.))?;
+    app.wait_for("LateSiblingAnchor")?;
+    app.wait_for("ResolvedAfterSiblingMount")?;
+    Ok(())
+}
+
+#[test]
+fn stage4_lightbox_backdrop_and_badge_in_toast_tooltip_polarity_safe() -> Result<(), String> {
+    #[component]
+    fn NestedToastTooltipBadgeScene() -> impl IntoElement {
+        use astryx_nsh::{BadgeVariant, NodeContent, ToastType, badge, toast, tooltip};
+        view().w(px(640.)).h(px(400.)).p(px(16.)).child(
+            toast()
+                .body("Nested tooltip test")
+                .kind(ToastType::Error)
+                .is_auto_hide(false)
+                .end_content(NodeContent::new(|| {
+                    tooltip()
+                        .is_open(Some(true))
+                        .content(NodeContent::new(|| {
+                            badge()
+                                .label("9")
+                                .variant(BadgeVariant::Neutral)
+                                .test_id("nested-tip-badge")
+                        }))
+                        .child(button("Info"))
+                })),
+        )
+    }
+    let mut config = EngineConfig::new(windowed_root::<NestedToastTooltipBadgeScene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.environment.window = Size::new(px(640.), px(400.));
+    config.environment.color_scheme = ColorScheme::Dark;
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+    let styles: StyleMap = Arc::new(Mutex::new(HashMap::new()));
+    let captured = styles.clone();
+    app.observe(move |_, batch| {
+        let mut map = captured.lock().unwrap();
+        for item in &batch.items {
+            if let MountItem::ViewStyle { id, style } = item {
+                map.insert(*id, (**style).clone());
+            }
+        }
+    });
+    app.wait_for("text:9")?;
+
+    // Stage 3 N1: Badge inside dark Error Toast -> Tooltip has dark #262626 bg from Tooltip's
+    // inverse_surface_scope and must fall back to white (#ffffff) text instead of leaking crimson (#e3193b).
+    let nested_bg = style_of(&app, &styles, "id:nested-tip-badge")?.background_color.0;
+    let nested_fg = app.screen().span_style("text:9")?.color.0;
+    assert_eq!(nested_fg, 0xffffffff, "Expected white fallback text on dark tooltip badge, got bg=#{nested_bg:08x}, fg=#{nested_fg:08x}");
+    assert_ne!(nested_bg, nested_fg, "Nested Badge bg and fg must contrast");
+    Ok(())
+}

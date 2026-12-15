@@ -64,10 +64,24 @@ pub struct OverlayProps {
     pub position: Prop<OverlayPosition>,
     #[prop(default = Align::End)]
     pub align: Prop<Align>,
+    #[doc(hidden)]
+    #[prop(default, rename = "__scrimHost")]
+    pub scrim_host: Prop<bool>,
 }
 
 #[component]
 pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let outer_media = use_context::<super::media_theme::MediaThemeScope>();
+    if props.scrim_host.get_untracked() {
+        let side = computed(move || match props.scrim.get() {
+            OverlayScrim::Dark => Some(super::media_theme::ResolvedMediaSide::Dark),
+            OverlayScrim::Light => Some(super::media_theme::ResolvedMediaSide::Light),
+            OverlayScrim::None => outer_media.and_then(|scope| scope.0.get()),
+        });
+        provide_context(super::media_theme::MediaThemeScope(side));
+        return dynamic(move || props.content.get().render(cx.__host(), "content"))
+            .into_element();
+    }
     theme::enable_icon_foreground_inheritance();
     let anchor = element_ref();
     let focused = signal(false);
@@ -93,7 +107,6 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 _ => hovered.get() || focused.get(),
             })
     });
-    let outer_media = use_context::<super::media_theme::MediaThemeScope>();
     let surface_height = signal(px(0.));
     let surface = move || {
         let side = computed(move || match props.scrim.get() {
@@ -180,7 +193,8 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 tapped.set(!tapped.get_untracked());
             }
         })
+        .into_element()
     } else {
-        root
+        root.into_element()
     }
 }

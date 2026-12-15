@@ -421,8 +421,19 @@ mount(App);
     overlay_hidden_opacity = stage.get_by_text("Overlay strip").evaluate(
         """el => {
             let cur = el;
-            while (cur && getComputedStyle(cur).transitionDuration === '0s') cur = cur.parentElement;
-            const cs = getComputedStyle(cur || el);
+            while (cur && cur !== document.body) {
+                const cs = getComputedStyle(cur);
+                if (cs.transitionDuration !== '0s' && (parseFloat(cs.opacity) < 1 || cs.transform !== 'none')) {
+                    return {
+                        opacity: parseFloat(cs.opacity),
+                        pointerEvents: cs.pointerEvents,
+                        transition: cs.transitionDuration,
+                        transform: cs.transform,
+                    };
+                }
+                cur = cur.parentElement;
+            }
+            const cs = getComputedStyle(el);
             return {
                 opacity: parseFloat(cs.opacity),
                 pointerEvents: cs.pointerEvents,
@@ -654,6 +665,175 @@ mount(App);
     )
     assert not vid_in_btn, "B7 Lightbox video must not be nested inside role=button"
     page.keyboard.press("Escape")
+
+    # -------------------------------------------------------------------------
+    # 9) Stage 4 Interrogate Chromium Regressions (Stage 3 B1, B2, B3, B4)
+    # -------------------------------------------------------------------------
+    run_playground(
+        page,
+        '''
+import { mount, signal, View, type ViewRef } from "nsh";
+import {
+  Banner, BottomSheet, Button, Drawer, DrawerHeader, HStack, Layout,
+  LayoutContent, LayoutFooter, Lightbox, MediaTheme, Overlay, Popover, Text,
+} from "astryx-nsh";
+
+function App() {
+  const scrim = signal<"dark" | "light" | false>("dark");
+  const drawerOpen = signal(false);
+  const sheetOpen = signal(false);
+  const lbOpen = signal(false);
+  const popBOpen = signal(true);
+  const condOpen = signal(false);
+  const boxB: { current: ViewRef | null } = { current: null };
+  const boxC: { current: ViewRef | null } = { current: null };
+
+  const cycleScrim = () => {
+    const cur = scrim();
+    scrim.set(cur === "dark" ? "light" : cur === "light" ? false : "dark");
+  };
+
+  return (
+    <View class="p-3 gap-2" style={{ width: 440 }}>
+      <HStack gap={2}>
+        <Button label="CycleScrimS4" size="sm" onClick={cycleScrim} />
+        <Button label="OpenDrawerS4" size="sm" onClick={() => drawerOpen.set(true)} />
+        <Button label="OpenSheetS4" size="sm" onClick={() => sheetOpen.set(true)} />
+        <Button label="OpenLBS4" size="sm" onClick={() => lbOpen.set(true)} />
+        <Button label="OpenCondPopC" size="sm" onClick={() => condOpen.set(true)} />
+      </HStack>
+
+      <MediaTheme mode="dark">
+        <View style={{ width: 320, height: 160 }}>
+          <Overlay
+            isOpen
+            scrim={scrim()}
+            content={
+              <View style={{ width: 296 }}>
+                <Banner status="info" title="ScrimStateBanner" expandLabel="ExpandScrimBanner">
+                  <Text>ExpandedSecretBodyS4</Text>
+                </Banner>
+              </View>
+            }
+          >
+            <View style={{ width: 320, height: 160, backgroundColor: "#111" }} />
+          </Overlay>
+        </View>
+      </MediaTheme>
+
+      <Popover
+        isOpen={popBOpen()}
+        onOpenChange={(v) => popBOpen.set(v)}
+        anchorRef={boxB}
+        label="PopBeforeAnchor"
+        content={<Text>PopBVisible</Text>}
+      />
+      <View ref={(el) => { boxB.current = el; }} style={{ width: 80, height: 24 }}>
+        <Text>AnchorB</Text>
+      </View>
+
+      <Popover
+        isOpen={condOpen()}
+        onOpenChange={(v) => condOpen.set(v)}
+        anchorRef={boxC}
+        label="PopCondCoMount"
+        content={<Text>PopCVisible</Text>}
+      />
+      {condOpen() ? (
+        <View ref={(el) => { boxC.current = el; }} style={{ width: 80, height: 24 }}>
+          <Text>AnchorC</Text>
+        </View>
+      ) : null}
+
+      <Drawer isOpen={drawerOpen()} onOpenChange={(v) => drawerOpen.set(v)} label="PinnedDrawerS4" width={280}>
+        <Layout
+          header={<DrawerHeader title="DrawerS4" onOpenChange={(v) => drawerOpen.set(v)} />}
+          content={<LayoutContent><Text>ShortBody</Text></LayoutContent>}
+          footer={<LayoutFooter><Text>DrawerFooterS4</Text></LayoutFooter>}
+        />
+      </Drawer>
+
+      <BottomSheet isOpen={sheetOpen()} onOpenChange={(v) => sheetOpen.set(v)} label="PinnedSheetS4" height="capped">
+        <Layout
+          header={<DrawerHeader title="SheetS4" onOpenChange={(v) => sheetOpen.set(v)} />}
+          content={<LayoutContent><Text>ShortSheetBody</Text></LayoutContent>}
+          footer={<LayoutFooter><Text>SheetFooterS4</Text></LayoutFooter>}
+        />
+      </BottomSheet>
+
+      <Lightbox
+        isOpen={lbOpen()}
+        onOpenChange={(v) => lbOpen.set(v)}
+        hasZoom={false}
+        media={{ src: "https://example.com/narrow.png", alt: "NarrowBackdropLB" }}
+      />
+    </View>
+  );
+}
+mount(App);
+''',
+    )
+
+    # Stage 3 B4: Popover declared BEFORE sibling anchor (PopB) AND conditional co-mount (PopC) both open
+    expect(stage.get_by_text("PopBVisible")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(stage.get_by_text("PopBVisible")).to_be_hidden()
+    stage.get_by_role("button", name="OpenCondPopC").click()
+    expect(stage.get_by_text("PopCVisible")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(stage.get_by_text("PopCVisible")).to_be_hidden()
+
+    # Stage 3 B2: Overlay scrim switching "dark" -> "light" -> false -> "dark" preserves Banner expanded state (zero remount)
+    stage.get_by_role("button", name="ExpandScrimBanner").click()
+    expect(stage.get_by_text("ExpandedSecretBodyS4")).to_be_visible()
+    cycle_btn = stage.get_by_role("button", name="CycleScrimS4")
+    cycle_btn.click()  # dark -> light
+    page.wait_for_timeout(80)
+    expect(stage.get_by_text("ExpandedSecretBodyS4")).to_be_visible()
+    cycle_btn.click()  # light -> false
+    page.wait_for_timeout(80)
+    expect(stage.get_by_text("ExpandedSecretBodyS4")).to_be_visible()
+    cycle_btn.click()  # false -> dark
+    page.wait_for_timeout(80)
+    expect(stage.get_by_text("ExpandedSecretBodyS4")).to_be_visible()
+
+    # Stage 3 B1: Drawer & capped BottomSheet pin LayoutFooter to the bottom of the panel
+    stage.get_by_role("button", name="OpenDrawerS4").click()
+    drawer_s4 = stage.get_by_role("dialog", name="PinnedDrawerS4")
+    expect(drawer_s4).to_be_visible()
+    page.wait_for_timeout(320)
+    drawer_rect = drawer_s4.bounding_box()
+    drawer_footer_rect = stage.get_by_text("DrawerFooterS4").bounding_box()
+    assert drawer_rect and drawer_footer_rect
+    drawer_bottom_gap = (drawer_rect["y"] + drawer_rect["height"]) - (drawer_footer_rect["y"] + drawer_footer_rect["height"])
+    assert drawer_bottom_gap <= 40.0, f"Stage 3 B1: Drawer LayoutFooter floating above bottom: gap={drawer_bottom_gap}"
+    page.keyboard.press("Escape")
+    expect(drawer_s4).to_be_hidden()
+
+    stage.get_by_role("button", name="OpenSheetS4").click()
+    sheet_s4 = stage.get_by_role("dialog", name="PinnedSheetS4")
+    expect(sheet_s4).to_be_visible()
+    page.wait_for_timeout(320)
+    sheet_rect = sheet_s4.bounding_box()
+    sheet_footer_rect = stage.get_by_text("SheetFooterS4").bounding_box()
+    assert sheet_rect and sheet_footer_rect
+    sheet_bottom_gap = (sheet_rect["y"] + sheet_rect["height"]) - (sheet_footer_rect["y"] + sheet_footer_rect["height"])
+    assert sheet_bottom_gap <= 40.0, f"Stage 3 B1: BottomSheet LayoutFooter floating above bottom: gap={sheet_bottom_gap}"
+    page.keyboard.press("Escape")
+    expect(sheet_s4).to_be_hidden()
+
+    # Stage 3 B3: Lightbox outer edge AND letterbox stage click close via backdrop
+    stage.get_by_role("button", name="OpenLBS4").click()
+    lb_s4 = stage.get_by_role("dialog", name="NarrowBackdropLB")
+    expect(lb_s4).to_be_visible()
+    lb_box = lb_s4.bounding_box()
+    assert lb_box is not None
+    page.mouse.click(lb_box["x"] + 6, lb_box["y"] + lb_box["height"] / 2)
+    expect(lb_s4).to_be_hidden()
+    stage.get_by_role("button", name="OpenLBS4").click()
+    expect(lb_s4).to_be_visible()
+    page.mouse.click(lb_box["x"] + 60, lb_box["y"] + lb_box["height"] / 2)
+    expect(lb_s4).to_be_hidden()
 
     browser.close()
     print("wave4c_overlays_feedback_parity.py: ALL CHECKS PASSED")

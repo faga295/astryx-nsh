@@ -144,9 +144,22 @@ pub fn Badge(props: BadgeProps, cx: Scope<NoEvent>) -> impl IntoElement {
         if matches!(variant, BadgeVariant::Neutral | BadgeVariant::Gray)
             && let Some(Some(on_fill)) = fg_override.and_then(|ov| ov.try_get())
         {
-            let text = inverted_surface
-                .map(|surface| surface.get())
-                .unwrap_or_else(|| contrasting_text(on_fill));
+            let fallback = contrasting_text(on_fill);
+            let text = if let Some(surface) = inverted_surface.map(|s| s.get()) {
+                let pick = |s_side: nsh_core::Hsla, f_side: nsh_core::Hsla, fb: nsh_core::Hsla| {
+                    if (s_side.l > 0.5) != (f_side.l > 0.5) {
+                        s_side
+                    } else {
+                        fb
+                    }
+                };
+                AdaptiveColor::new(
+                    pick(surface.light, on_fill.light, fallback.light),
+                    pick(surface.dark, on_fill.dark, fallback.dark),
+                )
+            } else {
+                fallback
+            };
             return (on_fill, text);
         }
         variant.colors()

@@ -1,28 +1,39 @@
 import { computed, untracked, type JSX } from "nsh";
 import {
   Overlay as NativeOverlay,
-  type MediaThemeMode,
   type OverlayPosition,
-  type OverlayProps,
+  type OverlayProps as NativeOverlayProps,
   type OverlayShowOn,
 } from "astryx-nsh/native";
-import { wrapMediaScope } from "./media-scope";
 
-export type { OverlayPosition, OverlayProps, OverlayShowOn };
+export type OverlayProps = Omit<NativeOverlayProps, "__scrimHost">;
+export type { OverlayPosition, OverlayShowOn };
 
 /** Positions caption or action content over media with an optional scrim. */
 export function Overlay(props: OverlayProps): JSX.Element {
-  const mediaMode = (): MediaThemeMode => {
-    const scrim = props.scrim ?? "dark";
-    return scrim === "light" ? "light" : "dark";
+  const scrim = () => props.scrim;
+  const wrapScrimHost = (value: JSX.Element): JSX.Element => {
+    if (value == null) {
+      return value;
+    }
+    if (typeof value === "function") {
+      const renderFn = value as () => JSX.Element;
+      return () => {
+        const rendered = renderFn();
+        return untracked(() => wrapScrimHost(rendered));
+      };
+    }
+    if (typeof value !== "object") {
+      return value;
+    }
+    if (Array.isArray(value)) {
+      return value.map((item) => wrapScrimHost(item));
+    }
+    return <NativeOverlay __scrimHost scrim={scrim()} content={value} />;
   };
   const content = computed((): JSX.Element => {
     const value = props.content;
-    const scrim = props.scrim ?? "dark";
-    if (scrim === false) {
-      return value;
-    }
-    return untracked(() => wrapMediaScope(value, mediaMode));
+    return untracked(() => wrapScrimHost(value));
   });
 
   return "children" in props ? (

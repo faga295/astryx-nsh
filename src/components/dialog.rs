@@ -397,12 +397,20 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                             .element_ref(&scroll_ref)
                             .min_h(px(0.))
                             .flex_shrink(1.0_f32)
+                            .style_when(
+                                move || props.variant.get() == DialogVariant::Fullscreen,
+                                |s| s.flex_1(),
+                            )
                             .child(
                                 view()
                                     .element_ref(&content_ref)
                                     .on_layout(move |_: &Bounds<Points>| {
                                         layout_tick.update(|n| *n += 1);
                                     })
+                                    .style_when(
+                                        move || props.variant.get() == DialogVariant::Fullscreen,
+                                        |s| s.h(relative(1.)).min_h(px(0.)).flex_shrink_0(),
+                                    )
                                     .ps(move || container_padding.inline_start.get())
                                     .pe(move || container_padding.inline_end.get())
                                     .pt(move || container_padding.effective_block_start.get())

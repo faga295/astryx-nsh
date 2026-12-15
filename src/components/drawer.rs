@@ -85,16 +85,6 @@ pub fn Drawer(props: DrawerProps, cx: Scope<DrawerEvent>) -> impl IntoElement {
     );
     super::scrollable_area::provide_container_padding(container_padding);
     super::list::provide_list_padding(move || pad.get(), move || pad.get());
-    nsh_core::element::watch_scroll(
-        move || scroll_ref.node(),
-        move |event: &nsh_core::element::ScrollEvent| {
-            let next = event.content_size.height.0;
-            if (scroll_content_height.get_untracked() - next).abs() > 0.5 {
-                scroll_content_height.set(next);
-                layout_tick.update(|n| *n += 1);
-            }
-        },
-    );
     let active_side = signal(props.side.get_untracked());
     let left = move || (active_side.get() == DrawerSide::Start) != effective_rtl();
     let full_mobile = move || {
@@ -231,22 +221,28 @@ pub fn Drawer(props: DrawerProps, cx: Scope<DrawerEvent>) -> impl IntoElement {
             .on_press(|| {})
             .focusable(false)
             .child(
-                scroll()
-                    .element_ref(&scroll_ref)
-                    .flex_1()
-                    .min_h(px(0.))
-                    .child(
-                        view()
-                            .element_ref(&content_ref)
-                            .on_layout(move |_: &Bounds<Points>| {
-                                layout_tick.update(|n| *n += 1);
-                            })
-                            .ps(move || container_padding.inline_start.get())
-                            .pe(move || container_padding.inline_end.get())
-                            .pt(move || container_padding.effective_block_start.get())
-                            .pb(move || container_padding.effective_block_end.get())
-                            .child(props.children),
-                    ),
+                super::scrollable_area::direct_overflow_viewport(
+                    scroll_ref,
+                    scroll_content_height,
+                    layout_tick,
+                )
+                .flex_1()
+                .min_h(px(0.))
+                .child(
+                    view()
+                        .element_ref(&content_ref)
+                        .on_layout(move |_: &Bounds<Points>| {
+                            layout_tick.update(|n| *n += 1);
+                        })
+                        .h(relative(1.))
+                        .min_h(px(0.))
+                        .flex_shrink_0()
+                        .ps(move || container_padding.inline_start.get())
+                        .pe(move || container_padding.inline_end.get())
+                        .pt(move || container_padding.effective_block_start.get())
+                        .pb(move || container_padding.effective_block_end.get())
+                        .child(props.children),
+                ),
             )
     };
     when(

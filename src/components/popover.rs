@@ -16,11 +16,86 @@ use nsh_core::{
 use crate::CallbackProp;
 use std::rc::Rc;
 
+type ResolvedAnchorSlot = Rc<std::cell::RefCell<Option<(NodeRef, Option<CallbackProp>)>>>;
+
+struct AnchorResolve {
+    source: super::node_content::RetainedJsValue,
+    slot: ResolvedAnchorSlot,
+}
+
+fn extract_anchor_target(target: JsIn<'_>) -> Option<(NodeRef, Option<CallbackProp>)> {
+    if matches!(target.kind(), JsKind::Null | JsKind::Undefined) {
+        return None;
+    }
+    let node = NodeRef::from_js(target).ok()?;
+    let focus_cb = if let Ok(method) = target.field("focus")
+        && method.get().kind() == JsKind::Function
+        && let Ok(retained) = super::node_content::retain_js_value(target)
+        && let Ok(receiver) = retained.to_js(target.host())
+        && let Ok(bound) = super::js_method::invoke(method.get(), "bind", vec![receiver])
+    {
+        CallbackProp::from_js(bound.get()).ok()
+    } else {
+        None
+    };
+    Some((node, focus_cb))
+}
+
+impl JsValue for AnchorResolve {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "void".into()
+    }
+    fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
+        Err(v.expected("an anchor resolution"))
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        if let Ok(root) = self.source.to_js(host) {
+            let target = if let Ok(current) = root.get().field("current")
+                && !matches!(current.get().kind(), JsKind::Undefined)
+            {
+                current
+            } else {
+                root
+            };
+            *self.slot.borrow_mut() = extract_anchor_target(target.get());
+        }
+        Ok(JsOwned::new(host, host.undefined()))
+    }
+}
+
+#[derive(Clone)]
+struct DeferredAnchor {
+    source: super::node_content::RetainedJsValue,
+    trigger: CallbackProp<AnchorResolve>,
+}
+
 /// External anchor reference for sibling-mode `Popover` anchoring (`ViewRef` or `{ current: ViewRef | null }`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub struct PopoverAnchorRef {
     pub node: Option<NodeRef>,
     focus_cb: Option<CallbackProp>,
+    deferred: Option<DeferredAnchor>,
+}
+
+impl PartialEq for PopoverAnchorRef {
+    fn eq(&self, other: &Self) -> bool {
+        self.node == other.node
+            && self.focus_cb == other.focus_cb
+            && match (&self.deferred, &other.deferred) {
+                (Some(a), Some(b)) => a.source == b.source,
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+impl std::fmt::Debug for PopoverAnchorRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PopoverAnchorRef")
+            .field("node", &self.node)
+            .field("has_deferred", &self.deferred.is_some())
+            .finish()
+    }
 }
 
 impl PopoverAnchorRef {
@@ -31,6 +106,23 @@ impl PopoverAnchorRef {
             });
         }
     }
+
+    fn resolve_later(&self, out: Signal<Option<(NodeRef, Option<CallbackProp>)>>) {
+        if let Some(deferred) = self.deferred.clone() {
+            spawn(async move {
+                let slot: ResolvedAnchorSlot = Rc::new(std::cell::RefCell::new(None));
+                let _ = deferred
+                    .trigger
+                    .call(AnchorResolve {
+                        source: deferred.source,
+                        slot: slot.clone(),
+                    })
+                    .await;
+                let resolved = slot.borrow_mut().take();
+                let _ = out.try_set(resolved);
+            });
+        }
+    }
 }
 
 impl From<NodeRef> for PopoverAnchorRef {
@@ -38,6 +130,7 @@ impl From<NodeRef> for PopoverAnchorRef {
         Self {
             node: Some(node),
             focus_cb: None,
+            deferred: None,
         }
     }
 }
@@ -47,35 +140,35 @@ impl JsValue for PopoverAnchorRef {
         "{ current: ViewRef | null } | ViewRef".into()
     }
     fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
-        let extract = |target: JsIn<'_>| -> Result<Self, PropError> {
-            if matches!(target.kind(), JsKind::Null | JsKind::Undefined) {
-                return Ok(Self {
-                    node: None,
-                    focus_cb: None,
-                });
-            }
-            let node = NodeRef::from_js(target)?;
-            let focus_cb = if let Ok(method) = target.field("focus")
-                && method.get().kind() == JsKind::Function
-                && let Ok(retained) = super::node_content::retain_js_value(target)
-                && let Ok(receiver) = retained.to_js(target.host())
-                && let Ok(bound) = super::js_method::invoke(method.get(), "bind", vec![receiver])
-            {
-                CallbackProp::from_js(bound.get()).ok()
-            } else {
-                None
-            };
+        let is_ref_box = value
+            .field("current")
+            .is_ok_and(|c| !matches!(c.get().kind(), JsKind::Undefined));
+        let deferred = if is_ref_box {
+            let source = super::node_content::retain_js_value(value)?;
+            let dispatch = JsOwned::new(value.host(), value.host().new_function(Box::new(|| {}))?);
+            let trigger = CallbackProp::from_js(dispatch.get())?;
+            Some(DeferredAnchor { source, trigger })
+        } else {
+            None
+        };
+        let target = if is_ref_box {
+            value.field("current")?
+        } else {
+            super::node_content::retain_js_value(value)?.to_js(value.host())?
+        };
+        if let Some((node, focus_cb)) = extract_anchor_target(target.get()) {
             Ok(Self {
                 node: Some(node),
                 focus_cb,
+                deferred,
             })
-        };
-        if let Ok(current) = value.field("current")
-            && !matches!(current.get().kind(), JsKind::Undefined)
-        {
-            return extract(current.get());
+        } else {
+            Ok(Self {
+                node: None,
+                focus_cb: None,
+                deferred,
+            })
         }
-        extract(value)
     }
     fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
         match self.node {
@@ -469,9 +562,35 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
             .unwrap_or_else(|| props.close_on_escape.get())
             || light_dismiss()
     };
+    let late_anchor = signal(None::<(NodeRef, Option<CallbackProp>)>);
+    effect(move || {
+        let is_open = open();
+        let ext = props.anchor_ref.get();
+        match ext {
+            Some(ref a) if a.node.is_some() => {
+                late_anchor.set(None);
+            }
+            Some(a) if is_open && a.deferred.is_some() => {
+                after_answer(move || {
+                    a.resolve_later(late_anchor);
+                });
+            }
+            None => {
+                late_anchor.set(None);
+            }
+            _ => {}
+        }
+    });
+    let resolved_anchor_node = move || {
+        props
+            .anchor_ref
+            .get()
+            .and_then(|a| a.node)
+            .or_else(|| late_anchor.get().map(|(n, _)| n))
+    };
     let shown = move || {
         open()
-            && (props.anchor_ref.get().is_some_and(|a| a.node.is_some())
+            && (resolved_anchor_node().is_some()
                 || props.trigger.get().is_some()
                 || props.children.get().is_some())
     };
@@ -588,8 +707,17 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                         });
                     } else if anchor.node().is_some() {
                         anchor.focus_back(panel);
-                    } else if let Some(ext) = props.anchor_ref.get_untracked() {
+                    } else if let Some(ext) = props.anchor_ref.get_untracked()
+                        && ext.focus_cb.is_some()
+                    {
                         after_answer(move || ext.focus());
+                    } else if let Some((_, Some(cb))) = late_anchor.get_untracked() {
+                        after_answer(move || {
+                            let cb = cb.clone();
+                            spawn(async move {
+                                let _ = cb.call(()).await;
+                            });
+                        });
                     }
                 }
                 after_answer(move || cx.emit(PopoverEvent::Close));
@@ -909,10 +1037,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                     let layer = overlay()
                         .when(is_dialog_role, |layer| layer.on_press(|| {}))
                         .anchor_to(move || {
-                            props
-                                .anchor_ref
-                                .get()
-                                .and_then(|a| a.node)
+                            resolved_anchor_node()
                                 .map(|a| OverlayAnchor::Node(a.0))
                                 .or_else(|| anchor.node().map(OverlayAnchor::Content))
                                 .unwrap_or(OverlayAnchor::None)

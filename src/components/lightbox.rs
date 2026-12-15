@@ -331,6 +331,7 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                         .size_full()
                         .p(px(16.))
                         .justify_between()
+                        .pointer_events(PointerEvents::BoxNone)
                         .style_with(move |s| {
                             let target = if entered.get() { dismiss_fade() } else { 0.0_f32 };
                             if dragging.get() {
@@ -346,6 +347,7 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
+                                .pointer_events(PointerEvents::BoxNone)
                                 .child(when(
                                     move || count.get() > 1,
                                     move || {
@@ -426,6 +428,7 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                 .items_center()
                                 .justify_between()
                                 .gap(px(12.))
+                                .pointer_events(PointerEvents::BoxNone)
                                 .child(when(
                                     move || count.get() > 1,
                                     move || {
@@ -458,6 +461,13 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                         .overflow_hidden()
                                         .items_center()
                                         .justify_center()
+                                        .pointer_events(move || {
+                                            if is_image.get() && props.has_zoom.get() {
+                                                PointerEvents::Auto
+                                            } else {
+                                                PointerEvents::BoxNone
+                                            }
+                                        })
                                         .focusable(move || props.has_zoom.get() && is_image.get())
                                         .focus_visible(|s| {
                                             interaction::focus_ring_style(
@@ -583,6 +593,13 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                                     .h_full()
                                                     .items_center()
                                                     .justify_center()
+                                                    .pointer_events(move || {
+                                                        if props.has_zoom.get() {
+                                                            PointerEvents::Auto
+                                                        } else {
+                                                            PointerEvents::BoxNone
+                                                        }
+                                                    })
                                                     .style_with(move |s| {
                                                         let z = zoom.get();
                                                         let tx = pan_x.get();
@@ -609,21 +626,32 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                                             .w_full()
                                                             .h_full()
                                                             .object_fit(ResizeMode::Contain)
+                                                            .pointer_events(move || {
+                                                                if props.has_zoom.get() {
+                                                                    PointerEvents::Auto
+                                                                } else {
+                                                                    PointerEvents::BoxNone
+                                                                }
+                                                            })
                                                             .role(AccessibilityRole::Image)
                                                             .label(media.alt),
                                                     );
-                                                interaction::non_button_pointer_activate(
-                                                    img_box,
-                                                    || false,
-                                                    move |press: &PressEvent| {
-                                                        if props.has_zoom.get_untracked()
-                                                            && press.clicks >= 2
-                                                        {
-                                                            toggle_zoom();
-                                                        }
-                                                    },
-                                                )
-                                                .into_element()
+                                                if props.has_zoom.get() {
+                                                    interaction::non_button_pointer_activate(
+                                                        img_box,
+                                                        || false,
+                                                        move |press: &PressEvent| {
+                                                            if props.has_zoom.get_untracked()
+                                                                && press.clicks >= 2
+                                                            {
+                                                                toggle_zoom();
+                                                            }
+                                                        },
+                                                    )
+                                                    .into_element()
+                                                } else {
+                                                    img_box.into_element()
+                                                }
                                             }
                                         })),
                                 )
@@ -657,6 +685,7 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                     .z_index(1)
                                     .items_center()
                                     .pt(px(8.))
+                                    .pointer_events(PointerEvents::BoxNone)
                                     .text_color(AdaptiveColor::rgb(0xffffff, 0xffffff))
                                     .child(dynamic(move || {
                                         current
