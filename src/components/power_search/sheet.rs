@@ -573,12 +573,17 @@ pub(super) fn field(
         }))
         .child(dynamic(move || {
             let mut names = Vec::new();
+            let has_override = props.components.with(|c| c.is_some());
             let tokens = items()
                 .into_iter()
                 .map(|item| {
                     let name = signal(item.label.to_string());
                     names.push(name);
-                    named_content(render_token(&item), name)
+                    if has_override {
+                        named_content(render_token(&item), name).into_element()
+                    } else {
+                        render_token(&item)
+                    }
                 })
                 .collect::<Vec<_>>();
             token_names.set(names);

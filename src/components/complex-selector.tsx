@@ -37,7 +37,7 @@ let nextComplexSelectorId = 0;
 
 export type ComplexSelectorProps<Value> = Omit<
   NativeComplexSelectorProps,
-  "content" | "customTrigger" | "isOpenControlled"
+  "content" | "customTrigger" | "isOpenControlled" | "__contentId"
 > & {
   value: Value;
   onChange?: (value: Value) => void;
@@ -68,11 +68,18 @@ export function ComplexSelector<Value>(props: ComplexSelectorProps<Value>): JSX.
 
   const currentValue = () => (optimistic().active ? optimistic().value : props.value);
   const isBusy = () => Boolean(props.isLoading) || pendingCount() > 0;
+  const isOpen = () => !props.isDisabled && open();
 
   const setOpen = (next: boolean) => {
-    if (next && props.isDisabled) return;
+    if (next && props.isDisabled) {
+      open.set(false);
+      return;
+    }
+    const prev = open();
     open.set(next);
-    props.onOpenChange?.(next);
+    if (prev !== next) {
+      props.onOpenChange?.(next);
+    }
   };
 
   const commitValue = (next: Value) => {
@@ -81,13 +88,21 @@ export function ComplexSelector<Value>(props: ComplexSelectorProps<Value>): JSX.
     if (props.changeAction) {
       pendingCount.update((n) => n + 1);
       optimistic.set({ active: true, value: next });
-      Promise.resolve(props.changeAction(next)).finally(() => {
+      const settle = () => {
         pendingCount.update((n) => {
           const left = Math.max(0, n - 1);
           if (left === 0) optimistic.set({ active: false, value: next });
           return left;
         });
-      });
+      };
+      let result: void | Promise<void>;
+      try {
+        result = props.changeAction(next);
+      } catch (err) {
+        settle();
+        throw err;
+      }
+      Promise.resolve(result).finally(settle);
     }
   };
 
@@ -98,7 +113,7 @@ export function ComplexSelector<Value>(props: ComplexSelectorProps<Value>): JSX.
     preventDefault?: () => void;
   }) => {
     if (props.isDisabled || event.defaultPrevented) return;
-    if (event.key === "ArrowDown" && !open()) {
+    if (event.key === "ArrowDown" && !isOpen()) {
       event.preventDefault?.();
       setOpen(true);
     }
@@ -113,7 +128,8 @@ export function ComplexSelector<Value>(props: ComplexSelectorProps<Value>): JSX.
       children={undefined}
       renderTrigger={undefined}
       isLoading={isBusy()}
-      isOpenControlled={open()}
+      isOpenControlled={isOpen()}
+      __contentId={contentId}
       onOpenChange={(next) => setOpen(next)}
       customTrigger={
         props.renderTrigger
@@ -121,19 +137,19 @@ export function ComplexSelector<Value>(props: ComplexSelectorProps<Value>): JSX.
               id: triggerId,
               role: "combobox",
               "aria-haspopup": "dialog",
-              "aria-expanded": open(),
+              "aria-expanded": isOpen(),
               "aria-controls": contentId,
               "aria-label": props.label,
               "aria-busy": isBusy() || undefined,
               "aria-required": props.isRequired && !props.isOptional ? "true" : undefined,
               "aria-disabled": props.isDisabled ? "true" : undefined,
-              onClick: () => setOpen(!open()),
+              onClick: () => setOpen(!isOpen()),
               onKeyDown: handleTriggerKeyDown,
             })
           : undefined
       }
       content={props.children(currentValue(), commitValue, close, {
-        isOpen: open(),
+        isOpen: isOpen(),
         isBusy: isBusy(),
         triggerId,
         contentId,

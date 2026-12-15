@@ -1,29 +1,53 @@
 mod trigger;
 use super::{
     field::{
-        FieldLabelIds, accent_muted, body_input_font_size, control_border, control_foreground,
-        control_surface, field_props, hover_inset_ring_color, input_clear_button,
+        FieldLabelIds, accent_muted, control_foreground, control_surface, effective_rtl,
+        field_props, hover_inset_ring_color, inline_row, input_clear_button,
         input_group_item_class, local, secondary_icon_slot, tip,
     },
     indicator::{
         IndicatorPosition, IndicatorSize, MultiSelectionIndicatorState,
         checkbox_indicator_interactive,
     },
-    interaction::{self, DisabledTabStop, FocusRingTone, InteractiveChromeOptions},
+    interaction::{self, DisabledTabStop, FocusRingTone},
+    search_groups::{
+        has_inline_status_icon, inline_status_indicator, panel_search_input, trigger_chevron,
+    },
     selector::{self, Row},
 };
 use crate::{
-    CallbackProp, ContentRenderer, FieldSize, FieldStatusPlacement, NodeContent, PopoverChildren,
-    PopoverPresentation, PopoverRole, SelectorItem, SelectorOptionData, SelectorVariant,
-    SyncCallbackProp, theme,
+    CallbackProp, ContentRenderer, FieldSize, NodeContent, PopoverChildren, PopoverPresentation,
+    PopoverRole, SelectorItem, SelectorOptionData, SelectorVariant, SyncCallbackProp, theme,
 };
-use nsh_core::{
-    AccessibilityState,
-    element::{Settles, input},
-    keymap::When,
-    prelude::*,
-};
+use nsh_core::{AccessibilityState, element::Settles, keymap::When, prelude::*};
 pub use trigger::*;
+
+#[derive(Clone, Debug, PartialEq, Props)]
+struct MultiSelectorCheckboxProps {
+    state: Prop<MultiSelectionIndicatorState>,
+    disabled: Prop<bool>,
+    hovered: Prop<bool>,
+}
+
+/// Gives each option row its own host `NodeId` so `<IndicatorProvider>` slot keys never collide.
+#[component]
+fn MultiSelectorCheckbox(
+    props: MultiSelectorCheckboxProps,
+    cx: Scope<NoEvent>,
+) -> impl IntoElement {
+    let ind_focus = signal(false);
+    checkbox_indicator_interactive(
+        cx.__host(),
+        move || props.state.get(),
+        || IndicatorSize::Sm,
+        move || props.disabled.get(),
+        || false,
+        move || props.hovered.get(),
+        || false,
+        ind_focus,
+        false,
+    )
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, PropEnum)]
 pub enum MultiSelectorTriggerDisplay {
@@ -191,7 +215,7 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                 selector::options(r).any(|o| o.title().to_lowercase() == trimmed.to_lowercase())
             })
         {
-            out.push(Choice::Create(trimmed.to_owned().into()));
+            out.insert(0, Choice::Create(trimmed.to_owned().into()));
         }
         out
     });
@@ -346,6 +370,8 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
             super::collection_focus::reveal(node);
         }
     };
+    let key_accept_guard = stored(false);
+    let press_accept_guard = stored(false);
     effect(move || {
         if frozen.get() || composing.get() || (!open.get() && !focused.get()) {
             return;
@@ -369,89 +395,59 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                         when: When::Always,
                         ..Default::default()
                     },
-                    move |_| accept(),
+                    move |_| {
+                        if press_accept_guard.replace(false) {
+                            return;
+                        }
+                        key_accept_guard.replace(true);
+                        accept();
+                        after_answer(move || {
+                            key_accept_guard.replace(false);
+                        });
+                    },
                 );
             }
         }
     });
+    let active_descendant = move || {
+        if open.get() {
+            active
+                .get()
+                .and_then(|i| refs.with(|r| r.get(i).copied()))
+        } else {
+            None
+        }
+    };
     let panel = NodeContent::new(move || {
         view()
             .gap(px(4.))
             .child(when(
                 move || props.has_search.get(),
                 move || {
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(4.))
-                        .px(px(8.))
-                        .min_h(px(30.))
-                        .rounded(theme::radius_inner)
-                        .border_1()
-                        .border_color(control_border)
-                        .bg(theme::surface)
-                        .child(
-                            input()
-                                .role(AccessibilityRole::Textbox)
-                                .element_ref(&search)
-                                .flex_1()
-                                .min_w(px(0.))
-                                .min_h(px(28.))
-                                .text_color(theme::portal_foreground)
-                                .style_with(|s| {
-                                    s.placeholder_color(theme::secondary_foreground)
-                                })
-                                .text_size(body_input_font_size)
-                                .auto_focus(true)
-                                .label(move || local("Search", "搜索"))
-                                .placeholder(move || {
-                                    props
-                                        .search_placeholder
-                                        .get()
-                                        .unwrap_or_else(|| local("Search", "搜索").into())
-                                        .to_string()
-                                })
-                                .value(move || query.get())
-                                .on_change(move |s: &str| query.set(s.to_owned()))
-                                .on_composition_change(move |e: &nsh_core::element::Composition| {
-                                    composing.set(e.composing)
-                                })
-                                .submit_behavior(nsh_core::SubmitBehavior::Submit)
-                                .on_submit(move |_: &str| {
-                                    if !composing.get() {
-                                        accept();
-                                    }
-                                }),
-                        )
-                        .child(when(
-                            move || !query.get().is_empty(),
-                            move || {
-                                interaction::interactive_chrome(
-                                    view()
-                                        .role(AccessibilityRole::Button)
-                                        .focusable(true)
-                                        .w(px(20.))
-                                        .h(px(20.))
-                                        .flex_shrink_0()
-                                        .items_center()
-                                        .justify_center()
-                                        .rounded(theme::radius_inner)
-                                        .label(local("Clear search", "清除搜索"))
-                                        .on_press(move || {
-                                            query.set(String::new());
-                                            search.focus();
-                                        })
-                                        .child(
-                                            crate::icon("close")
-                                                .size(crate::IconSize::Sm)
-                                                .color(crate::IconColor::Secondary),
-                                        ),
-                                    || true,
-                                    interaction::transparent_fill,
-                                    InteractiveChromeOptions::default(),
-                                )
-                            },
-                        ))
+                    panel_search_input(
+                        search,
+                        list,
+                        active_descendant,
+                        query,
+                        move || {
+                            props
+                                .search_placeholder
+                                .get()
+                                .unwrap_or_else(|| local("Search", "搜索").into())
+                                .to_string()
+                        },
+                        move || local("Search", "搜索"),
+                        true,
+                        move |s: &str| query.set(s.to_owned()),
+                        Some(Box::new(move |_: &str| {
+                            if !composing.get() {
+                                accept();
+                            }
+                        })),
+                        |_| {},
+                        move |c| composing.set(c),
+                        |_| {},
+                    )
                 },
             ))
             .child(
@@ -573,8 +569,6 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                                         }
                                         _ => text(name.clone()).into_element(),
                                     };
-                                    let row_host = cx.__host();
-                                    let ind_focus = signal(false);
                                     let make_indicator = move || {
                                         if is_create {
                                             crate::icon("plus")
@@ -582,17 +576,11 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                                                 .color(crate::IconColor::Secondary)
                                                 .into_element()
                                         } else {
-                                            checkbox_indicator_interactive(
-                                                row_host,
-                                                move || indicator_state.get(),
-                                                || IndicatorSize::Sm,
-                                                move || !enabled,
-                                                || false,
-                                                move || active.get() == Some(i),
-                                                || false,
-                                                ind_focus,
-                                                false,
-                                            )
+                                            multi_selector_checkbox()
+                                                .state(move || indicator_state.get())
+                                                .disabled(move || !enabled)
+                                                .hovered(move || active.get() == Some(i))
+                                                .into_element()
                                         }
                                     };
                                     let row_for_press = row.clone();
@@ -617,12 +605,12 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                                                 disabled: !enabled,
                                                 ..Default::default()
                                             })
-                                            .flex_row()
+                                            .style_with(move |s| inline_row(s, effective_rtl()))
                                             .items_center()
                                             .gap(px(8.))
                                             .px(px(8.))
                                             .py(px(6.))
-                                            .rounded(theme::radius_inner)
+                                            .rounded(theme::radius_element)
                                             .text_color(theme::portal_foreground)
                                             .opacity(if enabled { 1.0_f32 } else { 0.5_f32 })
                                             .style_when(checked, |s| {
@@ -678,16 +666,8 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
         }
     }));
     let on_focus = stored(crate::UiAction::new(move || focused.set(true)));
-    let mut parts = field;
-    parts.placement = Prop::bind(move || {
-        if props.variant.get() != SelectorVariant::Input
-            && props.status_variant.get() == FieldStatusPlacement::Attached
-        {
-            FieldStatusPlacement::Detached
-        } else {
-            props.status_variant.get()
-        }
-    });
+    let parts = field.with_detached_when(move || props.variant.get() != SelectorVariant::Input);
+    let show_status_icon = move || has_inline_status_icon(parts, in_group);
     let pointer_enabled = move || !effective_disabled.get() && !props.is_read_only.get();
     let is_input_variant = move || props.variant.get() == SelectorVariant::Input;
     let is_ghost_variant = move || props.variant.get() == SelectorVariant::Ghost;
@@ -696,14 +676,17 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
         SelectorVariant::Secondary => theme::neutral(),
         SelectorVariant::Input => control_surface(),
     };
-    let control =
-        move || {
-            let sheet = super::popover::latched_sheet_open(
-                move || open.get(),
-                move || props.presentation.get(),
-            );
-            provide_context(Some(disclosure));
-            crate::popover()
+    let trigger_width = signal(px(0.));
+    let room = signal(px(360.));
+    let outer_media = use_context::<super::media_theme::MediaThemeScope>();
+    let control = move || {
+        let sheet = super::popover::latched_sheet_open(
+            move || open.get(),
+            move || props.presentation.get(),
+        );
+        provide_context(Some(disclosure));
+        if props.render_trigger.with(Option::is_some) {
+            return crate::popover()
                 .is_open(move || Some(open.get()))
                 .is_enabled(move || !frozen.get())
                 .is_modal(false)
@@ -713,362 +696,440 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                 .content(Some(panel.clone()))
                 .on_open_change(move |v: &bool| set_open(*v))
                 .children(Some(PopoverChildren::render(move |wiring| {
-                    if let Some(renderer) = props.render_trigger.get() {
-                        let sheet = sheet.get();
-                        let host_ref = element_ref();
-                        host_ref.on_focus_in(move || focused.set(true));
-                        host_ref.on_focus_out(move || focused.set(false));
-                        return view()
-                            .element_ref(&host_ref)
-                            .child(renderer.render(
-                                cx.__host(),
-                                "multi-selector:trigger".into(),
-                                MultiSelectorRenderTriggerProps {
-                                    wiring: crate::PopoverTriggerRenderProps {
-                                        aria_controls: list_id.get(),
-                                        ..wiring.clone()
-                                    },
-                                    disabled: effective_disabled.get(),
-                                    read_only: props.is_read_only.get(),
-                                    busy: busy.get(),
-                                    popup: if sheet { "dialog" } else { "listbox" }.into(),
-                                    on_focus: on_focus.get(),
-                                    key_handler: key_handler.get(),
+                    let renderer = props.render_trigger.get().expect("custom trigger");
+                    let sheet = sheet.get();
+                    let host_ref = element_ref();
+                    host_ref.on_focus_in(move || focused.set(true));
+                    host_ref.on_focus_out(move || focused.set(false));
+                    view()
+                        .element_ref(&host_ref)
+                        .child(renderer.render(
+                            cx.__host(),
+                            "multi-selector:trigger".into(),
+                            MultiSelectorRenderTriggerProps {
+                                wiring: crate::PopoverTriggerRenderProps {
+                                    aria_controls: list_id.get(),
+                                    ..wiring.clone()
                                 },
-                            ))
-                            .into_element();
-                    }
-                    wiring.trigger_ref.attach(trigger_box);
-                    let disabled_fn = move || effective_disabled.get();
-                    let inner_trigger = interaction::guarded_press(
-                        interaction::interactive_cursor(
-                            interaction::apply_disabled_contract(
-                                view()
-                                    .element_ref(&trigger)
-                                    .flex_1()
-                                    .min_w(px(0.))
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap(px(8.))
-                                    .min_h(move || {
-                                        if in_group {
-                                            px(0.)
-                                        } else {
-                                            let inset = if is_input_variant() { 2. } else { 0. };
-                                            px((effective_size.get().height().0 - inset).max(16.))
-                                        }
-                                    })
-                                    .role(AccessibilityRole::Combobox)
-                                    .label(move || parts.name())
-                                    .accessibility_controls(move || open.get().then_some(list))
-                                    .accessibility_active_descendant(move || {
-                                        if open.get() {
-                                            active
-                                                .get()
-                                                .and_then(|i| refs.with(|r| r.get(i).copied()))
-                                        } else {
-                                            None
-                                        }
-                                    })
-                                    .accessibility_state(move || AccessibilityState {
-                                        expanded: Some(open.get()),
-                                        has_popup: !props.is_read_only.get(),
-                                        busy: busy.get(),
-                                        invalid: parts.invalid(),
-                                        ..Default::default()
-                                    })
-                                    .optional_accessibility_description(move || {
-                                        parts.description(
-                                            props.disabled_message.get(),
-                                            props.is_read_only.get(),
-                                        )
-                                    })
-                                    .focus_visible(move |s| {
-                                        if is_input_variant() {
-                                            s
-                                        } else {
-                                            interaction::focus_ring_style(s, FocusRingTone::Accent)
-                                        }
-                                    })
-                                    .on_focus(move || focused.set(true))
-                                    .on_blur(move || focused.set(false))
-                                    .text_color(control_foreground)
-                                    .style_when(
-                                        move || !is_input_variant(),
-                                        |s| s.font_weight(FontWeight::MEDIUM),
-                                    )
-                                    .child(when(
-                                        move || props.start_icon.get().is_some(),
-                                        move || {
-                                            secondary_icon_slot()
-                                                .content(props.start_icon)
-                                                .host(cx.__host())
-                                                .key_name("startIcon")
-                                        },
-                                    ))
-                                    .child(view().flex_1().min_w(px(0.)).child(dynamic(move || {
-                                        let values = selected.get();
-                                        let labels = all.with(|rows| {
-                                            values
-                                                .iter()
-                                                .map(|v| {
-                                                    selector::options(rows)
-                                                        .find(|o| &o.value == v)
-                                                        .map_or_else(
-                                                            || v.clone(),
-                                                            SelectorOptionData::title,
-                                                        )
-                                                })
-                                                .collect::<Vec<_>>()
-                                        });
-                                        if labels.is_empty() {
-                                            return text(props.placeholder.get().unwrap_or_else(
-                                                || local("Select options", "选择选项").into(),
-                                            ))
-                                            .truncate()
-                                            .text_color(theme::secondary_foreground)
-                                            .into_element();
-                                        }
-                                        match props.trigger_display.get() {
-                                            MultiSelectorTriggerDisplay::Count => text(
-                                                if nsh_core::element::locale().language() == "zh" {
-                                                    format!("已选择 {} 项", labels.len())
-                                                } else {
-                                                    format!("{} selected", labels.len())
-                                                },
-                                            )
-                                            .truncate()
-                                            .into_element(),
-                                            MultiSelectorTriggerDisplay::Labels => text(
-                                                labels
-                                                    .iter()
-                                                    .map(|s| s.as_ref())
-                                                    .collect::<Vec<&str>>()
-                                                    .join(", "),
-                                            )
-                                            .truncate()
-                                            .into_element(),
-                                            MultiSelectorTriggerDisplay::Badges => {
-                                                let limit = props.max_badges.get() as usize;
-                                                let extra = labels.len().saturating_sub(limit);
-                                                view()
-                                                    .flex_row()
-                                                    .flex_wrap()
-                                                    .items_center()
-                                                    .gap(px(4.))
-                                                    .children(labels.into_iter().take(limit).map(
-                                                        |label| {
-                                                            crate::badge()
-                                                                .label(NodeContent::from(label))
-                                                        },
-                                                    ))
-                                                    .child((extra > 0).then(|| {
-                                                        text(format!("+{extra}"))
-                                                            .text_color(theme::secondary_foreground)
-                                                            .font_weight(FontWeight::MEDIUM)
-                                                    }))
-                                                    .into_element()
-                                            }
-                                        }
-                                    }))),
-                                disabled_fn,
-                                DisabledTabStop::Focusable,
-                            ),
-                            pointer_enabled,
-                        ),
-                        disabled_fn,
-                        move |_| {
-                            if !props.is_read_only.get_untracked() {
-                                set_open(!open.get_untracked());
-                            }
-                        },
-                    );
-                    let mut trigger_row = interaction::interactive_cursor(
-                        view()
-                            .element_ref(&trigger_box)
-                            .app_class(move || {
-                                let extra = in_group.then(input_group_item_class);
-                                match (props.control_class_name.get(), extra) {
-                                    (Some(c), Some(e)) => Some(format!("{c} {e}").into()),
-                                    (Some(c), None) => Some(c),
-                                    (None, Some(e)) => Some(e),
-                                    (None, None) => None,
-                                }
-                            })
-                            .inline_style(props.control_style)
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.))
-                            .px(px(12.))
-                            .min_h(move || {
-                                if in_group {
-                                    px(0.)
-                                } else {
-                                    effective_size.get().height()
-                                }
-                            })
-                            .z_index(1)
-                            .border(move || px(if is_input_variant() { 1. } else { 0. }))
-                            .border_color(move || parts.status_color())
-                            .bg(trigger_fill)
-                            .text_color(control_foreground)
-                            .project_data("disabled", effective_disabled)
-                            .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
-                            .hover(move |s| {
-                                if is_input_variant() {
-                                    s.inset_ring(move || {
-                                        if focused.get() || pointer_enabled() {
-                                            px(2.)
-                                        } else {
-                                            px(0.)
-                                        }
-                                    })
-                                    .inset_ring_color(move || {
-                                        if focused.get() {
-                                            accent_muted()
-                                        } else {
-                                            hover_inset_ring_color(parts.status.get())
-                                        }
-                                    })
-                                } else {
-                                    s.bg(move || {
-                                        if pointer_enabled() {
-                                            theme::button_hover(trigger_fill())
-                                        } else {
-                                            trigger_fill()
-                                        }
-                                    })
-                                }
-                            })
-                            .active(move |s| {
-                                if is_input_variant() {
-                                    s
-                                } else {
-                                    s.bg(move || {
-                                        if pointer_enabled() {
-                                            theme::button_pressed(trigger_fill())
-                                        } else {
-                                            trigger_fill()
-                                        }
-                                    })
-                                    .scale(move || {
-                                        if pointer_enabled() && !open.get() && !reduce_motion() {
-                                            interaction::PRESS_SCALE_FACTOR
-                                        } else {
-                                            1.0
-                                        }
-                                    })
-                                }
-                            })
-                            .focus_within(move |s| {
-                                if is_input_variant() {
-                                    s.z_index(2)
-                                        .border_color(move || {
-                                            if parts.status.get().is_some() {
-                                                parts.status_color()
-                                            } else {
-                                                theme::accent()
-                                            }
-                                        })
-                                        .inset_ring(px(2.))
-                                        .inset_ring_color(accent_muted)
-                                } else {
-                                    s
-                                }
-                            })
-                            .opacity(move || {
-                                if effective_disabled.get() {
-                                    0.5_f32
-                                } else {
-                                    1.
-                                }
-                            })
-                            .tooltip(tip(move || {
-                                if effective_disabled.get() {
-                                    props.disabled_message.get().unwrap_or_default()
-                                } else {
-                                    SharedString::default()
-                                }
-                            }))
-                            .child(inner_trigger)
-                            .child(when(
-                                move || {
-                                    props.has_clear.get()
-                                        && !frozen.get()
-                                        && !selected.with(Vec::is_empty)
-                                },
-                                move || {
-                                    input_clear_button(
-                                        move || local("Clear selection", "清除选择").to_owned(),
-                                        move || {
-                                            commit(vec![], None);
-                                            trigger.focus();
-                                        },
-                                    )
-                                },
-                            ))
-                            .child(when(
-                                move || busy.get(),
-                                || {
-                                    super::button::spinner_sized(
-                                        px(14.),
-                                        theme::secondary_foreground,
-                                    )
-                                },
-                            ))
-                            .child(parts.indicator())
-                            .child(when(
-                                move || !props.is_read_only.get(),
-                                move || {
-                                    view()
-                                        .flex_shrink_0()
-                                        .items_center()
-                                        .justify_center()
-                                        .accessibility_elements_hidden(true)
-                                        .style_with(move |s| theme::chevron_rotation(s, open.get()))
-                                        .child(
-                                            crate::icon("chevronDown")
-                                                .size(crate::IconSize::Sm)
-                                                .color(crate::IconColor::Secondary),
-                                        )
-                                },
-                            )),
-                        pointer_enabled,
-                    );
-                    if in_group {
-                        trigger_row = trigger_row
-                            .min_w(px(0.))
-                            .w(move || parts.width.get().map_or(Length::Auto, Length::from))
-                            .style_when(move || parts.width.get().is_none(), |s| s.flex_1())
-                            .style_when(
-                                move || parts.width.get().is_some(),
-                                |s| s.flex_shrink(1.0_f32),
-                            );
-                    } else {
-                        trigger_row = trigger_row
-                            .rounded(theme::radius_element)
-                            .style_when(move || !is_ghost_variant(), |s| s.w_full())
-                            .style_when(is_ghost_variant, |s| s.self_start());
-                    }
-                    trigger_row.into_element()
+                                disabled: effective_disabled.get(),
+                                read_only: props.is_read_only.get(),
+                                busy: busy.get(),
+                                popup: if sheet { "dialog" } else { "listbox" }.into(),
+                                on_focus: on_focus.get(),
+                                key_handler: key_handler.get(),
+                            },
+                        ))
+                        .into_element()
                 })))
-        };
-    let custom = computed(move || props.render_trigger.with(Option::is_some));
-    dynamic(move || {
-        if custom.get() || in_group {
-            return control().into_element();
+                .into_element();
         }
-        parts
-            .wrap_sized(
-                control(),
-                move || trigger.focus(),
-                None,
-                FieldLabelIds::default(),
-                cx.__host(),
-                effective_size,
-            )
+        let disabled_fn = move || effective_disabled.get();
+        let handle_press = move |e: &PressEvent| {
+            if props.is_read_only.get_untracked() {
+                return;
+            }
+            if open.get_untracked() {
+                if e.clicks == 0 {
+                    if !key_accept_guard.replace(false) && !props.has_search.get_untracked() {
+                        press_accept_guard.replace(true);
+                        accept();
+                        after_answer(move || {
+                            press_accept_guard.replace(false);
+                        });
+                    }
+                } else {
+                    set_open(false);
+                }
+            } else {
+                set_open(true);
+            }
+        };
+        let inner_trigger = interaction::guarded_press(
+            interaction::interactive_cursor(
+                interaction::apply_disabled_contract(
+                    view()
+                        .element_ref(&trigger)
+                        .flex_1()
+                        .min_w(px(0.))
+                        .style_with(move |s| inline_row(s, effective_rtl()))
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.))
+                        .min_h(move || {
+                            let inset = if is_input_variant() { 2. } else { 0. };
+                            px((effective_size.get().height().0 - inset).max(16.))
+                        })
+                        .role(AccessibilityRole::Combobox)
+                        .label(move || parts.name())
+                        .accessibility_controls(move || open.get().then_some(list))
+                        .accessibility_active_descendant(active_descendant)
+                        .accessibility_state(move || AccessibilityState {
+                            expanded: Some(open.get()),
+                            has_popup: !props.is_read_only.get(),
+                            busy: busy.get(),
+                            invalid: parts.invalid(),
+                            ..Default::default()
+                        })
+                        .optional_accessibility_description(move || {
+                            parts.description(
+                                props.disabled_message.get(),
+                                props.is_read_only.get(),
+                            )
+                        })
+                        .focus_visible(move |s| {
+                            if is_input_variant() {
+                                s
+                            } else {
+                                interaction::focus_ring_style(s, FocusRingTone::Accent)
+                            }
+                        })
+                        .on_focus(move || focused.set(true))
+                        .on_blur(move || focused.set(false))
+                        .text_color(control_foreground)
+                        .style_when(
+                            move || !is_input_variant(),
+                            |s| s.font_weight(FontWeight::MEDIUM),
+                        )
+                        .child(when(
+                            move || props.start_icon.get().is_some(),
+                            move || {
+                                secondary_icon_slot()
+                                    .content(props.start_icon)
+                                    .host(cx.__host())
+                                    .key_name("startIcon")
+                            },
+                        ))
+                        .child(view().flex_1().min_w(px(0.)).child(dynamic(move || {
+                            let values = selected.get();
+                            let labels = all.with(|rows| {
+                                values
+                                    .iter()
+                                    .map(|v| {
+                                        selector::options(rows)
+                                            .find(|o| &o.value == v)
+                                            .map_or_else(
+                                                || v.clone(),
+                                                SelectorOptionData::title,
+                                            )
+                                    })
+                                    .collect::<Vec<_>>()
+                            });
+                            if labels.is_empty() {
+                                return text(props.placeholder.get().unwrap_or_else(|| {
+                                    local("Select options", "选择选项").into()
+                                }))
+                                .truncate()
+                                .text_color(theme::secondary_foreground)
+                                .into_element();
+                            }
+                            match props.trigger_display.get() {
+                                MultiSelectorTriggerDisplay::Count => text(
+                                    if super::i18n::current_locale()
+                                        .split(['-', '_'])
+                                        .next()
+                                        .is_some_and(|l| l.eq_ignore_ascii_case("zh"))
+                                    {
+                                        format!("已选择 {} 项", labels.len())
+                                    } else {
+                                        format!("{} selected", labels.len())
+                                    },
+                                )
+                                .truncate()
+                                .into_element(),
+                                MultiSelectorTriggerDisplay::Labels => text(
+                                    labels
+                                        .iter()
+                                        .map(|s| s.as_ref())
+                                        .collect::<Vec<&str>>()
+                                        .join(", "),
+                                )
+                                .truncate()
+                                .into_element(),
+                                MultiSelectorTriggerDisplay::Badges => {
+                                    let limit = props.max_badges.get() as usize;
+                                    let extra = labels.len().saturating_sub(limit);
+                                    view()
+                                        .style_with(move |s| inline_row(s, effective_rtl()))
+                                        .flex_wrap()
+                                        .items_center()
+                                        .gap(px(4.))
+                                        .children(labels.into_iter().take(limit).map(|label| {
+                                            crate::badge().label(NodeContent::from(label))
+                                        }))
+                                        .child((extra > 0).then(|| {
+                                            text(format!("+{extra}"))
+                                                .text_color(theme::secondary_foreground)
+                                                .font_weight(FontWeight::MEDIUM)
+                                        }))
+                                        .into_element()
+                                }
+                            }
+                        }))),
+                    disabled_fn,
+                    DisabledTabStop::Focusable,
+                ),
+                pointer_enabled,
+            ),
+            disabled_fn,
+            handle_press,
+        );
+        let mut trigger_row = interaction::non_button_pointer_activate(
+            interaction::interactive_cursor(
+                view()
+                    .element_ref(&trigger_box)
+                    .on_layout(move |b: &Bounds<Points>| trigger_width.set(b.size.width))
+                    .app_class(move || {
+                        let extra = in_group.then(input_group_item_class);
+                        match (props.control_class_name.get(), extra) {
+                            (Some(c), Some(e)) => Some(format!("{c} {e}").into()),
+                            (Some(c), None) => Some(c),
+                            (None, Some(e)) => Some(e),
+                            (None, None) => None,
+                        }
+                    })
+                    .inline_style(props.control_style)
+                    .style_with(move |s| inline_row(s, effective_rtl()))
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.))
+                    .px(px(12.))
+                    .min_h(move || effective_size.get().height())
+                    .z_index(1)
+                    .border(move || px(if is_input_variant() { 1. } else { 0. }))
+                    .border_color(move || parts.status_color())
+                    .bg(trigger_fill)
+                    .text_color(control_foreground)
+                    .project_data("disabled", effective_disabled)
+                    .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
+                    .hover(move |s| {
+                        if is_input_variant() {
+                            s.inset_ring(move || {
+                                if focused.get() || pointer_enabled() {
+                                    px(2.)
+                                } else {
+                                    px(0.)
+                                }
+                            })
+                            .inset_ring_color(move || {
+                                if focused.get() {
+                                    accent_muted()
+                                } else {
+                                    hover_inset_ring_color(parts.status.get())
+                                }
+                            })
+                        } else {
+                            s.bg(move || {
+                                if pointer_enabled() {
+                                    theme::button_hover(trigger_fill())
+                                } else {
+                                    trigger_fill()
+                                }
+                            })
+                        }
+                    })
+                    .active(move |s| {
+                        if is_input_variant() {
+                            s
+                        } else {
+                            s.bg(move || {
+                                if pointer_enabled() {
+                                    theme::button_pressed(trigger_fill())
+                                } else {
+                                    trigger_fill()
+                                }
+                            })
+                            .scale(move || {
+                                if pointer_enabled() && !open.get() && !reduce_motion() {
+                                    interaction::PRESS_SCALE_FACTOR
+                                } else {
+                                    1.0
+                                }
+                            })
+                        }
+                    })
+                    .focus_within(move |s| {
+                        if is_input_variant() {
+                            s.z_index(2)
+                                .border_color(move || {
+                                    if parts.status.get().is_some() {
+                                        parts.status_color()
+                                    } else {
+                                        theme::accent()
+                                    }
+                                })
+                                .inset_ring(px(2.))
+                                .inset_ring_color(accent_muted)
+                        } else {
+                            s
+                        }
+                    })
+                    .opacity(move || {
+                        if effective_disabled.get() {
+                            0.5_f32
+                        } else {
+                            1.
+                        }
+                    })
+                    .tooltip(tip(move || {
+                        if effective_disabled.get() {
+                            props.disabled_message.get().unwrap_or_default()
+                        } else {
+                            SharedString::default()
+                        }
+                    }))
+                    .child(inner_trigger)
+                    .child(when(
+                        move || {
+                            props.has_clear.get()
+                                && !frozen.get()
+                                && !selected.with(Vec::is_empty)
+                        },
+                        move || {
+                            input_clear_button(
+                                move || local("Clear selection", "清除选择").to_owned(),
+                                move || {
+                                    commit(vec![], None);
+                                    trigger.focus();
+                                },
+                            )
+                        },
+                    ))
+                    .child(when(
+                        move || busy.get(),
+                        || {
+                            super::button::spinner_sized(
+                                px(14.),
+                                theme::secondary_foreground,
+                            )
+                        },
+                    ))
+                    .child(inline_status_indicator(parts, in_group))
+                    .child(when(
+                        move || !props.is_read_only.get() && !show_status_icon(),
+                        move || trigger_chevron(move || open.get()),
+                    )),
+                pointer_enabled,
+            ),
+            move || !pointer_enabled(),
+            handle_press,
+        );
+        if in_group {
+            trigger_row = trigger_row
+                .min_w(px(0.))
+                .w(move || parts.width.get().map_or(Length::Auto, Length::from))
+                .style_when(move || parts.width.get().is_none(), |s| s.flex_1())
+                .style_when(
+                    move || parts.width.get().is_some(),
+                    |s| s.flex_shrink(1.0_f32),
+                );
+        } else {
+            trigger_row = trigger_row
+                .rounded(theme::radius_element)
+                .style_when(move || !is_ghost_variant(), |s| s.w_full())
+                .style_when(is_ghost_variant, |s| s.self_start());
+        }
+        let panel_for_overlay = panel.clone();
+        let panel_for_sheet = panel.clone();
+        trigger_row
+            .child(when(
+                move || open.get() && !sheet.get(),
+                move || {
+                    let entered = signal(reduce_motion());
+                    after_answer(move || entered.set(true));
+                    let panel_render = panel_for_overlay.clone();
+                    overlay()
+                        .anchor(&trigger_box)
+                        .align(Align::Start)
+                        .placement(Placement::Bottom)
+                        .min_w(move || trigger_width.get())
+                        .max_w(relative(1.))
+                        .max_h(move || room.get())
+                        .margin(px(8.))
+                        .offset(px(4.))
+                        .on_position(move |p: &OverlayPosition| {
+                            room.set(p.available.height.min(px(360.)))
+                        })
+                        .rounded(theme::radius_container)
+                        .p(px(4.))
+                        .border(px(1.))
+                        .border_color(theme::portal_border)
+                        .bg(theme::surface)
+                        .text_color(theme::portal_foreground)
+                        .shadow_lg()
+                        .style_with(move |s| {
+                            theme::layer_enter_style(
+                                s,
+                                entered.get(),
+                                theme::LayerMotionPlacement::Below,
+                                effective_rtl(),
+                            )
+                        })
+                        .on_press_outside(move |_: &Point<Points>| set_open(false))
+                        .on_cancel(move || {
+                            set_open(false);
+                            trigger.focus();
+                        })
+                        .child(super::table::layer_content(move || {
+                            panel_render.render(cx.__host(), "panel")
+                        }))
+                },
+            ))
+            .child(when(
+                move || sheet.get(),
+                move || {
+                    let panel_render = panel_for_sheet.clone();
+                    nsh_base::sheet()
+                        .side(Placement::Bottom)
+                        .open(move || Some(open.get()))
+                        .accessibility_label(move || Some(parts.label.get()))
+                        .close_on_escape(true)
+                        .close_on_swipe(true)
+                        .close_on_backdrop_press(true)
+                        .popup_style(|s| {
+                            s.bg(theme::surface())
+                                .text_color(theme::portal_foreground())
+                                .rounded_t(px(16.))
+                                .max_h(relative(0.85))
+                        })
+                        .on_open_change(move |e: &nsh_base::SheetEvent| {
+                            if matches!(e, nsh_base::SheetEvent::OpenChange(false, _)) {
+                                set_open(false);
+                                trigger.focus();
+                            }
+                        })
+                        .child(when(
+                            move || open.get(),
+                            move || {
+                                let panel_render = panel_render.clone();
+                                super::table::layer_content(move || {
+                                    panel_render.render(cx.__host(), "sheet-panel")
+                                })
+                            },
+                        ))
+                },
+            ))
             .into_element()
+    };
+    let custom = computed(move || props.render_trigger.with(Option::is_some));
+    super::media_theme::restore_media_theme_scope(outer_media, move || {
+        if in_group {
+            return control();
+        }
+        dynamic(move || {
+            if custom.get() {
+                return control();
+            }
+            parts
+                .wrap_sized(
+                    control(),
+                    move || trigger.focus(),
+                    None,
+                    FieldLabelIds::default(),
+                    cx.__host(),
+                    effective_size,
+                )
+                .into_element()
+        })
+        .into_element()
     })
 }

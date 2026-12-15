@@ -483,6 +483,7 @@ fn token_tokenizer_and_power_search_parity() -> Result<(), String> {
             search: CallbackProp::sync(|(_, _): (SharedString, _)| vec![]),
             cancel: None,
         };
+        let layer_focused = signal(false);
 
         view()
             .w(px(400.))
@@ -595,8 +596,231 @@ fn token_tokenizer_and_power_search_parity() -> Result<(), String> {
     app.wait_for("role:button[Delete]")?;
     app.wait_for("role:button[Cancel]")?;
     app.wait_for("role:button[Apply]")?;
+    app.press("role:button[Cancel]")?;
+    app.wait_for_gone("role:button[Delete]", std::time::Duration::from_secs(2))?;
 
-    // Check font weight on Token is medium (500) by verifying the scene compiles and runs cleanly.
-    let _ = FontWeight::MEDIUM;
+    // Removing a PowerSearch chip must NOT auto-open suggestions (#130).
+    app.press("role:button[Remove Status: is Open]")?;
+    app.wait_for_gone(
+        "role:button[Status: is Open]",
+        std::time::Duration::from_secs(2),
+    )?;
+    assert!(
+        !app.screen().matches("role:listbox")?,
+        "Removing a PowerSearch filter chip must not auto-open suggestions"
+    );
+
+    Ok(())
+}
+
+/// Stage 1 interrogation regressions:
+/// - MultiSelector `hasSearch=false` keyboard Space/Enter toggles options while staying open
+/// - MultiSelector `hasCreate` puts Create row at the top of the list
+/// - PowerSearch `isReadOnly` does not announce Disabled or dim to 0.5
+/// - PowerSearch Popover Enter submits string filter value
+/// - Tokenizer `unfocusedLayer` disabled remains focusable
+#[test]
+fn stage1_interrogate_regressions() -> Result<(), String> {
+    #[component]
+    fn Stage1Scene() -> impl IntoElement {
+        let plain_values = signal(Vec::<SharedString>::new());
+        let create_values = signal(Vec::<SharedString>::new());
+        let ps_filters = signal(vec![PowerSearchFilter {
+            field: "title".into(),
+            operator: "contains".into(),
+            value: PowerSearchFilterValue(serde_json::json!({
+                "type": "string",
+                "value": "dashboard"
+            })),
+            is_read_only: None,
+        }]);
+        let ps_config = PowerSearchConfig {
+            name: "records".into(),
+            fields: vec![PowerSearchField {
+                key: "title".into(),
+                label: "Title".into(),
+                default_operator: Some("contains".into()),
+                operators: vec![PowerSearchOperator {
+                    key: "contains".into(),
+                    label: Some("contains".into()),
+                    i18n_key: None,
+                    value: PowerSearchOperatorValue {
+                        r#type: "string".into(),
+                        ..Default::default()
+                    },
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let empty_source = SearchSource {
+            bootstrap: CallbackProp::sync(|()| vec![]),
+            search: CallbackProp::sync(|(_, _): (SharedString, _)| vec![]),
+            cancel: None,
+        };
+        let layer_focused = signal(false);
+        let opts = vec![
+            SelectorItem::Option(SelectorOptionData {
+                value: "alpha".into(),
+                label: Some("Alpha".into()),
+                ..Default::default()
+            }),
+            SelectorItem::Option(SelectorOptionData {
+                value: "beta".into(),
+                label: Some("Beta".into()),
+                ..Default::default()
+            }),
+        ];
+
+        view()
+            .w(px(520.))
+            .gap(px(12.))
+            .child(
+                multi_selector()
+                    .label("PlainMulti")
+                    .options(opts.clone())
+                    .value(plain_values)
+                    .on_change(Some(SyncCallbackProp::new(move |(next, _)| {
+                        plain_values.set(next)
+                    }))),
+            )
+            .child(
+                multi_selector()
+                    .label("CreateMulti")
+                    .has_search(true)
+                    .has_create(true)
+                    .options(opts)
+                    .value(create_values)
+                    .on_change(Some(SyncCallbackProp::new(move |(next, _)| {
+                        create_values.set(next)
+                    }))),
+            )
+            .child(
+                power_search()
+                    .label("EditPS")
+                    .config(ps_config.clone())
+                    .filters(ps_filters)
+                    .on_change(Some(SyncCallbackProp::new(move |(next, _, _)| {
+                        ps_filters.set(next)
+                    }))),
+            )
+            .child(
+                power_search()
+                    .label("ReadOnlyPS")
+                    .config(ps_config)
+                    .filters(vec![PowerSearchFilter {
+                        field: "title".into(),
+                        operator: "contains".into(),
+                        value: PowerSearchFilterValue(serde_json::json!({
+                            "type": "string",
+                            "value": "locked"
+                        })),
+                        is_read_only: None,
+                    }])
+                    .is_read_only(true),
+            )
+            .child(
+                tokenizer()
+                    .label("LayerDisabled")
+                    .token_overflow_behavior(astryx_nsh::TokenizerOverflowBehavior::UnfocusedLayer)
+                    .search_source(empty_source)
+                    .value(vec![SearchableItem {
+                        id: "1".into(),
+                        label: "TagA".into(),
+                        ..Default::default()
+                    }])
+                    .is_disabled(true)
+                    .disabled_message(Some("Layer locked".into()))
+                    .on_focus(Some(SyncCallbackProp::new(move |_| {
+                        layer_focused.set(true)
+                    }))),
+            )
+            .child(text(move || format!("layer_focused={}", layer_focused.get())))
+    }
+
+    let mut app = Headless::start(desktop_config::<Stage1Scene>()).map_err(|e| e.to_string())?;
+    app.wait_for("role:combobox[PlainMulti]")?;
+
+    // 1) MultiSelector hasSearch=false keyboard Space/Enter keeps popup open and toggles option.
+    app.press("role:combobox[PlainMulti]")?;
+    app.wait_for("role:option[Alpha]")?;
+    app.press_key("down")?;
+    app.press_key("space")?;
+    app.wait_for("1 selected")?;
+    assert!(
+        app.screen().matches("role:listbox")?,
+        "MultiSelector listbox must remain open after keyboard Space toggle"
+    );
+    app.press_key("down")?;
+    app.press_key("return")?;
+    app.wait_for("2 selected")?;
+    assert!(
+        app.screen().matches("role:listbox")?,
+        "MultiSelector listbox must remain open after keyboard Enter toggle"
+    );
+    app.press_key("escape")?;
+    app.wait_for_gone("role:listbox", std::time::Duration::from_secs(2))?;
+
+    // 2) PowerSearch isReadOnly announces Read only (not Disabled).
+    let ro_a11y = app
+        .screen()
+        .accessibility(Some("role:combobox[ReadOnlyPS]"))?
+        .expect("ReadOnlyPS a11y");
+    let ro_desc = ro_a11y.description.as_deref().unwrap_or_default();
+    assert!(
+        ro_desc.contains("Read only") && !ro_desc.contains("Disabled"),
+        "ReadOnly PowerSearch must announce Read only, not Disabled; got {ro_desc:?}"
+    );
+
+    // 3) PowerSearch string Popover Enter submits and updates token.
+    app.press("role:button[Title: contains dashboard]")?;
+    app.wait_for("role:textbox[Value]")?;
+    app.type_text("role:textbox[Value]", "2")?;
+    app.press_key("return")?;
+    app.wait_for("role:button[Title: contains dashboard2]")?;
+
+    // 4) MultiSelector hasCreate puts the Create row at index 0 (above matching options).
+    app.press("role:combobox[CreateMulti]")?;
+    app.wait_for("role:combobox[Search]")?;
+    app.type_text("role:combobox[Search]", "Al")?;
+    app.wait_for("role:option[Create “Al”]")?;
+    app.wait_for("role:option[Alpha]")?;
+    let create_y = app
+        .screen()
+        .layout("role:option[Create “Al”]")?
+        .expect("Create option layout")
+        .bounds
+        .origin
+        .y
+        .0;
+    let alpha_y = app
+        .screen()
+        .layout("role:option[Alpha]")?
+        .expect("Alpha option layout")
+        .bounds
+        .origin
+        .y
+        .0;
+    assert!(
+        create_y < alpha_y,
+        "Create row must sit above matching options: create_y={create_y}, alpha_y={alpha_y}"
+    );
+    app.press_key("escape")?;
+    app.wait_for_gone("role:listbox", std::time::Duration::from_secs(2))?;
+
+    // 5) Tokenizer unfocusedLayer disabled stays reachable via Tab and carries disabledMessage.
+    for _ in 0..16 {
+        app.press_key("tab")?;
+        if app.screen().shows("layer_focused=true") {
+            break;
+        }
+    }
+    app.wait_for("layer_focused=true")?;
+    let tree_debug = format!("{:?}", app.screen().accessibility(None)?);
+    assert!(
+        tree_debug.contains("Layer locked"),
+        "unfocusedLayer disabled Tokenizer must preserve disabledMessage in accessibility tree"
+    );
+
     Ok(())
 }

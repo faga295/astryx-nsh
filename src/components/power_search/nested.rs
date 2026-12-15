@@ -143,7 +143,7 @@ pub(super) fn group(
                 .gap(px(4.))
                 .pl(px(12.))
                 .child(dynamic(move || {
-                    editor::selectors(config, current, value, input, disabled, accept)
+                    editor::selectors(config, current, value, input, disabled, false, accept)
                 }))
                 .child(dynamic(move || {
                     editor::value_editor(
@@ -156,6 +156,7 @@ pub(super) fn group(
                         host,
                         crate::PopoverPresentation::Adaptive,
                         disabled,
+                        false,
                         accept,
                     )
                 }))

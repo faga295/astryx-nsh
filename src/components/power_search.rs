@@ -12,9 +12,9 @@ pub use overrides::*;
 mod suggestions;
 mod token_text;
 use super::{
-    field::{effective_rtl, local},
-    token::named_token_scope,
-    tokenizer::{ClearAllMessage, Removable},
+    field::{effective_rtl, inline_row, local},
+    token::{TokenNamingContext, with_token_context},
+    tokenizer::{ClearAllMessage, ReadOnlyTokenizer, Removable},
 };
 use crate::{
     ButtonClickHandler, ButtonSize, ButtonVariant, CallbackProp, ContentRenderer, FieldSize,
@@ -121,6 +121,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
     let editor = signal(None::<Editor>);
     let draft = signal(Value::Null);
     let text_value = signal(String::new());
+    let token_refs = stored(std::collections::BTreeMap::<usize, ElementRef>::new());
     let frozen = move || props.is_disabled.get() || props.is_read_only.get();
     let can_remove = move |item: &SearchableItem| {
         !frozen()
@@ -161,27 +162,53 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             original,
         }));
     };
+    let control = component_ref::<crate::Tokenizer>();
+    let restore_focus = move |token_index: Option<usize>| {
+        owner.run(|| {
+            after_answer(move || {
+                owner.run(|| {
+                    after_answer(move || {
+                        if let Some(tok) =
+                            token_index.and_then(|i| token_refs.with(|map| map.get(&i).copied()))
+                        {
+                            tok.focus();
+                        } else if let Some(api) = control.api::<super::tokenizer::TokenizerApi>() {
+                            api.focus_quiet();
+                        }
+                    });
+                });
+            });
+        });
+    };
     let finish = move |ed: Editor, filter: Option<PowerSearchFilter>| {
         if frozen() {
             return;
         }
         let mut next = props.filters.get_untracked();
-        if let Some((index, original)) = ed.original {
+        let focus_target = if let Some((index, original)) = ed.original {
             if next.get(index) == Some(&original) && original.is_read_only != Some(true) {
                 if let Some(filter) = filter {
                     next[index] = filter;
                     emit(next, PowerSearchChangeType::Edit, index);
+                    Some(index)
                 } else {
                     next.remove(index);
                     emit(next, PowerSearchChangeType::Remove, index);
+                    None
                 }
+            } else {
+                None
             }
         } else if let Some(filter) = filter {
             let index = next.len();
             next.push(filter);
             emit(next, PowerSearchChangeType::Add, index);
-        }
+            None
+        } else {
+            None
+        };
         editor.set(None);
+        restore_focus(focus_target);
     };
     let save = move |ed: Editor, value: Value| {
         let filter = PowerSearchFilter {
@@ -301,7 +328,6 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                 crate::PopoverPresentation::Adaptive => super::popover::compact_touch_viewport(),
             }
     });
-    let control = component_ref::<crate::Tokenizer>();
     let initial_mount = stored(true);
     let field_focused = stored(false);
     let swapping_focus = signal(false);
@@ -431,24 +457,38 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             .filter(|_| editable)
             .cloned()
             .map(|remove| ButtonClickHandler::new(move |_| remove.call()));
-        named_token_scope()
-            .action_name(full_name.clone())
-            .remove_name(full_name)
-            .content(Some(NodeContent::new(move || {
+        let tok_ref = element_ref();
+        if let Some(i) = index {
+            token_refs.with(|map| {
+                map.insert(i, tok_ref);
+            });
+        }
+        let expanded = move || {
+            editable.then(|| {
+                editor.get().is_some_and(|ed| {
+                    ed.original
+                        .as_ref()
+                        .is_some_and(|(idx, _)| Some(*idx) == index)
+                })
+            })
+        };
+        with_token_context(
+            TokenNamingContext {
+                action_name: Prop::new(full_name.clone()),
+                remove_name: Prop::new(full_name),
+                description: Prop::new(None),
+                action_ref: editable.then_some(tok_ref),
+                has_popup: Prop::new(editable),
+                expanded: Prop::bind(expanded),
+            },
+            move || {
                 crate::token()
                     .label(token_label.clone())
                     .end_content(token_value.clone().map(|val| {
                         NodeContent::new(move || {
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .min_w(px(0.))
-                                .child(text(" ").w(px(0.)).overflow_hidden())
-                                .child(
-                                    text(val.clone())
-                                        .font_weight(FontWeight::BOLD)
-                                        .truncate(),
-                                )
+                            text(val.clone())
+                                .font_weight(FontWeight::BOLD)
+                                .truncate()
                         })
                     }))
                     .size(move || match size_prop.get() {
@@ -459,8 +499,10 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                     .is_disabled(disabled_prop)
                     .click_handler(editable.then(|| ButtonClickHandler::new(move |_| click())))
                     .remove_handler(remove_handler.clone())
-            })))
-            .into_element()
+                    .into_element()
+            },
+        )
+        .into_element()
     };
     let start_icon = Prop::bind(move || {
         props
@@ -558,7 +600,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             .value(items)
             .search_source(source.clone())
             .render_item(Some(render_suggestion.clone()))
-            .is_disabled(frozen)
+            .is_disabled(props.is_disabled)
             .disabled_message(props.disabled_message)
             .has_auto_focus(auto_focus)
             .status(props.status)
@@ -606,7 +648,35 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
         move || !sheet_mode.get() && editor.get().is_some() && !frozen(),
         move || {
             let entered = signal(reduce_motion());
-            after_answer(move || entered.set(true));
+            after_answer(move || {
+                entered.set(true);
+                let has_auto_focus_input = editor.with_untracked(|ed| {
+                    ed.as_ref().is_some_and(|ed| {
+                        !matches!(
+                            ed.operator.value.r#type.as_str(),
+                            "empty"
+                                | "nested"
+                                | "custom"
+                                | "date_relative"
+                                | "enum"
+                                | "enum_list"
+                                | "string_list"
+                                | "entity_list"
+                        ) && !(ed.operator.value.r#type.as_str() == "string"
+                            && ed.operator.value.search_source.is_some())
+                    })
+                });
+                if !has_auto_focus_input {
+                    edit_panel.focus();
+                }
+            });
+            let cancel_editor = move || {
+                let target = editor
+                    .get_untracked()
+                    .and_then(|ed| ed.original.map(|(i, _)| i));
+                editor.set(None);
+                restore_focus(target);
+            };
             let body = move || {
                 if let Some(ed) = editor.get()
                     && let Some(render) = props.components.with(|all| {
@@ -638,7 +708,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                                     finish(ed, filter);
                                 }
                             }),
-                            on_cancel: crate::UiAction::new(move || editor.set(None)),
+                            on_cancel: crate::UiAction::new(cancel_editor),
                             save_button_label: props.popover_save_button_label.get(),
                             is_read_only: props.is_read_only.get(),
                             timezone_id: props.timezone_id.get(),
@@ -646,7 +716,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                     );
                 }
                 let controls = view()
-                    .flex_row()
+                    .style_with(move |s| inline_row(s, effective_rtl()))
                     .items_center()
                     .justify_between()
                     .gap(px(8.))
@@ -669,14 +739,14 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                     )
                     .child(
                         view()
-                            .flex_row()
+                            .style_with(move |s| inline_row(s, effective_rtl()))
                             .items_center()
                             .gap(px(8.))
                             .child(
                                 crate::button(move || local("Cancel", "取消"))
                                     .variant(ButtonVariant::Ghost)
                                     .size(ButtonSize::Sm)
-                                    .on_click(move || editor.set(None)),
+                                    .on_click(cancel_editor),
                             )
                             .child(
                                 crate::button(move || {
@@ -697,32 +767,49 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                                 }),
                             ),
                     );
+                let is_nested = move || {
+                    editor
+                        .get()
+                        .is_some_and(|ed| ed.operator.value.r#type.as_str() == "nested")
+                };
+                let fields_row = dynamic(move || {
+                    let sel = editor::selectors(
+                        props.config,
+                        editor,
+                        draft,
+                        text_value,
+                        Prop::bind(frozen),
+                        true,
+                        save,
+                    );
+                    let val = editor::value_editor(
+                        props.config,
+                        editor,
+                        draft,
+                        text_value,
+                        menu_limit,
+                        timezone,
+                        editor_host,
+                        crate::PopoverPresentation::Adaptive,
+                        Prop::bind(frozen),
+                        true,
+                        save,
+                    );
+                    if is_nested() {
+                        view().gap(px(8.)).child(sel).child(val).into_element()
+                    } else {
+                        view()
+                            .style_with(move |s| inline_row(s, effective_rtl()))
+                            .items_start()
+                            .gap(px(8.))
+                            .child(sel)
+                            .child(view().flex_1().min_w(px(200.)).child(val))
+                            .into_element()
+                    }
+                });
                 view()
                     .gap(px(8.))
-                    .child(dynamic(move || {
-                        editor::selectors(
-                            props.config,
-                            editor,
-                            draft,
-                            text_value,
-                            Prop::bind(frozen),
-                            save,
-                        )
-                    }))
-                    .child(dynamic(move || {
-                        editor::value_editor(
-                            props.config,
-                            editor,
-                            draft,
-                            text_value,
-                            menu_limit,
-                            timezone,
-                            editor_host,
-                            crate::PopoverPresentation::Adaptive,
-                            Prop::bind(frozen),
-                            save,
-                        )
-                    }))
+                    .child(fields_row)
                     .child(controls)
                     .into_element()
             };
@@ -734,7 +821,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                 .offset(px(4.))
                 .margin(px(8.))
                 .w(move || {
-                    let min_w = px(400.0).min(max_inline());
+                    let min_w = px(520.0).min(max_inline());
                     bar_width.get().max(min_w).min(max_inline())
                 })
                 .max_w(relative(1.))
@@ -764,7 +851,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                     })
                 })
                 .on_press_outside(move |_: &Point<Points>| editor.set(None))
-                .on_cancel(move || editor.set(None))
+                .on_cancel(cancel_editor)
                 .child(super::table::layer_content(body))
         },
     );
@@ -834,6 +921,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             }
             provide_context(Removable(Rc::new(can_remove)));
             provide_context(ClearAllMessage(clear_message));
+            provide_context(ReadOnlyTokenizer(props.is_read_only));
             tokens(auto_focus).into_element()
         }))
         .child(edit)

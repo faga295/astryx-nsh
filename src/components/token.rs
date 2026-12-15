@@ -1,40 +1,46 @@
 use super::{
     chat::slot,
-    field::effective_rtl,
+    field::{effective_rtl, inline_row},
     interaction::{self, DisabledTabStop, FocusRingTone, InteractiveChromeOptions},
     interactive_card::activate,
     theme_variant::theme_variant,
 };
 use crate::{BadgeVariant, ButtonClickHandler, ButtonSize, NodeContent, theme};
-use nsh_core::{LineHeight, prelude::*};
+use nsh_core::{AccessibilityState, LineHeight, prelude::*};
 
-/// Internal context letting `PowerSearch` supply full accessible names when
-/// `label` and `end_content` split a filter chip into prefix + bold value.
-#[derive(Clone, Debug)]
+/// Internal reactive context letting `PowerSearch` and `Typeahead` supply full
+/// accessible names, descriptions, focus refs, and popup ARIA on a single `Token`.
+#[derive(Clone, Copy)]
 pub(super) struct TokenNamingContext {
-    pub action_name: SharedString,
-    pub remove_name: SharedString,
+    pub action_name: Prop<SharedString>,
+    pub remove_name: Prop<SharedString>,
+    pub description: Prop<Option<SharedString>>,
+    pub action_ref: Option<ElementRef>,
+    pub has_popup: Prop<bool>,
+    pub expanded: Prop<Option<bool>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Props)]
-pub(super) struct NamedTokenScopeProps {
-    pub action_name: Prop<SharedString>,
-    pub remove_name: Prop<SharedString>,
-    pub content: Prop<Option<NodeContent>>,
+struct ScopedOwnerProps {
+    content: Prop<Option<NodeContent>>,
 }
 
-/// Evaluates a single `Token` inside its own `Owner` carrying `TokenNamingContext`,
+/// Evaluates a single `Token` inside its own `Owner` carrying reactive `TokenNamingContext`,
 /// preventing sibling tokens in a list from overwriting each other's context.
 #[component]
-pub(super) fn NamedTokenScope(props: NamedTokenScopeProps) -> impl IntoElement {
-    provide_context(TokenNamingContext {
-        action_name: props.action_name.get_untracked(),
-        remove_name: props.remove_name.get_untracked(),
-    });
-    match props.content.get_untracked() {
-        Some(NodeContent::Native(render)) => render(),
-        _ => view().into_element(),
-    }
+fn ScopedOwner(props: ScopedOwnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let host = cx.__host();
+    dynamic(move || props.content.get().map(|c| c.render(host, "content")))
+}
+
+pub(super) fn with_token_context(
+    ctx: TokenNamingContext,
+    render: impl Fn() -> AnyElement + 'static,
+) -> impl IntoElement {
+    scoped_owner().content(Some(NodeContent::new(move || {
+        provide_context(ctx);
+        render()
+    })))
 }
 
 theme_variant!(
@@ -113,9 +119,10 @@ pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let bg_color = move || colors.get().0;
     let disabled_fn = move || props.is_disabled.get();
     let enabled_fn = move || !props.is_disabled.get();
+    let main_focused = signal(false);
     let label = move || {
         view()
-            .flex_row()
+            .style_with(move |s| inline_row(s, effective_rtl()))
             .items_center()
             .gap(px(4.))
             .min_w(px(0.))
@@ -133,78 +140,103 @@ pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
             ))
             .child(slot(props.end_content, cx.__host(), "endContent"))
     };
-    let action_name = {
-        let naming = naming.clone();
-        move || {
-            naming
-                .as_ref()
-                .map(|n| n.action_name.clone())
-                .unwrap_or_else(|| props.label.get())
-        }
+    let action_name = move || {
+        naming
+            .map(|n| n.action_name.get())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| props.label.get())
     };
-    let remove_name = {
-        let naming = naming.clone();
-        move || {
-            naming
-                .as_ref()
-                .map(|n| n.remove_name.clone())
-                .unwrap_or_else(|| props.label.get())
-        }
+    let remove_name = move || {
+        naming
+            .map(|n| n.remove_name.get())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| props.label.get())
     };
-    view()
-        .flex_row()
-        .items_center()
-        .rounded(theme::radius_inner)
-        .min_w(px(0.))
-        .max_w(relative(1.))
-        .overflow_hidden()
-        .gap(px(4.))
-        .px(px(8.))
-        .h(move || {
-            px(match props.size.get() {
-                ButtonSize::Sm => 20.,
-                ButtonSize::Md => 24.,
-                ButtonSize::Lg => 28.,
+    let effective_description = move || {
+        naming
+            .and_then(|n| n.description.get())
+            .or_else(|| props.description.get())
+    };
+    let is_interactive = computed(interactive);
+    dynamic(move || {
+        let is_int = is_interactive.get();
+        let pill = view()
+            .app_class("w-fit")
+            .style_with(move |s| inline_row(s, effective_rtl()))
+            .items_center()
+            .rounded(theme::radius_inner)
+            .min_w(px(0.))
+            .max_w(relative(1.))
+            .gap(px(4.))
+            .px(px(8.))
+            .h(move || {
+                px(match props.size.get() {
+                    ButtonSize::Sm => 20.,
+                    ButtonSize::Md => 24.,
+                    ButtonSize::Lg => 28.,
+                })
             })
-        })
-        .text_size(px(12.))
-        .line_height(LineHeight::Points(px(20.)))
-        .font_weight(FontWeight::MEDIUM)
-        .bg(bg_color)
-        .text_color(move || colors.get().1)
-        .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
-        .hover(move |s| {
-            s.bg(move || {
-                if interactive() && enabled_fn() {
-                    theme::button_hover(bg_color())
+            .text_size(px(12.))
+            .line_height(LineHeight::Points(px(20.)))
+            .font_weight(FontWeight::MEDIUM)
+            .bg(bg_color)
+            .text_color(move || colors.get().1)
+            .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
+            .hover(move |s| {
+                s.bg(move || {
+                    if is_int && enabled_fn() {
+                        theme::button_hover(bg_color())
+                    } else {
+                        bg_color()
+                    }
+                })
+            })
+            .active(move |s| {
+                s.bg(move || {
+                    if is_int && enabled_fn() {
+                        theme::button_pressed(bg_color())
+                    } else {
+                        bg_color()
+                    }
+                })
+            })
+            .style_when(
+                move || is_int && main_focused.get(),
+                |s| interaction::focus_ring_style(s, FocusRingTone::Accent),
+            )
+            .style_when(props.is_disabled, |s| {
+                s.opacity(0.5).cursor(Cursor::Default)
+            })
+            .cursor(move || {
+                if is_int && enabled_fn() {
+                    Cursor::Pointer
                 } else {
-                    bg_color()
+                    Cursor::Default
                 }
+            });
+        let pill = if is_int {
+            interaction::non_button_pointer_activate(pill, disabled_fn, move |p| {
+                activate(
+                    *p,
+                    props.click_handler.get_untracked(),
+                    href.get_untracked(),
+                );
             })
-        })
-        .active(move |s| {
-            s.bg(move || {
-                if interactive() && enabled_fn() {
-                    theme::button_pressed(bg_color())
+        } else {
+            pill
+        };
+        let main_node = {
+            let base = label().optional_hint(effective_description);
+            if !is_int {
+                if props.is_label_hidden.get() {
+                    base.label(action_name)
                 } else {
-                    bg_color()
+                    base
                 }
-            })
-        })
-        .style_when(props.is_disabled, |s| {
-            s.opacity(0.5).cursor(Cursor::Default)
-        })
-        .child(dynamic(move || {
-            let action_name = action_name.clone();
-            let base = label()
-                .label(action_name)
-                .optional_hint(props.description);
-            if !interactive() {
-                return base;
-            }
-            interaction::guarded_press(
-                interaction::apply_disabled_contract(
-                    base.role(move || {
+            } else {
+                let mut btn = base
+                    .label(action_name)
+                    .role(move || {
                         if href.get().is_some() {
                             AccessibilityRole::Link
                         } else {
@@ -219,30 +251,48 @@ pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         }
                     })
                     .optional_accessibility_description(move || {
-                        interaction::disabled_accessibility_description(
-                            props.is_disabled.get(),
-                            None,
-                            props.description.get(),
-                        )
+                        let extra = effective_description();
+                        if naming.and_then(|n| n.description.get()).is_some() {
+                            extra
+                        } else {
+                            interaction::disabled_accessibility_description(
+                                props.is_disabled.get(),
+                                None,
+                                extra,
+                            )
+                        }
                     })
-                    .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent)),
+                    .accessibility_state(move || AccessibilityState {
+                        has_popup: naming.is_some_and(|n| n.has_popup.get()),
+                        expanded: naming.and_then(|n| n.expanded.get()),
+                        ..Default::default()
+                    })
+                    .focus_visible(|s| s.outline(px(0.)))
+                    .on_focus(move || main_focused.set(true))
+                    .on_blur(move || main_focused.set(false));
+                if let Some(el_ref) = naming.and_then(|n| n.action_ref) {
+                    btn = btn.element_ref(&el_ref);
+                }
+                interaction::guarded_press(
+                    interaction::apply_disabled_contract(
+                        btn,
+                        disabled_fn,
+                        DisabledTabStop::Focusable,
+                    ),
                     disabled_fn,
-                    DisabledTabStop::Focusable,
-                ),
-                disabled_fn,
-                move |p| {
-                    activate(
-                        *p,
-                        props.click_handler.get_untracked(),
-                        href.get_untracked(),
-                    );
-                },
-            )
-        }))
-        .child(when(
+                    move |p| {
+                        activate(
+                            *p,
+                            props.click_handler.get_untracked(),
+                            href.get_untracked(),
+                        );
+                    },
+                )
+            }
+        };
+        pill.child(main_node).child(when(
             move || props.remove_handler.get().is_some(),
             move || {
-                let remove_name = remove_name.clone();
                 let btn = interaction::apply_disabled_contract(
                     view()
                         .flex_shrink_0()
@@ -285,4 +335,5 @@ pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 })
             },
         ))
+    })
 }

@@ -4,14 +4,16 @@ use super::{
     control_ref::ControlRef,
     field::{
         FieldParts, accent_muted, control_border, control_foreground, control_surface,
-        hover_inset_ring_color, local, secondary_icon_slot, status_border_color, tip,
+        effective_rtl, hover_inset_ring_color, inline_row, local, secondary_icon_slot,
+        status_border_color, tip,
     },
+    field_status::{AttachedStatusOverlap, FieldStatusVariant, field_status},
     interaction::{self, DisabledTabStop, FocusRingTone},
+    search_groups::{has_inline_status_icon, inline_status_indicator, trigger_chevron},
 };
 use crate::{
-    FieldSize, FieldStatusInput, FieldStatusPlacement, IconColor, IconSize, InputStatus,
-    InputStatusType, LayerAlignment, LayerPlacement, NodeContent, PopoverChildren, PopoverRole,
-    SpinnerSize, theme,
+    FieldSize, FieldStatusInput, FieldStatusPlacement, InputStatus, InputStatusType,
+    LayerAlignment, LayerPlacement, NodeContent, PopoverChildren, PopoverRole, SpinnerSize, theme,
 };
 use nsh_core::prelude::*;
 use std::sync::{
@@ -98,6 +100,9 @@ pub struct ComplexSelectorProps {
     pub alignment: Prop<LayerAlignment>,
     #[prop(default)]
     pub is_open_controlled: Prop<Option<bool>>,
+    #[doc(hidden)]
+    #[prop(default, rename = "__contentId")]
+    pub content_id: Prop<Option<SharedString>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Event)]
@@ -133,6 +138,9 @@ pub fn ComplexSelector(
 
     let set_open = move |next: bool| {
         if next && props.is_disabled.get_untracked() {
+            return;
+        }
+        if next == is_open.get_untracked() {
             return;
         }
         if props.is_open_controlled.get_untracked().is_none() {
@@ -185,9 +193,8 @@ pub fn ComplexSelector(
         status: props.status,
         placement: Prop::bind(effective_placement),
     };
-    let has_inline_status_icon = move || {
-        props.status.get().is_some() && effective_placement() != FieldStatusPlacement::Detached
-    };
+    let show_status_icon = move || has_inline_status_icon(field_parts, false);
+    let trigger_width = signal(px(0.));
     let status_border = move || {
         props
             .status
@@ -220,7 +227,7 @@ pub fn ComplexSelector(
                 view()
                     .flex_1()
                     .min_w(px(0.))
-                    .flex_row()
+                    .style_with(move |s| inline_row(s, effective_rtl()))
                     .items_center()
                     .justify_between()
                     .gap(px(8.))
@@ -273,7 +280,7 @@ pub fn ComplexSelector(
                         view()
                             .flex_1()
                             .min_w(px(0.))
-                            .flex_row()
+                            .style_with(move |s| inline_row(s, effective_rtl()))
                             .items_center()
                             .gap(px(8.))
                             .child(when(
@@ -309,125 +316,134 @@ pub fn ComplexSelector(
             move |_| set_open(!is_open.get_untracked()),
         );
 
-        interaction::interactive_cursor(
-            view()
-                .app_class(props.control_class_name)
-                .inline_style(props.control_style)
-                .w(move || match props.width.get() {
-                    Some(w) => Length::from(w),
-                    None if is_ghost_variant() => Length::Auto,
-                    None => Length::from(relative(1.)),
-                })
-                .style_when(
-                    move || props.width.get().is_some() || is_ghost_variant(),
-                    |s| s.self_start(),
-                )
-                .h(move || props.size.get().height())
-                .px(px(12.))
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(8.))
-                .rounded(theme::radius_element)
-                .z_index(1)
-                .border(move || px(if is_input_variant() { 1. } else { 0. }))
-                .border_color(status_border)
-                .bg(trigger_fill)
-                .text_color(control_foreground)
-                .project_data("disabled", disabled_fn)
-                .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
-                .hover(move |s| {
-                    if is_input_variant() {
-                        s.inset_ring(move || {
-                            if focused.get() || enabled_fn() {
-                                px(2.)
-                            } else {
-                                px(0.)
-                            }
-                        })
-                        .inset_ring_color(move || {
-                            if focused.get() {
-                                accent_muted()
-                            } else {
-                                hover_inset_ring_color(props.status.get())
-                            }
-                        })
-                    } else {
-                        s.bg(move || {
-                            if enabled_fn() {
-                                theme::button_hover(trigger_fill())
-                            } else {
-                                trigger_fill()
-                            }
-                        })
-                    }
-                })
-                .active(move |s| {
-                    if is_input_variant() {
-                        s
-                    } else {
-                        s.bg(move || {
-                            if enabled_fn() {
-                                theme::button_pressed(trigger_fill())
-                            } else {
-                                trigger_fill()
-                            }
-                        })
-                        .scale(move || {
-                            if enabled_fn() && !is_open.get() && !reduce_motion() {
-                                interaction::PRESS_SCALE_FACTOR
-                            } else {
-                                1.0
-                            }
-                        })
-                    }
-                })
-                .focus_within(move |s| {
-                    if is_input_variant() {
-                        s.z_index(2)
-                            .border_color(move || {
-                                if props.status.get().is_some() {
-                                    status_border()
+        interaction::non_button_pointer_activate(
+            interaction::interactive_cursor(
+                view()
+                    .app_class(props.control_class_name)
+                    .inline_style(props.control_style)
+                    .on_layout(move |b: &Bounds<Points>| trigger_width.set(b.size.width))
+                    .w(move || match props.width.get() {
+                        Some(w) => Length::from(w),
+                        None if is_ghost_variant() => Length::Auto,
+                        None => Length::from(relative(1.)),
+                    })
+                    .style_when(
+                        move || props.width.get().is_some() || is_ghost_variant(),
+                        |s| s.self_start(),
+                    )
+                    .h(move || props.size.get().height())
+                    .px(px(12.))
+                    .style_with(move |s| inline_row(s, effective_rtl()))
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.))
+                    .rounded(theme::radius_element)
+                    .z_index(1)
+                    .border(move || px(if is_input_variant() { 1. } else { 0. }))
+                    .border_color(status_border)
+                    .bg(trigger_fill)
+                    .text_color(control_foreground)
+                    .project_data("disabled", disabled_fn)
+                    .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
+                    .hover(move |s| {
+                        if is_input_variant() {
+                            s.inset_ring(move || {
+                                if focused.get() || enabled_fn() {
+                                    px(2.)
                                 } else {
-                                    theme::accent()
+                                    px(0.)
                                 }
                             })
-                            .inset_ring(px(2.))
-                            .inset_ring_color(accent_muted)
-                    } else {
-                        s
-                    }
-                })
-                .opacity(move || if disabled_fn() { 0.5_f32 } else { 1. })
-                .tooltip(tip(tip_text))
-                .child(inner_button)
-                .child(when(
-                    move || props.is_loading.get(),
-                    || crate::spinner().size(SpinnerSize::Sm),
-                ))
-                .child(when(has_inline_status_icon, move || field_parts.indicator()))
-                .child(when(
-                    move || !has_inline_status_icon(),
-                    move || {
-                        view()
-                            .flex_shrink_0()
-                            .items_center()
-                            .justify_center()
-                            .accessibility_elements_hidden(true)
-                            .style_with(move |s| theme::chevron_rotation(s, is_open.get()))
-                            .child(
-                                crate::icon("chevronDown")
-                                    .size(IconSize::Sm)
-                                    .color(IconColor::Secondary),
-                            )
-                    },
-                )),
-            enabled_fn,
+                            .inset_ring_color(move || {
+                                if focused.get() {
+                                    accent_muted()
+                                } else {
+                                    hover_inset_ring_color(props.status.get())
+                                }
+                            })
+                        } else {
+                            s.bg(move || {
+                                if enabled_fn() {
+                                    theme::button_hover(trigger_fill())
+                                } else {
+                                    trigger_fill()
+                                }
+                            })
+                        }
+                    })
+                    .active(move |s| {
+                        if is_input_variant() {
+                            s
+                        } else {
+                            s.bg(move || {
+                                if enabled_fn() {
+                                    theme::button_pressed(trigger_fill())
+                                } else {
+                                    trigger_fill()
+                                }
+                            })
+                            .scale(move || {
+                                if enabled_fn() && !is_open.get() && !reduce_motion() {
+                                    interaction::PRESS_SCALE_FACTOR
+                                } else {
+                                    1.0
+                                }
+                            })
+                        }
+                    })
+                    .focus_within(move |s| {
+                        if is_input_variant() {
+                            s.z_index(2)
+                                .border_color(move || {
+                                    if props.status.get().is_some() {
+                                        status_border()
+                                    } else {
+                                        theme::accent()
+                                    }
+                                })
+                                .inset_ring(px(2.))
+                                .inset_ring_color(accent_muted)
+                        } else {
+                            s
+                        }
+                    })
+                    .opacity(move || if disabled_fn() { 0.5_f32 } else { 1. })
+                    .tooltip(tip(tip_text))
+                    .child(inner_button)
+                    .child(when(
+                        move || props.is_loading.get(),
+                        || crate::spinner().size(SpinnerSize::Sm),
+                    ))
+                    .child(inline_status_indicator(field_parts, false))
+                    .child(when(
+                        move || !show_status_icon(),
+                        move || trigger_chevron(move || is_open.get()),
+                    )),
+                enabled_fn,
+            ),
+            disabled_fn,
+            move |_| set_open(!is_open.get_untracked()),
         )
         .into_element()
     };
 
     let pop = move || {
+        let mut pop_content = scroll()
+            .max_h(move || px(480.0_f32.min((window().height.0 - 32.0).max(120.0))))
+            .p(px(12.))
+            .min_w(move || {
+                let cap = (window().width.0 - 32.0).max(120.0);
+                let w = trigger_width.get().0;
+                if w > 0.0 {
+                    px(w.min(cap))
+                } else {
+                    px(220.0_f32.min(cap))
+                }
+            })
+            .text_color(theme::portal_foreground);
+        if let Some(id) = props.content_id.get_untracked() {
+            pop_content = pop_content.native_id(&id);
+        }
         crate::popover()
             .is_open(move || Some(is_open.get()))
             .is_enabled(false)
@@ -438,21 +454,42 @@ pub fn ComplexSelector(
             .label(move || Some(props.label.get()))
             .trigger(Some(NodeContent::new(trigger_control)))
             .children(Some(PopoverChildren::from(NodeContent::new(move || {
-                scroll()
-                    .max_h(move || px(480.0_f32.min((window().height.0 - 32.0).max(120.0))))
-                    .p(px(12.))
-                    .min_w(px(220.))
-                    .text_color(theme::portal_foreground)
-                    .child(dynamic(move || {
-                        props.content.get().map(|c| c.render(host, "content"))
-                    }))
+                pop_content.clone().child(dynamic(move || {
+                    props.content.get().map(|c| c.render(host, "content"))
+                }))
             }))))
     };
 
+    let overlap = computed(move || props.size.get().height().0 * 0.5);
     dynamic(move || {
         if props.custom_trigger.get().is_some() {
             return pop().into_element();
         }
+        let local_attached_status =
+            props.width.get().is_some() && effective_placement() == FieldStatusPlacement::Attached;
+        let body = move || {
+            if !local_attached_status {
+                return pop().into_element();
+            }
+            provide_context(AttachedStatusOverlap(overlap));
+            view()
+                .w(move || props.width.get().map_or(Length::Auto, Length::from))
+                .self_start()
+                .min_w(px(0.))
+                .z_index(0)
+                .child(view().min_w(px(0.)).z_index(1).child(pop()))
+                .child(view().min_w(px(0.)).z_index(-1).child(dynamic(move || {
+                    let status = props.status.get()?;
+                    let message = status.message.filter(|m| !m.is_empty())?;
+                    Some(
+                        field_status()
+                            .status_type(status.r#type)
+                            .message(message)
+                            .variant(FieldStatusVariant::Attached),
+                    )
+                })))
+                .into_element()
+        };
         crate::field(props.label)
             .description(props.description)
             .is_label_hidden(props.is_label_hidden)
@@ -461,6 +498,9 @@ pub fn ComplexSelector(
             .is_disabled(props.is_disabled)
             .label_tooltip(props.label_tooltip)
             .status(move || {
+                if local_attached_status {
+                    return None;
+                }
                 props.status.get().map(|s| FieldStatusInput {
                     r#type: s.r#type,
                     message: s.message,
@@ -468,7 +508,7 @@ pub fn ComplexSelector(
                 })
             })
             .status_variant(effective_placement)
-            .children(NodeContent::new(pop))
+            .children(NodeContent::new(body))
             .into_element()
     })
 }
