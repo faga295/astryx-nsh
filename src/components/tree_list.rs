@@ -1,5 +1,5 @@
 //! Keyed tree rows with separate focus, expansion and caller-owned selection.
-use super::{chat::visible, collection_focus::{CollectionFocus, bind}, field::effective_rtl};
+use super::{chat::visible, collection_focus::{CollectionFocus, bind}, field::{effective_rtl, inline_row}};
 use crate::{ButtonClickEvent, ButtonClickHandler, NodeContent, theme};
 use nsh_core::{
     LayoutCurve, LayoutTransition, LineHeight, NodeId,
@@ -516,20 +516,24 @@ fn row(
         }
     };
     let row = view()
-        .flex_row()
+        .style_with(|s| inline_row(s, effective_rtl()))
         .items_center()
         .gap(px(8.))
         .rounded(theme::radius_element())
         .my(px(1.))
-        .px(px(8.))
-        .ps(move || {
-            px(8.
+        .style_with(move |s| {
+            let start = 8.
                 + 16. * depth as f32
                 + if !folder.get() && tree.expandable.get() {
                     24.
                 } else {
                     0.
-                })
+                };
+            if effective_rtl() {
+                s.pl(px(8.)).pr(px(start))
+            } else {
+                s.pl(px(start)).pr(px(8.))
+            }
         })
         .py(move || {
             px(match tree.props.density.get() {
@@ -593,6 +597,7 @@ fn row(
                 .child(
                     view()
                         .element_ref(&label_ref)
+                        .style_when(effective_rtl, |s| s.items_end())
                         .on_layout(move |_: &Bounds<Points>| {
                             refresh();
                         })

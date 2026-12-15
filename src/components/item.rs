@@ -10,7 +10,7 @@ use super::{
 use crate::{ListDensity, ListItemAlign, theme};
 use nsh_core::{
     AccessibilityCurrent, LineHeight, WebElement,
-    element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes},
+    element::{JsHost, JsIn, JsKind, JsOwned, JsValue, NodeRef, PropError, TsTypes},
     open_url::check_url,
     prelude::*,
 };
@@ -67,19 +67,119 @@ pub enum ItemAs {
     Span,
 }
 
+type ResolvedItemSlot = std::rc::Rc<std::cell::RefCell<Option<NodeRef>>>;
+
+struct ItemRefResolve {
+    source: RetainedJsValue,
+    slot: ResolvedItemSlot,
+}
+
+impl JsValue for ItemRefResolve {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "void".into()
+    }
+    fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
+        Err(v.expected("an item target resolution"))
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        if let Ok(root) = self.source.to_js(host) {
+            let target = if let Ok(current) = root.get().field("current")
+                && !matches!(current.get().kind(), JsKind::Undefined | JsKind::Null)
+            {
+                current
+            } else {
+                root
+            };
+            *self.slot.borrow_mut() = NodeRef::from_js(target.get()).ok();
+        }
+        Ok(JsOwned::new(host, host.undefined()))
+    }
+}
+
+#[derive(Clone)]
+struct DeferredItemRef {
+    source: RetainedJsValue,
+    trigger: CallbackProp<ItemRefResolve>,
+}
+
+impl PartialEq for DeferredItemRef {
+    fn eq(&self, other: &Self) -> bool {
+        self.source == other.source
+    }
+}
+
+impl std::fmt::Debug for DeferredItemRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeferredItemRef")
+            .field("source", &self.source)
+            .finish()
+    }
+}
+
 /// A caller ref pointing at the nested control that owns the row action.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ItemInteractiveRef(RetainedJsValue);
+pub struct ItemInteractiveRef {
+    node: Option<NodeRef>,
+    deferred: Option<DeferredItemRef>,
+}
+
+impl ItemInteractiveRef {
+    fn from_target(value: JsIn<'_>, target: JsIn<'_>) -> Option<NodeRef> {
+        let _ = value;
+        if matches!(target.kind(), JsKind::Undefined | JsKind::Null) {
+            None
+        } else {
+            NodeRef::from_js(target).ok()
+        }
+    }
+
+    fn resolve_later(&self, out: Signal<Option<NodeRef>>) {
+        if let Some(deferred) = self.deferred.clone() {
+            spawn(async move {
+                let slot: ResolvedItemSlot = std::rc::Rc::new(std::cell::RefCell::new(None));
+                let _ = deferred
+                    .trigger
+                    .call(ItemRefResolve {
+                        source: deferred.source,
+                        slot: slot.clone(),
+                    })
+                    .await;
+                let resolved = slot.borrow_mut().take();
+                let _ = out.try_set(resolved);
+            });
+        }
+    }
+}
 
 impl JsValue for ItemInteractiveRef {
     fn ts_type(_: &mut TsTypes) -> String {
         "{ current: ViewRef | null } | ViewRef".into()
     }
     fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
-        retain_js_value(value).map(Self)
+        let is_ref_box = value.field("current").is_ok();
+        let deferred = if is_ref_box {
+            let source = retain_js_value(value)?;
+            let dispatch = JsOwned::new(value.host(), value.host().new_function(Box::new(|| {}))?);
+            let trigger = CallbackProp::from_js(dispatch.get())?;
+            Some(DeferredItemRef { source, trigger })
+        } else {
+            None
+        };
+        let node = if is_ref_box {
+            value
+                .field("current")
+                .ok()
+                .and_then(|current| Self::from_target(value, current.get()))
+        } else {
+            Self::from_target(value, value)
+        };
+        Ok(Self { node, deferred })
     }
     fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        self.0.to_js(host)
+        match self.node {
+            Some(node) => node.to_js(host),
+            None => Option::<NodeRef>::None.to_js(host),
+        }
     }
 }
 
@@ -207,6 +307,18 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let selected = move || props.is_selected.get();
     let highlighted = move || props.is_highlighted.get();
     let delegate = move || props.interactive_ref.get().is_some();
+    let target_ref = signal(props.interactive_ref.get_untracked().and_then(|r| r.node));
+    effect(move || {
+        if let Some(resolved) = props.interactive_ref.get() {
+            if let Some(node) = resolved.node {
+                target_ref.try_set(Some(node));
+            } else {
+                after_answer(move || resolved.resolve_later(target_ref));
+            }
+        } else {
+            target_ref.try_set(None);
+        }
+    });
     let interactive = move || props.click_handler.get().is_some() || href.get().is_some() || delegate();
 
     let label_ref = element_ref();
@@ -323,6 +435,7 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 if delegate() {
                     return v
                         .focusable(false)
+                        .disabled(disabled)
                         .style_with(|s| {
                             theme::transition_colors(
                                 s,
@@ -418,13 +531,22 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         }
                     })
             })
-            .child(when(delegate, || {
+            .child(when(delegate, move || {
                 view()
                     .size(px(0.))
                     .invisible()
                     .pointer_events(PointerEvents::None)
                     .accessibility_elements_hidden(true)
                     .test_id("astryx-item-delegate")
+                    .child(dynamic(move || {
+                        let target = target_ref.get().map_or(0, |node| node.0);
+                        let disabled_flag = if disabled() { 1 } else { 0 };
+                        view()
+                            .size(px(0.))
+                            .test_id(&format!(
+                                "astryx-item-delegate-target:{target}:{disabled_flag}"
+                            ))
+                    }))
             }))
             .child(when(
                 move || props.marker.get().as_ref().is_some_and(visible),

@@ -112,6 +112,7 @@ pub(crate) fn provide_list_spacing(density: Prop<ListDensity>) {
 struct ListHitAreas {
     refs: Signal<Vec<(nsh_core::NodeId, ElementRef)>>,
     rects: Signal<Vec<(nsh_core::NodeId, nsh_core::Measurement)>>,
+    rows: Signal<Vec<ElementRef>>,
     order: Signal<HashMap<nsh_core::NodeId, u32>>,
     generation: Signal<u64>,
 }
@@ -120,13 +121,30 @@ impl ListHitAreas {
         self.generation.update(|current| *current += 1);
         let generation = self.generation.get_untracked();
         let references = self.refs.get();
-        let _ = generation;
+        let row_references = self.rows.get();
         spawn(async move {
             let mut measured_rows = Vec::with_capacity(references.len());
             for (id, reference) in references {
                 if let Some(measured) = reference.measure().await {
                     measured_rows.push((id, reference.node(), measured));
                 }
+            }
+            let mut measured_wrappers = Vec::with_capacity(row_references.len());
+            let mut live_wrappers = Vec::with_capacity(row_references.len());
+            for reference in row_references {
+                if reference.node().is_none() {
+                    continue;
+                }
+                if let Some(measured) = reference.measure().await {
+                    measured_wrappers.push(measured);
+                    live_wrappers.push(reference);
+                }
+            }
+            if self.generation.get_untracked() != generation {
+                return;
+            }
+            if live_wrappers.len() != self.rows.with(Vec::len) {
+                self.rows.try_set(live_wrappers);
             }
             let rects: Vec<_> = measured_rows
                 .iter()
@@ -142,7 +160,26 @@ impl ListHitAreas {
             let order = measured_rows
                 .iter()
                 .enumerate()
-                .map(|(index, (id, _, _))| (*id, index as u32))
+                .map(|(rank, (id, _, measured))| {
+                    let cx = measured.page.x.0 + measured.frame.size.width.0 / 2.;
+                    let cy = measured.page.y.0 + measured.frame.size.height.0 / 2.;
+                    let preceding_wrappers = measured_wrappers
+                        .iter()
+                        .filter(|wrapper| {
+                            let wx = wrapper.page.x.0;
+                            let wy = wrapper.page.y.0;
+                            let contains = cx >= wx
+                                && cx <= wx + wrapper.frame.size.width.0
+                                && cy >= wy
+                                && cy <= wy + wrapper.frame.size.height.0;
+                            !contains
+                                && (wy < measured.page.y.0 - 0.5
+                                    || ((wy - measured.page.y.0).abs() <= 0.5
+                                        && wx < measured.page.x.0 - 0.5))
+                        })
+                        .count() as u32;
+                    (*id, rank as u32 + preceding_wrappers)
+                })
                 .collect();
             self.order.try_set(order);
             self.rects.try_set(rects);
@@ -256,8 +293,23 @@ pub fn List(props: ListProps, cx: Scope<NoEvent>) -> impl IntoElement {
     provide_context(ListHitAreas {
         refs: signal(Vec::new()),
         rects: signal(Vec::new()),
+        rows: signal(Vec::new()),
         order: signal(HashMap::new()),
         generation: signal(0_u64),
+    });
+    provide_context(ListSpacing {
+        density: props.density,
+        edge: computed(move || {
+            props.edge.get().unwrap_or_else(|| {
+                if props.edge_compensation.get().is_some() {
+                    ListEdge::Outset
+                } else {
+                    ListEdge::Padded
+                }
+            })
+        }),
+        has_dividers: props.has_dividers,
+        container: use_context::<ListContainerPadding>(),
     });
     provide_context(props.clone());
     list_projection().child(dynamic(move || {
@@ -276,22 +328,8 @@ fn ListProjection(projection: ListProjectionProps, cx: Scope<NoEvent>) -> impl I
     super::list_swipe::provide_swipe_group();
     let hit_areas = use_context::<ListHitAreas>().expect("List provides hit areas");
     let marker_info = use_context::<ListMarkerInfo>().expect("List provides marker info");
+    let spacing = use_context::<ListSpacing>().expect("List provides spacing");
     let host = cx.__host();
-    let spacing = ListSpacing {
-        density: props.density,
-        edge: computed(move || {
-            props.edge.get().unwrap_or_else(|| {
-                if props.edge_compensation.get().is_some() {
-                    ListEdge::Outset
-                } else {
-                    ListEdge::Padded
-                }
-            })
-        }),
-        has_dividers: props.has_dividers,
-        container: use_context::<ListContainerPadding>(),
-    };
-    provide_context(spacing);
     let header_ref = element_ref();
     let header_text = signal(None::<SharedString>);
     let refresh_header = move || {
@@ -343,7 +381,14 @@ fn ListProjection(projection: ListProjectionProps, cx: Scope<NoEvent>) -> impl I
                                 .values()
                                 .any(|claimed| *claimed == at.index() as u32)
                     };
+                    let row_ref = element_ref();
+                    hit_areas.rows.update(|refs| {
+                        if !refs.iter().any(|existing| *existing == row_ref) {
+                            refs.push(row_ref);
+                        }
+                    });
                     view()
+                        .element_ref(&row_ref)
                         .on_layout(move |_: &Bounds<Points>| hit_areas.refresh())
                         .web_element(WebElement::Li)
                         .border_b(move || {
@@ -563,6 +608,10 @@ pub fn ListItem(props: ListItemProps, cx: Scope<ListItemEvent>) -> impl IntoElem
             if let Some(mut rects) = areas.rects.try_get() {
                 rects.retain(|(id, _)| *id != host);
                 areas.rects.try_set(rects);
+            }
+            if let Some(mut order) = areas.order.try_get() {
+                order.remove(&host);
+                areas.order.try_set(order);
             }
         });
     }

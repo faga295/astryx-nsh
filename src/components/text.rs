@@ -423,13 +423,14 @@ pub(super) fn render_paragraph(
     let children = props.children;
     let scalar = computed(move || scalar_text(&children.get()));
     let content = props.content;
-    props.content = Prop::bind(move || {
+    let plain_content = move || -> SharedString {
         let mut value = content.get().to_string();
         if let Some(children) = scalar.get() {
             value.push_str(&children);
         }
         value.into()
-    });
+    };
+    props.content = Prop::bind(plain_content);
     let paragraph = !nested && (heading.is_some() || scalar.get().is_some());
     let clamped = move || paragraph && lines() > 0;
     let tooltip_enabled =
@@ -440,7 +441,7 @@ pub(super) fn render_paragraph(
         if heading.is_some() && scalar.get().is_none() {
             rich_text.get()
         } else {
-            props.content.get()
+            plain_content()
         }
     });
     let visible_height = signal(0.0_f32);
@@ -542,15 +543,18 @@ pub(super) fn render_paragraph(
                     .accessibility_elements_hidden(true)
                     .test_id("astryx-text-label")
             }))
-            .child(view()
-                .size(px(0.))
-                .invisible()
-                .pointer_events(PointerEvents::None)
-                .accessibility_elements_hidden(true)
-                .test_id(match props.word_break.get() {
+            .child(dynamic(move || {
+                let marker = match props.word_break.get() {
                     Some(WordBreak::BreakAll) => "astryx-word-break:break-all",
                     _ => "astryx-word-break:break-word",
-                }));
+                };
+                view()
+                    .size(px(0.))
+                    .invisible()
+                    .pointer_events(PointerEvents::None)
+                    .accessibility_elements_hidden(true)
+                    .test_id(marker)
+            }));
         text_root(root, props, full_text, truncated, trim, heading).into_element()
     } else {
         let text = text.when_some(heading.and_then(|h| h.id.get()), |text, id| {
@@ -624,7 +628,10 @@ fn text_root<E: Interactive + Accessible>(
                 style.self_stretch()
             } else if props.display.get() == TextDisplay::Block
                 && (heading.is_none()
-                    || heading.is_some_and(|h| h.justify.get().is_some()))
+                    || heading.is_some_and(|h| {
+                        h.justify.get().is_some()
+                            || h.display.get() == Some(TextDisplay::Block)
+                    }))
             {
                 style.w_full()
             } else {

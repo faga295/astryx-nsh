@@ -287,6 +287,37 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
         other => other,
     });
     let focused = signal(false);
+    effect(move || {
+        // Changing the input or the live flag reads a fresh clock even after a long idle period.
+        let _ = (
+            instant.get(),
+            props.is_live.get(),
+            props.format.get(),
+            focused.get(),
+        );
+        if !focused.get_untracked() {
+            now.set(nsh_core::time::unix_ms());
+        }
+    });
+    effect(move || {
+        if !props.is_live.get()
+            || focused.get()
+            || instant.get().is_none()
+            || matches!(effective.get(), TimestampFormat::Absolute(_))
+        {
+            return;
+        }
+        let delay = match seconds.get().unsigned_abs() {
+            0..60 => 1,
+            60..3600 => 30,
+            3600..86400 => 60,
+            _ => 300,
+        };
+        let handle = nsh_core::element::set_timeout(Duration::from_secs(delay), move || {
+            now.set(nsh_core::time::unix_ms())
+        });
+        cleanup(move || handle.cancel());
+    });
     let card_open = signal(false);
     let pointer_inside = signal(false);
     let panel_focused = signal(false);

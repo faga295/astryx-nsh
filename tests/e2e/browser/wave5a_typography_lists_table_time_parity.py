@@ -786,6 +786,245 @@ mount(() => (
     expect(row).not_to_have_attribute("tabindex", "0")
     assert css(row, "cursor") == "pointer"
 
+    # Stage 3 adversarial regressions: live Timestamp, Item target/disabled,
+    # mixed List rows + hasDividers, dynamic Table stripes/footer/RTL/Tree,
+    # Text wordBreak reflow/label sibling order/Heading display=block.
+    run_source(
+        page,
+        """import { mount, View } from "nsh";
+import { Timestamp } from "astryx-nsh";
+const started = new Date(Date.now() - 12000).toISOString();
+mount(() => <View class="p-5"><Timestamp value={started} format="relative" isLive /></View>);""",
+    )
+    time_el = page.locator("#stage time").first
+    t0 = time_el.inner_text()
+    page.wait_for_timeout(2400)
+    t1 = time_el.inner_text()
+    assert t0 != t1, (t0, t1)
+
+    run_source(
+        page,
+        """import { mount, signal, View } from "nsh";
+import { Button, IconButton, Item, Switch, Text } from "astryx-nsh";
+mount(() => {
+  const log = signal("none");
+  const singleSw = signal(false);
+  const sw = signal(false);
+  const lockedSw = signal(false);
+  const singleRef = { current: null };
+  const swRef = { current: null };
+  const lockedRef = { current: null };
+  return (
+    <View class="p-5 flex-col gap-3" style={{ width: 480 }}>
+      <Text testID="log">{`${log()}|single=${singleSw()}|sw=${sw()}|locked=${lockedSw()}`}</Text>
+      <View testID="item-single">
+        <Item
+          label="Single switch row"
+          endContent={<Switch ref={(el) => { singleRef.current = el; }} value={singleSw()} isLabelHidden label="Toggle single" onChange={() => { singleSw.set(!singleSw()); log.set("single-sw"); }} />}
+          interactiveRef={singleRef}
+        />
+      </View>
+      <View testID="item-multi">
+        <Item
+          label="Enable notifications"
+          startContent={<IconButton icon="info" label="More info" onClick={() => log.set("info-btn")} />}
+          endContent={<Button ref={(el) => { swRef.current = el; }} label="TargetAction" onClick={() => { sw.set(true); log.set("target-btn"); }} />}
+          interactiveRef={swRef}
+        />
+      </View>
+      <View testID="item-disabled">
+        <Item
+          isDisabled
+          label="Locked row"
+          endContent={<Button ref={(el) => { lockedRef.current = el; }} label="LockedBtn" onClick={() => { lockedSw.set(true); log.set("locked-fired"); }} />}
+          interactiveRef={lockedRef}
+        />
+      </View>
+    </View>
+  );
+});""",
+    )
+    page.locator("[data-testid='item-single']").get_by_text("Single switch row", exact=True).first.click()
+    page.wait_for_timeout(120)
+    assert "single=true" in page.locator("[data-testid='log']").inner_text()
+    page.locator("[data-testid='item-multi']").get_by_text("Enable notifications", exact=True).first.click()
+    page.wait_for_timeout(120)
+    multi_log = page.locator("[data-testid='log']").inner_text()
+    assert "target-btn|single=true|sw=true|locked=false" in multi_log, multi_log
+    page.locator("[data-testid='item-disabled']").get_by_text("Locked row", exact=True).first.click(force=True)
+    page.wait_for_timeout(120)
+    assert "locked=false" in page.locator("[data-testid='log']").inner_text()
+
+    run_source(
+        page,
+        """import { mount, View } from "nsh";
+import { List, ListItem, Text } from "astryx-nsh";
+mount(() => (
+  <View class="p-5 flex-col gap-4" style={{ width: 420 }}>
+    <View testID="mixed-list">
+      <List listStyle="decimal">
+        <View><Text>PlainFirst</Text></View>
+        <ListItem label="ItemSecond" />
+      </List>
+    </View>
+    <View testID="compact-dividers">
+      <List density="compact" hasDividers>
+        <ListItem label="CompactRow1" onClick={() => {}} />
+        <ListItem label="CompactRow2" onClick={() => {}} />
+      </List>
+    </View>
+  </View>
+));""",
+    )
+    mixed = page.evaluate(
+        """() => Array.from(document.querySelectorAll('[data-testid="mixed-list"] li')).map(li => li.innerText.trim())"""
+    )
+    normalized_mixed = [" ".join(item.split()) for item in mixed]
+    assert normalized_mixed[0].startswith("1. PlainFirst"), mixed
+    assert normalized_mixed[1].startswith("2. ItemSecond"), mixed
+    compact_radius = page.evaluate(
+        """() => getComputedStyle(document.querySelector('[data-testid="compact-dividers"] [role="button"]')).borderTopLeftRadius"""
+    )
+    assert compact_radius == "0px", compact_radius
+
+    run_source(
+        page,
+        """import { mount, signal, View } from "nsh";
+import { Button, InternationalizationProvider, Table, TableHeader, TableBody, TableFooter, TableRow, TableHeaderCell, TableCell, TreeList } from "astryx-nsh";
+mount(() => {
+  const rows = signal(["RowA", "RowB", "RowC"]);
+  return (
+    <View class="p-5 flex-col gap-4" style={{ width: 520 }}>
+      <Button label="DropFirstRow" onClick={() => rows.set(["RowB", "RowC"])} />
+      <View testID="dyn-striped">
+        <Table label="DynStriped" isStriped dividers="rows">
+          <TableHeader><TableRow isHeaderRow><TableHeaderCell>Col</TableHeaderCell></TableRow></TableHeader>
+          <TableBody>{rows().map((r) => <TableRow><TableCell>{r}</TableCell></TableRow>)}</TableBody>
+          <TableFooter><TableRow><TableCell>FooterTotal</TableCell></TableRow></TableFooter>
+        </Table>
+      </View>
+      <InternationalizationProvider locale="ar-SA" dir="rtl">
+        <View testID="rtl-table">
+          <Table label="RtlTable" dividers="grid">
+            <TableHeader><TableRow isHeaderRow><TableHeaderCell>H1</TableHeaderCell><TableHeaderCell>H2</TableHeaderCell></TableRow></TableHeader>
+            <TableBody><TableRow><TableCell>C1</TableCell><TableCell>C2</TableCell></TableRow></TableBody>
+          </Table>
+        </View>
+        <View testID="rtl-tree" style={{ width: 320 }}>
+          <TreeList accessibilityLabel="RtlTree" variant="lineGuides" items={[{ id: "p1", label: "Parent", isExpanded: true, children: [{ id: "c1", label: "Child" }] }]} />
+        </View>
+      </InternationalizationProvider>
+    </View>
+  );
+});""",
+    )
+    table_colors = page.evaluate(
+        """() => {
+            const root = document.querySelector('[data-testid="dyn-striped"]');
+            const rows = Array.from(root.querySelectorAll('[role="rowgroup"]')[1].querySelectorAll('[role="row"]'));
+            const lastBorder = rows[rows.length - 1].querySelector('[role="cell"] > .nsh-border');
+            return {
+                bg: rows.map(r => getComputedStyle(r).backgroundColor),
+                border: lastBorder ? getComputedStyle(lastBorder).borderBottomWidth : null,
+            };
+        }"""
+    )
+    assert table_colors["bg"] == ["rgba(0, 0, 0, 0)", "rgb(241, 241, 241)", "rgba(0, 0, 0, 0)"], table_colors
+    assert table_colors["border"] == "1px", table_colors
+    page.get_by_role("button", name="DropFirstRow").click()
+    page.wait_for_timeout(180)
+    after_colors = page.evaluate(
+        """() => Array.from(document.querySelector('[data-testid="dyn-striped"]').querySelectorAll('[role="rowgroup"]')[1].querySelectorAll('[role="row"]')).map(r => getComputedStyle(r).backgroundColor)"""
+    )
+    assert after_colors == ["rgba(0, 0, 0, 0)", "rgb(241, 241, 241)"], after_colors
+    rtl_info = page.evaluate(
+        """() => {
+            const tbl = document.querySelector('[data-testid="rtl-table"]');
+            const cells = Array.from(tbl.querySelectorAll('[role="cell"]')).map(c => {
+                const box = c.getBoundingClientRect();
+                const border = c.querySelector(':scope > .nsh-border');
+                return { text: c.innerText.trim(), left: Math.round(box.left), borderL: border ? getComputedStyle(border).borderLeftWidth : '0px' };
+            });
+            const tree = document.querySelector('[data-testid="rtl-tree"]');
+            const treeBox = tree.getBoundingClientRect();
+            const item = tree.querySelector('[role="treeitem"]');
+            const span = item.querySelector('span');
+            const img = item.querySelector('img');
+            const guides = Array.from(item.querySelectorAll('div')).filter(d => Math.abs(d.getBoundingClientRect().width - 1) < 0.2 && d.getBoundingClientRect().height > 10);
+            return {
+                c1: cells.find(c => c.text === 'C1'), c2: cells.find(c => c.text === 'C2'),
+                textLeft: Math.round(span.getBoundingClientRect().left - treeBox.left),
+                iconLeft: Math.round(img.getBoundingClientRect().left - treeBox.left),
+                guides: guides.map(g => Math.round(g.getBoundingClientRect().left - treeBox.left)),
+            };
+        }"""
+    )
+    assert rtl_info["c1"]["left"] > rtl_info["c2"]["left"] and rtl_info["c1"]["borderL"] == "1px", rtl_info
+    assert rtl_info["c2"]["borderL"] == "0px", rtl_info
+    assert rtl_info["textLeft"] > 200 and rtl_info["iconLeft"] > 250 and all(g > 250 for g in rtl_info["guides"]), rtl_info
+
+    run_source(
+        page,
+        """import { mount, signal, View } from "nsh";
+import { Button, Heading, Text } from "astryx-nsh";
+mount(() => {
+  const wb = signal<"break-word" | "break-all">("break-word");
+  const prepend = signal(false);
+  const show = signal(true);
+  return (
+    <View class="p-5 flex-col gap-3">
+      <Button label="SwitchWB" onClick={() => wb.set("break-all")} />
+      <Button label="PrependBtn" onClick={() => prepend.set(true)} />
+      <Button label="ToggleLabel" onClick={() => show.set(!show())} />
+      <View testID="wb-layout" style={{ width: 140 }}>
+        <Text testID="wb-static-all" wordBreak="break-all">HelloWorld AAAABBBBCCCC</Text>
+      </View>
+      <View style={{ width: 140 }}>
+        <Text testID="wb-reactive" wordBreak={wb()}>AAAABBBBCCCCDDDDEEEE</Text>
+      </View>
+      <View testID="sibling-order">
+        {prepend() ? <Button label="FirstButton" onClick={() => {}} /> : null}
+        <Text as="label">SecondLabel</Text>
+      </View>
+      <View testID="toggle-label-box">{show() ? <Text as="label">StaticToggleLabel</Text> : null}</View>
+      <View style={{ width: 300, alignItems: "center" }}>
+        <Heading testID="h-explicit-block" level={3} display="block">ExplicitBlockHeading</Heading>
+      </View>
+    </View>
+  );
+});""",
+    )
+    wb_info = page.evaluate(
+        """() => {
+            const box = document.querySelector('[data-testid="wb-layout"]');
+            const runs = Array.from(box.querySelectorAll('.nsh-run')).map(r => ({ text: r.textContent, top: Math.round(r.getBoundingClientRect().top - box.getBoundingClientRect().top) }));
+            const heading = document.querySelector('[data-testid="h-explicit-block"]');
+            const labelBox = document.querySelector('[data-testid="toggle-label-box"]');
+            return { runs, headingWidth: Math.round(heading.getBoundingClientRect().width), labels: labelBox.querySelectorAll('label').length };
+        }"""
+    )
+    assert wb_info["runs"] and wb_info["runs"][0]["text"].startswith("HelloWorld A"), wb_info
+    assert wb_info["headingWidth"] == 300, wb_info
+    assert wb_info["labels"] == 1, wb_info
+    page.get_by_role("button", name="SwitchWB").click()
+    page.get_by_role("button", name="PrependBtn").click()
+    page.get_by_role("button", name="ToggleLabel").click()
+    page.wait_for_timeout(180)
+    text_after = page.evaluate(
+        """() => {
+            const reactive = document.querySelector('[data-testid="wb-reactive"]');
+            const sibling = document.querySelector('[data-testid="sibling-order"]');
+            return {
+                wordBreak: getComputedStyle(reactive).wordBreak,
+                order: Array.from(sibling.children).map(c => c.innerText.trim()),
+                labels: document.querySelector('[data-testid="toggle-label-box"]').querySelectorAll('label').length,
+            };
+        }"""
+    )
+    assert text_after["wordBreak"] == "break-all", text_after
+    assert text_after["order"] == ["FirstButton", "SecondLabel"], text_after
+    assert text_after["labels"] == 0, text_after
+
     browser.close()
 
 print("Wave 5-A Chromium E2E passed.")
