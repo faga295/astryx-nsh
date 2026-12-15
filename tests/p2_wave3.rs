@@ -63,7 +63,7 @@ mount(() => {
     app.wait_for("March 2026")?;
     app.wait_for("single=2026-03-10")?;
 
-    app.press("role:button[March 3, 2026]")?;
+    assert!(app.press("role:button[March 3, 2026]").is_err());
     app.wait_for("single=2026-03-10")?;
 
     app.press("role:button[March 18, 2026]")?;
@@ -73,7 +73,7 @@ mount(() => {
     app.wait_for("May 2026")?;
 
     app.press("role:button[June 10, 2026]")?;
-    app.press("role:button[June 20, 2026]")?;
+    assert!(app.press("role:button[June 20, 2026]").is_err());
     app.wait_for("range=none")?;
     app.press("role:button[June 13, 2026]")?;
     app.wait_for("range=2026-06-10..2026-06-13")?;
@@ -154,7 +154,7 @@ mount(() => {
     app.wait_for("range=none")?;
     app.press("role:button[Reporting window]")?;
     app.wait_for("5-day sprint")?;
-    app.press("role:button[30-day window]")?;
+    assert!(app.press("role:button[30-day window]").is_err());
     app.wait_for("range=none")?;
     app.press("role:button[5-day sprint]")?;
     app.wait_for("range=2026-07-01..2026-07-05")?;
@@ -234,7 +234,7 @@ mount(() => {
 
     app.press("role:button[Choose preset time]")?;
     app.wait_for("text:10:30")?;
-    app.press("role:button[10:30]")?;
+    app.press("role:option[10:30]")?;
     app.wait_for("text:dt=2026-08-14T10:30")?;
 
     app.press("role:button[Clear date and time]")?;

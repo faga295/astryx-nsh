@@ -1,5 +1,10 @@
+use super::{
+    field::{accent_muted, control_surface, effective_rtl, inline_row, local, tip},
+    interaction::{self, FocusRingTone},
+    media_theme::{ResolvedMediaSide, current_media_side},
+};
 use crate::{NodeContent, theme};
-use nsh_core::{element::ImageSrc, prelude::*};
+use nsh_core::{LineHeight, element::ImageSrc, prelude::*};
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct CitationSource {
@@ -22,9 +27,36 @@ pub struct CitationProps {
     pub variant: Prop<CitationVariant>,
 }
 
+/// Upstream Neutral `--color-border`: `rgba(0,0,0,0.08)` light / `rgba(255,255,255,0.1)` dark.
+fn citation_border() -> AdaptiveColor {
+    let base = theme::adaptive(
+        "astryx-border-subtle",
+        AdaptiveColor::new(
+            rgb(0).opacity(20. / 255.),
+            rgb(0xffffff).opacity(26. / 255.),
+        ),
+    );
+    match current_media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
+
+fn is_renderable_icon(icon: &NodeContent) -> bool {
+    match icon {
+        NodeContent::Empty => false,
+        NodeContent::Bool(b) => *b,
+        NodeContent::Text(s) => !s.is_empty(),
+        NodeContent::List(items) => items.iter().any(is_renderable_icon),
+        _ => true,
+    }
+}
+
 /// An inline source reference, optionally linked to its document.
 #[component]
 pub fn Citation(props: CitationProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    theme::enable_icon_foreground_inheritance();
     let title = move || {
         props
             .source
@@ -40,32 +72,64 @@ pub fn Citation(props: CitationProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .filter(|s| super::valid_destination(s))
     });
     let numbered = move || props.variant.get() == CitationVariant::Number;
-    let surface = move || {
-        view()
-            .self_start()
+    let has_icon = move || {
+        if numbered() {
+            return false;
+        }
+        let source = props.source.get();
+        source.icon.as_ref().is_some_and(is_renderable_icon)
+            || source.src.as_ref().is_some_and(|s| !s.is_empty())
+    };
+
+    let surface = move |is_linked: bool| {
+        let base = view()
             .items_center()
-            .flex_row()
             .gap(px(4.))
             .text_size(px(12.))
+            .line_height(LineHeight::Points(px(20.)))
             .label(move || {
                 format!(
                     "{} {}, {}",
-                    super::field::local("Citation", "引用"),
+                    local("Citation", "引用"),
                     props.number.get(),
                     title()
                 )
             })
-            .tooltip(super::field::tip(title))
+            .tooltip(tip(title))
             .style_with(move |s| {
+                let s = inline_row(s, effective_rtl());
                 if numbered() {
-                    s.text_color(theme::accent())
+                    let s = s
+                        .justify_center()
+                        .min_w(px(20.))
+                        .h(px(20.))
+                        .px(px(4.))
+                        .rounded(theme::radius_full())
+                        .bg(accent_muted())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::secondary_foreground());
+                    if is_linked {
+                        theme::transition_colors(s, theme::MotionSpec::FAST_MAX)
+                    } else {
+                        s
+                    }
                 } else {
-                    s.min_h(px(20.))
-                        .rounded(px(8.))
+                    let s = s
+                        .h(px(20.))
+                        .ms(px(2.))
+                        .max_w(px(180.))
+                        .overflow_hidden()
+                        .rounded(theme::radius_element())
                         .border_1()
-                        .border_color(theme::border())
-                        .px(px(6.))
-                        .text_color(theme::secondary_foreground())
+                        .border_color(citation_border())
+                        .pe(px(8.))
+                        .ps(px(if has_icon() { 2. } else { 8. }))
+                        .text_color(theme::secondary_foreground());
+                    if is_linked {
+                        theme::transition_colors(s, theme::MotionSpec::FAST_MAX)
+                    } else {
+                        s
+                    }
                 }
             })
             .child(dynamic(move || {
@@ -73,21 +137,27 @@ pub fn Citation(props: CitationProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     return None;
                 }
                 let source = props.source.get();
-                let logo = match source.icon {
+                let logo = match source.icon.filter(is_renderable_icon) {
                     Some(NodeContent::Text(url)) => {
-                        image(ImageSrc::from(source.src.unwrap_or(url)))
-                            .size(px(12.))
-                            .into_element()
+                        image(ImageSrc::from(
+                            source.src.filter(|s| !s.is_empty()).unwrap_or(url),
+                        ))
+                        .size(px(12.))
+                        .into_element()
                     }
                     Some(icon) => icon.render(cx.__host(), "icon"),
-                    None => image(ImageSrc::from(source.src?))
+                    None => image(ImageSrc::from(source.src.filter(|s| !s.is_empty())?))
                         .size(px(12.))
                         .into_element(),
                 };
                 Some(
                     view()
                         .size(px(16.))
+                        .flex_shrink_0()
                         .rounded_full()
+                        .bg(control_surface)
+                        .border_1()
+                        .border_color(citation_border)
                         .items_center()
                         .justify_center()
                         .overflow_hidden()
@@ -95,27 +165,52 @@ pub fn Citation(props: CitationProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .child(logo),
                 )
             }))
-            .child(text(move || {
-                if numbered() {
-                    props.number.get().to_string().into()
-                } else {
-                    title()
-                }
-            }))
+            .child(
+                text(move || {
+                    if numbered() {
+                        props.number.get().to_string().into()
+                    } else {
+                        title()
+                    }
+                })
+                .style_when(move || !numbered(), |s| s.min_w(px(0.)).truncate()),
+            );
+
+        if is_linked {
+            base.cursor(Cursor::Pointer)
+                .hover(move |s| {
+                    s.bg(move || {
+                        if numbered() {
+                            theme::button_hover(accent_muted())
+                        } else {
+                            theme::button_hover(interaction::transparent_fill())
+                        }
+                    })
+                    .text_color(move || {
+                        if numbered() {
+                            theme::secondary_foreground()
+                        } else {
+                            theme::foreground()
+                        }
+                    })
+                })
+                .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+        } else {
+            base.cursor(Cursor::Default)
+        }
     };
+
     dynamic(move || {
-        let surface = surface();
         if let Some(url) = href.get() {
-            surface
+            surface(true)
                 .role(AccessibilityRole::Link)
                 .focusable(true)
                 .__link_href(Some(url.clone()))
-                .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
                 .on_press(move |p: &PressEvent| {
                     super::interactive_card::activate(*p, None, Some(url.clone()))
                 })
         } else {
-            surface.role(AccessibilityRole::Group)
+            surface(false).role(AccessibilityRole::Group)
         }
     })
 }

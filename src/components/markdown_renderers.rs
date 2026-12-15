@@ -91,9 +91,34 @@ pub struct MarkdownRuleProps {
     #[prop(skip_none)]
     pub source_lines: Option<MarkdownSourceLines>,
 }
-/// Renderer contracts whose payloads can cross the native value bridge.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct MarkdownLinkProps {
+    pub href: SharedString,
+    pub children: NodeContent,
+}
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct MarkdownHeadingProps {
+    pub level: super::markdown::MarkdownHeadingLevel,
+    pub children: NodeContent,
+    #[prop(skip_none)]
+    pub id: Option<SharedString>,
+    #[prop(skip_none)]
+    pub source_lines: Option<MarkdownSourceLines>,
+}
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct MarkdownParagraphProps {
+    pub children: NodeContent,
+    #[prop(skip_none)]
+    pub source_lines: Option<MarkdownSourceLines>,
+}
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct MarkdownBlockquoteProps {
+    pub children: NodeContent,
+    #[prop(skip_none)]
+    pub source_lines: Option<MarkdownSourceLines>,
+}
+/// Custom Markdown renderers matching upstream `MarkdownComponents`.
 /// Source-line metadata is included when the source-lines plugin is installed.
-/// Rich native children cannot yet be projected into JavaScript renderer props.
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
 pub struct MarkdownComponents {
     #[prop(skip_none)]
@@ -105,7 +130,15 @@ pub struct MarkdownComponents {
     #[prop(skip_none)]
     pub citation: Option<MarkdownRenderer<MarkdownCitationProps>>,
     #[prop(skip_none)]
+    pub link: Option<MarkdownRenderer<MarkdownLinkProps>>,
+    #[prop(skip_none)]
+    pub heading: Option<MarkdownRenderer<MarkdownHeadingProps>>,
+    #[prop(skip_none)]
+    pub paragraph: Option<MarkdownRenderer<MarkdownParagraphProps>>,
+    #[prop(skip_none)]
     pub image: Option<MarkdownRenderer<MarkdownImageProps>>,
+    #[prop(skip_none)]
+    pub blockquote: Option<MarkdownRenderer<MarkdownBlockquoteProps>>,
     #[prop(skip_none)]
     pub hr: Option<MarkdownRenderer<MarkdownRuleProps>>,
 }

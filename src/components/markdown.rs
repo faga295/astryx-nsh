@@ -7,16 +7,24 @@ pub use outline::{
 };
 mod streaming;
 
+use super::code_block::CodeBlockCopyLabelOverride;
+use super::content_renderer::ContentRenderer;
+use super::field::{effective_rtl, inline_row, muted_surface};
+use super::interaction::{self, FocusRingTone};
 use super::markdown_plugins::{
     MarkdownCodeLanguages, MarkdownInlinePlugins, MarkdownPlugins, PreparedMarkdown,
 };
 use super::markdown_renderers::*;
-use crate::{ButtonSize, ButtonVariant, SyncCallbackProp, button, theme};
+use crate::{
+    ButtonSize, ButtonVariant, CitationSource, CitationVariant, CodeLanguageInput, HeadingLevel,
+    IconColor, IconSize, NodeContent, SyncCallbackProp, button, citation, code_block, icon, theme,
+};
 use nsh_base::text_view::{
-    Block, CodeBlock, ColumnAlign, CustomNode, Document, Inline, Table, TextViewClasses,
-    TextViewElement, TextViewPart, TextViewParts, text_view,
+    Block, CodeBlock, ColumnAlign, CustomNode, Document, Inline, ListItem as TextViewListItem,
+    Table, TextViewClasses, TextViewElement, TextViewPart, TextViewParts, text_view,
 };
 use nsh_core::{
+    AccessibilityState, Checked, LineHeight, WebElement,
     element::{JsHost, JsIn, JsOwned, PropError, StyleRefinement, TsTypes},
     prelude::*,
 };
@@ -93,6 +101,7 @@ impl JsValue for MarkdownLinkDecision {
 
 const LINK_NODE: &str = "astryx-link";
 const HEADING_NODE: &str = "astryx-heading";
+const LIST_NODE: &str = "astryx-list";
 const TABLE_NODE: &str = "astryx-table";
 const TABLE_COLUMN_MIN_WIDTH: f32 = 96.0;
 
@@ -184,6 +193,9 @@ pub enum MarkdownEvent {
 #[derive(Clone, Copy)]
 struct MarkdownExtensions(Signal<Option<PreparedMarkdown>>);
 
+#[derive(Clone)]
+struct MarkdownAnchorTargets(std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, ElementRef>>>);
+
 /// Selectable Markdown prose and code with optional application renderers.
 #[component]
 pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElement {
@@ -193,6 +205,10 @@ pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElem
     let clock = fade::FadeClock::new();
     let history = std::rc::Rc::new(std::cell::RefCell::new(fade::FadeHistory::default()));
     provide_context(MarkdownExtensions(prepared));
+    provide_context(MarkdownAnchorTargets(std::rc::Rc::new(
+        std::cell::RefCell::new(std::collections::HashMap::new()),
+    )));
+    provide_context(CodeBlockCopyLabelOverride(props.copy_label));
     let document =
         computed(move || prepared.with(|value| value.as_ref().map(|value| value.document.clone())));
     effect(move || {
@@ -238,6 +254,13 @@ pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElem
             })
             .part(TextViewPart::Rule, |style| {
                 style.border_color(theme::border)
+            })
+            .part(TextViewPart::Code, |style| {
+                style
+                    .bg(muted_surface)
+                    .px(px(4.))
+                    .rounded(theme::radius_inner)
+                    .font_family("monospace")
             }),
     );
     let block_view = move || {
@@ -245,46 +268,19 @@ pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElem
             .document(document)
             .selectable(true)
             .render_code_block(move |code: &CodeBlock| {
-                let clipboard_text = code.code.clone();
-                view()
-                    .min_w_0()
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(theme::border)
-                    .bg(theme::surface)
-                    .child(
-                        view()
-                            .flex_row()
-                            .justify_between()
-                            .items_center()
-                            .gap(px(8.))
-                            .px(px(8.))
-                            .pt(px(4.))
-                            .child(
-                                text(code.language.clone().unwrap_or_default()).text_size(px(12.)),
-                            )
-                            .child(
-                                button(move || {
-                                    props.copy_label.get().unwrap_or_else(|| "Copy code".into())
-                                })
-                                .variant(ButtonVariant::Ghost)
-                                .size(ButtonSize::Sm)
-                                .on_click(move || drop(set_clipboard_text(clipboard_text.clone()))),
-                            ),
-                    )
-                    .child(
-                        text_view()
-                            .document(Document::new(vec![Block::CodeBlock(code.clone())]))
-                            .selectable(true)
-                            .classes(TextViewClasses {
-                                code_block: Some("border-0 bg-transparent".into()),
-                                ..TextViewClasses::default()
-                            }),
-                    )
+                let langs = props.code_languages.get();
+                render_fenced_code_block(code, (!langs.0.is_empty()).then_some(&langs))
             })
             .render_custom(move |node: &CustomNode| {
                 let rendered = render_custom(node, props, cx);
-                if node.name == HEADING_NODE {
+                let top_level_list = node.name == LIST_NODE
+                    && node
+                        .attributes
+                        .get("depth")
+                        .and_then(|d| d.parse::<usize>().ok())
+                        .unwrap_or(0)
+                        == 0;
+                if node.name == HEADING_NODE || top_level_list {
                     view().style_with(prose).child(rendered).into_element()
                 } else {
                     rendered
@@ -296,10 +292,12 @@ pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElem
             let document = document.get().unwrap_or_default();
             let mut content = Vec::new();
             for block in document.blocks {
-                if let Block::Paragraph {
-                    content: inlines, ..
-                } = block
-                {
+                let inlines = match block {
+                    Block::Paragraph { content, .. } => Some(content),
+                    Block::Custom(node) if node.name == "astryx-paragraph" => Some(node.content),
+                    _ => None,
+                };
+                if let Some(inlines) = inlines {
                     if !content.is_empty() {
                         content.push(Inline::text("\n"));
                     }
@@ -317,6 +315,116 @@ pub fn Markdown(props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElem
             block_view().into_element()
         }
     })
+}
+
+pub(crate) fn render_fenced_code_block(
+    code: &CodeBlock,
+    code_languages: Option<&MarkdownCodeLanguages>,
+) -> AnyElement {
+    let raw_lang = code.language.as_deref().unwrap_or("plaintext");
+    if let Some((is_diff, custom)) =
+        super::markdown_plugins::resolve_custom_code_language(code_languages, raw_lang)
+    {
+        return code_block(code.code.clone())
+            .language(CodeLanguageInput::from(custom))
+            .is_diff(is_diff)
+            .is_collapsible(true)
+            .is_wrapped(true)
+            .width(Some(SharedString::new_static("100%")))
+            .into_element();
+    }
+    let first_word = raw_lang.split_whitespace().next().unwrap_or("plaintext");
+    let (is_diff, lang_word) = if first_word.eq_ignore_ascii_case("diff") {
+        (true, "plaintext")
+    } else if let Some(rest) = first_word
+        .strip_prefix("diff-")
+        .or_else(|| first_word.strip_prefix("DIFF-"))
+    {
+        (true, if rest.is_empty() { "plaintext" } else { rest })
+    } else {
+        (
+            false,
+            if first_word.is_empty() {
+                "plaintext"
+            } else {
+                first_word
+            },
+        )
+    };
+    code_block(code.code.clone())
+        .language(CodeLanguageInput::from(lang_word))
+        .is_diff(is_diff)
+        .is_collapsible(true)
+        .is_wrapped(true)
+        .width(Some(SharedString::new_static("100%")))
+        .into_element()
+}
+
+#[derive(Clone, Debug, PartialEq, Props)]
+struct HeadingTextScopeProps {
+    level: Prop<u32>,
+    children: Prop<Children>,
+}
+
+#[component]
+fn HeadingTextScope(props: HeadingTextScopeProps) -> impl IntoElement {
+    let style_fn = move |style: StyleRefinement| {
+        let (size, lh_mult, weight) = HeadingLevel::from(props.level.get()).typography();
+        style
+            .text_size(px(size))
+            .line_height(LineHeight::Multiple(lh_mult))
+            .font_weight(weight)
+            .text_color(theme::foreground)
+    };
+    provide_context(
+        TextViewParts::new()
+            .part(TextViewPart::Root, style_fn)
+            .part(TextViewPart::Paragraph, style_fn)
+            .part(TextViewPart::Code, |style| {
+                style
+                    .bg(muted_surface)
+                    .px(px(4.))
+                    .rounded(theme::radius_inner)
+                    .font_family("monospace")
+            }),
+    );
+    view().min_w(px(0.)).child(props.children)
+}
+
+#[derive(Clone, Debug, PartialEq, Props)]
+struct NestedListBlockScopeProps {
+    children: Prop<Children>,
+}
+
+#[component]
+fn NestedListBlockScope(props: NestedListBlockScopeProps) -> impl IntoElement {
+    provide_context(
+        TextViewParts::new()
+            .part(TextViewPart::Root, |style| {
+                style
+                    .gap(px(4.))
+                    .text_size(px(14.))
+                    .line_height(LineHeight::Points(px(20.)))
+                    .text_color(theme::foreground)
+            })
+            .part(TextViewPart::Paragraph, |style| {
+                style
+                    .w_full()
+                    .text_size(px(14.))
+                    .line_height(LineHeight::Points(px(20.)))
+            })
+            .part(TextViewPart::Rule, |style| {
+                style.border_color(theme::border)
+            })
+            .part(TextViewPart::Code, |style| {
+                style
+                    .bg(muted_surface)
+                    .px(px(4.))
+                    .rounded(theme::radius_inner)
+                    .font_family("monospace")
+            }),
+    );
+    view().min_w(px(0.)).flex_1().child(props.children)
 }
 
 fn prose_style(style: StyleRefinement, props: MarkdownProps) -> StyleRefinement {
@@ -360,24 +468,45 @@ fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEven
                 return text(node.text.clone()).into_element();
             };
             let href = SharedString::from(href.clone());
-            // A view participates in keyboard traversal on every host. TextView's
-            // own attributed link spans participate in native traversal only.
+            if let Some(render) = props.components.get().and_then(|c| c.link) {
+                let children = match &render {
+                    ContentRenderer::Native(_) => NodeContent::element(
+                        text("").children(
+                            node.content
+                                .iter()
+                                .map(|inline| render_inline(inline, props, cx)),
+                        ),
+                    ),
+                    ContentRenderer::Script(_) => NodeContent::Text(node.text.clone().into()),
+                };
+                let link_key = node
+                    .attributes
+                    .get("key")
+                    .map(String::as_str)
+                    .unwrap_or_default();
+                return render.render(
+                    cx.__host(),
+                    format!("astryx-link:{link_key}"),
+                    MarkdownLinkProps { href, children },
+                );
+            }
+            let anchors = use_context::<MarkdownAnchorTargets>();
+            // A view with `.__link_href(...)` emits a real `<a>` tag on Web
+            // while still routing presses through `on_link_click` on every host.
             view()
                 .role(AccessibilityRole::Link)
+                .focusable(true)
+                .__link_href(Some(href.clone()))
                 .label(node.text.clone())
                 .copy_text(node.text.clone())
                 .align_text_bottom()
                 .cursor(Cursor::Pointer)
-                .focus_visible(|style| {
-                    style
-                        .outline(px(2.))
-                        .outline_offset(px(2.))
-                        .outline_color(theme::focus)
-                })
+                .focus_visible(|style| interaction::focus_ring_style(style, FocusRingTone::Accent))
                 .on_press(move || {
                     cx.emit(MarkdownEvent::LinkPress(href.clone()));
                     let handler = props.on_link_click.get_untracked();
                     let href = href.clone();
+                    let anchors = anchors.clone();
                     spawn(async move {
                         if let Some(handler) = handler {
                             match handler.call(href.clone()).await {
@@ -388,6 +517,17 @@ fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEven
                                     return;
                                 }
                             }
+                        }
+                        if let Some(fragment) = href.strip_prefix('#') {
+                            if let Some(target) = anchors
+                                .as_ref()
+                                .and_then(|map| map.0.borrow().get(fragment).copied())
+                            {
+                                target.reveal(
+                                    nsh_core::RevealOptions::default().animated(!reduce_motion()),
+                                );
+                            }
+                            return;
                         }
                         // Relative application routes require a caller-supplied navigator.
                         if nsh_core::open_url::check_url(&href).is_ok() {
@@ -414,13 +554,6 @@ fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEven
                 .get("level")
                 .and_then(|level| level.parse::<u32>().ok())
                 .unwrap_or(1);
-            let typography = match level {
-                1 => "text-3xl",
-                2 => "text-2xl",
-                3 => "text-xl",
-                4 => "text-lg",
-                _ => "text-base",
-            };
             let permalink = node.attributes.get("id").and_then(|id| {
                 use_context::<MarkdownExtensions>().and_then(|context| {
                     context.0.with(|prepared| {
@@ -432,7 +565,15 @@ fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEven
                 })
             });
             let copy_heading_label: SharedString = format!("Copy link to {}", node.text).into();
+            let heading_ref = element_ref();
+            if let (Some(id), Some(anchors)) = (
+                node.attributes.get("id"),
+                use_context::<MarkdownAnchorTargets>(),
+            ) {
+                anchors.0.borrow_mut().insert(id.clone(), heading_ref);
+            }
             view()
+                .element_ref(&heading_ref)
                 .flex_row()
                 .items_center()
                 .gap(px(8.))
@@ -443,10 +584,9 @@ fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEven
                 })
                 .label(node.text.clone())
                 .child(
-                    render_inline_block(&node.content, props, cx).classes(TextViewClasses {
-                        root: Some(format!("{typography} font-semibold").into()),
-                        ..TextViewClasses::default()
-                    }),
+                    heading_text_scope()
+                        .level(level)
+                        .child(render_inline_block(&node.content, props, cx)),
                 )
                 .when_some(permalink, |heading, href| {
                     heading.child(
@@ -465,6 +605,22 @@ fn render_custom(node: &CustomNode, props: MarkdownProps, cx: Scope<MarkdownEven
                 })
                 .into_element()
         }
+        LIST_NODE => {
+            let depth = node
+                .attributes
+                .get("depth")
+                .and_then(|d| d.parse::<usize>().ok())
+                .unwrap_or(0);
+            match node.children.as_slice() {
+                [Block::List {
+                    ordered,
+                    start,
+                    items,
+                    ..
+                }] => render_list(*ordered, *start, items, depth, props, cx).into_element(),
+                _ => text(node.text.clone()).into_element(),
+            }
+        }
         TABLE_NODE => match node.children.as_slice() {
             [Block::Table(table)] => render_table(table, props, cx).into_element(),
             _ => text(node.text.clone()).into_element(),
@@ -481,7 +637,169 @@ fn render_inline_block(
     text_view()
         .document(Document::new(vec![Block::paragraph(content.to_vec())]))
         .selectable(true)
+        .render_code_block(move |code: &CodeBlock| {
+            let langs = props.code_languages.get();
+            render_fenced_code_block(code, (!langs.0.is_empty()).then_some(&langs))
+        })
         .render_custom(move |node: &CustomNode| render_custom(node, props, cx))
+}
+
+fn ordered_marker(number: u32, depth: usize) -> String {
+    match depth % 3 {
+        1 => {
+            // lower-alpha: a., b., ..., z., aa., ...
+            let mut n = number;
+            let mut letters = Vec::new();
+            while n > 0 {
+                let rem = ((n - 1) % 26) as u8;
+                letters.push((b'a' + rem) as char);
+                n = (n - 1) / 26;
+            }
+            letters.reverse();
+            let s: String = letters.into_iter().collect();
+            format!("{s}.")
+        }
+        2 => {
+            // lower-roman
+            let mut n = number;
+            let mut out = String::new();
+            for (val, sym) in [
+                (1000, "m"),
+                (900, "cm"),
+                (500, "d"),
+                (400, "cd"),
+                (100, "c"),
+                (90, "xc"),
+                (50, "l"),
+                (40, "xl"),
+                (10, "x"),
+                (9, "ix"),
+                (5, "v"),
+                (4, "iv"),
+                (1, "i"),
+            ] {
+                while n >= val {
+                    out.push_str(sym);
+                    n -= val;
+                }
+            }
+            if out.is_empty() {
+                format!("{number}.")
+            } else {
+                format!("{out}.")
+            }
+        }
+        _ => format!("{number}."),
+    }
+}
+
+fn render_list(
+    ordered: bool,
+    start: u32,
+    items: &[TextViewListItem],
+    depth: usize,
+    props: MarkdownProps,
+    cx: Scope<MarkdownEvent>,
+) -> impl IntoElement {
+    let list_web_el = if ordered {
+        WebElement::Ol
+    } else {
+        WebElement::Ul
+    };
+    view()
+        .role(AccessibilityRole::List)
+        .web_element(list_web_el)
+        .w_full()
+        .children(items.iter().enumerate().map(|(index, item)| {
+            let item_blocks = item.children.clone();
+            let body = nested_list_block_scope().child(
+                text_view()
+                    .document(Document::new(item_blocks))
+                    .selectable(true)
+                    .render_code_block(move |code: &CodeBlock| {
+            let langs = props.code_languages.get();
+            render_fenced_code_block(code, (!langs.0.is_empty()).then_some(&langs))
+        })
+                    .render_custom(move |node: &CustomNode| render_custom(node, props, cx)),
+            );
+            let marker: AnyElement = if let Some(checked) = item.checked {
+                let item_label = Document::new(item.children.clone()).plain_text();
+                view()
+                    .role(AccessibilityRole::Checkbox)
+                    .label(item_label)
+                    .accessibility_state(AccessibilityState {
+                        checked: Some(if checked {
+                            Checked::True
+                        } else {
+                            Checked::False
+                        }),
+                        disabled: true,
+                        ..Default::default()
+                    })
+                    .mt(px(2.))
+                    .size(px(16.))
+                    .flex_shrink_0()
+                    .rounded(px(4.))
+                    .border_1()
+                    .items_center()
+                    .justify_center()
+                    .style_with(move |s| {
+                        if checked {
+                            s.bg(theme::accent())
+                                .border_color(theme::accent())
+                                .text_color(theme::on_accent())
+                        } else {
+                            s.bg(theme::surface())
+                                .border_color(super::field::control_border())
+                        }
+                    })
+                    .when(checked, |box_view| {
+                        box_view.child(
+                            icon("check")
+                                .size(IconSize::Xsm)
+                                .color(IconColor::Inherit),
+                        )
+                    })
+                    .into_element()
+            } else if ordered {
+                text(ordered_marker(start.saturating_add(index as u32), depth))
+                    .min_w(px(18.))
+                    .flex_shrink_0()
+                    .text_size(px(14.))
+                    .line_height(LineHeight::Points(px(20.)))
+                    .text_color(theme::foreground)
+                    .into_element()
+            } else {
+                // Upstream unordered bullet: 6x6px primary-color circular dot (disc / circle / square by depth % 3)
+                let dot = match depth % 3 {
+                    1 => view()
+                        .size(px(6.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(theme::foreground),
+                    2 => view().size(px(6.)).bg(theme::foreground),
+                    _ => view().size(px(6.)).rounded_full().bg(theme::foreground),
+                };
+                view()
+                    .w(px(16.))
+                    .h(px(20.))
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .accessibility_elements_hidden(true)
+                    .child(dot)
+                    .into_element()
+            };
+            view()
+                .web_element(WebElement::Li)
+                .style_with(|s| inline_row(s, effective_rtl()))
+                .items_start()
+                .min_h(px(28.))
+                .py(px(4.))
+                .gap(px(8.))
+                .child(marker)
+                .child(body)
+        }))
 }
 
 fn render_table(table: &Table, props: MarkdownProps, cx: Scope<MarkdownEvent>) -> impl IntoElement {
@@ -527,7 +845,7 @@ fn render_table(table: &Table, props: MarkdownProps, cx: Scope<MarkdownEvent>) -
                     .border_b_1()
                     .border_color(theme::border)
                     .when(header, |cell| cell.bg(theme::neutral))
-                    .child(
+                    .child(nested_list_block_scope().child(
                         render_inline_block(content, props, cx).classes(TextViewClasses {
                             root: Some(if header {
                                 format!("{part} font-semibold").into()
@@ -536,7 +854,7 @@ fn render_table(table: &Table, props: MarkdownProps, cx: Scope<MarkdownEvent>) -
                             }),
                             ..TextViewClasses::default()
                         }),
-                    )
+                    ))
             }))
     };
     scroll()
@@ -582,8 +900,13 @@ fn render_inline(inline: &Inline, props: MarkdownProps, cx: Scope<MarkdownEvent>
             .children(content.iter().map(|i| render_inline(i, props, cx))),
         Inline::Strikethrough { content } => text("")
             .line_through()
+            .text_color(theme::secondary_foreground)
             .children(content.iter().map(|i| render_inline(i, props, cx))),
-        Inline::Code { code } => text(code.clone()).font_family("monospace"),
+        Inline::Code { code } => text(code.clone())
+            .font_family("monospace")
+            .bg(muted_surface)
+            .px(px(4.))
+            .rounded(theme::radius_inner),
         Inline::Image(image) => {
             // Inline attachments need explicit dimensions for remote images.
             let size = signal(Size::new(px(1.), px(1.)));
@@ -699,6 +1022,68 @@ fn render_component(
                 },
             )
         }),
+        "astryx-custom-heading" => components.heading.map(|render| {
+            let level = node
+                .attributes
+                .get("level")
+                .and_then(|l| l.parse::<u32>().ok())
+                .unwrap_or(1);
+            let children = match &render {
+                ContentRenderer::Native(_) => {
+                    NodeContent::element(render_inline_block(&node.content, props, cx))
+                }
+                ContentRenderer::Script(_) => NodeContent::Text(text.clone()),
+            };
+            render.render(
+                host,
+                key,
+                MarkdownHeadingProps {
+                    level: MarkdownHeadingLevel::from(level),
+                    children,
+                    id: node.attributes.get("id").cloned().map(Into::into),
+                    source_lines: source_lines(node),
+                },
+            )
+        }),
+        "astryx-paragraph" => components.paragraph.map(|render| {
+            let children = match &render {
+                ContentRenderer::Native(_) => {
+                    NodeContent::element(render_inline_block(&node.content, props, cx))
+                }
+                ContentRenderer::Script(_) => NodeContent::Text(text.clone()),
+            };
+            render.render(
+                host,
+                key,
+                MarkdownParagraphProps {
+                    children,
+                    source_lines: source_lines(node),
+                },
+            )
+        }),
+        "astryx-blockquote" => components.blockquote.map(|render| {
+            let children = match &render {
+                ContentRenderer::Native(_) => NodeContent::element(
+                    text_view()
+                        .document(Document::new(node.children.clone()))
+                        .selectable(true)
+                        .render_code_block(move |code: &CodeBlock| {
+                            let langs = props.code_languages.get();
+                            render_fenced_code_block(code, (!langs.0.is_empty()).then_some(&langs))
+                        })
+                        .render_custom(move |child: &CustomNode| render_custom(child, props, cx)),
+                ),
+                ContentRenderer::Script(_) => NodeContent::Text(text.clone()),
+            };
+            render.render(
+                host,
+                key,
+                MarkdownBlockquoteProps {
+                    children,
+                    source_lines: source_lines(node),
+                },
+            )
+        }),
         "astryx-rule" => components.hr.map(|render| {
             render.render(
                 host,
@@ -727,65 +1112,30 @@ fn render_component(
                     },
                 ));
             }
+            let citation_variant = match variant {
+                MarkdownCitationStyle::Label => CitationVariant::Label,
+                MarkdownCitationStyle::Number => CitationVariant::Number,
+            };
             let title = source
                 .title
                 .clone()
                 .or_else(|| source.url.clone())
                 .unwrap_or_else(|| number.to_string().into());
-            let label = if variant == MarkdownCitationStyle::Number {
-                number.to_string().into()
-            } else {
-                title.clone()
+            let citation_source = CitationSource {
+                title: Some(title),
+                url: source.url,
+                src: source.src,
+                icon: source
+                    .icon
+                    .map(|icon| icon.with_host_scope(host, key.clone())),
             };
-            let url = source
-                .url
-                .filter(|url| destination(url, &["http", "https", "mailto", "tel"]).is_some());
-            let (image_icon, native_icon) = match source.icon {
-                Some(crate::NodeContent::Text(url)) => (Some(url), None),
-                Some(icon) => (None, Some(icon)),
-                None => (source.src, None),
-            };
-            let image_icon =
-                image_icon.filter(|url| destination(url, &["http", "https"]).is_some());
-            let chip = view()
-                .flex_row()
-                .items_center()
-                .gap(px(4.))
-                .px(px(4.))
-                .rounded(px(4.))
-                .border_1()
-                .border_color(theme::border)
-                .bg(theme::surface)
-                .label(title)
-                .when(variant == MarkdownCitationStyle::Label, |chip| {
-                    chip.when_some(image_icon, |chip, src| {
-                        chip.child(
-                            nsh_core::element::image(src)
-                                .w(px(16.))
-                                .h(px(16.))
-                                .object_fit(ResizeMode::Contain),
-                        )
-                    })
-                })
-                .when(variant == MarkdownCitationStyle::Label, |chip| {
-                    chip.when_some(native_icon, |chip, icon| {
-                        chip.child(icon.render(host, format!("{key}:icon")))
-                    })
-                })
-                .child(nsh_core::element::text(label).text_size(px(12.)))
-                .when_some(url, |chip, url| {
-                    chip.role(AccessibilityRole::Link)
-                        .cursor(Cursor::Pointer)
-                        .on_press(move || {
-                            let url = url.clone();
-                            spawn(async move {
-                                if nsh_core::open_url::check_url(&url).is_ok() {
-                                    let _ = open_url(url.to_string()).await;
-                                }
-                            });
-                        })
-                });
-            Some(chip.into_element())
+            Some(
+                citation()
+                    .source(citation_source)
+                    .number(number)
+                    .variant(citation_variant)
+                    .into_element(),
+            )
         }
         _ => None,
     }

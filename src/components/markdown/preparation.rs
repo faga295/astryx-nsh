@@ -1,7 +1,7 @@
 use super::fade::FadeCursor;
 use super::{
-    HEADING_NODE, LINK_NODE, MarkdownAutolink, MarkdownComponents, MarkdownDisplay, MarkdownProps,
-    MarkdownSources, TABLE_NODE, destination,
+    HEADING_NODE, LINK_NODE, LIST_NODE, MarkdownAutolink, MarkdownComponents, MarkdownDisplay,
+    MarkdownProps, MarkdownSources, TABLE_NODE, destination,
 };
 use crate::components::callback::CallFrame;
 use crate::components::markdown_plugins::{
@@ -143,24 +143,37 @@ pub(super) fn finish_document(
         next_key: 0,
     };
     state.blocks(&mut document.blocks);
-    prepare_blocks(&mut document.blocks, heading_offset, fade);
+    let mut link_key = 0_u32;
+    prepare_blocks(&mut document.blocks, heading_offset, fade, 0, &mut link_key);
     for footnote in &mut document.footnotes {
         state.blocks(&mut footnote.children);
-        prepare_blocks(&mut footnote.children, heading_offset, fade);
+        prepare_blocks(
+            &mut footnote.children,
+            heading_offset,
+            fade,
+            0,
+            &mut link_key,
+        );
     }
 }
 
-fn prepare_blocks(blocks: &mut [Block], heading_offset: u8, fade: &mut FadeCursor<'_>) {
+fn prepare_blocks(
+    blocks: &mut [Block],
+    heading_offset: u8,
+    fade: &mut FadeCursor<'_>,
+    list_depth: usize,
+    link_key: &mut u32,
+) {
     for block in blocks {
         match block {
-            Block::Paragraph { content, .. } => prepare_inlines(content, fade, false),
+            Block::Paragraph { content, .. } => prepare_inlines(content, fade, false, link_key),
             Block::Heading {
                 level,
                 content,
                 anchor,
                 ..
             } => {
-                prepare_inlines(content, fade, false);
+                prepare_inlines(content, fade, false, link_key);
                 let label: String = content.iter().map(Inline::plain_text).collect();
                 let mut heading = CustomNode::new(HEADING_NODE)
                     .with_attribute("level", (*level + heading_offset).min(6).to_string())
@@ -171,27 +184,85 @@ fn prepare_blocks(blocks: &mut [Block], heading_offset: u8, fade: &mut FadeCurso
                 heading.content = std::mem::take(content);
                 *block = Block::Custom(heading);
             }
-            Block::Blockquote { children, .. } => prepare_blocks(children, heading_offset, fade),
-            Block::List { items, .. } => {
-                for item in items {
-                    prepare_blocks(&mut item.children, heading_offset, fade);
+            Block::Blockquote { children, .. } => {
+                prepare_blocks(children, heading_offset, fade, list_depth, link_key)
+            }
+            Block::List {
+                ordered,
+                start,
+                loose,
+                items,
+            } => {
+                for item in items.iter_mut() {
+                    prepare_blocks(
+                        &mut item.children,
+                        heading_offset,
+                        fade,
+                        list_depth + 1,
+                        link_key,
+                    );
                 }
+                let list_block = Block::List {
+                    ordered: *ordered,
+                    start: *start,
+                    loose: *loose,
+                    items: std::mem::take(items),
+                };
+                let mut node = CustomNode::new(LIST_NODE)
+                    .with_attribute("depth", list_depth.to_string());
+                node.children.push(list_block);
+                *block = Block::Custom(node);
             }
             Block::Table(table) => {
                 for cell in table.head.iter_mut().chain(table.rows.iter_mut().flatten()) {
-                    prepare_inlines(&mut cell.content, fade, false);
+                    prepare_inlines(&mut cell.content, fade, false, link_key);
                 }
                 let mut node = CustomNode::new(TABLE_NODE);
                 node.children.push(Block::Table(std::mem::take(table)));
                 *block = Block::Custom(node);
             }
+            Block::Custom(node) => match node.name.as_str() {
+                "astryx-custom-heading" => {
+                    prepare_inlines(&mut node.content, fade, false, link_key);
+                    let raw_level = node
+                        .attributes
+                        .get("level")
+                        .and_then(|s| s.parse::<u8>().ok())
+                        .unwrap_or(1);
+                    node.attributes.insert(
+                        "level".into(),
+                        (raw_level + heading_offset).min(6).to_string(),
+                    );
+                    node.text = node.content.iter().map(Inline::plain_text).collect();
+                }
+                "astryx-paragraph" => {
+                    prepare_inlines(&mut node.content, fade, false, link_key);
+                    node.text = node.content.iter().map(Inline::plain_text).collect();
+                }
+                "astryx-blockquote" => {
+                    prepare_blocks(
+                        &mut node.children,
+                        heading_offset,
+                        fade,
+                        list_depth,
+                        link_key,
+                    );
+                    node.text = Document::new(node.children.clone()).plain_text();
+                }
+                _ => {}
+            },
             Block::CodeBlock(code) => code.wrap = true,
             _ => {}
         }
     }
 }
 
-fn prepare_inlines(inlines: &mut Vec<Inline>, fade: &mut FadeCursor<'_>, link: bool) {
+fn prepare_inlines(
+    inlines: &mut Vec<Inline>,
+    fade: &mut FadeCursor<'_>,
+    link: bool,
+    link_key: &mut u32,
+) {
     let animate = fade.animating();
     let mut decorated = Vec::new();
     for inline in inlines.iter_mut() {
@@ -205,9 +276,13 @@ fn prepare_inlines(inlines: &mut Vec<Inline>, fade: &mut FadeCursor<'_>, link: b
         }
         match inline {
             Inline::Link { url, content, .. } => {
-                prepare_inlines(content, fade, true);
+                prepare_inlines(content, fade, true, link_key);
                 if let Some(href) = destination(url, &["http", "https", "mailto", "tel"]) {
-                    let mut link = CustomNode::new(LINK_NODE).with_attribute("href", href);
+                    let k = *link_key;
+                    *link_key += 1;
+                    let mut link = CustomNode::new(LINK_NODE)
+                        .with_attribute("href", href)
+                        .with_attribute("key", k.to_string());
                     link.text = content.iter().map(Inline::plain_text).collect();
                     link.content = std::mem::take(content);
                     *inline = Inline::Custom(link);
@@ -216,9 +291,12 @@ fn prepare_inlines(inlines: &mut Vec<Inline>, fade: &mut FadeCursor<'_>, link: b
                 }
             }
             Inline::FootnoteReference { label, index } => {
+                let k = *link_key;
+                *link_key += 1;
                 let number = format!("[{index}]");
                 let mut link = CustomNode::new(LINK_NODE)
                     .with_attribute("href", format!("#footnote-{label}"))
+                    .with_attribute("key", k.to_string())
                     .with_text(number.clone());
                 link.content = vec![Inline::text(number)];
                 *inline = Inline::Custom(link);
@@ -234,7 +312,7 @@ fn prepare_inlines(inlines: &mut Vec<Inline>, fade: &mut FadeCursor<'_>, link: b
             }
             Inline::Strong { content }
             | Inline::Emphasis { content }
-            | Inline::Strikethrough { content } => prepare_inlines(content, fade, link),
+            | Inline::Strikethrough { content } => prepare_inlines(content, fade, link, link_key),
             _ => {}
         }
         if animate {
@@ -386,10 +464,43 @@ impl Extensions<'_> {
                 None
             };
             match block {
-                Block::Paragraph { content, .. } | Block::Heading { content, .. } => {
-                    self.inlines(content)
+                Block::Paragraph { content, .. } => {
+                    self.inlines(content);
+                    if self.components.paragraph.is_some() {
+                        let plain: String = content.iter().map(Inline::plain_text).collect();
+                        let mut node = self.node("astryx-paragraph", plain);
+                        node.content = std::mem::take(content);
+                        *block = Block::Custom(node);
+                    }
                 }
-                Block::Blockquote { children, .. } => self.blocks(children),
+                Block::Heading {
+                    level,
+                    content,
+                    anchor,
+                    ..
+                } => {
+                    self.inlines(content);
+                    if self.components.heading.is_some() {
+                        let plain: String = content.iter().map(Inline::plain_text).collect();
+                        let mut node = self
+                            .node("astryx-custom-heading", plain)
+                            .with_attribute("level", level.to_string());
+                        if let Some(id) = anchor {
+                            node.attributes.insert("id".into(), id.clone());
+                        }
+                        node.content = std::mem::take(content);
+                        *block = Block::Custom(node);
+                    }
+                }
+                Block::Blockquote { children, .. } => {
+                    self.blocks(children);
+                    if self.components.blockquote.is_some() {
+                        let plain = Document::new(children.clone()).plain_text();
+                        let mut node = self.node("astryx-blockquote", plain);
+                        node.children = std::mem::take(children);
+                        *block = Block::Custom(node);
+                    }
+                }
                 Block::List { items, .. } => {
                     for item in items {
                         self.blocks(&mut item.children)

@@ -2,17 +2,25 @@
 use super::action_lifecycle::OptimisticAction;
 use super::calendar::{CalendarMode, CalendarValue};
 use super::date_time_core::{
-    DateRange, DayOfWeek, format_range_display, is_range_valid, parse_iso_date, today_date,
+    ControlledState, ControlledValue, DateConstraint, DateRange, DayOfWeek,
+    date_passes_constraints, format_range_display, is_range_valid, parse_iso_date, today_date,
 };
-use super::field::{FieldLabelIds, announce_busy, field_props, local, tip};
+use super::field::{
+    FieldLabelIds, accent_muted, announce_busy, body_input_font_size, control_foreground,
+    control_surface, effective_rtl, field_props, hover_inset_ring_color, inline_row,
+    input_clear_button, local, tip,
+};
+use super::interaction::{self, DisabledTabStop, FocusRingTone};
 use crate::{
-    FieldSize, IconSize, LayerPlacement, NodeContent, SpinnerSize, SyncCallbackProp, TextSize,
+    FieldSize, IconColor, IconSize, LayerPlacement, NodeContent, SpinnerSize, SyncCallbackProp,
     theme,
 };
 use nsh_core::{
+    AccessibilityCurrent,
     element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes, spawn},
     prelude::*,
 };
+use std::collections::HashSet;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DateRangePreset {
@@ -88,10 +96,14 @@ pub enum DateRangeInputEvent {
 
 field_props! {
     DateRangeInputProps {
-        pub value: Prop<Option<DateRange>>,
+        #[prop(default)]
+        pub value: Prop<ControlledValue<DateRange>>,
         pub default_value: Prop<Option<DateRange>>,
         pub min: Prop<Option<SharedString>>,
         pub max: Prop<Option<SharedString>>,
+        /// Custom date constraint functions. A date is disabled if any predicate returns `false`.
+        #[prop(default)]
+        pub date_constraints: Prop<Vec<DateConstraint>>,
         pub min_range_span: Prop<Option<u32>>,
         pub max_range_span: Prop<Option<u32>>,
         #[prop(default)]
@@ -113,6 +125,11 @@ field_props! {
         pub is_loading: Prop<bool>,
         pub disabled_message: Prop<Option<SharedString>>,
         pub change_action: Prop<Option<SyncCallbackProp<Option<DateRange>>>>,
+        /// NSH utility classes applied to the control surface.
+        pub control_class_name: Prop<Option<SharedString>>,
+        /// Native style applied to the control surface.
+        #[prop(default)]
+        pub control_style: Prop<nsh_core::element::Style>,
     }
 }
 
@@ -122,25 +139,72 @@ pub fn DateRangeInput(
     cx: Scope<DateRangeInputEvent>,
 ) -> impl IntoElement {
     let host = cx.__host();
+    let owner = Owner::current();
     let field = props.field();
+    let effective_size = computed(move || props.size.get());
 
-    let internal_value = signal(props.default_value.get_untracked());
+    let controlled = ControlledState::new(props.value, props.default_value, || {});
     let action = OptimisticAction::<Option<DateRange>>::new();
-    let effective_value = move || {
-        action.value(|| props.value.get().or_else(|| internal_value.get()))
-    };
+    let effective_value = move || action.value(|| controlled.get());
 
     let open = signal(false);
+    let focused = signal(false);
     let trigger_ref = element_ref();
+    let constrained_presets = signal(HashSet::<usize>::new());
+    let preset_constraint_gen = stored(0u64);
 
     let busy = move || props.is_loading.get() || action.is_pending();
     let frozen = move || props.is_disabled.get() || busy();
     announce_busy(busy);
 
-    let commit_range = move |next: Option<DateRange>| {
-        if props.value.get_untracked().is_none() {
-            internal_value.set(next.clone());
+    effect(move || {
+        if frozen() && open.get_untracked() {
+            open.set(false);
         }
+    });
+
+    // Evaluate `dateConstraints` for preset start/end dates.
+    effect(move || {
+        let constraints = props.date_constraints.get();
+        let presets = props.presets.get();
+        let next_gen = preset_constraint_gen.with(|g| {
+            *g += 1;
+            *g
+        });
+        if constraints.is_empty() || presets.is_empty() {
+            if !constrained_presets.get_untracked().is_empty() {
+                constrained_presets.set(HashSet::new());
+            }
+            return;
+        }
+        spawn(async move {
+            let mut blocked = HashSet::new();
+            for (idx, preset) in presets.iter().enumerate() {
+                let Some(start) = parse_iso_date(&preset.range.start) else {
+                    blocked.insert(idx);
+                    continue;
+                };
+                let Some(end) = parse_iso_date(&preset.range.end) else {
+                    blocked.insert(idx);
+                    continue;
+                };
+                if !date_passes_constraints(&constraints, start).await
+                    || !date_passes_constraints(&constraints, end).await
+                {
+                    blocked.insert(idx);
+                }
+            }
+            if preset_constraint_gen.get() == next_gen {
+                constrained_presets.set(blocked);
+            }
+        });
+    });
+
+    let commit_range = move |next: Option<DateRange>| {
+        if frozen() {
+            return;
+        }
+        controlled.commit_internal(next.clone());
         cx.emit(DateRangeInputEvent::Change(next.clone()));
         if let Some(cb) = props.change_action.get_untracked() {
             action.begin_action(next.clone());
@@ -172,34 +236,15 @@ pub fn DateRangeInput(
         }
     });
 
-    let trigger_row = view()
-        .flex_row()
-        .items_center()
-        .gap(px(6.))
-        .px(px(10.))
-        .min_w(px(200.))
-        .h(move || props.size.get().height())
-        .rounded(px(6.))
-        .border_1()
-        .border_color(move || field.status_color())
-        .text_color(theme::foreground)
-        .bg(move || {
-            if props.is_disabled.get() {
-                theme::neutral()
-            } else {
-                theme::surface()
-            }
-        })
-        .tooltip(disabled_tip)
-        .child(
+    let trigger_button = interaction::guarded_press(
+        interaction::apply_disabled_contract(
             view()
                 .element_ref(&trigger_ref)
                 .role(AccessibilityRole::Button)
-                .focusable(move || !frozen())
                 .label(move || field.name())
                 .accessibility_state(move || AccessibilityState {
                     expanded: Some(open.get()),
-                    disabled: frozen(),
+                    has_popup: true,
                     invalid: field.invalid(),
                     busy: busy(),
                     ..Default::default()
@@ -210,51 +255,97 @@ pub fn DateRangeInput(
                 .flex_1()
                 .min_w(px(0.))
                 .h_full()
-                .flex_row()
+                .style_with(move |s| inline_row(s, effective_rtl()))
                 .items_center()
-                .justify_between()
                 .gap(px(8.))
-                .focus(|s| s.border_2().border_color(theme::focus))
-                .on_press(move || {
-                    if !frozen() {
-                        open.set(!open.get_untracked());
-                    }
-                })
+                .on_focus(move || focused.set(true))
+                .on_blur(move || focused.set(false))
+                .child(
+                    crate::icon("calendar")
+                        .size(IconSize::Sm)
+                        .color(IconColor::Secondary),
+                )
                 .child(
                     text(display_label)
                         .min_w(px(0.))
-                        .flex_shrink(1.0_f32)
+                        .flex_1()
                         .whitespace_nowrap()
                         .truncate()
-                        .text_size(px(14.))
+                        .text_size(body_input_font_size)
                         .text_color(move || {
                             if effective_value().is_some() {
-                                theme::foreground()
+                                control_foreground()
                             } else {
                                 theme::secondary_foreground()
                             }
                         }),
-                )
-                .child(crate::icon("calendar").size(IconSize::Sm)),
-        )
+                ),
+            frozen,
+            DisabledTabStop::Focusable,
+        ),
+        frozen,
+        move |_| open.set(!open.get_untracked()),
+    );
+
+    let trigger_row = view()
+        .app_class(props.control_class_name)
+        .inline_style(props.control_style)
+        .style_with(move |s| inline_row(s, effective_rtl()))
+        .items_center()
+        .gap(px(8.))
+        .px(px(8.))
+        .min_w(px(180.))
+        .h(move || props.size.get().height())
+        .z_index(1)
+        .rounded(theme::radius_element)
+        .border(px(1.))
+        .border_color(move || field.status_color())
+        .text_color(control_foreground)
+        .bg(control_surface)
+        .project_data("disabled", props.is_disabled)
+        .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
+        .hover(move |s| {
+            s.inset_ring(move || {
+                if focused.get() || !props.is_disabled.get() {
+                    px(2.)
+                } else {
+                    px(0.)
+                }
+            })
+            .inset_ring_color(move || {
+                if focused.get() {
+                    accent_muted()
+                } else {
+                    hover_inset_ring_color(field.status.get())
+                }
+            })
+        })
+        .focus_within(move |s| {
+            s.z_index(2)
+                .border_color(move || {
+                    if field.status.get().is_some() {
+                        field.status_color()
+                    } else {
+                        theme::accent()
+                    }
+                })
+                .inset_ring(px(2.))
+                .inset_ring_color(accent_muted)
+        })
+        .opacity(move || if props.is_disabled.get() { 0.5_f32 } else { 1. })
+        .style_when(move || props.is_disabled.get(), |s| s.cursor(Cursor::Default))
+        .tooltip(disabled_tip)
+        .child(trigger_button)
         .child(when(
             move || props.has_clear.get() && effective_value().is_some() && !frozen(),
             move || {
-                view()
-                    .role(AccessibilityRole::Button)
-                    .focusable(true)
-                    .label(local("Clear date range", "清除日期范围"))
-                    .w(px(20.))
-                    .h(px(20.))
-                    .rounded(px(4.))
-                    .items_center()
-                    .justify_center()
-                    .hover(|s| s.bg(theme::neutral))
-                    .on_press(move || {
+                input_clear_button(
+                    move || local("Clear date range", "清除日期范围").to_owned(),
+                    move || {
                         commit_range(None);
                         focus_trigger();
-                    })
-                    .child(crate::icon("close").size(IconSize::Xsm))
+                    },
+                )
             },
         ))
         .child(when(busy, || crate::spinner().size(SpinnerSize::Sm)))
@@ -284,6 +375,7 @@ pub fn DateRangeInput(
     let popover = crate::popover()
         .is_enabled(false)
         .is_open(move || Some(open.get()))
+        .label(local("Choose date range", "选择日期范围"))
         .padding(Some(crate::SpacingStep::from(0.)))
         .width(move || {
             let cal_w = super::calendar::intrinsic_width(
@@ -307,26 +399,39 @@ pub fn DateRangeInput(
             let min_span = props.min_range_span.get();
             let max_span = props.max_range_span.get();
             let side_by_side = presets_side_by_side.get();
+            let blocked_by_constraints = constrained_presets.get();
 
             let mut layout = if side_by_side {
-                view().flex_row().gap(px(PRESET_GAP))
+                view()
+                    .style_with(move |s| inline_row(s, effective_rtl()))
+                    .gap(px(PRESET_GAP))
             } else {
                 view().flex_col().gap(px(4.))
             }
             .bg(theme::surface)
-            .rounded(px(8.));
+            .rounded(theme::radius_container);
 
             if !presets.is_empty() {
                 let sidebar = if side_by_side {
                     view()
+                        .role(AccessibilityRole::Group)
+                        .label(local("Preset date ranges", "预设日期范围"))
                         .w(px(PRESET_SIDEBAR_W))
                         .flex_shrink_0()
                         .gap(px(4.))
-                        .p(px(10.))
-                        .border_r(px(1.))
+                        .p(px(12.))
+                        .style_with(move |s| {
+                            if effective_rtl() {
+                                s.border_l(px(1.))
+                            } else {
+                                s.border_r(px(1.))
+                            }
+                        })
                         .border_color(theme::border)
                 } else {
                     view()
+                        .role(AccessibilityRole::Group)
+                        .label(local("Preset date ranges", "预设日期范围"))
                         .w_full()
                         .min_w(px(0.))
                         .flex_row()
@@ -336,79 +441,107 @@ pub fn DateRangeInput(
                         .border_b(px(1.))
                         .border_color(theme::border)
                 }
-                .children(presets.into_iter().map(move |preset| {
-                        let valid =
-                            is_range_valid(&preset.range, min_d, max_d, min_span, max_span);
-                        let preset_range = preset.range.clone();
-                        let is_active = effective_value().as_ref() == Some(&preset.range);
+                .children(presets.into_iter().enumerate().map(move |(idx, preset)| {
+                    let valid = !frozen()
+                        && !blocked_by_constraints.contains(&idx)
+                        && is_range_valid(&preset.range, min_d, max_d, min_span, max_span);
+                    let preset_range = preset.range.clone();
+                    let is_active = effective_value().as_ref() == Some(&preset.range);
+                    interaction::interactive_cursor(
                         view()
                             .role(AccessibilityRole::Button)
+                            .disabled(!valid)
                             .focusable(valid)
                             .label(preset.label.clone())
                             .accessibility_state(AccessibilityState {
-                                selected: is_active,
-                                disabled: !valid,
+                                current: is_active.then_some(AccessibilityCurrent::True),
                                 ..Default::default()
                             })
+                            .style_with(move |s| inline_row(s, effective_rtl()))
                             .max_w(relative(1.))
                             .min_w(px(0.))
-                            .px(px(10.))
-                            .py(px(6.))
-                            .rounded(px(6.))
+                            .px(px(8.))
+                            .py(px(4.))
+                            .rounded(theme::radius_element)
+                            .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
                             .bg(if is_active {
-                                theme::info_muted()
+                                accent_muted()
                             } else {
                                 AdaptiveColor::TRANSPARENT
                             })
                             .hover(move |h| {
                                 if valid && !is_active {
-                                    h.bg(theme::neutral)
+                                    h.bg(move || theme::button_hover(AdaptiveColor::TRANSPARENT))
                                 } else {
                                     h
                                 }
                             })
+                            .focus_visible(|s| {
+                                interaction::focus_ring_style(s, FocusRingTone::Accent)
+                            })
                             .on_press(move || {
-                                if valid {
+                                if valid && !frozen() {
                                     commit_range(Some(preset_range.clone()));
                                     open.set(false);
+                                    owner.run(move || after_answer(move || trigger_ref.focus()));
                                 }
                             })
                             .child(
-                                crate::text(preset.label)
-                                    .size(TextSize::Small)
-                                    .color(if !valid {
-                                        crate::TextColor::Secondary
-                                    } else {
-                                        crate::TextColor::Primary
+                                text(preset.label)
+                                    .text_size(px(13.))
+                                    .text_color(move || {
+                                        if !valid {
+                                            theme::text_disabled()
+                                        } else if is_active {
+                                            theme::text_accent()
+                                        } else {
+                                            theme::foreground()
+                                        }
                                     }),
-                            )
-                    }));
+                            ),
+                        move || valid,
+                    )
+                }));
                 layout = layout.child(sidebar);
             }
 
             layout = layout.child(
-                crate::calendar()
-                    .mode(CalendarMode::Range)
-                    .value(move || effective_value().map(CalendarValue::Range))
-                    .min(props.min)
-                    .max(props.max)
-                    .min_range_span(props.min_range_span)
-                    .max_range_span(props.max_range_span)
-                    .number_of_months(move || effective_months.get())
-                    .week_starts_on(props.week_starts_on)
-                    .has_outside_days(props.has_outside_days)
-                    .has_week_numbers(props.has_week_numbers)
-                    .on_change(move |val: &CalendarValue| {
-                        if let CalendarValue::Range(range) = val {
-                            commit_range(Some(range.clone()));
-                            open.set(false);
-                        }
-                    }),
+                view().p(px(12.)).child(
+                    crate::calendar()
+                        .mode(CalendarMode::Range)
+                        .value(move || effective_value().map(CalendarValue::Range))
+                        .min(props.min)
+                        .max(props.max)
+                        .date_constraints(props.date_constraints)
+                        .min_range_span(props.min_range_span)
+                        .max_range_span(props.max_range_span)
+                        .number_of_months(move || effective_months.get())
+                        .week_starts_on(props.week_starts_on)
+                        .has_outside_days(props.has_outside_days)
+                        .has_week_numbers(props.has_week_numbers)
+                        .on_change(move |val: &CalendarValue| {
+                            if frozen() {
+                                return;
+                            }
+                            if let CalendarValue::Range(range) = val {
+                                commit_range(Some(range.clone()));
+                                open.set(false);
+                                owner.run(move || after_answer(move || trigger_ref.focus()));
+                            }
+                        }),
+                ),
             );
 
             NodeContent::element(layout)
         })
         .child(trigger_row);
 
-    field.wrap(popover, focus_trigger, None, FieldLabelIds::default(), host)
+    field.wrap_sized(
+        popover,
+        focus_trigger,
+        None,
+        FieldLabelIds::default(),
+        host,
+        effective_size,
+    )
 }

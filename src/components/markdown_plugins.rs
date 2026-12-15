@@ -1568,6 +1568,44 @@ impl JsValue for MarkdownCodeLanguage {
         Ok(object)
     }
 }
+impl MarkdownCodeLanguage {
+    pub(crate) fn matches_word(&self, word: &str) -> bool {
+        self.identifiers
+            .iter()
+            .any(|id| id.as_ref().eq_ignore_ascii_case(word))
+            || self.name.as_ref() == word
+    }
+}
+
+pub(crate) fn resolve_custom_code_language(
+    languages: Option<&MarkdownCodeLanguages>,
+    raw_lang: &str,
+) -> Option<(bool, MarkdownCodeLanguage)> {
+    let list = languages?;
+    let trimmed = raw_lang.trim();
+    let (is_diff, candidate) = if let Some(rest) = trimmed
+        .strip_prefix("diff-")
+        .or_else(|| trimmed.strip_prefix("DIFF-"))
+    {
+        (true, rest)
+    } else {
+        (false, trimmed)
+    };
+    if candidate.is_empty() {
+        return None;
+    }
+    // Check full candidate first (handles display names containing spaces like "My Custom DSL"),
+    // then the leading fence word. Later entries win per upstream `listedLanguage`.
+    let first_word = candidate.split_whitespace().next().unwrap_or(candidate);
+    let matched = list
+        .0
+        .iter()
+        .rev()
+        .find(|l| l.matches_word(candidate) || l.matches_word(first_word))?
+        .clone();
+    Some((is_diff, matched))
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MarkdownCodeLanguages(pub Vec<MarkdownCodeLanguage>);
 impl JsValue for MarkdownCodeLanguages {
@@ -1589,12 +1627,20 @@ fn apply_languages<'a>(
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + 'a>> {
     Box::pin(async move {
         if node["type"] == "codeBlock" {
-            let word = node["language"].as_str().unwrap_or("");
+            let raw_word = node["language"].as_str().unwrap_or("");
+            let (is_diff, word) = if let Some(rest) = raw_word
+                .strip_prefix("diff-")
+                .or_else(|| raw_word.strip_prefix("DIFF-"))
+            {
+                (true, rest)
+            } else {
+                (false, raw_word)
+            };
             let Some(language) = languages
                 .0
                 .iter()
                 .rev()
-                .find(|l| l.identifiers.iter().any(|id| id.as_ref() == word))
+                .find(|l| l.identifiers.iter().any(|id| id.as_ref().eq_ignore_ascii_case(word)))
             else {
                 return Ok(());
             };
@@ -1626,7 +1672,12 @@ fn apply_languages<'a>(
                 content.push(serde_json::json!({"type":"text","text":&code[at..]}));
             }
             node["content"] = content.into();
-            node["language"] = language.name.to_string().into();
+            node["language"] = if is_diff {
+                format!("diff-{}", language.name)
+            } else {
+                language.name.to_string()
+            }
+            .into();
             return Ok(());
         }
         if let Some(items) = node.as_array_mut() {

@@ -673,6 +673,11 @@ mount(() => {
         } else {
             Color::rgba(0x91, 0x91, 0x91, 0xff)
         };
+        let syntax_comment = if dark {
+            Color::rgba(0xb9, 0xb9, 0xb9, 0xff)
+        } else {
+            Color::rgba(0x52, 0x52, 0x52, 0xff)
+        };
         let tool_secondary = if dark {
             Color::rgba(0xc9, 0xc9, 0xc9, 0xff)
         } else {
@@ -697,7 +702,7 @@ mount(() => {
             ("TableDetail expand chevron", "role:button[Expand RowAlpha]", 0, icon_secondary),
             ("ChatMessageMetadata(error)", "id:chat-meta-error", 0, danger),
             ("ChatToolCalls chevron", "id:chat-tool-calls", 0, tool_secondary),
-            ("CodeBlock collapsible chevron", "id:code-block", 0, secondary_fg),
+            ("CodeBlock collapsible chevron", "id:code-block", 0, syntax_comment),
             ("ChatComposer(error) status icon", "id:chat-composer-error", 1, on_danger_muted),
             ("Breadcrumbs link startIcon", "id:breadcrumbs", 0, secondary_fg),
             ("Breadcrumbs separator icon", "id:breadcrumbs", 1, secondary_fg),
