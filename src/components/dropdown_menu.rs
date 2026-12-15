@@ -1,21 +1,43 @@
 use super::{
     callback::{CallbackProp, SyncCallbackProp},
+    field::{effective_rtl, inline_row},
+    interaction::{self, FocusRingTone},
     menu_surface::{
         MenuRow, MenuSurfaceContext, MenuSurfaceOptions, menu_row_visibility, render_menu_surface,
     },
     node_content::NodeContent,
     popover::LayerPlacement,
 };
-use crate::{ButtonClickEvent, ButtonElevation, ButtonSize, ButtonVariant, button, theme};
+use crate::{
+    ButtonClickEvent, ButtonElevation, ButtonSize, ButtonVariant, FieldSize, IndicatorSize,
+    MultiSelectionIndicatorState, SingleSelectionIndicatorState, SpinnerSize, button, theme,
+};
 use nsh_base::OpenChangeReason;
 use nsh_core::element::{JsHost, JsIn, JsOwned, JsValue, PropError, Settles, TsTypes};
-use nsh_core::{Checked, NodeId};
+use nsh_core::{Checked, LineHeight, NodeId};
 use nsh_core::{
-    element::{Renderer, Style, StyleRefinement, layout_rtl},
+    element::{Renderer, Style, StyleRefinement},
     keymap::When,
     prelude::*,
 };
 use std::{fmt, rc::Rc};
+
+/// Size scale propagated from ContextMenu / BreadcrumbItem menus to menu rows.
+#[derive(Clone, Copy)]
+pub(crate) struct MenuSizeContext(pub Memo<FieldSize>);
+
+fn current_menu_size() -> FieldSize {
+    use_context::<MenuSizeContext>()
+        .map(|ctx| ctx.0.get())
+        .unwrap_or(FieldSize::Md)
+}
+
+fn menu_indicator_size() -> IndicatorSize {
+    match current_menu_size() {
+        FieldSize::Lg => IndicatorSize::Md,
+        FieldSize::Sm | FieldSize::Md => IndicatorSize::Sm,
+    }
+}
 
 fn menu_children(content: Prop<NodeContent>, host: NodeId, key: &'static str) -> AnyElement {
     dynamic(move || content.get().render(host, key))
@@ -303,54 +325,63 @@ fn render_dropdown_menu(
         }
     });
     let trigger_context = context.clone();
-    let trigger = dynamic(move || {
+    let trigger_host = super::media_theme::restore_media_theme_scope(outer_media, move || {
+        let trigger_context = trigger_context.clone();
+        let trigger = dynamic(move || {
         if let Some(render) = props.render_trigger.get() {
             let click_context = trigger_context.clone();
             let next = !open.get();
-            return render
-                .render(
-                    "trigger",
-                    DropdownMenuTriggerProps {
-                        id: format!("{}-trigger", trigger_context.panel_id()).into(),
-                        aria_controls: trigger_context.panel_id(),
-                        trigger_ref: trigger_ref.clone(),
-                        is_menu_open: open.get(),
-                        aria_expanded: open.get(),
-                        aria_haspopup: if props.header.get().is_some()
-                            || props.footer.get().is_some()
-                        {
-                            "dialog"
-                        } else {
-                            "menu"
-                        }
-                        .into(),
-                        on_click: DropdownMenuTriggerAction::new(move |event| {
-                            click_context.clear_pointer_drag();
-                            let is_keyboard = event.is_some_and(|event| event.detail == Some(0.));
-                            if !is_keyboard && opened_on_down.replace(false) {
-                                return;
-                            }
-                            opened_on_down.replace(false);
-                            if untracked(|| open.try_get()).is_some_and(|shown| shown != next) {
-                                request(next, OpenChangeReason::TriggerPress);
-                                if next {
-                                    if is_keyboard {
-                                        click_context.focus_first();
-                                    } else {
-                                        click_context.focus_menu();
-                                    }
+            return menu_trigger_accessibility()
+                .is_open(open)
+                .children(
+                    render
+                        .render(
+                            "trigger",
+                            DropdownMenuTriggerProps {
+                                id: format!("{}-trigger", trigger_context.panel_id()).into(),
+                                aria_controls: trigger_context.panel_id(),
+                                trigger_ref: trigger_ref.clone(),
+                                is_menu_open: open.get(),
+                                aria_expanded: open.get(),
+                                aria_haspopup: if props.header.get().is_some()
+                                    || props.footer.get().is_some()
+                                {
+                                    "dialog"
+                                } else {
+                                    "menu"
                                 }
-                            }
+                                .into(),
+                                on_click: DropdownMenuTriggerAction::new(move |event| {
+                                    click_context.clear_pointer_drag();
+                                    let is_keyboard =
+                                        event.is_some_and(|event| event.detail == Some(0.));
+                                    if !is_keyboard && opened_on_down.replace(false) {
+                                        return;
+                                    }
+                                    opened_on_down.replace(false);
+                                    if untracked(|| open.try_get())
+                                        .is_some_and(|shown| shown != next)
+                                    {
+                                        request(next, OpenChangeReason::TriggerPress);
+                                        if next {
+                                            if is_keyboard {
+                                                click_context.focus_first();
+                                            } else {
+                                                click_context.focus_menu();
+                                            }
+                                        }
+                                    }
+                                }),
+                            },
+                        )
+                        .element_ref(&anchor)
+                        .on_layout(move |bounds: &Bounds<Points>| {
+                            trigger_width.set(bounds.size.width);
+                            spawn(async move {
+                                trigger_name.set(Some(anchor.text_content().await.into()));
+                            });
                         }),
-                    },
                 )
-                .element_ref(&anchor)
-                .on_layout(move |bounds: &Bounds<Points>| {
-                    trigger_width.set(bounds.size.width);
-                    spawn(async move {
-                        trigger_name.set(Some(anchor.text_content().await.into()));
-                    });
-                })
                 .into_element();
         }
         let config = props
@@ -378,6 +409,11 @@ fn render_dropdown_menu(
                 .map(|button| button.is_disabled)
                 .unwrap_or_else(|| props.disabled.get())
         };
+        let show_pressed_tint = matches!(
+            config.variant,
+            ButtonVariant::Ghost | ButtonVariant::Secondary
+        );
+        let is_fill_width = matches!(config.width, Some(DefiniteLength::Fraction(_)));
         let trigger_btn = button(config.label)
             .element_ref(&anchor)
             .on_layout(move |bounds: &Bounds<Points>| {
@@ -439,15 +475,33 @@ fn render_dropdown_menu(
                     crate::icon("chevronDown").size(chevron_size)
                 }))
             });
-        trigger_btn.into_element()
-    });
-    let trigger_host = super::media_theme::restore_media_theme_scope(outer_media, move || {
+        view()
+            .relative()
+            .when(!is_fill_width, |v| v.self_start())
+            .child(menu_trigger_accessibility().is_open(open).children(trigger_btn))
+            .child(when(
+                move || open.get() && show_pressed_tint && trigger_width.get().0 > 0.,
+                move || {
+                    view()
+                        .absolute()
+                        .top(px(0.))
+                        .bottom(px(0.))
+                        .left(px(0.))
+                        .w(move || trigger_width.get())
+                        .rounded(theme::radius_element)
+                        .bg(|| theme::button_pressed(interaction::transparent_fill()))
+                        .pointer_events(PointerEvents::None)
+                        .accessibility_elements_hidden(true)
+                },
+            ))
+            .into_element()
+        });
         view()
             .style_when(
                 move || !outer_surface && !outer_icon.is_some_and(|flag| flag.get()),
                 |s| s.text_color(theme::foreground()),
             )
-            .child(menu_trigger_accessibility().is_open(open).children(trigger))
+            .child(trigger)
     });
     view()
         .child(trigger_host)
@@ -466,7 +520,7 @@ fn render_dropdown_menu(
                             parent_panel: None,
                             sheet,
                             drill_in: false,
-                            placement: props.placement.get().physical(layout_rtl()),
+                            placement: props.placement.get().physical(effective_rtl()),
                             align: props.alignment.get().unwrap_or_else(|| props.align.get()),
                             offset: px(6.),
                             margin: px(8.),
@@ -527,6 +581,10 @@ fn render_dropdown_menu(
 struct MenuTriggerAccessibilityContext {
     panel: ElementRef,
 }
+
+pub(crate) fn current_menu_panel_ref() -> Option<ElementRef> {
+    use_context::<MenuTriggerAccessibilityContext>().map(|context| context.panel)
+}
 #[derive(Clone, Debug, PartialEq, Props)]
 struct MenuTriggerAccessibilityProps {
     is_open: Prop<bool>,
@@ -548,12 +606,38 @@ fn MenuTriggerAccessibility(props: MenuTriggerAccessibilityProps) -> impl IntoEl
     })
 }
 
-fn menu_icon(content: Prop<Option<NodeContent>>, host: NodeId) -> AnyElement {
+fn menu_icon(
+    content: Prop<Option<NodeContent>>,
+    host: NodeId,
+    disabled: impl Fn() -> bool + Copy + 'static,
+    destructive: impl Fn() -> bool + Copy + 'static,
+) -> AnyElement {
     dynamic(move || {
-        content
-            .get()
-            .map(|content| super::icon::render_icon(&content, host, "menu:icon", px(16.)))
+        content.get().map(|content| {
+            view()
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .text_color(move || {
+                    if disabled() {
+                        theme::text_disabled()
+                    } else if destructive() {
+                        theme::danger()
+                    } else {
+                        theme::secondary_foreground()
+                    }
+                })
+                .child(super::icon::render_icon(&content, host, "menu:icon", px(16.)))
+        })
     })
+}
+
+fn menu_description_view(description_content: impl IntoElement) -> View {
+    view()
+        .text_size(px(12.0))
+        .line_height(LineHeight::Points(px(16.0)))
+        .text_color(theme::secondary_foreground)
+        .child(description_content)
 }
 
 pub(crate) fn menu_surface_style() -> Style {
@@ -641,16 +725,32 @@ pub enum DropdownMenuItemEvent {
     Select,
 }
 
-fn row_style(style: StyleRefinement) -> StyleRefinement {
-    style
-        .flex_row()
+fn row_style(style: StyleRefinement, size: FieldSize) -> StyleRefinement {
+    let base = inline_row(style, effective_rtl())
         .items_center()
-        .min_h(px(32.0))
+        .w_full()
         .gap(px(8.0))
-        .px(px(8.0))
-        .py(px(4.0))
-        .rounded(px(6.0))
-        .text_size(px(14.0))
+        .rounded(theme::radius_inner());
+    match size {
+        FieldSize::Sm => base
+            .min_h(px(28.0))
+            .px(px(8.0))
+            .py(px(4.0))
+            .text_size(px(12.0))
+            .line_height(LineHeight::Points(px(16.0))),
+        FieldSize::Md => base
+            .min_h(px(32.0))
+            .px(px(8.0))
+            .py(px(6.0))
+            .text_size(px(14.0))
+            .line_height(LineHeight::Points(px(20.0))),
+        FieldSize::Lg => base
+            .min_h(px(36.0))
+            .px(px(12.0))
+            .py(px(8.0))
+            .text_size(px(14.0))
+            .line_height(LineHeight::Points(px(20.0))),
+    }
 }
 
 /// An action or checkable row. The caller handles its selected action.
@@ -733,6 +833,7 @@ pub fn DropdownMenuItem(
             dispatch();
         }
     };
+    let is_destructive = move || props.variant.get() == DropdownMenuItemVariant::Destructive;
     MenuRow::selectable_view(context, label, disabled, activate)
         .role(move || {
             if props.checked.get().is_some() {
@@ -741,7 +842,9 @@ pub fn DropdownMenuItem(
                 AccessibilityRole::Menuitem
             }
         })
-        .optional_accessibility_description(description)
+        .optional_accessibility_description(move || {
+            interaction::disabled_accessibility_description(disabled(), None, description.get())
+        })
         .accessibility_state(move || AccessibilityState {
             checked: props.checked.get().map(|checked| {
                 if checked {
@@ -753,39 +856,59 @@ pub fn DropdownMenuItem(
             ..Default::default()
         })
         .inline_style(move || {
-            Style::from(
-                row_style(StyleRefinement::default()).text_color(if disabled() {
-                    theme::text_disabled()
-                } else if props.variant.get() == DropdownMenuItemVariant::Destructive {
-                    theme::danger()
-                } else {
-                    theme::ambient_foreground()
-                }),
-            )
+            let s = row_style(StyleRefinement::default(), current_menu_size());
+            let s = theme::transition_colors(s, theme::MotionSpec::FAST);
+            let s = if disabled() {
+                s.opacity(0.5).text_color(theme::text_disabled())
+            } else if is_destructive() {
+                s.text_color(theme::danger())
+            } else {
+                s.text_color(theme::ambient_foreground())
+            };
+            Style::from(s)
         })
-        .hover(|style| style.bg(theme::neutral))
+        .hover(move |style| {
+            style.bg(move || {
+                if disabled() {
+                    AdaptiveColor::TRANSPARENT
+                } else {
+                    theme::button_hover(interaction::transparent_fill())
+                }
+            })
+        })
+        .active(move |style| {
+            style.bg(move || {
+                if disabled() {
+                    AdaptiveColor::TRANSPARENT
+                } else {
+                    theme::button_pressed(interaction::transparent_fill())
+                }
+            })
+        })
         .focus(|style| style.bg(theme::neutral))
-        .focus_visible(|style| style.outline(px(2.)).outline_color(theme::focus))
+        .focus_visible(|style| interaction::focus_ring_style(style, FocusRingTone::Accent))
         .child(when(
             move || props.checked.get().is_some(),
             move || {
-                text(move || {
-                    if props.checked.get() == Some(true) {
-                        "✓"
-                    } else {
-                        ""
-                    }
-                })
-                .w(px(16.))
-                .accessibility_elements_hidden(true)
+                crate::checkbox_indicator()
+                    .state(move || {
+                        if props.checked.get() == Some(true) {
+                            MultiSelectionIndicatorState::Checked
+                        } else {
+                            MultiSelectionIndicatorState::Unchecked
+                        }
+                    })
+                    .size(menu_indicator_size)
+                    .is_disabled(disabled)
             },
         ))
-        .child(menu_icon(props.icon, cx.__host()))
+        .child(menu_icon(props.icon, cx.__host(), disabled, is_destructive))
         .child(
             view()
+                .flex_1()
                 .min_w(px(0.))
                 .child(label_content)
-                .child(description_content),
+                .child(menu_description_view(description_content)),
         )
         .child(menu_content(props.end_content, cx.__host(), "end"))
 }
@@ -993,80 +1116,134 @@ pub fn DropdownMenuSubMenu(
     let pressed = registration.clone();
     let hovered = registration;
     let click_child = child.clone();
-    let row = menu_row_visibility(view(), parent.clone())
-        .element_ref(&anchor)
-        .role(AccessibilityRole::Menuitem)
-        .focusable(move || tab.as_ref().is_none_or(|row| row.is_tab_stop()))
-        .accessibility_controls(Some(child_panel))
-        .accessibility_state(move || AccessibilityState {
-            expanded: Some(opened.get()),
-            has_popup: true,
-            ..Default::default()
-        })
-        .on_press(move |event: &PressEvent| {
-            if let Some(row) = &pressed {
-                row.pressed();
-            }
-            if drill_in() {
-                schedule(true, false);
-                if event.clicks == 0 {
-                    click_child.focus_first();
-                } else {
-                    click_child.focus_menu();
+    let row = interaction::interactive_cursor(
+        menu_row_visibility(view(), parent.clone())
+            .element_ref(&anchor)
+            .role(AccessibilityRole::Menuitem)
+            .project_data("disabled", disabled)
+            .focusable(move || tab.as_ref().is_none_or(|row| row.is_tab_stop()))
+            .optional_accessibility_description(move || {
+                interaction::disabled_accessibility_description(disabled(), None, description.get())
+            })
+            .accessibility_controls(Some(child_panel))
+            .accessibility_state(move || AccessibilityState {
+                expanded: Some(opened.get()),
+                has_popup: true,
+                ..Default::default()
+            })
+            .on_press(move |event: &PressEvent| {
+                if untracked(disabled) {
+                    return;
                 }
-            } else if opened.get_untracked() && !hover_opened.get() {
-                schedule(false, false);
-                anchor.focus_back(child_panel);
-            } else {
-                schedule(true, false);
-                click_child.focus_first();
-            }
-            hover_opened.replace(false);
-        })
-        .inline_style(Style::from(row_style(StyleRefinement::default())))
-        .justify_between()
-        .disabled(disabled)
-        .on_mouse_enter(move |_: &MouseEvent| {
-            if let Some(row) = &hovered {
-                row.hover();
-            }
-            over_row.set(true);
-            schedule(true, true);
-        })
-        .on_mouse_leave(move |_: &MouseEvent| {
-            over_row.set(false);
-            if !over_panel.get_untracked() {
-                schedule(false, true);
-            }
-        })
-        .optional_label(label)
-        .hover(|style| style.bg(theme::neutral))
-        .focus(|style| style.bg(theme::neutral))
-        .focus_visible(|style| style.outline(px(2.0)).outline_color(theme::focus))
-        .disabled_style(|style| style.text_color(theme::text_disabled))
-        .child(menu_icon(props.icon, cx.__host()))
-        .child(
-            view()
-                .min_w(px(0.))
-                .child(label_content)
-                .child(description_content),
-        )
-        .child(menu_content(props.end_content, cx.__host(), "end"))
-        .child(when(move || props.has_spinner.get(), || text("◌")))
-        .child(when(
-            move || !props.has_spinner.get(),
-            || {
-                crate::icon(move || {
-                    if layout_rtl() {
-                        "chevronLeft"
+                if let Some(row) = &pressed {
+                    row.pressed();
+                }
+                if drill_in() {
+                    schedule(true, false);
+                    if event.clicks == 0 {
+                        click_child.focus_first();
                     } else {
-                        "chevronRight"
+                        click_child.focus_menu();
+                    }
+                } else if opened.get_untracked() && !hover_opened.get() {
+                    schedule(false, false);
+                    anchor.focus_back(child_panel);
+                } else {
+                    schedule(true, false);
+                    click_child.focus_first();
+                }
+                hover_opened.replace(false);
+            })
+            .inline_style(move || {
+                let s = row_style(StyleRefinement::default(), current_menu_size());
+                let s = theme::transition_colors(s, theme::MotionSpec::FAST);
+                let s = if opened.get() {
+                    s.bg(theme::button_hover(interaction::transparent_fill()))
+                } else {
+                    s
+                };
+                let s = if disabled() {
+                    s.opacity(0.5).text_color(theme::text_disabled())
+                } else {
+                    s.text_color(theme::ambient_foreground())
+                };
+                Style::from(s)
+            })
+            .justify_between()
+            .on_mouse_enter(move |_: &MouseEvent| {
+                if untracked(disabled) {
+                    return;
+                }
+                if let Some(row) = &hovered {
+                    row.hover();
+                }
+                over_row.set(true);
+                schedule(true, true);
+            })
+            .on_mouse_leave(move |_: &MouseEvent| {
+                over_row.set(false);
+                if !over_panel.get_untracked() {
+                    schedule(false, true);
+                }
+            })
+            .optional_label(label)
+            .hover(move |style| {
+                style.bg(move || {
+                    if disabled() {
+                        AdaptiveColor::TRANSPARENT
+                    } else {
+                        theme::button_hover(interaction::transparent_fill())
                     }
                 })
-                .size(crate::IconSize::Sm)
-                .color(crate::IconColor::Inherit)
-            },
-        ));
+            })
+            .focus(|style| style.bg(theme::neutral))
+            .focus_visible(|style| interaction::focus_ring_style(style, FocusRingTone::Accent))
+            .child(menu_icon(props.icon, cx.__host(), disabled, || false))
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .child(label_content)
+                    .child(menu_description_view(description_content)),
+            )
+            .child(menu_content(props.end_content, cx.__host(), "end"))
+            .child(when(
+                move || props.has_spinner.get(),
+                || {
+                    crate::spinner()
+                        .size(SpinnerSize::Sm)
+                        .accessibility_elements_hidden(true)
+                },
+            ))
+            .child(when(
+                move || !props.has_spinner.get(),
+                move || {
+                    view()
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .text_color(move || {
+                            if disabled() {
+                                theme::text_disabled()
+                            } else {
+                                theme::secondary_foreground()
+                            }
+                        })
+                        .child(
+                            crate::icon(move || {
+                                if effective_rtl() {
+                                    "chevronLeft"
+                                } else {
+                                    "chevronRight"
+                                }
+                            })
+                            .size(crate::IconSize::Sm)
+                            .color(crate::IconColor::Inherit),
+                        )
+                },
+            )),
+        move || !disabled(),
+    );
     view().child(row).child(when(
         move || opened.get(),
         move || {
@@ -1081,7 +1258,7 @@ pub fn DropdownMenuSubMenu(
                         parent_panel: parent.as_ref().map(|parent| parent.panel()),
                         sheet: false,
                         drill_in: drill_in(),
-                        placement: LayerPlacement::End.physical(layout_rtl()),
+                        placement: LayerPlacement::End.physical(effective_rtl()),
                         align: Align::Start,
                         offset: px(4.),
                         margin: px(8.),
@@ -1680,9 +1857,12 @@ pub fn DropdownMenuCheckboxItem(
             context.close(OpenChangeReason::Select);
         }
     };
-    MenuRow::selectable_view(context, label, move || props.is_disabled.get(), activate)
+    let disabled = move || props.is_disabled.get();
+    MenuRow::selectable_view(context, label, disabled, activate)
         .role(AccessibilityRole::MenuItemCheckbox)
-        .optional_accessibility_description(description)
+        .optional_accessibility_description(move || {
+            interaction::disabled_accessibility_description(disabled(), None, description.get())
+        })
         .accessibility_state(move || AccessibilityState {
             checked: Some(if props.value.get() {
                 Checked::True
@@ -1691,22 +1871,55 @@ pub fn DropdownMenuCheckboxItem(
             }),
             ..Default::default()
         })
-        .inline_style(Style::from(row_style(StyleRefinement::default())))
-        .hover(|s| s.bg(theme::neutral))
+        .inline_style(move || {
+            let s = row_style(StyleRefinement::default(), current_menu_size());
+            let s = theme::transition_colors(s, theme::MotionSpec::FAST);
+            let s = if disabled() {
+                s.opacity(0.5).text_color(theme::text_disabled())
+            } else {
+                s.text_color(theme::ambient_foreground())
+            };
+            Style::from(s)
+        })
+        .hover(move |s| {
+            s.bg(move || {
+                if disabled() {
+                    AdaptiveColor::TRANSPARENT
+                } else {
+                    theme::button_hover(interaction::transparent_fill())
+                }
+            })
+        })
+        .active(move |s| {
+            s.bg(move || {
+                if disabled() {
+                    AdaptiveColor::TRANSPARENT
+                } else {
+                    theme::button_pressed(interaction::transparent_fill())
+                }
+            })
+        })
         .focus(|s| s.bg(theme::neutral))
-        .disabled_style(|s| s.text_color(theme::text_disabled))
-        .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
+        .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
         .child(
-            text(move || if props.value.get() { "✓" } else { "" })
-                .w(px(16.))
-                .accessibility_elements_hidden(true),
+            crate::checkbox_indicator()
+                .state(move || {
+                    if props.value.get() {
+                        MultiSelectionIndicatorState::Checked
+                    } else {
+                        MultiSelectionIndicatorState::Unchecked
+                    }
+                })
+                .size(menu_indicator_size)
+                .is_disabled(props.is_disabled),
         )
-        .child(menu_icon(props.icon, cx.__host()))
+        .child(menu_icon(props.icon, cx.__host(), disabled, || false))
         .child(
             view()
+                .flex_1()
                 .min_w(px(0.))
                 .child(label_content)
-                .child(description_content),
+                .child(menu_description_view(description_content)),
         )
         .child(menu_content(props.end_content, cx.__host(), "end"))
 }
@@ -1736,8 +1949,10 @@ pub fn DropdownMenuGroup(props: DropdownMenuGroupProps, cx: Scope<NoEvent>) -> i
                         px(0.)
                     }
                 })
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::NORMAL)
                 .text_size(px(12.))
+                .line_height(LineHeight::Points(px(16.)))
+                .text_color(theme::secondary_foreground)
                 .child(title_content),
         )
         .child(menu_children(props.children, cx.__host(), "children"))
@@ -1833,9 +2048,12 @@ pub fn DropdownMenuRadioItem(
     };
     let selected =
         move || group.is_some_and(|group| group.value.get().as_ref() == Some(&props.value.get()));
-    MenuRow::selectable_view(context, label, move || props.is_disabled.get(), activate)
+    let disabled = move || props.is_disabled.get();
+    MenuRow::selectable_view(context, label, disabled, activate)
         .role(AccessibilityRole::MenuItemRadio)
-        .optional_accessibility_description(description)
+        .optional_accessibility_description(move || {
+            interaction::disabled_accessibility_description(disabled(), None, description.get())
+        })
         .accessibility_state(move || AccessibilityState {
             checked: Some(if selected() {
                 Checked::True
@@ -1844,22 +2062,55 @@ pub fn DropdownMenuRadioItem(
             }),
             ..Default::default()
         })
-        .inline_style(Style::from(row_style(StyleRefinement::default())))
-        .hover(|s| s.bg(theme::neutral))
+        .inline_style(move || {
+            let s = row_style(StyleRefinement::default(), current_menu_size());
+            let s = theme::transition_colors(s, theme::MotionSpec::FAST);
+            let s = if disabled() {
+                s.opacity(0.5).text_color(theme::text_disabled())
+            } else {
+                s.text_color(theme::ambient_foreground())
+            };
+            Style::from(s)
+        })
+        .hover(move |s| {
+            s.bg(move || {
+                if disabled() {
+                    AdaptiveColor::TRANSPARENT
+                } else {
+                    theme::button_hover(interaction::transparent_fill())
+                }
+            })
+        })
+        .active(move |s| {
+            s.bg(move || {
+                if disabled() {
+                    AdaptiveColor::TRANSPARENT
+                } else {
+                    theme::button_pressed(interaction::transparent_fill())
+                }
+            })
+        })
         .focus(|s| s.bg(theme::neutral))
-        .disabled_style(|s| s.text_color(theme::text_disabled))
-        .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
+        .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
         .child(
-            text(move || if selected() { "●" } else { "" })
-                .w(px(16.))
-                .accessibility_elements_hidden(true),
+            crate::radio_indicator()
+                .state(move || {
+                    if selected() {
+                        SingleSelectionIndicatorState::Checked
+                    } else {
+                        SingleSelectionIndicatorState::Unchecked
+                    }
+                })
+                .size(menu_indicator_size)
+                .is_disabled(props.is_disabled),
         )
-        .child(menu_icon(props.icon, cx.__host()))
+        .child(menu_icon(props.icon, cx.__host(), disabled, || false))
         .child(
             view()
+                .flex_1()
                 .min_w(px(0.))
                 .child(label_content)
-                .child(description_content),
+                .child(menu_description_view(description_content)),
         )
         .child(menu_content(props.end_content, cx.__host(), "end"))
 }

@@ -10,13 +10,13 @@ pub struct NavIconProps {
     pub icon: Prop<NodeContent>,
 }
 
-/// Circular 32x32 accent container wrapping a 16pt navigation icon.
+/// Circular 32x32 accent container wrapping a 20pt navigation icon.
 #[component]
 pub fn NavIcon(props: NavIconProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let host = cx.__host();
     let fg_memo = computed(theme::on_accent);
     theme::provide_foreground_override(fg_memo);
-    provide_context(super::icon::IconSlotSize(computed(|| crate::IconSize::Sm)));
+    provide_context(super::icon::IconSlotSize(computed(|| crate::IconSize::Md)));
     let mounted = signal(0u64);
     let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
     view()
@@ -52,6 +52,6 @@ pub fn NavIcon(props: NavIconProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         mounted.set(current);
                     }
                 })
-                .child(super::icon::render_icon(&icon, host, "icon", px(16.0)))
+                .child(super::icon::render_icon(&icon, host, "icon", px(20.0)))
         }))
 }

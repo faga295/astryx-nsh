@@ -1,6 +1,10 @@
-use super::field::local;
+use super::{
+    field::{effective_rtl, inline_row, local},
+    interaction::{self, DisabledTabStop, FocusRingTone, InteractiveChromeOptions},
+};
 use crate::{ButtonSize, ButtonVariant, IconColor, IconSize, NodeContent, SyncCallbackProp, theme};
 use nsh_core::{
+    AccessibilityCurrent, AccessibilityState, KeyEvent, LineHeight,
     element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
     prelude::*,
 };
@@ -100,6 +104,8 @@ struct RegisteredStep {
 #[derive(Clone)]
 struct StepperCtx {
     active_step: Prop<i32>,
+    /// Set to `Some(prev)` when `active_step` advances by exactly `+1` (`prev -> prev + 1`).
+    forward_from: Signal<Option<i32>>,
     orientation: Prop<StepperOrientation>,
     density: Prop<StepDensity>,
     indicator_position: Prop<StepperIndicatorPosition>,
@@ -210,8 +216,21 @@ pub fn Stepper(props: StepperProps) -> impl IntoElement {
             && (width / (count as f32)) < min_step_width.get()
     });
 
+    let forward_from = signal(None::<i32>);
+    let last_active = stored(props.active_step.get_untracked());
+    effect(move || {
+        let next = props.active_step.get();
+        let prev = last_active.replace(next);
+        if next == prev + 1 {
+            forward_from.set(Some(prev));
+        } else if next != prev {
+            forward_from.set(None);
+        }
+    });
+
     let ctx = StepperCtx {
         active_step: props.active_step,
+        forward_from,
         orientation: props.orientation,
         density: props.density,
         indicator_position: props.indicator_position,
@@ -254,7 +273,7 @@ pub fn Stepper(props: StepperProps) -> impl IntoElement {
                 px(4.)
             };
             match props.orientation.get() {
-                StepperOrientation::Horizontal => s.flex_row().items_start().gap(gap),
+                StepperOrientation::Horizontal => inline_row(s, effective_rtl()).items_start().gap(gap),
                 StepperOrientation::Vertical => s.flex_col().gap(gap),
             }
         })
@@ -300,7 +319,13 @@ pub fn Stepper(props: StepperProps) -> impl IntoElement {
                         });
                         crate::icon_button(
                             local("Previous step", "上一步"),
-                            NodeContent::new(|| crate::icon("chevronLeft").size(IconSize::Sm)),
+                            NodeContent::new(|| {
+                                view()
+                                    .items_center()
+                                    .justify_center()
+                                    .style_when(effective_rtl, |s| s.scale_x(-1.0))
+                                    .child(crate::icon("chevronLeft").size(IconSize::Sm))
+                            }),
                         )
                         .variant(ButtonVariant::Ghost)
                         .size(ButtonSize::Sm)
@@ -354,7 +379,13 @@ pub fn Stepper(props: StepperProps) -> impl IntoElement {
                         });
                         crate::icon_button(
                             local("Next step", "下一步"),
-                            NodeContent::new(|| crate::icon("chevronRight").size(IconSize::Sm)),
+                            NodeContent::new(|| {
+                                view()
+                                    .items_center()
+                                    .justify_center()
+                                    .style_when(effective_rtl, |s| s.scale_x(-1.0))
+                                    .child(crate::icon("chevronRight").size(IconSize::Sm))
+                            }),
                         )
                         .variant(ButtonVariant::Ghost)
                         .size(ButtonSize::Sm)
@@ -416,11 +447,17 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let ctx_is_compact = ctx.as_ref().map(|c| c.is_compact);
     let ctx_density = ctx.as_ref().map(|c| c.density);
     let ctx_active = ctx.as_ref().map(|c| c.active_step);
+    let ctx_forward_from = ctx.as_ref().map(|c| c.forward_from);
     let ctx_has_click = ctx.as_ref().map(|c| c.has_click);
     let ctx_on_click = ctx.as_ref().map(|c| c.on_click.clone());
+    let ctx_steps = ctx.as_ref().map(|c| c.steps.clone());
+    let ctx_revision = ctx.as_ref().map(|c| c.revision);
 
     let orientation =
         computed(move || ctx_orientation.map_or(StepperOrientation::Horizontal, |o| o.get()));
+    let is_on_track = computed(move || {
+        ctx_indicator_pos.is_some_and(|p| p.get() == StepperIndicatorPosition::OnTrack)
+    });
     let is_compact = computed(move || ctx_is_compact.is_some_and(|c| c.get()));
     let density = computed(move || {
         props
@@ -440,9 +477,33 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
             ProgressState::NotStarted
         }
     });
-    let clickable = computed(move || {
-        ctx_has_click.is_some_and(|c| c.get()) && !props.is_disabled.get() && !is_compact.get()
-    });
+    let is_first = {
+        let steps = ctx_steps.clone();
+        computed(move || {
+            if let Some(rev) = ctx_revision {
+                rev.get();
+            }
+            let idx = props.step.get();
+            steps
+                .as_ref()
+                .and_then(|s| s.borrow().keys().next().copied())
+                .map_or(idx == 0, |first| first == idx)
+        })
+    };
+    let is_last = {
+        let steps = ctx_steps.clone();
+        computed(move || {
+            if let Some(rev) = ctx_revision {
+                rev.get();
+            }
+            let idx = props.step.get();
+            steps
+                .as_ref()
+                .and_then(|s| s.borrow().keys().next_back().copied())
+                .is_some_and(|last| last == idx)
+        })
+    };
+    let interactive_step = computed(move || ctx_has_click.is_some_and(|c| c.get()) && !is_compact.get());
 
     let indicator_view = move || {
         let prog = progress.get();
@@ -555,19 +616,14 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
         }
     };
 
-    let bar_filled = computed(move || {
-        let on_track = ctx_indicator_pos.is_some_and(|p| p.get() == StepperIndicatorPosition::OnTrack);
-        if on_track {
-            progress.get() == ProgressState::Completed
-        } else {
-            progress.get() != ProgressState::NotStarted
-        }
-    });
-    let pad_block = move || match density.get() {
-        StepDensity::Compact => px(4.),
-        StepDensity::Balanced => px(8.),
-        StepDensity::Spacious => px(12.),
+    let bar_filled = computed(move || progress.get() != ProgressState::NotStarted);
+    let trailing_filled = computed(move || progress.get() == ProgressState::Completed);
+    let pad_block_px = move || match density.get() {
+        StepDensity::Compact => 4.,
+        StepDensity::Balanced => 8.,
+        StepDensity::Spacious => 12.,
     };
+    let pad_block = move || px(pad_block_px());
     let accessible_name = move || {
         let mut parts = vec![props.label.get().to_string()];
         if props.is_optional.get() {
@@ -588,86 +644,206 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
         }
         SharedString::from(parts.join(", "))
     };
+    let step_current = move || {
+        (progress.get() == ProgressState::InProgress).then_some(AccessibilityCurrent::Step)
+    };
+    let step_description = move || {
+        interaction::disabled_accessibility_description(props.is_disabled.get(), None, None)
+    };
+
+    // Connector bar with forward single-step linear scale sweep (0s under reduce_motion or jumps).
+    fn make_connector(
+        horizontal: bool,
+        rounded: bool,
+        filled: Memo<bool>,
+        animate_when_from: impl Fn() -> bool + Copy + 'static,
+        duration_ms: f32,
+        delay_ms: f32,
+    ) -> View {
+        let fill_layer = view()
+            .absolute()
+            .inset_0()
+            .when(rounded, |v| v.rounded_full())
+            .bg(theme::accent)
+            .style_with(move |s| {
+                let s = if horizontal {
+                    let s = if effective_rtl() {
+                        s.origin_right()
+                    } else {
+                        s.origin_left()
+                    };
+                    s.scale_x(if filled.get() { 1.0 } else { 0.0 })
+                } else {
+                    s.origin_top()
+                        .scale_y(if filled.get() { 1.0 } else { 0.0 })
+                };
+                if !reduce_motion() && animate_when_from() {
+                    let s = s.transition_transform().duration(duration_ms).ease_linear();
+                    if delay_ms > 0.0 {
+                        s.delay(delay_ms)
+                    } else {
+                        s
+                    }
+                } else {
+                    s.transition_none()
+                }
+            });
+        view()
+            .relative()
+            .overflow_hidden()
+            .when(rounded, |v| v.rounded_full())
+            .bg(theme::border)
+            .child(fill_layer)
+    }
+
+    let wrap_step_button = {
+        let on_click = ctx_on_click.clone();
+        move |body: View| -> AnyElement {
+            if interactive_step.get() {
+                let on_click_press = on_click.clone();
+                let on_click_key = on_click.clone();
+                let hover_spec =
+                    theme::MotionSpec::new(theme::DURATION_FAST_MIN, theme::EASE_STANDARD);
+                let enabled = move || !props.is_disabled.get();
+                let btn = interaction::apply_disabled_contract(
+                    body.role(AccessibilityRole::Button)
+                        .label(accessible_name)
+                        .optional_accessibility_description(step_description)
+                        .accessibility_state(move || AccessibilityState {
+                            current: step_current(),
+                            ..Default::default()
+                        })
+                        .w_full()
+                        .rounded(theme::radius_element)
+                        .style_with(move |s| theme::transition_colors(s, hover_spec)),
+                    move || props.is_disabled.get(),
+                    DisabledTabStop::Focusable,
+                );
+                let btn = interaction::interactive_chrome(
+                    btn,
+                    enabled,
+                    interaction::transparent_fill,
+                    InteractiveChromeOptions {
+                        overlay: true,
+                        press_scale: false,
+                        focus_ring: FocusRingTone::Accent,
+                    },
+                );
+                let btn = interaction::guarded_press(
+                    btn,
+                    move || props.is_disabled.get(),
+                    move |_: &PressEvent| {
+                        if let Some(ref f) = on_click_press {
+                            f(props.step.get_untracked());
+                        }
+                    },
+                );
+                let btn = interaction::guarded_key_down(
+                    btn,
+                    move || props.is_disabled.get(),
+                    move |ev: &KeyEvent| {
+                        if interaction::is_activation_key(ev.key.as_ref())
+                            && let Some(ref f) = on_click_key
+                        {
+                            f(props.step.get_untracked());
+                        }
+                    },
+                );
+                btn.into_element()
+            } else {
+                body.into_element()
+            }
+        }
+    };
 
     let host = cx.__host();
-    let header_block = Rc::new(move || {
-        let row = view()
-            .flex_row()
-            .items_center()
-            .gap(px(8.))
+    let label_text = move || {
+        text(move || props.label.get())
             .min_w(px(0.))
-            .child(dynamic(indicator_view))
-            .child(
-                text(move || props.label.get())
-                    .text_size(px(14.))
-                    .style_with(move |s| {
-                        let s = if progress.get() == ProgressState::InProgress {
-                            s.font_weight(FontWeight::SEMIBOLD)
-                        } else {
-                            s.font_weight(FontWeight::NORMAL)
-                        };
-                        if props.is_disabled.get() {
-                            s.text_color(theme::text_disabled())
-                        } else if progress.get() == ProgressState::NotStarted {
-                            s.text_color(theme::secondary_foreground())
-                        } else {
-                            s.text_color(theme::foreground())
-                        }
-                    }),
-            )
-            .child(when(
-                move || props.is_optional.get(),
-                move || {
-                    text(local("· Optional", "· 可选"))
-                        .text_size(px(13.))
-                        .text_color(theme::secondary_foreground)
-                },
-            ))
-            .child(when(
-                move || props.end_content.get().is_some(),
-                move || {
-                    dynamic(move || {
-                        props
-                            .end_content
-                            .get()
-                            .map(|c| c.render(host, "endContent"))
-                    })
-                },
-            ));
-
-        let body = view().py(pad_block).gap(px(2.)).child(row).child(when(
-            move || props.description.get().is_some(),
-            move || {
-                let indent = if props.indicator.get() == StepIndicator::None {
-                    px(0.)
+            .truncate()
+            .text_size(px(14.))
+            .line_height(LineHeight::Points(px(20.)))
+            .style_with(move |s| {
+                let s = if progress.get() == ProgressState::InProgress {
+                    s.font_weight(FontWeight::SEMIBOLD)
                 } else {
-                    px(24.)
+                    s.font_weight(FontWeight::NORMAL)
                 };
-                view().ps(indent).child(
-                    text(move || props.description.get().unwrap_or_default())
-                        .text_size(px(12.))
-                        .text_color(theme::secondary_foreground),
-                )
-            },
-        ));
+                if props.is_disabled.get() {
+                    s.text_color(theme::text_disabled())
+                } else if progress.get() == ProgressState::NotStarted {
+                    s.text_color(theme::secondary_foreground())
+                } else {
+                    s.text_color(theme::foreground())
+                }
+            })
+    };
 
-        if clickable.get() {
-            let on_click = ctx_on_click.clone();
-            body.focusable(true)
-                .role(AccessibilityRole::Button)
-                .label(accessible_name)
-                .rounded(px(6.))
-                .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
-                .on_press(move |_: &PressEvent| {
-                    if let Some(ref f) = on_click
-                        && !props.is_disabled.get_untracked()
-                    {
-                        f(props.step.get_untracked());
-                    }
+    let optional_tag = move || {
+        when(
+            move || props.is_optional.get(),
+            move || {
+                text(local("· Optional", "· 可选"))
+                    .flex_shrink_0()
+                    .text_size(px(13.))
+                    .text_color(theme::secondary_foreground)
+            },
+        )
+    };
+
+    let end_slot = move || {
+        when(
+            move || props.end_content.get().is_some(),
+            move || {
+                dynamic(move || {
+                    props
+                        .end_content
+                        .get()
+                        .map(|c| c.render(host, "endContent"))
                 })
-                .into_element()
-        } else {
-            body.into_element()
+            },
+        )
+    };
+
+    let header_block = Rc::new({
+        let wrap_step_button = wrap_step_button.clone();
+        move || {
+            let row = view()
+                .style_with(|s| inline_row(s, effective_rtl()))
+                .items_center()
+                .gap(px(8.))
+                .min_w(px(0.))
+                .w_full()
+                .child(dynamic(indicator_view))
+                .child(label_text())
+                .child(optional_tag())
+                .child(end_slot());
+
+            let body = view()
+                .w_full()
+                .min_w(px(0.))
+                .py(pad_block)
+                .px(px(4.))
+                .gap(px(2.))
+                .child(row)
+                .child(when(
+                    move || props.description.get().is_some(),
+                    move || {
+                        let indent = if props.indicator.get() == StepIndicator::None {
+                            px(0.)
+                        } else {
+                            px(24.)
+                        };
+                        view().ps(indent).child(
+                            text(move || props.description.get().unwrap_or_default())
+                                .text_size(px(12.))
+                                .line_height(LineHeight::Points(px(16.)))
+                                .text_color(theme::secondary_foreground),
+                        )
+                    },
+                ));
+
+            wrap_step_button(body)
         }
     });
 
@@ -687,42 +863,152 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
 
     dynamic(move || {
         let header_for_branch = header_block.clone();
-        match orientation.get() {
-            StepperOrientation::Horizontal => view()
+        let wrap_ot = wrap_step_button.clone();
+        let on_track = is_on_track.get();
+        let step_animate_leading = move || {
+            ctx_forward_from.is_some_and(|sig| sig.get() == Some(props.step.get() - 1))
+        };
+        let step_animate_trailing =
+            move || ctx_forward_from.is_some_and(|sig| sig.get() == Some(props.step.get()));
+        match (orientation.get(), on_track) {
+            (StepperOrientation::Horizontal, false) => view()
                 .flex_1()
                 .min_w(px(0.))
                 .role(AccessibilityRole::Group)
                 .label(accessible_name)
+                .accessibility_state(move || AccessibilityState {
+                    current: (!interactive_step.get())
+                        .then(step_current)
+                        .flatten(),
+                    ..Default::default()
+                })
                 .child(
-                    view()
-                        .w_full()
-                        .h(px(4.))
-                        .rounded_full()
-                        .mb(px(4.))
-                        .bg(move || {
-                            if bar_filled.get() {
-                                theme::accent()
-                            } else {
-                                theme::border()
-                            }
-                        }),
+                    make_connector(
+                        true,
+                        true,
+                        bar_filled,
+                        step_animate_leading,
+                        theme::DURATION_MEDIUM,
+                        0.0,
+                    )
+                    .w_full()
+                    .h(px(4.))
+                    .mb(px(4.)),
                 )
                 .child(when(move || !is_compact.get(), move || header_for_branch()))
                 .child(step_content())
                 .into_element(),
-            StepperOrientation::Vertical => view()
-                .flex_row()
+            (StepperOrientation::Horizontal, true) => {
+                let half_duration = theme::DURATION_MEDIUM * 0.5;
+                let track_row = view()
+                    .style_with(|s| inline_row(s, effective_rtl()))
+                    .items_center()
+                    .w_full()
+                    .child(
+                        make_connector(
+                            true,
+                            false,
+                            bar_filled,
+                            step_animate_leading,
+                            half_duration,
+                            half_duration,
+                        )
+                        .flex_1()
+                        .h(px(4.))
+                        .min_w(px(8.))
+                        .style_when(move || is_first.get(), |s| s.invisible()),
+                    )
+                    .child(view().mx(px(4.)).flex_shrink_0().child(dynamic(indicator_view)))
+                    .child(
+                        make_connector(
+                            true,
+                            false,
+                            trailing_filled,
+                            step_animate_trailing,
+                            half_duration,
+                            0.0,
+                        )
+                        .flex_1()
+                        .h(px(4.))
+                        .min_w(px(8.))
+                        .style_when(move || is_last.get(), |s| s.invisible()),
+                    );
+                let label_col = when(
+                    move || !is_compact.get(),
+                    move || {
+                        view()
+                            .w_full()
+                            .min_w(px(0.))
+                            .items_center()
+                            .pt(px(4.))
+                            .gap(px(2.))
+                            .child(
+                                view()
+                                    .w_full()
+                                    .min_w(px(0.))
+                                    .style_with(|s| inline_row(s, effective_rtl()))
+                                    .items_center()
+                                    .justify_center()
+                                    .gap(px(4.))
+                                    .child(label_text())
+                                    .child(optional_tag())
+                                    .child(end_slot()),
+                            )
+                            .child(when(
+                                move || props.description.get().is_some(),
+                                move || {
+                                    text(move || props.description.get().unwrap_or_default())
+                                        .text_size(px(12.))
+                                        .line_height(LineHeight::Points(px(16.)))
+                                        .text_color(theme::secondary_foreground)
+                                },
+                            ))
+                    },
+                );
+                let inner = view()
+                    .w_full()
+                    .min_w(px(0.))
+                    .py(pad_block)
+                    .child(track_row)
+                    .child(label_col);
+                view()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .role(AccessibilityRole::Group)
+                    .label(accessible_name)
+                    .accessibility_state(move || AccessibilityState {
+                        current: (!interactive_step.get())
+                            .then(step_current)
+                            .flatten(),
+                        ..Default::default()
+                    })
+                    .child(wrap_ot(inner))
+                    .child(step_content())
+                    .into_element()
+            }
+            (StepperOrientation::Vertical, false) => view()
+                .style_with(|s| inline_row(s, effective_rtl()))
                 .items_stretch()
                 .gap(px(8.))
                 .role(AccessibilityRole::Group)
                 .label(accessible_name)
-                .child(view().w(px(4.)).rounded_full().bg(move || {
-                    if bar_filled.get() {
-                        theme::accent()
-                    } else {
-                        theme::border()
-                    }
-                }))
+                .accessibility_state(move || AccessibilityState {
+                    current: (!interactive_step.get())
+                        .then(step_current)
+                        .flatten(),
+                    ..Default::default()
+                })
+                .child(
+                    make_connector(
+                        false,
+                        true,
+                        bar_filled,
+                        step_animate_leading,
+                        theme::DURATION_MEDIUM,
+                        0.0,
+                    )
+                    .w(px(4.)),
+                )
                 .child(
                     view()
                         .flex_1()
@@ -731,6 +1017,118 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .child(step_content()),
                 )
                 .into_element(),
+            (StepperOrientation::Vertical, true) => {
+                let half_duration = theme::DURATION_MEDIUM * 0.5;
+                let lead_height = move || px(pad_block_px() + 2.);
+                let rail_col = view()
+                    .w(px(16.))
+                    .flex_shrink_0()
+                    .items_center()
+                    .child(
+                        make_connector(
+                            false,
+                            false,
+                            bar_filled,
+                            step_animate_leading,
+                            half_duration,
+                            half_duration,
+                        )
+                        .w(px(4.))
+                        .h(lead_height)
+                        .style_when(move || is_first.get(), |s| s.invisible()),
+                    )
+                    .child(view().my(px(4.)).flex_shrink_0().child(dynamic(indicator_view)))
+                    .child(
+                        make_connector(
+                            false,
+                            false,
+                            trailing_filled,
+                            step_animate_trailing,
+                            half_duration,
+                            0.0,
+                        )
+                        .w(px(4.))
+                        .flex_1()
+                        .min_h(px(8.))
+                        .style_when(move || is_last.get(), |s| s.invisible()),
+                    );
+                let body_col = view()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .py(pad_block)
+                    .gap(px(2.))
+                    .child(
+                        view()
+                            .style_with(|s| inline_row(s, effective_rtl()))
+                            .items_center()
+                            .gap(px(8.))
+                            .min_w(px(0.))
+                            .child(label_text())
+                            .child(optional_tag())
+                            .child(end_slot()),
+                    )
+                    .child(when(
+                        move || props.description.get().is_some(),
+                        move || {
+                            text(move || props.description.get().unwrap_or_default())
+                                .text_size(px(12.))
+                                .line_height(LineHeight::Points(px(16.)))
+                                .text_color(theme::secondary_foreground)
+                        },
+                    ));
+                let row = view()
+                    .w_full()
+                    .style_with(|s| inline_row(s, effective_rtl()))
+                    .items_stretch()
+                    .gap(px(8.))
+                    .px(px(4.))
+                    .child(rail_col)
+                    .child(body_col);
+                view()
+                    .w_full()
+                    .role(AccessibilityRole::Group)
+                    .label(accessible_name)
+                    .accessibility_state(move || AccessibilityState {
+                        current: (!interactive_step.get())
+                            .then(step_current)
+                            .flatten(),
+                        ..Default::default()
+                    })
+                    .child(wrap_ot(row))
+                    .child(when(
+                        move || props.children.get().is_some() && !is_compact.get(),
+                        move || {
+                            view()
+                                .relative()
+                                .child(when(
+                                    move || !is_last.get(),
+                                    move || {
+                                        make_connector(
+                                            false,
+                                            false,
+                                            trailing_filled,
+                                            step_animate_trailing,
+                                            half_duration,
+                                            0.0,
+                                        )
+                                        .absolute()
+                                        .top(px(0.))
+                                        .bottom(px(0.))
+                                        .style_with(|s| {
+                                            if effective_rtl() {
+                                                s.right(px(10.))
+                                            } else {
+                                                s.left(px(10.))
+                                            }
+                                        })
+                                        .w(px(4.))
+                                    },
+                                ))
+                                .child(step_content())
+                        },
+                    ))
+                    .into_element()
+            }
         }
     })
 }

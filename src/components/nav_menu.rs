@@ -1,13 +1,15 @@
 //! Accessible menu container and items for navigation heading popovers.
 use super::{
     callback::CallbackProp,
+    field::{effective_rtl, inline_row},
+    interaction::{self, FocusRingTone},
     link_destination::LinkDestination,
     node_content::NodeContent,
 };
-use crate::{ButtonClickEvent, ButtonClickHandler, theme};
+use crate::{ButtonClickEvent, ButtonClickHandler, ContentRenderer, LinkComponentType, theme};
 use nsh_core::{
-    RevealOptions, ScrollAlignment,
-    element::{KeyOptions, OrderWatch, open_url, watch_order},
+    AccessibilityCurrent, AccessibilityState, LineHeight, NodeId, RevealOptions, ScrollAlignment,
+    element::{KeyOptions, OrderWatch, after_render, open_url, watch_order},
     keymap::When,
     prelude::*,
     time::{Instant, now},
@@ -43,7 +45,390 @@ impl NavHeadingMenuSize {
 
 #[derive(Clone)]
 pub(crate) struct NavHeadingCloseScope {
-    pub close: Rc<dyn Fn()>,
+    /// Closes the heading popover. `restore_focus == true` (e.g. Escape / replica close)
+    /// uses overlapping dismissal and restores focus to the trigger after remount.
+    pub close: Rc<dyn Fn(bool)>,
+    /// Set to `true` when opened by click/keyboard; consumed reactively by `NavHeadingMenu`
+    /// once its items register so focus lands on the first enabled item without timing races.
+    pub want_focus_first: Signal<bool>,
+    /// Tracks whether a `NavHeadingMenu` is mounted in the popover so custom menu content
+    /// can fall back to focusing the replica header.
+    pub menu_mounted: Signal<bool>,
+}
+
+/// Returns the active custom router renderer (`as` prop or `<LinkProvider>`), if any.
+pub(crate) fn custom_link_renderer(
+    link_as: Option<LinkComponentType>,
+) -> Option<ContentRenderer<super::link::LinkRenderProps>> {
+    match crate::use_link_component(link_as) {
+        LinkComponentType::Custom(renderer) => Some(renderer),
+        LinkComponentType::Anchor => None,
+    }
+}
+
+/// Composes a caller `onClick` handler with an optional Rust-side post-activation hook
+/// (honoring synchronous `event.preventDefault()`) into a single JS-exportable `LinkClick`.
+pub(crate) fn routed_link_click(
+    caller: Option<ButtonClickHandler>,
+    on_activate: Option<Rc<dyn Fn()>>,
+) -> Option<super::link::LinkClick> {
+    let Some(activate) = on_activate else {
+        return caller.map(super::link::LinkClick::Caller);
+    };
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<super::link::RoutedButtonClick>();
+    let caller_rx = caller.clone();
+    spawn(async move {
+        while let Some(click) = rx.recv().await {
+            if click.handled.is_none()
+                && let Some(cb) = caller_rx.clone()
+            {
+                let _ = cb.call(click.event.clone()).await;
+            }
+            if !click.event.action_prevented() {
+                activate();
+            }
+        }
+    });
+    Some(super::link::LinkClick::Button {
+        sender: tx,
+        handler: caller,
+    })
+}
+
+pub(crate) struct CustomLinkOverlay {
+    pub renderer: ContentRenderer<super::link::LinkRenderProps>,
+    pub host: NodeId,
+    pub key: String,
+    pub href: SharedString,
+    pub label: Option<SharedString>,
+    pub target: Option<SharedString>,
+    pub rel: Option<SharedString>,
+    pub is_external_link: bool,
+    pub tooltip: Option<SharedString>,
+    pub min_height: f32,
+    pub click_handler: Option<ButtonClickHandler>,
+    pub on_activate: Option<Rc<dyn Fn()>>,
+    pub current: Option<Memo<Option<AccessibilityCurrent>>>,
+}
+
+/// Renders a single-owner, full-box custom router link overlay over a pure visual container.
+/// Uses JS-exportable non-breaking-space text (never `NodeContent::Native` or `NodeContent::Empty`)
+/// so standard `<Link as="a">` and `<View role="link">` custom routers cover the full hit target
+/// without collapsing to 0x0 or leaking hidden labels.
+pub(crate) fn render_custom_link_overlay(cfg: CustomLinkOverlay) -> View {
+    let render_host = if cfg.host != 0 {
+        cfg.host
+    } else {
+        use_context::<super::link::LinkRenderHost>().map_or(cfg.host, |h| h.0)
+    };
+    let rel = super::link::anchor_rel(cfg.target.as_deref(), cfg.rel);
+    let on_click = routed_link_click(cfg.click_handler, cfg.on_activate);
+    // Non-breaking spaces give `.self_start()` native `<Link as="a">` wrappers a full-size
+    // clickable box (clamped by `max_w(relative(1.))` + `overflow_hidden()`) while staying invisible.
+    let spacer: SharedString = "\u{a0}".repeat(10).into();
+    let props = super::link::LinkRenderProps {
+        to: Some(LinkDestination::Path(cfg.href.clone())),
+        href: Some(LinkDestination::Path(cfg.href)),
+        target: cfg.target,
+        rel,
+        download: None,
+        referrer_policy: None,
+        label: cfg.label,
+        children: NodeContent::Text(spacer),
+        on_click,
+        is_loading: false,
+        is_disabled: false,
+        is_external_link: cfg.is_external_link,
+        new_tab_label: None,
+        has_underline: false,
+        is_standalone: false,
+        tooltip: cfg.tooltip,
+        text_type: crate::LinkTextType::default(),
+        display: crate::TextDisplay::Inline,
+        max_lines: 1,
+        color: None,
+        size: None,
+        weight: None,
+    };
+    let mut overlay = view()
+        .absolute()
+        .inset_0()
+        .w_full()
+        .h_full()
+        .overflow_hidden()
+        .line_height(LineHeight::Points(px(cfg.min_height.max(16.0))));
+    if let Some(current) = cfg.current {
+        overlay = overlay.accessibility_state(move || AccessibilityState {
+            current: current.get(),
+            ..Default::default()
+        });
+    }
+    overlay.child(cfg.renderer.render_snapshot(render_host, cfg.key, props))
+}
+
+/// Shared single-owner hover-intent, post-dismiss suppression, focus-tracking,
+/// and Escape-dismissal controller for navigation overlays (`SideNavHeading`,
+/// `TopNavHeading`, `TopNavMenu`, `TopNavMegaMenu`, and collapsed `SideNavItem` flyout).
+#[derive(Clone, Copy)]
+pub(crate) struct NavHoverController {
+    pub open: Signal<bool>,
+    trigger_hovered: Stored<bool>,
+    panel_hovered: Stored<bool>,
+    opened_by_hover: Stored<bool>,
+    suppress_hover_reopen: Stored<bool>,
+    suppress_reenter_until: Stored<Option<Instant>>,
+    hover_gen: Stored<u64>,
+    pub trigger_focused: Signal<bool>,
+    pub panel_focused: Signal<bool>,
+}
+
+impl NavHoverController {
+    pub fn new(initial_open: bool) -> Self {
+        Self {
+            open: signal(initial_open),
+            trigger_hovered: stored(false),
+            panel_hovered: stored(false),
+            opened_by_hover: stored(false),
+            suppress_hover_reopen: stored(false),
+            suppress_reenter_until: stored(None),
+            hover_gen: stored(0u64),
+            trigger_focused: signal(false),
+            panel_focused: signal(false),
+        }
+    }
+
+    pub fn has_focus(&self) -> bool {
+        self.trigger_focused.get() || self.panel_focused.get()
+    }
+
+    pub fn has_focus_untracked(&self) -> bool {
+        self.trigger_focused.get_untracked() || self.panel_focused.get_untracked()
+    }
+
+    pub fn track_trigger(&self, trigger: ElementRef) {
+        let ctrl = *self;
+        trigger.on_focus_in(move || ctrl.trigger_focused.set(true));
+        trigger.on_focus_out(move || ctrl.trigger_focused.set(false));
+    }
+
+    pub fn track_panel(&self, panel: ElementRef) {
+        let ctrl = *self;
+        panel.on_focus_in(move || ctrl.panel_focused.set(true));
+        panel.on_focus_out(move || ctrl.panel_focused.set(false));
+    }
+
+    pub fn cancel_timers(&self) -> u64 {
+        let ticket = self.hover_gen.get().wrapping_add(1);
+        self.hover_gen.replace(ticket);
+        ticket
+    }
+
+    pub fn open_from_click(&self) {
+        self.cancel_timers();
+        self.opened_by_hover.replace(false);
+        self.suppress_hover_reopen.replace(false);
+        self.suppress_reenter_until.replace(None);
+        self.open.set(true);
+    }
+
+    /// Explicitly closes the overlay (Escape, item selection, or outside click).
+    /// Suppresses hover-reopen only if the pointer is currently resting on the trigger.
+    pub fn dismiss(&self) {
+        self.cancel_timers();
+        self.opened_by_hover.replace(false);
+        self.suppress_hover_reopen
+            .replace(self.trigger_hovered.get());
+        self.panel_hovered.replace(false);
+        self.panel_focused.set(false);
+        self.open.set(false);
+    }
+
+    /// Explicitly closes an overlapping-replica overlay (`SideNavHeading` / `TopNavHeading`)
+    /// where unmounting the replica exposes the underlying trigger at the same coordinates,
+    /// firing an immediate synthetic `mouseenter` that must not zombie-reopen the menu.
+    pub fn dismiss_overlapping(&self) {
+        self.dismiss();
+        self.suppress_reenter_until
+            .replace(Some(now() + Duration::from_millis(80)));
+    }
+
+    /// Closes programmatically (e.g. sibling mutex or controlled prop) without blocking future hover.
+    pub fn close_external(&self) {
+        self.cancel_timers();
+        self.opened_by_hover.replace(false);
+        self.panel_hovered.replace(false);
+        self.panel_focused.set(false);
+        self.open.set(false);
+    }
+
+    /// Promotes an active hover-open overlay to click-pinned mode.
+    /// Returns `true` if it was hover-opened (and should stay open), `false` otherwise.
+    pub fn confirm_hover_open(&self) -> bool {
+        if self.open.get_untracked() && self.opened_by_hover.get() {
+            self.cancel_timers();
+            self.opened_by_hover.replace(false);
+            self.suppress_hover_reopen.replace(false);
+            self.suppress_reenter_until.replace(None);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Click on trigger:
+    /// - If closed -> opens in click mode (stays open on mouse leave).
+    /// - If opened by hover -> promotes to click mode (stays open on mouse leave).
+    /// - If already opened by click -> dismisses.
+    pub fn toggle_from_click(&self) -> bool {
+        if self.open.get_untracked() {
+            if self.confirm_hover_open() {
+                true
+            } else {
+                self.dismiss();
+                false
+            }
+        } else {
+            self.open_from_click();
+            true
+        }
+    }
+
+    pub fn on_trigger_enter(&self, open_delay_ms: u64, on_open: Option<Rc<dyn Fn()>>) {
+        self.trigger_hovered.replace(true);
+        let ticket = self.cancel_timers();
+        if let Some(until) = self.suppress_reenter_until.get() {
+            self.suppress_reenter_until.replace(None);
+            if now() < until {
+                self.suppress_hover_reopen.replace(true);
+                return;
+            }
+        }
+        if self.suppress_hover_reopen.get() || self.open.get_untracked() {
+            return;
+        }
+        let ctrl = *self;
+        spawn(async move {
+            if open_delay_ms > 0 {
+                timer(Duration::from_millis(open_delay_ms)).await;
+            }
+            if ctrl.hover_gen.get() == ticket
+                && ctrl.trigger_hovered.get()
+                && !ctrl.suppress_hover_reopen.get()
+                && !ctrl.open.get_untracked()
+            {
+                ctrl.opened_by_hover.replace(true);
+                if let Some(cb) = &on_open {
+                    cb();
+                }
+                ctrl.open.set(true);
+            }
+        });
+    }
+
+    pub fn on_trigger_leave(&self, hide_delay_ms: u64) {
+        self.trigger_hovered.replace(false);
+        self.suppress_hover_reopen.replace(false);
+        self.suppress_reenter_until.replace(None);
+        self.schedule_close(hide_delay_ms);
+    }
+
+    pub fn on_panel_enter(&self) {
+        self.panel_hovered.replace(true);
+        self.cancel_timers();
+    }
+
+    pub fn on_panel_leave(&self, hide_delay_ms: u64) {
+        self.panel_hovered.replace(false);
+        self.schedule_close(hide_delay_ms);
+    }
+
+    pub fn schedule_close(&self, hide_delay_ms: u64) {
+        let ticket = self.cancel_timers();
+        if !self.opened_by_hover.get() {
+            return;
+        }
+        let ctrl = *self;
+        spawn(async move {
+            if hide_delay_ms > 0 {
+                timer(Duration::from_millis(hide_delay_ms)).await;
+            }
+            if ctrl.hover_gen.get() == ticket
+                && !ctrl.trigger_hovered.get()
+                && !ctrl.panel_hovered.get()
+                && ctrl.opened_by_hover.get()
+            {
+                ctrl.opened_by_hover.replace(false);
+                ctrl.open.set(false);
+            }
+        });
+    }
+
+    pub fn bind_escape(
+        &self,
+        trigger_ref: ElementRef,
+        enabled: impl Fn() -> bool + Copy + 'static,
+        on_dismiss: Option<Rc<dyn Fn()>>,
+    ) {
+        self.bind_escape_inner(trigger_ref, enabled, on_dismiss, false);
+    }
+
+    pub fn bind_escape_overlapping(
+        &self,
+        trigger_ref: ElementRef,
+        enabled: impl Fn() -> bool + Copy + 'static,
+        on_dismiss: Option<Rc<dyn Fn()>>,
+    ) {
+        self.bind_escape_inner(trigger_ref, enabled, on_dismiss, true);
+    }
+
+    fn bind_escape_inner(
+        &self,
+        trigger_ref: ElementRef,
+        enabled: impl Fn() -> bool + Copy + 'static,
+        on_dismiss: Option<Rc<dyn Fn()>>,
+        overlapping: bool,
+    ) {
+        let ctrl = *self;
+        effect(move || {
+            if !ctrl.open.get() || !enabled() {
+                return;
+            }
+            let on_dismiss = on_dismiss.clone();
+            on_key_with(
+                "escape",
+                KeyOptions {
+                    when: When::NotEditing,
+                    repeat: false,
+                    ..Default::default()
+                },
+                move |_| {
+                    if !ctrl.open.get_untracked() {
+                        return;
+                    }
+                    let had_focus = ctrl.has_focus_untracked();
+                    if overlapping {
+                        ctrl.dismiss_overlapping();
+                    } else {
+                        ctrl.dismiss();
+                    }
+                    if let Some(cb) = &on_dismiss {
+                        cb();
+                    }
+                    if had_focus {
+                        if overlapping {
+                            after_render(move || {
+                                if !ctrl.open.get_untracked() {
+                                    trigger_ref.focus();
+                                }
+                            });
+                        } else {
+                            after_answer(move || trigger_ref.focus());
+                        }
+                    }
+                },
+            );
+        });
+    }
 }
 
 #[derive(Clone)]
@@ -190,9 +575,12 @@ impl NavMenuFocus {
         self.focus_node(rows[next].node);
     }
 
-    fn focus_first(&self) {
+    fn focus_first(&self) -> bool {
         if let Some(first) = self.enabled().first() {
             self.focus_node(first.node);
+            true
+        } else {
+            false
         }
     }
 
@@ -281,18 +669,41 @@ pub struct NavHeadingMenuProps {
 #[component]
 pub fn NavHeadingMenu(props: NavHeadingMenuProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     let close_scope = use_context::<NavHeadingCloseScope>();
-    let close_menu: Rc<dyn Fn()> = Rc::new(move || {
+    let close_menu_with = move |restore_focus: bool| {
         if let Some(scope) = &close_scope {
-            (scope.close)();
+            (scope.close)(restore_focus);
         }
         if let Some(cb) = props.on_close.get_untracked() {
             spawn(async move {
                 let _ = cb.call(()).await;
             });
         }
-    });
+    };
+    let close_menu: Rc<dyn Fn()> = {
+        let close_with = close_menu_with.clone();
+        Rc::new(move || close_with(false))
+    };
+    let close_escape: Rc<dyn Fn()> = {
+        let close_with = close_menu_with.clone();
+        Rc::new(move || close_with(true))
+    };
 
     let focus = NavMenuFocus::new();
+    if let Some(scope) = use_context::<NavHeadingCloseScope>() {
+        scope.menu_mounted.set(true);
+        let menu_mounted = scope.menu_mounted;
+        cleanup(move || {
+            let _ = menu_mounted.try_set(false);
+        });
+        let f = focus.clone();
+        let want = scope.want_focus_first;
+        effect(move || {
+            let _ = f.changed.get();
+            if want.get() && f.focus_first() {
+                want.set(false);
+            }
+        });
+    }
     let root = element_ref();
     let on_enter = focus.clone();
     root.on_focus_in(move || on_enter.menu_focused.set(true));
@@ -300,7 +711,7 @@ pub fn NavHeadingMenu(props: NavHeadingMenuProps, _cx: Scope<NoEvent>) -> impl I
     root.on_focus_out(move || on_leave.menu_focused.set(false));
 
     let key_focus = focus.clone();
-    let key_close = close_menu.clone();
+    let key_close = close_escape.clone();
     effect(move || {
         if !key_focus.menu_focused.get() && key_focus.focused.get().is_none() {
             return;
@@ -326,7 +737,9 @@ pub fn NavHeadingMenu(props: NavHeadingMenuProps, _cx: Scope<NoEvent>) -> impl I
                     repeat: false,
                     ..Default::default()
                 },
-                move |_| f.focus_first(),
+                move |_| {
+                    let _ = f.focus_first();
+                },
             );
         }
         {
@@ -508,75 +921,92 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
         }
     };
 
-    view()
-        .element_ref(&node)
-        .role(AccessibilityRole::Menuitem)
-        .optional_label(item_label)
-        .disabled(props.is_disabled)
-        .focusable(move || {
-            if props.is_disabled.get() {
-                return false;
-            }
-            tab_scope
-                .as_ref()
-                .is_none_or(|s| s.focus.tab_stop() == Some(node))
-        })
-        .__link_href(href_path)
-        .flex_row()
-        .items_center()
-        .gap(px(8.0))
-        .w_full()
-        .rounded(px(6.0))
-        .py(move || menu_size.map(|s| s.get()).unwrap_or_default().item_padding().0)
-        .px(move || menu_size.map(|s| s.get()).unwrap_or_default().item_padding().1)
-        .text_color(theme::foreground)
-        .style_when(props.is_disabled, |s| s.opacity(0.5))
-        .style_when(move || !props.is_disabled.get(), |s| s.cursor_pointer())
-        .hover(|s| s.bg(theme::neutral))
-        .focus(|s| s.bg(theme::neutral))
-        .focus_visible(|s| {
-            s.outline(px(2.0))
-                .outline_offset(px(-2.0))
-                .outline_color(theme::focus)
-        })
-        .on_press(move |press: &PressEvent| {
-            if props.is_disabled.get_untracked() {
-                return;
-            }
-            if let Some(scope) = &press_scope {
-                scope.focus.focus_node(node);
-            }
-            activate(*press);
-        })
-        .child(dynamic(move || {
-            props
-                .icon
-                .get()
-                .map(|ic| super::icon::render_icon(&ic, host, "icon", px(16.0)))
-        }))
-        .child(
-            view()
-                .element_ref(&label_ref)
-                .flex_1()
-                .min_w(px(0.0))
-                .on_layout(move |_: &Bounds<Points>| sync_label())
-                .child(dynamic(move || match props.label.get() {
-                    NodeContent::Text(s) => text(s)
-                        .text_size(px(14.0))
-                        .text_color(theme::foreground)
-                        .truncate()
-                        .into_element(),
-                    other => other.render(host, "label"),
-                }))
-                .child(dynamic(move || {
-                    props.description.get().map(|desc| match desc {
+    theme::enable_icon_foreground_inheritance();
+    let enabled = move || !props.is_disabled.get();
+    interaction::transparent_interactive_chrome(
+        view()
+            .element_ref(&node)
+            .role(AccessibilityRole::Menuitem)
+            .optional_label(item_label)
+            .disabled(props.is_disabled)
+            .focusable(move || {
+                if props.is_disabled.get() {
+                    return false;
+                }
+                tab_scope
+                    .as_ref()
+                    .is_none_or(|s| s.focus.tab_stop() == Some(node))
+            })
+            .__link_href(href_path)
+            .style_with(|s| inline_row(s, effective_rtl()))
+            .items_center()
+            .gap(px(8.0))
+            .w_full()
+            .rounded(theme::radius_element)
+            .py(move || menu_size.map(|s| s.get()).unwrap_or_default().item_padding().0)
+            .px(move || menu_size.map(|s| s.get()).unwrap_or_default().item_padding().1)
+            .text_color(theme::foreground)
+            .style_with(move |s| {
+                let s = theme::transition_colors(s, theme::MotionSpec::FAST);
+                if props.is_disabled.get() {
+                    s.opacity(0.5)
+                } else {
+                    s
+                }
+            })
+            .focus(|s| s.bg(theme::neutral))
+            .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+            .on_press(move |press: &PressEvent| {
+                if props.is_disabled.get_untracked() {
+                    return;
+                }
+                if let Some(scope) = &press_scope {
+                    scope.focus.focus_node(node);
+                }
+                activate(*press);
+            })
+            .child(dynamic(move || {
+                props.icon.get().map(|ic| {
+                    provide_context(super::icon::IconSlotSize(computed(|| crate::IconSize::Sm)));
+                    view()
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .text_color(move || {
+                            if props.is_disabled.get() {
+                                theme::text_disabled()
+                            } else {
+                                theme::secondary_foreground()
+                            }
+                        })
+                        .child(super::icon::render_icon(&ic, host, "icon", px(16.0)))
+                })
+            }))
+            .child(
+                view()
+                    .element_ref(&label_ref)
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .on_layout(move |_: &Bounds<Points>| sync_label())
+                    .child(dynamic(move || match props.label.get() {
                         NodeContent::Text(s) => text(s)
-                            .text_size(px(12.0))
-                            .text_color(theme::secondary_foreground)
+                            .text_size(px(14.0))
+                            .text_color(theme::foreground)
                             .truncate()
                             .into_element(),
-                        other => other.render(host, "description"),
-                    })
-                })),
-        )
+                        other => other.render(host, "label"),
+                    }))
+                    .child(dynamic(move || {
+                        props.description.get().map(|desc| match desc {
+                            NodeContent::Text(s) => text(s)
+                                .text_size(px(12.0))
+                                .text_color(theme::secondary_foreground)
+                                .truncate()
+                                .into_element(),
+                            other => other.render(host, "description"),
+                        })
+                    })),
+            ),
+        enabled,
+    )
 }

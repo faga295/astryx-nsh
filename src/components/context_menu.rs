@@ -9,13 +9,13 @@ use super::{
         DropdownMenuRadioGroupEvent, DropdownMenuRadioGroupProps, DropdownMenuRadioItem,
         DropdownMenuRadioItemElement, DropdownMenuRadioItemProps, DropdownMenuSubMenu,
         DropdownMenuSubMenuElement, DropdownMenuSubMenuEvent, DropdownMenuSubMenuProps,
-        MenuOpening, menu_surface_style, render_menu_options,
+        MenuOpening, MenuSizeContext, menu_surface_style, render_menu_options,
     },
     field::local,
     menu_surface::{MenuSurfaceContext, MenuSurfaceOptions, render_menu_surface},
     node_content::NodeContent,
 };
-use crate::FieldSize;
+use crate::{FieldSize, theme};
 use nsh_core::{
     element::{Style, StyleRefinement},
     prelude::*,
@@ -124,6 +124,10 @@ fn clamp_anchor(pos: Point<Points>, bounds: Option<Bounds<Points>>) -> (f32, f32
 #[component]
 pub fn ContextMenu(props: ContextMenuProps, cx: Scope<ContextMenuEvent>) -> impl IntoElement {
     let host = cx.__host();
+    let outer_media = super::media_theme::current_media_scope();
+    let outer_icon = theme::icon_foreground_inheritance();
+    super::media_theme::reset_media_theme_scope();
+    theme::enable_icon_foreground_inheritance();
     let open = signal(false);
     let anchor_pos = signal((0.0_f32, 0.0_f32));
     let bounds = signal(None::<Bounds<Points>>);
@@ -152,6 +156,7 @@ pub fn ContextMenu(props: ContextMenuProps, cx: Scope<ContextMenuEvent>) -> impl
         || crate::PopoverPresentation::Adaptive,
     );
     provide_context(MenuOpening { compact_touch });
+    provide_context(MenuSizeContext(computed(move || props.size.get())));
 
     let sheet_mode = super::popover::latched_sheet_open(
         move || open.get(),
@@ -194,6 +199,8 @@ pub fn ContextMenu(props: ContextMenuProps, cx: Scope<ContextMenuEvent>) -> impl
 
     view()
         .element_ref(&trigger_ref)
+        .role(AccessibilityRole::Group)
+        .focusable(false)
         .relative()
         .style_when(
             move || props.trigger_as.get() == ContextMenuTriggerAs::Span,
@@ -220,7 +227,13 @@ pub fn ContextMenu(props: ContextMenuProps, cx: Scope<ContextMenuEvent>) -> impl
             set_open(true);
             long_press_open.focus_menu();
         })
-        .child(dynamic(move || props.children.get().render(host, "children")))
+        .child(super::media_theme::restore_media_theme_scope(
+            outer_media,
+            move || {
+                theme::restore_icon_foreground_inheritance(outer_icon);
+                dynamic(move || props.children.get().render(host, "children"))
+            },
+        ))
         .child(
             view()
                 .element_ref(&cursor_anchor)

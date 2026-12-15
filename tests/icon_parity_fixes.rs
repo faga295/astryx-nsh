@@ -354,8 +354,8 @@ mount(() => View({ style: { padding: 16, gap: 12 }, children: [
     );
     assert_eq!(
         (default_sized[0].1, default_sized[0].2),
-        (16.0, 16.0),
-        "unsized <Icon /> inside <NavIcon> must default to 16x16 (sm), got {}x{}",
+        (20.0, 20.0),
+        "unsized <Icon /> inside <NavIcon> must default to 20x20 (md, per #118), got {}x{}",
         default_sized[0].1,
         default_sized[0].2
     );
@@ -376,7 +376,7 @@ mount(() => View({ style: { padding: 16, gap: 12 }, children: [
 
     let named = descendant_canvases(&app, &paints, "id:nav-named")?;
     assert_eq!(named.len(), 1, "expected SVG inside string-named NavIcon");
-    assert_eq!((named[0].1, named[0].2), (16.0, 16.0));
+    assert_eq!((named[0].1, named[0].2), (20.0, 20.0));
 
     // Also verify Rust component usage directly
     #[component]
@@ -406,8 +406,8 @@ mount(() => View({ style: { padding: 16, gap: 12 }, children: [
     let rust_unsized = descendant_canvases(&rust_app, &rust_paints, "id:rust-nav-unsized")?;
     assert_eq!(
         (rust_unsized[0].1, rust_unsized[0].2),
-        (16.0, 16.0),
-        "Rust NavIcon unsized icon must default to 16x16"
+        (20.0, 20.0),
+        "Rust NavIcon unsized icon must default to 20x20 (md, per #118)"
     );
     let rust_lg = descendant_canvases(&rust_app, &rust_paints, "id:rust-nav-lg")?;
     assert_eq!(
@@ -1713,7 +1713,6 @@ mount(() => View({ style: { width: 720, padding: 16, gap: 16 }, children: [
 
         for (label, sel) in [
             ("DropdownMenuSubMenu(disabled)", "role:menuitem[SubCompoundDisabled]"),
-            ("DropdownMenuCheckboxItem(disabled)", "role:menuitemcheckbox[CheckDisabled]"),
             ("DropdownMenuRadioItem(disabled)", "role:menuitemradio[RadioDisabled]"),
         ] {
             let canvases = descendant_canvases(&comp_app, &comp_paints, sel)?;
@@ -1727,6 +1726,29 @@ mount(() => View({ style: { width: 720, padding: 16, gap: 16 }, children: [
                     ));
                 }
             }
+        }
+        // Checked disabled DropdownMenuCheckboxItem renders CheckboxIndicator's inverse checkmark
+        // canvas first (on_accent), followed by the row's disabled leading icon (text_disabled).
+        let check_canvases =
+            descendant_canvases(&comp_app, &comp_paints, "role:menuitemcheckbox[CheckDisabled]")?;
+        assert_eq!(
+            check_canvases.len(),
+            2,
+            "expected CheckboxIndicator checkmark + leading icon for CheckDisabled"
+        );
+        if check_canvases[0].3 != vec![on_accent] {
+            mismatches.push(format!(
+                "[{mode}] DropdownMenuCheckboxItem(disabled) indicator canvas[0]: expected [#{:08x}], got {}",
+                on_accent.0,
+                fmt_colors(&check_canvases[0].3)
+            ));
+        }
+        if check_canvases[1].3 != vec![text_disabled] {
+            mismatches.push(format!(
+                "[{mode}] DropdownMenuCheckboxItem(disabled) icon canvas[1]: expected [#{:08x}], got {}",
+                text_disabled.0,
+                fmt_colors(&check_canvases[1].3)
+            ));
         }
     }
 
