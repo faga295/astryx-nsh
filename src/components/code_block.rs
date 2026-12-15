@@ -3,11 +3,19 @@ mod grammars;
 pub mod languages;
 pub(crate) mod palette;
 pub mod tokenizer;
-use super::{node_content::NodeContent, scrollable_area::overflow_viewport};
-use crate::{ButtonSize, ButtonVariant, IconSize, ScrollableAreaAxis, button, icon, theme};
+use super::{
+    field::effective_rtl,
+    interaction::{self, FocusRingTone},
+    node_content::NodeContent,
+    scrollable_area::overflow_viewport,
+};
+use crate::{ButtonSize, ButtonVariant, IconColor, IconSize, ScrollableAreaAxis, button, icon, theme};
 use nsh_core::{
     AccessibilityState,
-    element::{ClipboardWrite, JsHost, JsIn, JsOwned, PropError, TsTypes, layout_rtl},
+    element::{
+        ClipboardWrite, JsHost, JsIn, JsOwned, LayoutCurve, LayoutTransition, PropError, TsTypes,
+        reduce_motion,
+    },
     prelude::*,
 };
 pub use palette::SyntaxThemeDefinition;
@@ -237,6 +245,44 @@ fn header(props: &CodeBlockProps) -> Option<SharedString> {
     }
 }
 
+/// Optional ambient override used by `Markdown` to forward its `copyLabel` prop
+/// into delegated `CodeBlock` instances without adding a non-upstream prop to `CodeBlockProps`.
+#[derive(Clone, Copy)]
+pub(crate) struct CodeBlockCopyLabelOverride(pub Prop<Option<SharedString>>);
+
+/// Scopes `InheritSurfaceForeground` to the copy button alone so the Ghost button
+/// and its icon inherit the active syntax theme's comment token color without
+/// leaking surface-foreground inheritance to sibling `endContent` controls.
+#[derive(Clone, Debug, PartialEq, Props)]
+struct CopyButtonScopeProps {
+    syntax_theme: Prop<Option<SyntaxThemeDefinition>>,
+    children: Prop<Children>,
+}
+
+fn resolve_media_color(
+    c: AdaptiveColor,
+    side: Option<super::media_theme::ResolvedMediaSide>,
+) -> AdaptiveColor {
+    match side {
+        Some(super::media_theme::ResolvedMediaSide::Dark) => AdaptiveColor::new(c.dark, c.dark),
+        Some(super::media_theme::ResolvedMediaSide::Light) => AdaptiveColor::new(c.light, c.light),
+        None => c,
+    }
+}
+
+#[component]
+fn CopyButtonScope(props: CopyButtonScopeProps) -> impl IntoElement {
+    theme::enable_surface_foreground_inheritance();
+    view()
+        .text_color(move || {
+            resolve_media_color(
+                color(effective_syntax_theme(props.syntax_theme).as_ref(), "comment"),
+                super::media_theme::current_media_side(),
+            )
+        })
+        .child(props.children)
+}
+
 /// Read-only source with syntax colors, a file gutter and an optional disclosure header.
 #[component]
 pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoElement {
@@ -320,7 +366,24 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
     });
     provide_context(super::media_theme::MediaThemeScope(media_side));
     let details = element_ref();
-    let controls = move || controls(&props, cx);
+    let prev_collapsed = stored(collapsed.get_untracked());
+    effect(move || {
+        let now = collapsed.get();
+        if prev_collapsed.replace(now) != now && !reduce_motion() {
+            details.animate_layout(LayoutTransition::new(
+                LayoutCurve::EaseInEaseOut,
+                theme::DURATION_MEDIUM,
+            ));
+        }
+    });
+    let comment_color = move || {
+        resolve_media_color(
+            color(effective_syntax_theme(props.syntax_theme).as_ref(), "comment"),
+            media_side.get(),
+        )
+    };
+    let header_controls = move || controls(&props, cx, false);
+    let corner_controls = move || controls(&props, cx, true);
     let width_mode = move || match props.width.get() {
         None => CodeBlockWidthMode::FitContent,
         Some(raw) => {
@@ -359,11 +422,14 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
             if props.container.get() == CodeBlockContainer::Card {
                 style = style
                     .border_1()
-                    .rounded(px(10.))
-                    .border_color(theme::border())
-                    .bg(color(
-                        effective_syntax_theme(props.syntax_theme).as_ref(),
-                        "background",
+                    .rounded(theme::radius_element())
+                    .border_color(resolve_media_color(theme::border(), media_side.get()))
+                    .bg(resolve_media_color(
+                        color(
+                            effective_syntax_theme(props.syntax_theme).as_ref(),
+                            "background",
+                        ),
+                        media_side.get(),
                     ));
             }
             style
@@ -384,7 +450,7 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                     .py(px(8.))
                     .gap(px(4.))
                     .border_b(move || px(if props.has_line_numbers.get() { 1. } else { 0. }))
-                    .border_color(theme::border)
+                    .border_color(move || resolve_media_color(theme::border(), media_side.get()))
                     .child(dynamic(move || {
                         let title_text = move || title.get().unwrap_or_default();
                         let title_node = text(title_text)
@@ -394,7 +460,7 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                             .font_weight(FontWeight::MEDIUM)
                             .font_family("monospace")
                             .text_size(px(12.))
-                            .text_color(theme::secondary_foreground);
+                            .text_color(comment_color);
                         if !collapsible.get() {
                             return view().flex_1().min_w(px(0.)).child(title_node);
                         }
@@ -420,25 +486,41 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                                 ..Default::default()
                             })
                             .accessibility_controls(move || Some(details))
-                            .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
-                            .text_color(theme::secondary_foreground)
+                            .focus_visible(|s| {
+                                interaction::focus_ring_style(s, FocusRingTone::Accent)
+                            })
+                            .text_color(comment_color)
                             .on_press(move || collapsed.update(|v| *v = !*v))
                             .child(
-                                icon(move || {
-                                    if !collapsed.get() {
-                                        "chevronDown"
-                                    } else if layout_rtl() {
-                                        "chevronLeft"
-                                    } else {
-                                        "chevronRight"
-                                    }
-                                })
-                                .size(IconSize::Xsm)
-                                .color(crate::IconColor::Inherit),
+                                view()
+                                    .size(px(14.))
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .justify_center()
+                                    .overflow_hidden()
+                                    .text_color(comment_color)
+                                    .accessibility_elements_hidden(true)
+                                    .style_with(move |s| {
+                                        let expanded = !collapsed.get();
+                                        let rtl = effective_rtl();
+                                        let base =
+                                            theme::transition_transform(s, theme::MotionSpec::FAST);
+                                        let mirrored = if rtl { base.scale_x(-1.0) } else { base };
+                                        mirrored.rotate(deg(if expanded {
+                                            if rtl { -90.0 } else { 90.0 }
+                                        } else {
+                                            0.0
+                                        }))
+                                    })
+                                    .child(
+                                        icon("chevronRight")
+                                            .size(IconSize::Xsm)
+                                            .color(IconColor::Inherit),
+                                    ),
                             )
                             .child(title_node)
                     }))
-                    .child(controls())
+                    .child(header_controls())
             },
         ))
         .child(
@@ -451,37 +533,42 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                         .min_w(px(0.))
                         .flex_grow(1.)
                         .flex_shrink(1.)
-                        .child(when(
-                            move || !collapsed.get(),
-                            move || {
-                                let name =
-                                    move || label(&props).unwrap_or_else(|| code_label().into());
-                                let content = view().child(dynamic(move || {
-                                    let code = view().child(dynamic(move || {
-                                        body(&props, &lines.get(), &painted.get())
-                                    }));
-                                    if props.is_wrapped.get() {
-                                        return code;
-                                    }
-                                    view().child(
-                                        overflow_viewport(ScrollableAreaAxis::Inline, code)
-                                            .role(AccessibilityRole::Group)
-                                            .label(name),
-                                    )
+                        .overflow_hidden()
+                        .style_with(move |s| {
+                            let is_collapsed = collapsed.get();
+                            let s = theme::transition_surface(s, theme::MotionSpec::MEDIUM)
+                                .opacity(if is_collapsed { 0.0_f32 } else { 1.0 });
+                            if is_collapsed { s.hidden() } else { s }
+                        })
+                        .accessibility_elements_hidden(collapsed)
+                        .child({
+                            let name =
+                                move || label(&props).unwrap_or_else(|| code_label().into());
+                            let content = view().child(dynamic(move || {
+                                let code = view().child(dynamic(move || {
+                                    body(&props, &lines.get(), &painted.get(), media_side.get())
                                 }));
-                                overflow_viewport(ScrollableAreaAxis::Block, content)
-                                    .role(AccessibilityRole::Group)
-                                    .label(name)
-                                    .style_with(move |s| {
-                                        match props.max_height.get().and_then(|h| h.length()) {
-                                            Some(h) => s.max_h(h),
-                                            None => s,
-                                        }
-                                    })
-                            },
-                        )),
+                                if props.is_wrapped.get() {
+                                    return code;
+                                }
+                                view().child(
+                                    overflow_viewport(ScrollableAreaAxis::Inline, code)
+                                        .role(AccessibilityRole::Group)
+                                        .label(name),
+                                )
+                            }));
+                            overflow_viewport(ScrollableAreaAxis::Block, content)
+                                .role(AccessibilityRole::Group)
+                                .label(name)
+                                .style_with(move |s| {
+                                    match props.max_height.get().and_then(|h| h.length()) {
+                                        Some(h) => s.max_h(h),
+                                        None => s,
+                                    }
+                                })
+                        }),
                 )
-                .child(when(move || title.get().is_none(), move || controls())),
+                .child(when(move || title.get().is_none(), corner_controls)),
         )
 }
 
@@ -508,13 +595,32 @@ fn copy_label(state: CopyState) -> &'static str {
         (true, CopyState::Failed) => "未能复制到剪贴板。",
     }
 }
-fn controls(props: &CodeBlockProps, cx: Scope<CodeBlockEvent>) -> View {
-    let (end_content, has_copy, code) = (props.end_content, props.has_copy_button, props.code);
+fn controls(props: &CodeBlockProps, cx: Scope<CodeBlockEvent>, is_headerless: bool) -> View {
+    let (end_content, has_copy, code, syntax_theme, size) = (
+        props.end_content,
+        props.has_copy_button,
+        props.code,
+        props.syntax_theme,
+        props.size,
+    );
+    let copy_label_override = use_context::<CodeBlockCopyLabelOverride>();
     view()
         .flex_row()
+        .flex_shrink_0()
         .self_start()
         .items_center()
         .gap(px(4.))
+        .when(is_headerless, |v| {
+            // Upstream cornerCluster: marginInline: 8px, blockSize = 2 * 12px + lineSize * 1.45
+            v.mx(px(8.)).h(move || {
+                let font_size = if size.get() == CodeBlockSize::Sm {
+                    12.
+                } else {
+                    14.
+                };
+                px(24. + font_size * 1.45)
+            })
+        })
         .child(dynamic(move || {
             end_content
                 .get()
@@ -525,41 +631,55 @@ fn controls(props: &CodeBlockProps, cx: Scope<CodeBlockEvent>) -> View {
             move || {
                 let state = signal(CopyState::Idle);
                 let generation = signal(0u64);
-                button(move || copy_label(state.get()))
-                    .variant(ButtonVariant::Ghost)
-                    .size(ButtonSize::Sm)
-                    .tooltip(move || Some(copy_label(state.get()).into()))
-                    .icon(NodeContent::element(
-                        icon(move || match state.get() {
-                            CopyState::Idle => "copy",
-                            CopyState::Copied => "check",
-                            CopyState::Failed => "close",
-                        })
-                        .size(IconSize::Sm),
-                    ))
-                    .is_icon_only(true)
-                    .on_click(move || {
-                        let result = set_clipboard_text(code.get_untracked().to_string());
-                        let next = generation.get_untracked().wrapping_add(1);
-                        generation.set(next);
-                        spawn(async move {
-                            let next_state = if result.await == ClipboardWrite::Failed {
-                                cx.emit(CodeBlockEvent::CopyError("Clipboard write failed".into()));
-                                CopyState::Failed
-                            } else {
-                                cx.emit(CodeBlockEvent::Copy);
-                                CopyState::Copied
-                            };
-                            if generation.get_untracked() == next {
-                                state.set(next_state);
-                                announce_for_accessibility(copy_label(next_state));
-                                timer(Duration::from_secs(2)).await;
+                let resolved_label = move || {
+                    let st = state.get();
+                    if st == CopyState::Idle
+                        && let Some(custom) = copy_label_override.and_then(|o| o.0.get())
+                    {
+                        return custom;
+                    }
+                    SharedString::from(copy_label(st))
+                };
+                copy_button_scope().syntax_theme(syntax_theme).child(
+                    button(resolved_label)
+                        .variant(ButtonVariant::Ghost)
+                        .size(ButtonSize::Sm)
+                        .tooltip(move || Some(resolved_label()))
+                        .icon(NodeContent::element(
+                            icon(move || match state.get() {
+                                CopyState::Idle => "copy",
+                                CopyState::Copied => "check",
+                                CopyState::Failed => "close",
+                            })
+                            .size(IconSize::Sm)
+                            .color(IconColor::Inherit),
+                        ))
+                        .is_icon_only(true)
+                        .on_click(move || {
+                            let result = set_clipboard_text(code.get_untracked().to_string());
+                            let next = generation.get_untracked().wrapping_add(1);
+                            generation.set(next);
+                            spawn(async move {
+                                let next_state = if result.await == ClipboardWrite::Failed {
+                                    cx.emit(CodeBlockEvent::CopyError(
+                                        "Clipboard write failed".into(),
+                                    ));
+                                    CopyState::Failed
+                                } else {
+                                    cx.emit(CodeBlockEvent::Copy);
+                                    CopyState::Copied
+                                };
                                 if generation.get_untracked() == next {
-                                    state.set(CopyState::Idle);
+                                    state.set(next_state);
+                                    announce_for_accessibility(copy_label(next_state));
+                                    timer(Duration::from_secs(2)).await;
+                                    if generation.get_untracked() == next {
+                                        state.set(CopyState::Idle);
+                                    }
                                 }
-                            }
-                        });
-                    })
+                            });
+                        }),
+                )
             },
         ))
 }
@@ -571,9 +691,15 @@ fn effective_syntax_theme(
         .or_else(super::syntax_theme::current_syntax_theme)
 }
 
-fn body(props: &CodeBlockProps, rows: &[Row], tokens: &[TokenLine]) -> View {
+fn body(
+    props: &CodeBlockProps,
+    rows: &[Row],
+    tokens: &[TokenLine],
+    side: Option<super::media_theme::ResolvedMediaSide>,
+) -> View {
     let theme = effective_syntax_theme(props.syntax_theme);
     let theme = theme.as_ref();
+    let tok_color = |key: &str| resolve_media_color(color(theme, key), side);
     let size = if props.size.get() == CodeBlockSize::Sm {
         12.
     } else {
@@ -611,9 +737,12 @@ fn body(props: &CodeBlockProps, rows: &[Row], tokens: &[TokenLine]) -> View {
             .px(px(16.))
             .min_h(px(size * 1.45));
         if highlight.contains(&(number as f64)) {
-            line = line.bg(theme::adaptive(
-                "astryx-accent-muted",
-                AdaptiveColor::rgb(0xd4d4d4, 0x474747),
+            line = line.bg(resolve_media_color(
+                theme::adaptive(
+                    "astryx-accent-muted",
+                    AdaptiveColor::rgb(0xd4d4d4, 0x474747),
+                ),
+                side,
             ));
         } else if let Some(key) = match row.kind {
             RowKind::Added => Some("added"),
@@ -621,7 +750,7 @@ fn body(props: &CodeBlockProps, rows: &[Row], tokens: &[TokenLine]) -> View {
             RowKind::Header => Some("diff-header"),
             _ => None,
         } {
-            line = line.bg(color(theme, key));
+            line = line.bg(tok_color(key));
         }
         if numbers {
             line = line.child(
@@ -631,13 +760,13 @@ fn body(props: &CodeBlockProps, rows: &[Row], tokens: &[TokenLine]) -> View {
                         .font_family("monospace")
                         .text_size(px(size))
                         .style_with(|style| {
-                            if layout_rtl() {
+                            if effective_rtl() {
                                 style.text_left()
                             } else {
                                 style.text_right()
                             }
                         })
-                        .text_color(color(theme, marker_color))
+                        .text_color(tok_color(marker_color))
                         .selectable(false),
                 ),
             );
@@ -649,21 +778,18 @@ fn body(props: &CodeBlockProps, rows: &[Row], tokens: &[TokenLine]) -> View {
                     .me(px(8.))
                     .font_family("monospace")
                     .text_size(px(size))
-                    .text_color(color(theme, marker_color))
+                    .text_color(tok_color(marker_color))
                     .selectable(false),
             );
         }
         let mut content = text("")
             .font_family("monospace")
             .text_size(px(size))
-            .text_color(color(
-                theme,
-                if row.kind == RowKind::Header {
-                    "punctuation"
-                } else {
-                    "variable"
-                },
-            ));
+            .text_color(tok_color(if row.kind == RowKind::Header {
+                "punctuation"
+            } else {
+                "variable"
+            }));
         if wrapped {
             content = content.flex_1().min_w(px(0.)).whitespace_normal();
         } else {
@@ -692,7 +818,7 @@ fn body(props: &CodeBlockProps, rows: &[Row], tokens: &[TokenLine]) -> View {
                 content = content.child(text(row.text[previous..start].to_owned()));
             }
             content = content.child(
-                text(row.text[start..end].to_owned()).text_color(color(theme, &token.r#type)),
+                text(row.text[start..end].to_owned()).text_color(tok_color(&token.r#type)),
             );
             previous = end;
         }

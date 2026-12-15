@@ -105,7 +105,9 @@ mount(() => {
     app.press("role:button[Redo]")?;
     app.wait_for("md=**Hello**")?;
 
-    app.press("role:button[Heading 1]")?;
+    app.press("role:combobox[Block format]")?;
+    app.wait_for("role:option[Heading 1]")?;
+    app.press("role:option[Heading 1]")?;
     app.wait_for("md=# **Hello**")?;
 
     app.press("role:button[Read handle]")?;
