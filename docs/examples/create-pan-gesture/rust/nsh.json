@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Create Pan Gesture",
+  "id": "dev.astryx.nsh.create-pan-gesture",
+  "rust": "../../settings",
+  "root": "CreatePanGestureExample"
+}

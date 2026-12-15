@@ -22,7 +22,7 @@ const localizedCopy = z.strictObject({
   caveats: z.array(text).optional(),
 });
 const docEntry = z.strictObject({
-  id: z.string().regex(/^[A-Z][A-Za-z0-9]*$/),
+  id: z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/),
   slug: z.string().regex(/^(?:[a-z0-9]+(?:-[a-z0-9]+)*\/)?$/),
   rustExample: examplePath.endsWith(".rs"),
   rustSample: z.string().regex(/^[\w-][\w.-]*\.rs$/).optional(),

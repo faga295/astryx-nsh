@@ -101,7 +101,11 @@ fn package_surface_hides_runtime_bridges_and_covers_all_public_native_controls()
     .collect();
 
     let type_only_handles: BTreeSet<&str> = [
+        "Animator",
         "AppShellMobileContextValue",
+        "DragToSnapPoints",
+        "PanGesture",
+        "Reorderable",
         "BaseTypeaheadHandle",
         "ButtonClickEvent",
         "CalendarHandle",

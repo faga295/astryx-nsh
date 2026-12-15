@@ -169,6 +169,8 @@ export {
   TreeList,
   VStack,
   createCodeLanguage,
+  createPanGesture,
+  createReorderable,
   createSwipe,
   editorStateJsonToMarkdown,
   editorStateJsonToMarkdown as editorStateJSONToMarkdown,
@@ -330,6 +332,19 @@ export type {
   DropdownMenuSubMenuProps as ContextMenuSubMenuProps,
   CreateCodeLanguageOptions,
   CreateSwipeOptions,
+  PanAxis,
+  PanGesture,
+  PanGestureEvent,
+  PanGestureOptions,
+  PanGestureState,
+  PanPoint,
+  ReorderHandleOptions,
+  ReorderKey,
+  ReorderMove,
+  ReorderPlacement,
+  ReorderRevealBehavior,
+  Reorderable,
+  ReorderableOptions,
   CustomTextTypes,
   DateInputEntryError,
   DateInputFormat,
@@ -1139,3 +1154,23 @@ export {
   VisuallyHidden,
   type VisuallyHiddenProps,
 } from "./components/visually-hidden";
+
+export { createAnimator } from "./components/animator";
+export type {
+  Animator,
+  AnimatorAnimateOptions,
+  AnimatorChannel,
+  AnimatorSnapshot,
+  AnimatorValues,
+  CreateAnimatorOptions,
+} from "./components/animator";
+export type { AnimatedValue } from "./components/animated-value";
+export {
+  DEFAULT_FLICK_THRESHOLD,
+  createDragToSnapPoints,
+} from "./components/drag-to-snap-points";
+export type {
+  DragToSnapPoints,
+  DragToSnapPointsOptions,
+  SnapAxis,
+} from "./components/drag-to-snap-points";

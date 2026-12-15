@@ -216,6 +216,13 @@ pub(super) fn static_builtin<'a>(
 
 /// Create a reusable definition of a row's leading and trailing swipe actions.
 pub fn create_swipe(options: CreateSwipeOptions) -> Swipe {
+    if options.swipe_behavior == ItemSwipeBehavior::Commit
+        && (options.leading.len() > 1 || options.trailing.len() > 1)
+    {
+        eprintln!(
+            "createSwipe: `swipeBehavior: 'commit'` fires no entry on a side with two or more entries. Give a committing side one entry, or use `swipeBehavior: 'reveal'`."
+        );
+    }
     Swipe(options)
 }
 // NSH emits a non-generic signature for module functions. Publish the literal-ID

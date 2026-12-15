@@ -1,0 +1,26 @@
+{
+  "id": "createDragToSnapPoints",
+  "slug": "create-drag-to-snap-points/",
+  "rustExample": "examples/create-drag-to-snap-points/rust/example.rs",
+  "tsxExample": "examples/create-drag-to-snap-points/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Lets a drag move an element along one axis and settles it on snap points when released. A slow release lands on the nearest point, a release faster than flickThreshold carries to the next point, and a release moving back returns to the starting point.",
+      "keyboard": "A drag is never the only way in. Provide buttons or keys that call settleTo(index) for each snap point. The example wires Settle 0, Settle 1 and Settle 2 buttons. Reduce Motion turns a touch release into a short cross-fade and lands pointer or button settles at once.",
+      "notes": [
+        "snapPoints are offsets in points along axis from the resting position and are sorted before use. An empty list makes the drag do nothing and warns in development. flickThreshold defaults to 1008 px/s.",
+        "Drive the controller from touch handlers with begin, moveTo and end, or from native pan events; the value channel is bound to translation and opacity is the companion cross-fade channel. setSnapPoints re-aims an in-flight settle at the nearest new snap point.",
+        "Optional rubberBand enables iOS-style resistance past the first and last snap points; it is off by default so drag travel stays one-for-one. cancel() returns a drag in progress to its starting snap point, and destroy() removes all listeners and stops the element where it is."
+      ]
+    },
+    "zh": {
+      "description": "让拖拽沿单一轴移动元素，并在释放时吸附到吸附点。慢速释放落在最近吸附点；释放速度超过 flickThreshold 时前进到下一个吸附点；朝起始点回拉的释放回到起始吸附点。",
+      "keyboard": "拖拽不应是唯一操作方式。为每个吸附点提供调用 settleTo(index) 的按钮或按键；示例提供 Settle 0、Settle 1 与 Settle 2 按钮。开启“减弱动态效果”时，触摸释放会变为短暂交叉淡入，指针或按钮吸附立即到位。",
+      "notes": [
+        "snapPoints 是相对静止位置沿 axis 的像素偏移，使用前会排序。空列表会让拖拽不做任何事并在开发模式发出警告。flickThreshold 默认为 1008 px/s。",
+        "可通过 begin、moveTo、end 由触摸事件驱动，或接入原生 pan 事件；value 通道绑定到位移，opacity 是配套淡入通道。布局变化时 setSnapPoints 会让进行中的吸附重新瞄准最近的新吸附点。",
+        "可选的 rubberBand 在首尾吸附点之外提供 iOS 风格阻力，默认关闭以保持一对一位移。cancel() 让进行中的拖拽回到起始吸附点，destroy() 移除所有监听并将元素停在当前位置。"
+      ]
+    }
+  }
+}

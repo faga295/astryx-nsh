@@ -1,0 +1,26 @@
+{
+  "id": "createReorderable",
+  "slug": "create-reorderable/",
+  "rustExample": "examples/create-reorderable/rust/example.rs",
+  "tsxExample": "examples/create-reorderable/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Makes a collection's rows reorderable with drag and keyboard reorder sessions, live screen-reader announcements, cancel/commit transitions and boundary rules from isReorderable.",
+      "keyboard": "Start reorder mode for a row with start(key) or toggle(key). Up and Down arrow moves (moveUp/moveDown/moveBy) move the row one place at a time and announce its new position with neighbours; Escape or Done (end) finishes keeping moves. A drag cancelled with cancel() restores the original order and calls no onReorder.",
+      "notes": [
+        "Pass keys in display order (or call setKeys when the application's order changes) and onReorder({key, to}) once per committed move; render the rows from your own order updated in onReorder. preview() exposes the dragged order during a drag.",
+        "isReorderable(key) rejects rows that must stay put: a rejected row shows no handle and bounds the others, refusing keyboard moves into it and clamping drag previews. handle options resolve placement ('start' | 'end') and revealBehavior ('always' | 'adaptive').",
+        "beginDrag, dragTo, dragBy and drop drive pointer drags; start, moveBy, end and cancel drive keyboard mode. The controller keeps status text for rendering and announces moves through NSH accessibility services."
+      ]
+    },
+    "zh": {
+      "description": "让集合行支持拖拽与键盘排序会话、读屏实时播报、取消/提交切换，并通过 isReorderable 提供边界规则。",
+      "keyboard": "通过 start(key) 或 toggle(key) 启动某行的排序模式。上/下方向键（moveUp、moveDown、moveBy）每次移动一行，并播报其新位置及相邻行；Escape 或 Done（end）结束并保留已提交的移动。cancel() 取消拖拽时恢复原顺序且不调用 onReorder。",
+      "notes": [
+        "按显示顺序提供 keys（外部顺序变化时调用 setKeys），每次提交移动调用 onReorder({key, to})；在 onReorder 中更新自身顺序并渲染行。拖拽期间 preview() 返回预览顺序。",
+        "isReorderable(key) 拒绝不可移动的行：被拒绝的行不显示把手并限制其他行的边界，拒绝键盘移入并钳制拖拽预览。handle 选项设置 placement（'start' | 'end'）与 revealBehavior（'always' | 'adaptive'）。",
+        "beginDrag、dragTo、dragBy、drop 驱动指针拖拽；start、moveBy、end、cancel 驱动键盘模式。控制器维护可渲染的 status 文本，并通过 NSH 无障碍服务播报移动。"
+      ]
+    }
+  }
+}

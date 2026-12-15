@@ -1,0 +1,26 @@
+{
+  "id": "createAnimator",
+  "slug": "create-animator/",
+  "rustExample": "examples/create-animator/rust/example.rs",
+  "tsxExample": "examples/create-animator/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Animates one element's x, y, scale, rotate and opacity channels with NSH's animation runtime. The returned controller exposes channel animated values for binding into a View style and methods to spring, fling, shift, halt and reset them.",
+      "keyboard": "createAnimator adds no keyboard controls of its own. Give every animated outcome a keyboard and assistive-technology path such as a Button that calls animate, set or decay. Under Reduce Motion moves and non-translation coasts land at once while translate coasts keep their momentum.",
+      "notes": [
+        "Bind the controller's channel values in TSX with style={{ transform: [{ translateX: animator.x }, ...], opacity: animator.opacity }} or directly in Rust with bind_translate_x, bind_translate_y, bind_scale, bind_rotate and bind_opacity.",
+        "animate(target, { velocity }) springs channels on the state-change motion; a channel with no velocity keeps the velocity it has on screen. decay(velocity) coasts like a released scroll view, with opacity bounded to 0..1. set jumps at once, shift moves by amounts while keeping motion, get and getVelocity snapshot the channels, and destroy stops every channel.",
+        "createAnimator accepts an optional { initial } object to start channels from non-rest values. On the web host the channel values are exposed as animated-value references understood by View styles; call the animator's set, animate and decay methods rather than methods on the value object."
+      ]
+    },
+    "zh": {
+      "description": "使用 NSH 动画运行时为单个元素的 x、y、scale、rotate 与 opacity 通道做动画。返回的控制器提供可绑定到 View 样式的通道动画值，以及弹动、惯性滑动、位移、停止和重置方法。",
+      "keyboard": "createAnimator 本身不添加键盘控件。任何动画结果都应有键盘与辅助技术可达的替代路径，例如调用 animate、set 或 decay 的 Button。开启“减弱动态效果”时，移动与非位移惯性滑行会立即到位，位移惯性滑行仍保留动量。",
+      "notes": [
+        "TSX 中可将通道值绑定到 style={{ transform: [{ translateX: animator.x }, ...], opacity: animator.opacity }}；Rust 中可直接使用 bind_translate_x、bind_translate_y、bind_scale、bind_rotate 与 bind_opacity。",
+        "animate(target, { velocity }) 以状态变更动效弹动通道，未指定速度的通道保持当前屏幕速度。decay(velocity) 按释放后的滚动视图惯性滑行，opacity 限定在 0..1。set 立即跳转，shift 按偏移移动同时保留运动，get 与 getVelocity 读取通道快照，destroy 停止所有通道。",
+        "createAnimator 可传入可选的 { initial } 对象设置初始非静止值。在 Web 宿主中，通道值以 View 样式可识别的动画值引用形式暴露；请调用 animator 的 set、animate 与 decay 方法，而不是调用值对象自身的方法。"
+      ]
+    }
+  }
+}
