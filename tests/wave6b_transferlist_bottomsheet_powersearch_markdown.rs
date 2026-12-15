@@ -343,7 +343,7 @@ fn issue_148_markdown_plugin_node_renderer_matches_markdown_render_and_fallbacks
 -> Result<(), String> {
     let source = r#"
 import { mount, View, Text } from 'nsh';
-import { MarkdownPluginNodeRenderer } from 'astryx-nsh/native';
+import { Button, MarkdownPluginNodeRenderer } from 'astryx-nsh/native';
 const BRAND = Symbol.for('@astryxdesign/core/MarkdownPluginEntry');
 const definition = Object.freeze({
   name: 'probe',
@@ -685,7 +685,7 @@ mount(() => {
 fn issue_148_markdown_plugin_renderer_updates_when_plugin_renderer_changes() -> Result<(), String> {
     let source = r#"
 import { mount, signal, View, Text } from 'nsh';
-import { MarkdownPluginNodeRenderer } from 'astryx-nsh/native';
+import { Button, MarkdownPluginNodeRenderer } from 'astryx-nsh/native';
 const BRAND = Symbol.for('@astryxdesign/core/MarkdownPluginEntry');
 function makePlugin(label) {
   const definition = Object.freeze({
@@ -710,15 +710,17 @@ mount(() => {
   return View({ children: [
     View({ children: [
       MarkdownPluginNodeRenderer({ get plugins() { return plugins(); }, node }),
-      Text({ get children() { return 'Plugin test'; } }),
     ] }),
-    View({ children: Text({ get children() { return plugins()[0].name; } }) }),
-    View({ testID: 'host', children: View({ children: [] }) }),
+    View({ children: [
+      Button({ label: 'Swap plugin', onClick: () => plugins.set([p2]) }),
+    ] }),
   ] });
 });
 "#;
     let mut app = start_js(source, false, (520., 400.))?;
     app.wait_for("text:V1:Node")?;
+    app.press("role:button[Swap plugin]")?;
+    app.wait_for("text:V2:Node")?;
     Ok(())
 }
 
@@ -760,5 +762,239 @@ mount(() => {
     app.press("role:button[Move up Status]")?;
     app.wait(Duration::from_millis(80))?;
     assert!(app.screen().shows("name,status"), "blocked reorder must keep order");
+    Ok(())
+}
+
+
+#[test]
+fn stage3_transfer_list_selector_forwards_render_option_and_empty_search_host() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View } from 'nsh';
+import { Text, TransferListSelector } from 'astryx-nsh/native';
+mount(() => {
+  const value = signal(['name']);
+  const options = [
+    { value: 'name', label: 'Name' },
+    { value: 'status', label: 'Status' },
+  ];
+  return View({
+    style: { padding: 16, width: 560 },
+    children: [
+      TransferListSelector({
+        label: 'Visible fields',
+        options,
+        get value() { return value(); },
+        onChange: next => value.set(next),
+        hasSearch: true,
+        renderOption: option => Text({ children: 'Row:' + option.label }),
+        emptySearchText: Text({ children: 'No hits' }),
+      }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(source, false, (600., 640.))?;
+    app.wait_for("role:combobox[Visible fields]")?;
+    app.press("role:combobox[Visible fields]")?;
+    app.wait_for("text:Row:Name")?;
+    app.wait_for("text:Row:Status")?;
+    app.type_text("role:search[Search Visible fields]", "zzz")?;
+    app.wait_for("text:No hits")?;
+    Ok(())
+}
+
+#[test]
+fn stage3_transfer_list_disabled_bulk_actions_and_reorder_rules() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { TransferList } from 'astryx-nsh/native';
+mount(() => {
+  const value = signal(['name', 'status']);
+  const options = [
+    { value: 'name', label: 'Name', isTransferDisabled: true },
+    { value: 'status', label: 'Status' },
+  ];
+  return View({
+    style: { padding: 16, width: 560 },
+    children: [
+      TransferList({
+        label: 'Fields', options, isDisabled: true,
+        get value() { return value(); },
+        onChange: next => value.set(next),
+        hasClear: true, hasSelectAll: true,
+      }),
+      Text({ get children() { return 'Bulk ' + value().join(','); } }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(source, false, (600., 640.))?;
+    app.wait_for("text:Bulk name,status")?;
+    app.wait_for("role:button[Clear]")?;
+    let desc = app
+        .screen()
+        .accessibility_description("role:button[Clear]")?
+        .unwrap_or_default()
+        .to_lowercase();
+    assert!(desc.contains("disabled"), "Clear must announce disabled: {desc}");
+    app.press("role:button[Clear]")?;
+    app.wait(Duration::from_millis(60))?;
+    assert!(app.screen().shows("Bulk name,status"));
+
+    let reorderable = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { TransferList } from 'astryx-nsh/native';
+mount(() => {
+  const value = signal(['name', 'status']);
+  const options = [
+    { value: 'name', label: 'Name', isTransferDisabled: true },
+    { value: 'status', label: 'Status' },
+  ];
+  return View({
+    style: { padding: 16, width: 560 },
+    children: [
+      TransferList({
+        label: 'Fields', options,
+        get value() { return value(); },
+        onChange: next => value.set(next),
+        reorderable: {
+          onReorder: ({ key, to }) => {
+            const next = value().filter(item => item !== key);
+            next.splice(to, 0, key);
+            value.set(next);
+          },
+        },
+      }),
+      Text({ get children() { return value().join(','); } }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(reorderable, false, (600., 640.))?;
+    app.wait_for("text:name,status")?;
+    app.wait_for("role:button[Move up Status]")?;
+    app.press("role:button[Move up Status]")?;
+    app.wait_for("text:status,name")?;
+    Ok(())
+}
+
+#[test]
+fn stage3_transfer_list_fixed_prefix_blocks_moves() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { TransferList } from 'astryx-nsh/native';
+mount(() => {
+  const value = signal(['id', 'name', 'status']);
+  const options = [
+    { value: 'id', label: 'Id' },
+    { value: 'name', label: 'Name' },
+    { value: 'status', label: 'Status' },
+  ];
+  return View({
+    style: { padding: 16, width: 560 },
+    children: [
+      TransferList({
+        label: 'Fields', options,
+        get value() { return value(); },
+        onChange: next => value.set(next),
+        reorderable: {
+          onReorder: ({ key, to }) => {
+            const next = value().filter(item => item !== key);
+            next.splice(to, 0, key);
+            value.set(next);
+          },
+          isReorderable: key => key === 'status',
+        },
+      }),
+      Text({ get children() { return value().join(','); } }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(source, false, (600., 640.))?;
+    app.wait_for("text:id,name,status")?;
+    app.wait_for("role:button[Move up Status]")?;
+    app.press("role:button[Move up Status]")?;
+    app.wait(Duration::from_millis(80))?;
+    assert!(app.screen().shows("id,name,status"));
+    Ok(())
+}
+
+#[test]
+fn stage3_bottom_sheet_switcher_recovers_after_missing_id_and_resets_nested_context() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import { BottomSheet, BottomSheetSwitcher, Button } from 'astryx-nsh/native';
+mount(() => {
+  const active = signal('missing');
+  return View({
+    style: { width: 700, height: 500 },
+    children: [
+      Button({ label: 'Open details', onClick: () => active.set('details') }),
+      BottomSheetSwitcher({
+        get activeSheet() { return active(); },
+        onActiveSheetChange: next => active.set(next),
+        children: [
+          BottomSheet({
+            sheetId: 'details', label: 'Outer', height: 'hug',
+            children: View({ children: [
+              Text({ children: 'Outer content' }),
+              BottomSheet({ isOpen: true, label: 'Inner standalone', height: 'hug', children: View({ children: Text({ children: 'Inner content' }) }) }),
+            ] }),
+          }),
+        ],
+      }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(source, false, (760., 600.))?;
+    app.wait(Duration::from_millis(120))?;
+    assert_eq!(app.screen().count("role:dialog")?, 0, "missing id must not open a dialog");
+    app.press("role:button[Open details]")?;
+    app.wait_for("text:Outer content")?;
+    app.wait_for("text:Inner content")?;
+    assert_eq!(app.screen().count("role:dialog")?, 2, "nested standalone sheet keeps its own dialog");
+    Ok(())
+}
+
+#[test]
+fn stage3_power_search_same_field_operator_switch_resyncs() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View } from 'nsh';
+import { Button, PowerSearchFilterEditor } from 'astryx-nsh/native';
+mount(() => {
+  const active = signal({ field: 'status', operator: 'is', value: { type: 'string', value: 'open' } });
+  const config = {
+    name: 'SwitchSameField',
+    fields: [{
+      key: 'status', label: 'Status', defaultOperator: 'is',
+      operators: [
+        { key: 'is', label: 'is', value: { type: 'string' } },
+        { key: 'is_not', label: 'is not', value: { type: 'string' } },
+      ],
+    }],
+  };
+  return View({
+    style: { padding: 16, width: 520 },
+    children: [
+      Button({ label: 'Switch operator', onClick: () => active.set({ field: 'status', operator: 'is_not', value: { type: 'string', value: 'closed' } }) }),
+      PowerSearchFilterEditor({
+        config,
+        get filter() { return active(); },
+        mode: 'edit',
+        onSave: next => { if (next) active.set(next); },
+        onCancel: () => {},
+      }),
+    ],
+  });
+});
+"#;
+    let mut app = start_js(source, false, (560., 640.))?;
+    app.wait_for("role:textbox[Value]")?;
+    assert_eq!(app.screen().input_text("role:textbox[Value]")?, Some("open"));
+    app.press("role:button[Switch operator]")?;
+    app.wait(Duration::from_millis(80))?;
+    assert_eq!(app.screen().input_text("role:textbox[Value]")?, Some("closed"));
     Ok(())
 }

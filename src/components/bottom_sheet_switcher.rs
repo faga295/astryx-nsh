@@ -1,14 +1,9 @@
 //! Coordinates multiple `BottomSheet` children as one mutually exclusive flow.
-use super::{
-    announcements::Announcements,
-    bottom_sheet::BottomSheetSwitcherContext,
-    interaction,
-};
+use super::{announcements::Announcements, bottom_sheet::BottomSheetSwitcherContext, interaction};
 use crate::{DialogPurpose, SyncCallbackProp, UiAction, theme};
 use nsh_core::{element::set_timeout, prelude::*};
 use std::{
     collections::HashMap,
-    rc::Rc,
     time::Duration,
 };
 
@@ -37,11 +32,8 @@ pub fn BottomSheetSwitcher(
     super::table::reset_table_context();
     provide_context(None::<super::form_layout::FormDefaults>);
 
-    // Metadata registered by coordinated child sheets.
     let metadata: Signal<HashMap<SharedString, (DialogPurpose, SharedString)>> =
         signal(HashMap::new());
-    let has_registered = signal(false);
-    // The sheet that is leaving while its exit animation plays.
     let retained = signal(None::<SharedString>);
     let exit_timer = stored(None::<Spawned<()>>);
     let was_active = stored(
@@ -60,7 +52,6 @@ pub fn BottomSheetSwitcher(
         if previous != next {
             match &previous {
                 Some(prev) => {
-                    // Keep the outgoing sheet mounted while it exits.
                     retained.set(Some(prev.clone()));
                     let hold = if reduce_motion() {
                         if is_desktop() {
@@ -87,40 +78,20 @@ pub fn BottomSheetSwitcher(
         }
     });
 
-    let active = computed(move || {
-        props
-            .active_sheet
+    let active = computed(move || props.active_sheet.get().filter(|id| !id.is_empty()));
+    let active_id = computed(move || {
+        active
             .get()
-            .filter(|id| !id.is_empty())
+            .filter(|id| metadata.with(|map| map.contains_key(id)))
     });
-    effect(move || {
-        if metadata.with(|map| !map.is_empty()) {
-            has_registered.set(true);
-        }
+    let retained_id = computed(move || {
+        retained.get().filter(|id| {
+            active_id.get().as_ref() != Some(id) && metadata.with(|map| map.contains_key(id))
+        })
     });
-    let active_valid = computed(move || {
-        let Some(id) = active.get() else {
-            return false;
-        };
-        if !has_registered.get() {
-            return true;
-        }
-        metadata.with(|map| map.contains_key(&id))
-    });
-    let retained_valid = computed(move || {
-        let Some(id) = retained.get() else {
-            return false;
-        };
-        metadata.with(|map| map.contains_key(&id))
-    });
-    let visible = computed(move || active_valid.get() || retained_valid.get());
-    effect(move || {
-        if active.get().is_none() && retained.get().is_none() && !visible.get() {
-            has_registered.set(false);
-        }
-    });
+    let visible = computed(move || active_id.get().is_some() || retained_id.get().is_some());
     let active_purpose = computed(move || {
-        let Some(id) = active.get() else {
+        let Some(id) = active_id.get() else {
             return DialogPurpose::Info;
         };
         metadata.with(|map| {
@@ -130,7 +101,7 @@ pub fn BottomSheetSwitcher(
         })
     });
     let active_label = computed(move || {
-        let Some(id) = active.get().or_else(|| retained.get()) else {
+        let Some(id) = active_id.get().or_else(|| retained_id.get()) else {
             return SharedString::from("Bottom sheet");
         };
         metadata.with(|map| {
@@ -150,17 +121,15 @@ pub fn BottomSheetSwitcher(
     let dismiss = UiAction::new(move || emit_change(None));
     let cancel_dismiss = dismiss.clone();
     let cancel = move || {
-        if active.get_untracked().is_some()
+        if active_id.get_untracked().is_some()
             && active_purpose.get_untracked() != DialogPurpose::Required
         {
             cancel_dismiss.call();
         }
     };
-    let cancel_modal = cancel.clone();
-    let cancel_nonmodal = cancel;
     let light_dismiss = dismiss.clone();
     let light = move || {
-        if active.get_untracked().is_some()
+        if active_id.get_untracked().is_some()
             && active_purpose.get_untracked() == DialogPurpose::Info
         {
             light_dismiss.call();
@@ -176,7 +145,7 @@ pub fn BottomSheetSwitcher(
     let label_prop = Prop::bind(move || active_label.get());
     let role_prop = move || {
         if props.has_scrim.get()
-            && active.get().is_some()
+            && active_id.get().is_some()
             && active_purpose.get() == DialogPurpose::Required
         {
             AccessibilityRole::AlertDialog
@@ -184,104 +153,67 @@ pub fn BottomSheetSwitcher(
             AccessibilityRole::Dialog
         }
     };
-    let modal: Rc<dyn Fn() -> AnyElement> = Rc::new(move || {
-        let cancel_view = cancel_modal.clone();
-        let light_view = light.clone();
-        let scrim = interaction::non_button_pointer_activate(
-            view()
-                .absolute()
-                .inset_0()
-                .accessibility_elements_hidden(true)
-                .pointer_events(move || {
-                    if active.get().is_some() {
-                        PointerEvents::Auto
-                    } else {
-                        PointerEvents::None
-                    }
-                })
-                .bg(|| {
-                    theme::adaptive(
-                        "astryx-overlay",
-                        AdaptiveColor::new(rgb(0).opacity(0.5), rgb(0).opacity(0.8)),
-                    )
-                })
-                .style_with(move |s| {
-                    let shown = active.get().is_some();
-                    let spec = if reduce_motion() {
-                        theme::MotionSpec::REDUCED_FADE
-                    } else if shown {
-                        theme::MotionSpec::MEDIUM
-                    } else {
-                        theme::MotionSpec::EXIT
-                    };
-                    theme::transition_opacity(s, spec)
-                        .opacity(if shown { 1.0_f32 } else { 0.0_f32 })
-                }),
-            move || active.get().is_none(),
-            move |_: &PressEvent| light_view(),
-        );
-        nsh_base::dialog()
-            .animation(ModalAnimation::None)
-            .label(label_prop)
-            .role(role_prop)
-            .close_on_escape(false)
-            .close_on_backdrop_press(false)
-            .close_on_swipe(false)
-            .on_cancel(cancel_view)
-            .pointer_events(move || {
-                if active.get().is_some() {
-                    PointerEvents::Auto
-                } else {
-                    PointerEvents::None
-                }
-            })
-            .accessibility_elements_hidden(move || !visible.get())
-            .flex_1()
-            .child(scrim)
-            .child(
+    let scrim = when(
+        move || props.has_scrim.get(),
+        move || {
+            let light = light.clone();
+            interaction::non_button_pointer_activate(
                 view()
                     .absolute()
                     .inset_0()
-                    .pointer_events(PointerEvents::BoxNone)
-                    .child(props.children),
+                    .accessibility_elements_hidden(true)
+                    .pointer_events(move || {
+                        if active_id.get().is_some() {
+                            PointerEvents::Auto
+                        } else {
+                            PointerEvents::None
+                        }
+                    })
+                    .bg(|| {
+                        theme::adaptive(
+                            "astryx-overlay",
+                            AdaptiveColor::new(rgb(0).opacity(0.5), rgb(0).opacity(0.8)),
+                        )
+                    })
+                    .style_with(move |s| {
+                        let shown = active_id.get().is_some();
+                        let spec = if reduce_motion() {
+                            theme::MotionSpec::REDUCED_FADE
+                        } else if shown {
+                            theme::MotionSpec::MEDIUM
+                        } else {
+                            theme::MotionSpec::EXIT
+                        };
+                        theme::transition_opacity(s, spec)
+                            .opacity(if shown { 1.0_f32 } else { 0.0_f32 })
+                    }),
+                move || active_id.get().is_none(),
+                move |_: &PressEvent| light(),
             )
-            .child(announcements.region())
-            .into_element()
-    });
-    let non_modal: Rc<dyn Fn() -> AnyElement> = Rc::new(move || {
-        let cancel_view = cancel_nonmodal.clone();
-        nsh_core::element::overlay()
-            .absolute()
-            .inset_0()
-            .pointer_events(PointerEvents::BoxNone)
-            .accessibility_elements_hidden(move || !visible.get())
-            .role(role_prop)
-            .label(label_prop)
-            .on_cancel(cancel_view)
-            .style_with(move |s| {
-                theme::transition_opacity(
-                    s,
-                    if reduce_motion() {
-                        theme::MotionSpec::REDUCED_FADE
-                    } else {
-                        theme::MotionSpec::MEDIUM
-                    },
-                )
-                .opacity(if active.get().is_some() { 1.0_f32 } else { 0.0_f32 })
-            })
-            .child(props.children)
-            .into_element()
-    });
-
-    when(visible, move || {
-        let modal = modal.clone();
-        let non_modal = non_modal.clone();
-        dynamic(move || {
-            if props.has_scrim.get() {
-                modal.as_ref()()
-            } else {
-                non_modal.as_ref()()
-            }
+        },
+    );
+    let cancel_for_root = cancel.clone();
+    nsh_core::element::overlay()
+        .absolute()
+        .inset_0()
+        .z_index(1000)
+        .pointer_events(PointerEvents::BoxNone)
+        .accessibility_elements_hidden(move || !visible.get())
+        .role(role_prop)
+        .label(label_prop)
+        .on_cancel(move || cancel_for_root())
+        .style_with(move |s| {
+            theme::transition_opacity(
+                s,
+                if reduce_motion() {
+                    theme::MotionSpec::REDUCED_FADE
+                } else {
+                    theme::MotionSpec::MEDIUM
+                },
+            )
+            .opacity(if visible.get() { 1.0_f32 } else { 0.0_f32 })
         })
-    })
+        .child(scrim)
+        .child(props.children)
+        .child(announcements.region())
 }

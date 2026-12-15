@@ -233,8 +233,9 @@ pub enum BottomSheetEvent {
 pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl IntoElement {
     let mut props = props;
     let switcher = use_context::<Option<BottomSheetSwitcherContext>>().flatten();
+    let switcher_for_focus = switcher.clone();
     // Nested sheets inside sheet content act as standalone sheets.
-    provide_context(None::<Option<BottomSheetSwitcherContext>>);
+    provide_context(None::<BottomSheetSwitcherContext>);
     let has_switcher = switcher.is_some();
     let coordinated = computed(move || {
         has_switcher
@@ -262,12 +263,6 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             let label = original_label.get();
             ctx.metadata.update(|map| {
                 map.insert(id.clone(), (purpose, label));
-            });
-            let cleanup_id = id.clone();
-            cleanup(move || {
-                ctx.metadata.update(|map| {
-                    map.remove(&cleanup_id);
-                });
             });
         });
         let open_ctx = ctx.clone();
@@ -375,7 +370,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
         }
         if open {
             is_rendered.set(true);
-            if reduce_motion() && is_desktop() {
+            if coordinated.get_untracked() || (reduce_motion() && is_desktop()) {
                 presented.set(true);
             } else {
                 presented.set(false);
@@ -391,8 +386,13 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             drag_offset.set(0.);
             drag_start_y.replace(None);
             dragging.set(false);
+            let focus_ctx = switcher_for_focus.clone();
             let restore_final_focus = move || {
-                if coordinated.get_untracked() {
+                if coordinated.get_untracked()
+                    && focus_ctx
+                        .as_ref()
+                        .is_some_and(|ctx| ctx.active.get_untracked().is_some())
+                {
                     return;
                 }
                 if !props.is_open.get_untracked()
@@ -577,6 +577,13 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             .bottom(px(0.))
             .items_center()
             .pointer_events(PointerEvents::BoxNone)
+            .z_index(move || {
+                if coordinated.get() {
+                    if props.is_open.get() { 2 } else { 1 }
+                } else {
+                    0
+                }
+            })
             .child(
                 view()
                     .w_full()
@@ -594,13 +601,6 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                     .on_press(|| {})
                     .disabled(move || coordinated.get() && !props.is_open.get())
                     .focusable(move || coordinated.get())
-                    .z_index(move || {
-                        if coordinated.get() {
-                            if props.is_open.get() { 2 } else { 1 }
-                        } else {
-                            0
-                        }
-                    })
                     .style_with(move |s| {
                         let mut s = ButtonElevation::High.style(s);
                         let vh = window().height.0.max(320.);
@@ -784,4 +784,5 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             })
         },
     )
+    .into_element()
 }

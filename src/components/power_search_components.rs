@@ -104,8 +104,8 @@ pub fn PowerSearchToken(props: PowerSearchTokenProps, _cx: Scope<NoEvent>) -> im
         let formatter = operator.value.get_string.clone();
         let generation = custom_generation.get().wrapping_add(1);
         custom_generation.replace(generation);
+        formatted_custom.set(None);
         if !is_custom || formatter.is_none() {
-            formatted_custom.set(None);
             return;
         }
         let formatter = formatter.unwrap();
@@ -234,6 +234,8 @@ pub fn PowerSearchFilterEditor(
     );
     let source_key = stored((
         initial_filter.field.clone(),
+        initial_filter.operator.clone(),
+        props.mode.get_untracked(),
         config_value.name.clone(),
     ));
     let editor_state = signal(Some(initial_editor));
@@ -242,7 +244,12 @@ pub fn PowerSearchFilterEditor(
     effect(move || {
         let filter = props.filter.get();
         let config = props.config.get();
-        let key = (filter.field.clone(), config.name.clone());
+        let key = (
+            filter.field.clone(),
+            filter.operator.clone(),
+            props.mode.get(),
+            config.name.clone(),
+        );
         let previous = source_key.replace(key.clone());
         if previous != key {
             let (ed, value, text) =
@@ -374,7 +381,7 @@ pub fn PowerSearchFilterEditor(
             .min_w(px(260.))
             .text_color(theme::foreground())
             .on_key_down(move |event: &KeyEvent| {
-                if event.key == "Escape" {
+                if event.key == "Escape" && !event.default_prevented && !event.repeat {
                     cancel();
                 }
             })

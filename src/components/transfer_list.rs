@@ -292,7 +292,7 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
         if reorderable.is_reorderable.is_none() {
             return true;
         }
-        reorder_cache.with(|map| map.get(value).copied().unwrap_or(true))
+        reorder_cache.with(|map| map.get(value).copied().unwrap_or(false))
     };
     let emit = move |next: Vec<SharedString>| {
         if props.is_disabled.get_untracked() || busy.get_untracked() {
@@ -363,10 +363,12 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
             return;
         }
         let target = to as usize;
-        if target == 0 && !allowed(&shown[0]) {
+        let prefix_len = shown.iter().take_while(|value| !allowed(value)).count();
+        let suffix_len = shown.iter().rev().take_while(|value| !allowed(value)).count();
+        if direction < 0 && target < prefix_len {
             return;
         }
-        if target + 1 == shown.len() && !allowed(&shown[shown.len() - 1]) {
+        if direction > 0 && target >= shown.len().saturating_sub(suffix_len) {
             return;
         }
         let next = reordered_values(&current, &shown, key, target);
@@ -395,6 +397,15 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
             .filter(|item| options.contains_key(*item))
             .cloned()
             .collect();
+        let prefix_len = shown_values
+            .iter()
+            .take_while(|value| !allowed(value))
+            .count();
+        let suffix_len = shown_values
+            .iter()
+            .rev()
+            .take_while(|value| !allowed(value))
+            .count();
         let can_clear = props.has_clear.get()
             && value.iter().any(|option_value| {
                 options
@@ -427,7 +438,7 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
                         })
                         .child(
                             crate::link(move || local("Clear", "清空"))
-                                .is_disabled(!can_clear)
+                                .is_disabled(!can_clear || disabled)
                                 .click_handler(Some(crate::ButtonClickHandler::new(move |_| {
                                     if frozen() {
                                         return;
@@ -478,7 +489,7 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
                 let list_disabled = disabled;
                 let row_transfer_disabled = list_disabled || option.is_transfer_disabled;
                 let option_label = option.label.clone();
-                let icon = if let Some(render) = props.render_option.get_untracked() {
+                let icon = if let Some(render) = props.render_option.get() {
                     render.render(
                         host,
                         format!("option:selected:{}", option_value),
@@ -519,24 +530,10 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
                         .iter()
                         .position(|item| item == &option_value)
                         .unwrap_or(0);
-                    let can_up = if from == 0 {
-                        false
-                    } else if from - 1 == 0 && !allowed(&shown_values[0]) {
-                        false
-                    } else {
-                        true
-                    };
-                    let can_down = if from + 1 >= shown_values.len() {
-                        false
-                    } else if from + 1 == shown_values.len() - 1
-                        && !allowed(&shown_values[shown_values.len() - 1])
-                    {
-                        false
-                    } else {
-                        true
-                    };
-                    let disabled_up = list_disabled || !can_up || option.is_transfer_disabled;
-                    let disabled_down = list_disabled || !can_down || option.is_transfer_disabled;
+                    let can_up = from > prefix_len;
+                    let can_down = from + 1 < shown_values.len().saturating_sub(suffix_len);
+                    let disabled_up = list_disabled || !can_up;
+                    let disabled_down = list_disabled || !can_down;
                     actions = actions
                         .child(action_button(
                             host,
@@ -668,7 +665,7 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
                         })
                         .child(
                             crate::link(move || local("Add all", "全部添加"))
-                                .is_disabled(!can_add_all)
+                                .is_disabled(!can_add_all || disabled)
                                 .click_handler(Some(crate::ButtonClickHandler::new(move |_| {
                                     if frozen() {
                                         return;
@@ -730,7 +727,7 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
                     let list_disabled = disabled;
                     let row_transfer_disabled = list_disabled || option.is_transfer_disabled;
                     let add_key = option_value.clone();
-                    let label_content = if let Some(render) = props.render_option.get_untracked() {
+                    let label_content = if let Some(render) = props.render_option.get() {
                         render.render(
                             host,
                             format!("option:available:{}", option_value),

@@ -175,6 +175,23 @@ pub fn TransferListSelector(
         }
     });
 
+    let forwarded_empty_search = Prop::bind(move || {
+        props
+            .empty_search_text
+            .get()
+            .map(|content| content.with_host(host))
+    });
+    let forwarded_render_option = Prop::bind(move || {
+        props.render_option.get().map(|render| {
+            ContentRenderer::new(move |option: &TransferListOption| {
+                render.render(
+                    host,
+                    format!("selector-row:{}", option.value),
+                    option.clone(),
+                )
+            })
+        })
+    });
     let content = NodeContent::new(move || {
         provide_context(TransferListBusy(Prop::bind(move || busy.get())));
         let list = crate::transfer_list()
@@ -206,10 +223,10 @@ pub fn TransferListSelector(
             .reorderable(reorderable)
             .has_select_all(props.has_select_all)
             .has_clear(props.has_clear)
-            .render_option(props.render_option)
+            .render_option(forwarded_render_option)
             .selected_empty_text(props.selected_empty_text)
             .available_empty_text(props.available_empty_text)
-            .empty_search_text(props.empty_search_text);
+            .empty_search_text(forwarded_empty_search);
         let footer = when(
             move || is_staged(),
             move || {

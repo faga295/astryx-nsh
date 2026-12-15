@@ -705,8 +705,13 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                     })
                 {
                     let original = ed.original.as_ref().map(|(_, f)| f);
+                    let target = ed
+                        .original
+                        .as_ref()
+                        .map(|(index, _)| format!("edit:{index}"))
+                        .unwrap_or_else(|| "create".to_owned());
                     let key = format!(
-                        "override-editor:{}:{}",
+                        "override-editor:{}:{}:{target}",
                         ed.field.key, ed.operator.key
                     );
                     return render.render_snapshot(
