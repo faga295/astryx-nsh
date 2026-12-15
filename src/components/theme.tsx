@@ -1,16 +1,153 @@
-import { View, type JSX } from "nsh";
+import { effect as _effect, signal as _signal, View, type JSX } from "nsh";
 import {
   ComponentIconProvider,
   Icon,
-  MediaTheme,
+  MediaTheme as NativeMediaTheme,
   type IconSize,
-  type MediaThemeFallback,
-  type MediaThemeMode,
-  type MediaThemeProps,
+  type MediaThemeFallback as NativeMediaThemeFallback,
+  type MediaThemeMode as NativeMediaThemeMode,
+  type MediaThemeProps as NativeMediaThemeProps,
 } from "astryx-nsh/native";
 
-export { MediaTheme };
-export type { MediaThemeFallback, MediaThemeMode, MediaThemeProps };
+export type MediaThemeFallback = NativeMediaThemeFallback;
+export type MediaThemeMode = NativeMediaThemeMode;
+export type MediaThemeProps = NativeMediaThemeProps;
+
+type DetectedMediaSide = "dark" | "light" | null;
+let nextMediaThemeDomId = 0;
+
+function parseCssColor(value: string): [number, number, number, number] | null {
+  const trimmed = value.trim().toLowerCase();
+  const match = trimmed.match(
+    /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)$/,
+  );
+  if (match) {
+    const r = Number(match[1]);
+    const g = Number(match[2]);
+    const b = Number(match[3]);
+    const a = match[4] === undefined ? 1 : Number(match[4]);
+    if ([r, g, b, a].every(Number.isFinite)) return [r, g, b, a];
+  }
+  const srgb = trimmed.match(
+    /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/,
+  );
+  if (srgb) {
+    const r = Number(srgb[1]) * 255;
+    const g = Number(srgb[2]) * 255;
+    const b = Number(srgb[3]) * 255;
+    const a = srgb[4] === undefined ? 1 : Number(srgb[4]);
+    if ([r, g, b, a].every(Number.isFinite)) return [r, g, b, a];
+  }
+  return null;
+}
+
+function detectMediaSurface(id: string): DetectedMediaSide {
+  const g = globalThis as {
+    document?: {
+      querySelector?: (selector: string) => { parentElement?: unknown } | null;
+      body?: unknown;
+      defaultView?: {
+        getComputedStyle?: (node: unknown) => { backgroundColor?: string } | null;
+      } | null;
+    };
+    parent?: {
+      document?: {
+        querySelector?: (selector: string) => { parentElement?: unknown } | null;
+        body?: unknown;
+        defaultView?: {
+          getComputedStyle?: (node: unknown) => { backgroundColor?: string } | null;
+        } | null;
+      };
+    };
+  };
+  const doc = g.parent?.document ?? g.document;
+  const view = doc?.defaultView;
+  if (!doc || !view?.getComputedStyle) return null;
+  const start = doc.querySelector?.(`[data-testid="${id}"]`);
+  let node = start?.parentElement ?? null;
+  let color: [number, number, number, number] | null = null;
+  const read = (target: unknown): [number, number, number, number] | null => {
+    const bg = view.getComputedStyle?.(target)?.backgroundColor ?? "";
+    const parsed = bg ? parseCssColor(bg) : null;
+    return parsed && parsed[3] > 0.05 ? parsed : null;
+  };
+  while (node) {
+    const parsed = read(node);
+    if (parsed) {
+      color = parsed;
+      break;
+    }
+    node = (node as { parentElement?: unknown }).parentElement ?? null;
+  }
+  if (!color && doc.body) color = read(doc.body);
+  if (!color) return null;
+  const linear = (channel: number): number => {
+    const s = channel / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const luminance =
+    0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2]);
+  return luminance < 0.5 ? "dark" : "light";
+}
+
+/**
+ * Inverted surface theme. Auto mode samples the painted parent surface on the
+ * web and falls back to `fallback` where DOM styles cannot be read.
+ */
+export function MediaTheme(props: MediaThemeProps): JSX.Element {
+  const seq = ++nextMediaThemeDomId;
+  const domId = `astryx-media-theme-${seq}`;
+  const measured = _signal<DetectedMediaSide>(null);
+  const resolved = (): MediaThemeMode => {
+    const mode = props.mode;
+    if (mode !== "auto") return mode;
+    return measured() ?? "auto";
+  };
+  const refresh = () => {
+    if (props.mode !== "auto") return;
+    const next = detectMediaSurface(domId);
+    if (next) measured.set(next);
+  };
+  const scheduleRefresh = () => {
+    const g = globalThis as {
+      requestAnimationFrame?: (fn: () => void) => number;
+    };
+    if (typeof g.requestAnimationFrame === "function") {
+      let frames = ((seq - 1) % 6) + 1;
+      const step = () => {
+        frames -= 1;
+        if (frames <= 0) refresh();
+        else g.requestAnimationFrame?.(step);
+      };
+      g.requestAnimationFrame(step);
+    } else {
+      Promise.resolve().then(refresh);
+    }
+  };
+  _effect(() => {
+    const mode = props.mode;
+    if (mode === "auto") scheduleRefresh();
+    else measured.set(null);
+  });
+  return (
+    <NativeMediaTheme mode={resolved()} fallback={props.fallback}>
+      <>
+        <View
+          testID={domId}
+          style={{
+            position: "absolute",
+            width: 1,
+            height: 1,
+            opacity: 0,
+            pointerEvents: "none",
+          }}
+          onLayout={scheduleRefresh}
+        />
+        {props.children}
+      </>
+    </NativeMediaTheme>
+  );
+}
 
 export {
   SyntaxTheme,

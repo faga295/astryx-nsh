@@ -1,6 +1,7 @@
-use super::chat::{ChatDensity, chat_children, content_or_empty, words};
+use super::chat::{ChatDensity, chat_children, content_or_empty, visible, words};
 use super::chat_message::ListDensity;
-use crate::{ButtonVariant, CallbackProp, NodeContent, SpacingStep, button, icon, theme};
+use crate::{CallbackProp, IconSize, NodeContent, SpacingStep, icon, theme};
+use nsh_core::{LineHeight, prelude::*};
 use nsh_base::ScrollbarTarget;
 use nsh_core::{
     LiveRegion,
@@ -8,7 +9,6 @@ use nsh_core::{
         ElementRef, JsHost, JsIn, JsKind, JsOwned, NodeRef, PropError, ScrollEvent, Settles,
         TsTypes, keyboard_height, watch_scroll,
     },
-    prelude::*,
 };
 
 /// An omitted scroll button uses the built-in one. An explicit null hides it.
@@ -187,7 +187,21 @@ pub fn ChatLayout(props: ChatLayoutProps, cx: Scope<NoEvent>) -> impl IntoElemen
                         px(0.)
                     }
             })
-            .child(content_or_empty(props.children, props.empty_state, host))
+            .child(dynamic(move || {
+                if visible(&props.children.get()) {
+                    props.children.get().render(host, "children")
+                } else if let Some(empty) = props.empty_state.get() {
+                    view()
+                        .flex_1()
+                        .min_h(px(200.))
+                        .items_center()
+                        .justify_center()
+                        .child(empty.render(host, "emptyState"))
+                        .into_element()
+                } else {
+                    view().into_element()
+                }
+            }))
     };
     let dock = move || {
         view()
@@ -279,29 +293,107 @@ pub struct ChatLayoutScrollButtonProps {
     /// Accessible name or visible label of the control.
     pub label: Prop<Option<SharedString>>,
 }
-/// Scroll-to-bottom button that leaves the tab order when hidden.
+/// Scroll-to-bottom button that fades out and leaves the tab order when hidden.
 #[component]
 pub fn ChatLayoutScrollButton(props: ChatLayoutScrollButtonProps) -> impl IntoElement {
-    view()
+    let visible = move || props.is_visible.get();
+    let label = move || -> SharedString {
+        props
+            .label
+            .get()
+            .unwrap_or_else(|| words("Scroll to bottom", "滚动到底部").into())
+    };
+    let has_label = move || props.label.get().is_some();
+    let controls = view()
+        .role(AccessibilityRole::Button)
+        .focusable(visible)
+        .disabled(move || !visible())
+        .optional_label(move || Some(label()))
+        .h(px(32.))
+        .min_h(px(32.))
+        .min_w(px(32.))
+        .rounded(theme::radius_full())
+        .bg(AdaptiveColor::TRANSPARENT)
+        .text_color(theme::foreground())
+        .line_height(LineHeight::Points(px(20.)))
+        .flex_row()
         .items_center()
+        .justify_center()
+        .gap(px(4.))
+        .px(px(8.))
+        .style_with(move |s| {
+            if has_label() {
+                s.pe(px(12.))
+            } else {
+                s
+            }
+        })
+        .on_press(move |_: &PressEvent| {
+            if visible() {
+                props.click_handler.get_untracked().call((), || {});
+            }
+        })
+        .child(
+            icon("chevronDown")
+                .size(IconSize::Md)
+                .color(crate::IconColor::Inherit),
+        )
+        .child(dynamic(move || {
+            if visible() && has_label() {
+                text(label()).into_element()
+            } else {
+                dynamic(|| ()).into_element()
+            }
+        }));
+    let controls = super::interaction::interactive_chrome(
+        controls,
+        visible,
+        super::interaction::transparent_fill,
+        super::interaction::InteractiveChromeOptions::default(),
+    );
+    view()
+        .flex_row()
+        .justify_center()
         .pb(px(12.))
-        .child(view().min_h(px(32.)).child(when(
-            move || props.is_visible.get(),
-            move || {
-                view().rounded_full().bg(theme::surface).shadow_md().child(
-                    button(move || {
-                        props
-                            .label
-                            .get()
-                            .unwrap_or_else(|| words("Scroll to bottom", "滚动到底部").into())
-                    })
-                    .variant(ButtonVariant::Ghost)
-                    .icon(Some(NodeContent::new(|| icon("chevronDown"))))
-                    .is_icon_only(move || props.label.get().is_none())
-                    .on_click(move || props.click_handler.get_untracked().call((), || {})),
-                )
-            },
-        )))
+        .child(
+            view()
+                .h(px(32.))
+                .max_h(px(32.))
+                .max_w(move || {
+                    if visible() && has_label() {
+                        px(200.)
+                    } else {
+                        px(32.)
+                    }
+                })
+                .overflow_hidden()
+                .rounded_full()
+                .bg(theme::surface())
+                .shadow_md()
+                .pointer_events(move || {
+                    if visible() {
+                        PointerEvents::Auto
+                    } else {
+                        PointerEvents::None
+                    }
+                })
+                .accessibility_elements_hidden(move || !visible())
+                .style_with(move |s| {
+                    let s = s
+                        .opacity(if visible() { 1.0 } else { 0.0 })
+                        .translate_y(px(if visible() { 0.0 } else { 4.0 }))
+                        .scale(if visible() { 1.0 } else { 0.96 });
+                    if reduce_motion() {
+                        s.transition_none()
+                    } else {
+                        let [x1, y1, x2, y2] = theme::EASE_STANDARD;
+                        s.transition_all()
+                            .duration(theme::DURATION_FAST_MAX)
+                            .ease_bezier(x1, y1, x2, y2)
+                    }
+                })
+                .child(controls),
+        )
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]

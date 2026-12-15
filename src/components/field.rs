@@ -156,13 +156,7 @@ pub(super) fn inline_row(style: StyleRefinement, rtl: bool) -> StyleRefinement {
 }
 
 pub(super) fn local(en: &'static str, zh: &'static str) -> &'static str {
-    let active = super::i18n::current_locale();
-    let primary = active.split(['-', '_']).next().unwrap_or_default();
-    if primary.eq_ignore_ascii_case("zh") {
-        zh
-    } else {
-        en
-    }
+    super::i18n::translate_static(en, zh)
 }
 
 pub(super) fn announce_busy(busy: impl Fn() -> bool + Copy + 'static) {

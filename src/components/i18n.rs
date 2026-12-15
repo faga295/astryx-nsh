@@ -1,5 +1,9 @@
-//! Internationalization context, locale direction detection, and provider.
-use nsh_core::prelude::*;
+//! Internationalization context, locale direction detection, catalog resolution, and provider.
+use nsh_core::{JsonValue, prelude::*};
+use std::{
+    collections::HashSet,
+    sync::{Mutex, OnceLock},
+};
 
 /// Writing direction for a localized subtree.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
@@ -14,6 +18,13 @@ pub(crate) struct I18nContext {
     pub locale: Memo<SharedString>,
     pub direction: Memo<TextDirection>,
     pub calendar: Memo<SharedString>,
+}
+
+/// Catalog context propagated from `InternationalizationProvider` to Rust controls.
+#[derive(Clone, Copy)]
+pub(crate) struct TranslationContext {
+    pub messages: Memo<Option<JsonValue>>,
+    pub overrides: Memo<Option<JsonValue>>,
 }
 
 const RTL_SCRIPTS: &[&str] = &[
@@ -78,6 +89,571 @@ pub fn current_calendar() -> SharedString {
         .unwrap_or_else(|| SharedString::from("gregory"))
 }
 
+/// Look up a shipped built-in message by key for a locale tag and its fallback chain.
+pub(crate) fn shipped_translation(locale: &str, key: &str) -> Option<&'static str> {
+    for tag in locale_chain(locale) {
+        let primary = tag.split(['-', '_']).next().unwrap_or(&tag).to_ascii_lowercase();
+        if let Some(value) = shipped_for_language(&primary, key) {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn shipped_for_language(language: &str, key: &str) -> Option<&'static str> {
+    let table: &[(&str, &str)] = match language {
+        "fr" => FR,
+        "es" => ES,
+        "de" => DE,
+        "ja" => JA,
+        "ko" => KO,
+        "pt" => PT,
+        "ar" => AR,
+        "zh" => ZH,
+        "en" => EN,
+        _ => return None,
+    };
+    table
+        .iter()
+        .find(|(candidate, _)| *candidate == key)
+        .map(|(_, value)| *value)
+}
+
+const EN: &[(&str, &str)] = &[
+    ("@astryx.selector.placeholder", "Select…"),
+    ("@astryx.selector.searchPlaceholder", "Search…"),
+    ("@astryx.selector.empty", "No options"),
+    ("@astryx.selector.emptySearchResults", "No results found"),
+    ("@astryx.selector.searchOptions", "Search options"),
+    ("@astryx.selector.resultCount", "{count} results"),
+    ("@astryx.selector.clearLabel", "Clear {label}"),
+    ("@astryx.field.required", "Required"),
+    ("@astryx.field.optional", "Optional"),
+    ("@astryx.field.labelTooltip", "About {label}"),
+    ("@astryx.inputClearButton.tooltip", "Clear"),
+    ("@astryx.input.readOnly", "Read only"),
+    ("@astryx.input.invalid", "Invalid value"),
+    ("@astryx.input.statusButton.warning", "Warning details"),
+    ("@astryx.input.statusButton.error", "Error details"),
+    ("@astryx.input.statusButton.success", "Success details"),
+    ("@astryx.spinner.loading", "Loading"),
+    ("@astryx.chat.composer.placeholder", "Type a message…"),
+    ("@astryx.chat.composerInput.label", "Message input"),
+    ("@astryx.chatSendButton.send", "Send"),
+    ("@astryx.chatSendButton.stop", "Stop"),
+    ("@astryx.chatDictationButton.startDictation", "Start dictation"),
+    ("@astryx.chatDictationButton.stopDictation", "Stop dictation"),
+    ("@astryx.chatLayout.newMessages", "New messages"),
+    ("@astryx.chatLayoutScrollButton.scrollToBottom", "Scroll to bottom"),
+    ("@astryx.chatToolCalls.groupLabel", "{count} tool calls"),
+    ("@astryx.chatToolCalls.status.pending", "Pending"),
+    ("@astryx.chatToolCalls.status.running", "Running"),
+    ("@astryx.chatToolCalls.status.complete", "Complete"),
+    ("@astryx.chatToolCalls.status.error", "Failed"),
+    ("@astryx.chatToolCalls.error", "Failed: {message}"),
+    ("@astryx.chat.status.sending", "Sending"),
+    ("@astryx.chat.status.sent", "Sent"),
+    ("@astryx.chat.status.delivered", "Delivered"),
+    ("@astryx.chat.status.read", "Read"),
+    ("@astryx.chat.status.failed", "Failed"),
+    ("@astryx.chat.messageFrom", "Message from {sender}"),
+    ("@astryx.chat.messageAriaLabel", "Message {status}"),
+    ("@astryx.chat.composerDrawer.label", "Items"),
+    ("@astryx.chatComposerDrawer.expand", "Expand {label}"),
+    ("@astryx.chatComposerDrawer.collapse", "Collapse {label}"),
+    ("@astryx.chatTriggerMenu.searching", "Loading…"),
+    ("@astryx.chatTriggerMenu.noResults", "No results"),
+    ("@astryx.chatTriggerMenu.suggestions", "Suggestions"),
+    ("@astryx.dateInput.placeholder", "Select a date"),
+    ("@astryx.dateInput.openCalendar", "Open calendar"),
+    ("@astryx.dateInput.closeCalendar", "Close calendar"),
+    ("@astryx.dateInput.chooseDate", "Choose date"),
+    ("@astryx.dateInput.clear", "Clear {label}"),
+    ("@astryx.dateInput.invalidDate", "Invalid date"),
+    ("@astryx.dateInput.outOfRangeDate", "Date is outside the allowed range"),
+    ("@astryx.dateInput.unavailableDate", "Date is not available"),
+    ("@astryx.dateInput.unreadableDate", "Enter a valid date"),
+    ("@astryx.timeInput.outOfRangeTime", "Time is outside the allowed range"),
+    ("@astryx.timeInput.unreadableTime", "Enter a valid time"),
+    ("@astryx.timeInput.invalidTime", "Invalid time"),
+    ("@astryx.calendar.previousMonth", "Previous month"),
+    ("@astryx.calendar.nextMonth", "Next month"),
+    ("@astryx.dialog.close", "Close"),
+    ("@astryx.alertDialog.cancel", "Cancel"),
+    ("@astryx.common.close", "Close"),
+    ("@astryx.common.cancel", "Cancel"),
+    ("@astryx.common.confirm", "Confirm"),
+];
+
+const FR: &[(&str, &str)] = &[
+    ("@astryx.selector.placeholder", "Sélectionner…"),
+    ("@astryx.selector.searchPlaceholder", "Rechercher…"),
+    ("@astryx.selector.empty", "Aucune option"),
+    ("@astryx.selector.emptySearchResults", "Aucun résultat trouvé"),
+    ("@astryx.selector.searchOptions", "Rechercher des options"),
+    ("@astryx.selector.resultCount", "{count} résultats"),
+    ("@astryx.selector.clearLabel", "Effacer {label}"),
+    ("@astryx.field.required", "Obligatoire"),
+    ("@astryx.field.optional", "Facultatif"),
+    ("@astryx.field.labelTooltip", "À propos de {label}"),
+    ("@astryx.inputClearButton.tooltip", "Effacer"),
+    ("@astryx.input.readOnly", "Lecture seule"),
+    ("@astryx.input.invalid", "Valeur invalide"),
+    ("@astryx.input.statusButton.warning", "Détails de l'avertissement"),
+    ("@astryx.input.statusButton.error", "Détails de l'erreur"),
+    ("@astryx.input.statusButton.success", "Détails du succès"),
+    ("@astryx.spinner.loading", "Chargement"),
+    ("@astryx.chat.composer.placeholder", "Écrivez un message…"),
+    ("@astryx.chat.composerInput.label", "Saisie du message"),
+    ("@astryx.chatSendButton.send", "Envoyer"),
+    ("@astryx.chatSendButton.stop", "Arrêter"),
+    ("@astryx.chatDictationButton.startDictation", "Démarrer la dictée"),
+    ("@astryx.chatDictationButton.stopDictation", "Arrêter la dictée"),
+    ("@astryx.chatLayout.newMessages", "Nouveaux messages"),
+    ("@astryx.chatLayoutScrollButton.scrollToBottom", "Défiler vers le bas"),
+    ("@astryx.chatToolCalls.groupLabel", "{count} appels d’outils"),
+    ("@astryx.chatToolCalls.status.pending", "En attente"),
+    ("@astryx.chatToolCalls.status.running", "En cours"),
+    ("@astryx.chatToolCalls.status.complete", "Terminé"),
+    ("@astryx.chatToolCalls.status.error", "Échec"),
+    ("@astryx.chatToolCalls.error", "Échec : {message}"),
+    ("@astryx.chat.status.sending", "Envoi…"),
+    ("@astryx.chat.status.sent", "Envoyé"),
+    ("@astryx.chat.status.delivered", "Distribué"),
+    ("@astryx.chat.status.read", "Lu"),
+    ("@astryx.chat.status.failed", "Échec"),
+    ("@astryx.chat.messageFrom", "Message de {sender}"),
+    ("@astryx.chat.messageAriaLabel", "Message {status}"),
+    ("@astryx.chat.composerDrawer.label", "Éléments"),
+    ("@astryx.chatComposerDrawer.expand", "Développer {label}"),
+    ("@astryx.chatComposerDrawer.collapse", "Réduire {label}"),
+    ("@astryx.chatTriggerMenu.searching", "Chargement…"),
+    ("@astryx.chatTriggerMenu.noResults", "Aucun résultat"),
+    ("@astryx.chatTriggerMenu.suggestions", "Suggestions"),
+    ("@astryx.dateInput.placeholder", "Sélectionner une date"),
+    ("@astryx.dateInput.openCalendar", "Ouvrir le calendrier"),
+    ("@astryx.dateInput.closeCalendar", "Fermer le calendrier"),
+    ("@astryx.dateInput.chooseDate", "Choisir une date"),
+    ("@astryx.dateInput.clear", "Effacer {label}"),
+    ("@astryx.dateInput.invalidDate", "Date invalide"),
+    ("@astryx.dateInput.outOfRangeDate", "La date est en dehors de la plage autorisée"),
+    ("@astryx.dateInput.unavailableDate", "La date n’est pas disponible"),
+    ("@astryx.dateInput.unreadableDate", "Saisissez une date valide"),
+    ("@astryx.timeInput.outOfRangeTime", "L’heure est en dehors de la plage autorisée"),
+    ("@astryx.timeInput.unreadableTime", "Saisissez une heure valide"),
+    ("@astryx.timeInput.invalidTime", "Heure invalide"),
+    ("@astryx.calendar.previousMonth", "Mois précédent"),
+    ("@astryx.calendar.nextMonth", "Mois suivant"),
+    ("@astryx.dialog.close", "Fermer"),
+    ("@astryx.alertDialog.cancel", "Annuler"),
+    ("@astryx.common.close", "Fermer"),
+    ("@astryx.common.cancel", "Annuler"),
+    ("@astryx.common.confirm", "Confirmer"),
+];
+
+const ES: &[(&str, &str)] = &[
+    ("@astryx.selector.placeholder", "Seleccionar…"),
+    ("@astryx.selector.searchPlaceholder", "Buscar…"),
+    ("@astryx.selector.empty", "Sin opciones"),
+    ("@astryx.selector.emptySearchResults", "No se encontraron resultados"),
+    ("@astryx.field.required", "Obligatorio"),
+    ("@astryx.field.optional", "Opcional"),
+    ("@astryx.inputClearButton.tooltip", "Borrar"),
+    ("@astryx.input.readOnly", "Solo lectura"),
+    ("@astryx.spinner.loading", "Cargando"),
+    ("@astryx.chatSendButton.send", "Enviar"),
+    ("@astryx.chatSendButton.stop", "Detener"),
+    ("@astryx.common.close", "Cerrar"),
+    ("@astryx.common.cancel", "Cancelar"),
+    ("@astryx.common.confirm", "Confirmar"),
+];
+
+const DE: &[(&str, &str)] = &[
+    ("@astryx.selector.placeholder", "Auswählen…"),
+    ("@astryx.selector.searchPlaceholder", "Suchen…"),
+    ("@astryx.selector.empty", "Keine Optionen"),
+    ("@astryx.selector.emptySearchResults", "Keine Ergebnisse gefunden"),
+    ("@astryx.field.required", "Erforderlich"),
+    ("@astryx.field.optional", "Optional"),
+    ("@astryx.inputClearButton.tooltip", "Leeren"),
+    ("@astryx.input.readOnly", "Nur lesen"),
+    ("@astryx.spinner.loading", "Wird geladen"),
+    ("@astryx.chatSendButton.send", "Senden"),
+    ("@astryx.chatSendButton.stop", "Stopp"),
+    ("@astryx.common.close", "Schließen"),
+    ("@astryx.common.cancel", "Abbrechen"),
+    ("@astryx.common.confirm", "Bestätigen"),
+];
+
+const JA: &[(&str, &str)] = &[
+    ("@astryx.selector.placeholder", "選択…"),
+    ("@astryx.selector.searchPlaceholder", "検索…"),
+    ("@astryx.selector.empty", "オプションなし"),
+    ("@astryx.selector.emptySearchResults", "結果が見つかりません"),
+    ("@astryx.field.required", "必須"),
+    ("@astryx.field.optional", "任意"),
+    ("@astryx.inputClearButton.tooltip", "クリア"),
+    ("@astryx.input.readOnly", "読み取り専用"),
+    ("@astryx.spinner.loading", "読み込み中"),
+    ("@astryx.chatSendButton.send", "送信"),
+    ("@astryx.chatSendButton.stop", "停止"),
+    ("@astryx.common.close", "閉じる"),
+    ("@astryx.common.cancel", "キャンセル"),
+    ("@astryx.common.confirm", "確認"),
+];
+
+const KO: &[(&str, &str)] = &[
+    ("@astryx.selector.placeholder", "선택…"),
+    ("@astryx.selector.searchPlaceholder", "검색…"),
+    ("@astryx.selector.empty", "옵션 없음"),
+    ("@astryx.selector.emptySearchResults", "결과를 찾을 수 없음"),
+    ("@astryx.field.required", "필수"),
+    ("@astryx.field.optional", "선택 사항"),
+    ("@astryx.inputClearButton.tooltip", "지우기"),
+    ("@astryx.input.readOnly", "읽기 전용"),
+    ("@astryx.spinner.loading", "불러오는 중"),
+    ("@astryx.chatSendButton.send", "보내기"),
+    ("@astryx.chatSendButton.stop", "중지"),
+    ("@astryx.common.close", "닫기"),
+    ("@astryx.common.cancel", "취소"),
+    ("@astryx.common.confirm", "확인"),
+];
+
+const PT: &[(&str, &str)] = &[
+    ("@astryx.selector.placeholder", "Selecionar…"),
+    ("@astryx.selector.searchPlaceholder", "Pesquisar…"),
+    ("@astryx.selector.empty", "Nenhuma opção"),
+    ("@astryx.selector.emptySearchResults", "Nenhum resultado encontrado"),
+    ("@astryx.field.required", "Obrigatório"),
+    ("@astryx.field.optional", "Opcional"),
+    ("@astryx.inputClearButton.tooltip", "Limpar"),
+    ("@astryx.input.readOnly", "Somente leitura"),
+    ("@astryx.spinner.loading", "Carregando"),
+    ("@astryx.chatSendButton.send", "Enviar"),
+    ("@astryx.chatSendButton.stop", "Parar"),
+    ("@astryx.common.close", "Fechar"),
+    ("@astryx.common.cancel", "Cancelar"),
+    ("@astryx.common.confirm", "Confirmar"),
+];
+
+const AR: &[(&str, &str)] = &[
+    ("@astryx.selector.placeholder", "اختر…"),
+    ("@astryx.selector.searchPlaceholder", "بحث…"),
+    ("@astryx.selector.empty", "لا توجد خيارات"),
+    ("@astryx.selector.emptySearchResults", "لا توجد نتائج"),
+    ("@astryx.field.required", "مطلوب"),
+    ("@astryx.field.optional", "اختياري"),
+    ("@astryx.inputClearButton.tooltip", "مسح"),
+    ("@astryx.input.readOnly", "للقراءة فقط"),
+    ("@astryx.spinner.loading", "جارٍ التحميل"),
+    ("@astryx.chatSendButton.send", "إرسال"),
+    ("@astryx.chatSendButton.stop", "إيقاف"),
+    ("@astryx.common.close", "إغلاق"),
+    ("@astryx.common.cancel", "إلغاء"),
+    ("@astryx.common.confirm", "تأكيد"),
+];
+
+const ZH: &[(&str, &str)] = &[
+    ("@astryx.selector.placeholder", "请选择…"),
+    ("@astryx.selector.searchPlaceholder", "搜索…"),
+    ("@astryx.selector.empty", "没有选项"),
+    ("@astryx.selector.emptySearchResults", "无搜索结果"),
+    ("@astryx.selector.searchOptions", "搜索选项"),
+    ("@astryx.selector.resultCount", "{count} 条结果"),
+    ("@astryx.selector.clearLabel", "清除 {label}"),
+    ("@astryx.field.required", "必填"),
+    ("@astryx.field.optional", "可选"),
+    ("@astryx.field.labelTooltip", "关于 {label}"),
+    ("@astryx.inputClearButton.tooltip", "清除"),
+    ("@astryx.input.readOnly", "只读"),
+    ("@astryx.input.invalid", "值无效"),
+    ("@astryx.input.statusButton.warning", "警告详情"),
+    ("@astryx.input.statusButton.error", "错误详情"),
+    ("@astryx.input.statusButton.success", "成功详情"),
+    ("@astryx.spinner.loading", "加载中"),
+    ("@astryx.chat.composer.placeholder", "输入消息…"),
+    ("@astryx.chat.composerInput.label", "消息输入框"),
+    ("@astryx.chatSendButton.send", "发送"),
+    ("@astryx.chatSendButton.stop", "停止"),
+    ("@astryx.chatDictationButton.startDictation", "开始语音输入"),
+    ("@astryx.chatDictationButton.stopDictation", "停止语音输入"),
+    ("@astryx.chatLayout.newMessages", "新消息"),
+    ("@astryx.chatLayoutScrollButton.scrollToBottom", "滚动到底部"),
+    ("@astryx.chatToolCalls.groupLabel", "{count} 次工具调用"),
+    ("@astryx.chatToolCalls.status.pending", "等待中"),
+    ("@astryx.chatToolCalls.status.running", "运行中"),
+    ("@astryx.chatToolCalls.status.complete", "已完成"),
+    ("@astryx.chatToolCalls.status.error", "失败"),
+    ("@astryx.chatToolCalls.error", "失败：{message}"),
+    ("@astryx.chat.status.sending", "发送中"),
+    ("@astryx.chat.status.sent", "已发送"),
+    ("@astryx.chat.status.delivered", "已送达"),
+    ("@astryx.chat.status.read", "已读"),
+    ("@astryx.chat.status.failed", "发送失败"),
+    ("@astryx.chat.composerDrawer.label", "项目"),
+    ("@astryx.chatComposerDrawer.expand", "展开 {label}"),
+    ("@astryx.chatComposerDrawer.collapse", "收起 {label}"),
+    ("@astryx.chatTriggerMenu.searching", "加载中…"),
+    ("@astryx.chatTriggerMenu.noResults", "无结果"),
+    ("@astryx.chatTriggerMenu.suggestions", "建议"),
+    ("@astryx.dateInput.placeholder", "选择日期"),
+    ("@astryx.dateInput.openCalendar", "打开日历"),
+    ("@astryx.dateInput.closeCalendar", "关闭日历"),
+    ("@astryx.dateInput.chooseDate", "选择日期"),
+    ("@astryx.dateInput.clear", "清除 {label}"),
+    ("@astryx.dateInput.invalidDate", "日期无效"),
+    ("@astryx.dateInput.outOfRangeDate", "日期超出允许范围"),
+    ("@astryx.dateInput.unavailableDate", "该日期不可选"),
+    ("@astryx.dateInput.unreadableDate", "请输入有效日期"),
+    ("@astryx.timeInput.outOfRangeTime", "时间超出允许范围"),
+    ("@astryx.timeInput.unreadableTime", "请输入有效时间"),
+    ("@astryx.timeInput.invalidTime", "时间无效"),
+    ("@astryx.calendar.previousMonth", "上个月"),
+    ("@astryx.calendar.nextMonth", "下个月"),
+    ("@astryx.dialog.close", "关闭"),
+    ("@astryx.alertDialog.cancel", "取消"),
+    ("@astryx.common.close", "关闭"),
+    ("@astryx.common.cancel", "取消"),
+    ("@astryx.common.confirm", "确认"),
+];
+
+/// Resolve a message key through overrides, supplied messages, shipped catalogs, and English fallback.
+pub(crate) fn resolve_message(
+    locale: &str,
+    messages: Option<&JsonValue>,
+    overrides: Option<&JsonValue>,
+    key: &str,
+    fallback_en: &str,
+) -> Option<String> {
+    let chain = locale_chain(locale);
+    if let Some(value) = lookup_catalog(overrides, &chain, key, false) {
+        return Some(value);
+    }
+    if let Some(value) = lookup_catalog(messages, &chain, key, true) {
+        return Some(value);
+    }
+    if let Some(value) = shipped_translation(locale, key) {
+        return Some(value.to_owned());
+    }
+    if key == fallback_en {
+        return None;
+    }
+    None
+}
+
+fn locale_chain(locale: &str) -> Vec<String> {
+    let normalized = locale.trim().replace('_', "-");
+    if normalized.is_empty() {
+        return vec!["en".into()];
+    }
+    let parts: Vec<&str> = normalized.split('-').filter(|p| !p.is_empty()).collect();
+    let mut chain = Vec::with_capacity(parts.len());
+    for len in (1..=parts.len()).rev() {
+        chain.push(parts[..len].join("-"));
+    }
+    chain
+}
+
+fn object_get_case_insensitive<'a>(value: &'a JsonValue, key: &str) -> Option<&'a JsonValue> {
+    let object = value.as_object()?;
+    if let Some(v) = object.get(key) {
+        return Some(v);
+    }
+    let lower = key.to_ascii_lowercase();
+    object
+        .iter()
+        .find(|(candidate, _)| candidate.to_ascii_lowercase() == lower)
+        .map(|(_, v)| v)
+}
+
+fn catalog_value(value: &JsonValue, allow_entry: bool) -> Option<String> {
+    if let Some(s) = value.as_str() {
+        return Some(s.to_owned());
+    }
+    if allow_entry {
+        if let Some(entry) = value.as_object() {
+            if let Some(default) = entry.get("defaultMessage").and_then(JsonValue::as_str) {
+                return Some(default.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn lookup_catalog(
+    catalog: Option<&JsonValue>,
+    chain: &[String],
+    key: &str,
+    allow_entry: bool,
+) -> Option<String> {
+    let catalog = catalog?;
+    // Flat runtime catalog for direct native callers.
+    if let Some(value) = object_get_case_insensitive(catalog, key) {
+        if let Some(found) = catalog_value(value, allow_entry) {
+            return Some(found);
+        }
+    }
+    for tag in chain {
+        let Some(locale_catalog) = object_get_case_insensitive(catalog, tag) else {
+            continue;
+        };
+        let Some(value) = object_get_case_insensitive(locale_catalog, key) else {
+            continue;
+        };
+        if let Some(found) = catalog_value(value, allow_entry) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn intern(value: String) -> &'static str {
+    static CACHE: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashSet::new()));
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(existing) = guard.get(value.as_str()) {
+        return *existing;
+    }
+    let leaked: &'static str = Box::leak(value.into_boxed_str());
+    guard.insert(leaked);
+    leaked
+}
+
+/// Translate a message key using the current provider context.
+pub(crate) fn translate_key(key: &str, fallback_en: &str, fallback_zh: &str) -> SharedString {
+    let locale = current_locale();
+    let ctx = use_context::<TranslationContext>();
+    let messages = ctx.and_then(|ctx| ctx.messages.get());
+    let overrides = ctx.and_then(|ctx| ctx.overrides.get());
+    if let Some(value) = resolve_message(
+        locale.as_ref(),
+        messages.as_ref(),
+        overrides.as_ref(),
+        key,
+        fallback_en,
+    ) {
+        return value.into();
+    }
+    let primary = locale
+        .split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if primary == "zh" { fallback_zh } else { fallback_en }.to_owned().into()
+}
+
+/// Interpolate `{name}` values and a simple `{name}`/`#` replacement into a translated string.
+pub(crate) fn translate_key_with(
+    key: &str,
+    fallback_en: &str,
+    fallback_zh: &str,
+    values: &[(&str, &str)],
+) -> SharedString {
+    let mut text = translate_key(key, fallback_en, fallback_zh).to_string();
+    for (name, value) in values {
+        text = text.replace(&format!("{{{name}}}"), value);
+        text = text.replace(&format!("{{ {name} }}"), value);
+    }
+    text.into()
+}
+
+/// Map a default English string to its Astryx catalog key, when known.
+fn english_key(en: &str) -> Option<&'static str> {
+    Some(match en {
+        "Select…" | "Select..." => "@astryx.selector.placeholder",
+        "Search…" | "Search……" => "@astryx.selector.searchPlaceholder",
+        "Search options" => "@astryx.selector.searchOptions",
+        "No options" => "@astryx.selector.empty",
+        "No results found" | "No results" => "@astryx.selector.emptySearchResults",
+        "Clear" => "@astryx.inputClearButton.tooltip",
+        "Optional" => "@astryx.field.optional",
+        "Required" => "@astryx.field.required",
+        "Invalid value" => "@astryx.input.invalid",
+        "Read only" => "@astryx.input.readOnly",
+        "Error details" => "@astryx.input.statusButton.error",
+        "Warning details" => "@astryx.input.statusButton.warning",
+        "Success details" => "@astryx.input.statusButton.success",
+        "Loading" => "@astryx.spinner.loading",
+        "Type a message…" => "@astryx.chat.composer.placeholder",
+        "Message input" => "@astryx.chat.composerInput.label",
+        "Send" => "@astryx.chatSendButton.send",
+        "Stop" => "@astryx.chatSendButton.stop",
+        "Start dictation" => "@astryx.chatDictationButton.startDictation",
+        "Stop dictation" => "@astryx.chatDictationButton.stopDictation",
+        "New messages" => "@astryx.chatLayout.newMessages",
+        "Scroll to bottom" => "@astryx.chatLayoutScrollButton.scrollToBottom",
+        "Suggestions" => "@astryx.chatTriggerMenu.suggestions",
+        "Loading…" => "@astryx.chatTriggerMenu.searching",
+        "Items" => "@astryx.chat.composerDrawer.label",
+        "Select a date" => "@astryx.dateInput.placeholder",
+        "Invalid date" => "@astryx.dateInput.invalidDate",
+        "Date is outside the allowed range" => "@astryx.dateInput.outOfRangeDate",
+        "Date is not available" => "@astryx.dateInput.unavailableDate",
+        "Enter a valid date" => "@astryx.dateInput.unreadableDate",
+        "Time is outside the allowed range" => "@astryx.timeInput.outOfRangeTime",
+        "Enter a valid time" => "@astryx.timeInput.unreadableTime",
+        "Invalid time" => "@astryx.timeInput.invalidTime",
+        "Open calendar" => "@astryx.dateInput.openCalendar",
+        "Close calendar" => "@astryx.dateInput.closeCalendar",
+        "Choose date" => "@astryx.dateInput.chooseDate",
+        "Previous month" => "@astryx.calendar.previousMonth",
+        "Next month" => "@astryx.calendar.nextMonth",
+        "Close" => "@astryx.common.close",
+        "Cancel" => "@astryx.common.cancel",
+        "Confirm" => "@astryx.common.confirm",
+        "Sending" => "@astryx.chat.status.sending",
+        "Sent" => "@astryx.chat.status.sent",
+        "Delivered" => "@astryx.chat.status.delivered",
+        "Read" => "@astryx.chat.status.read",
+        "Failed" => "@astryx.chat.status.failed",
+        _ => return None,
+    })
+}
+
+/// Localize a default English / Simplified Chinese label through the provider catalog.
+pub(crate) fn translate_static(en: &'static str, zh: &'static str) -> &'static str {
+    if en == "en" && zh == "zh" {
+        let locale = current_locale();
+        let primary = locale
+            .split(['-', '_'])
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        return if primary == "zh" { "zh" } else { "en" };
+    }
+    let locale = current_locale();
+    let key = english_key(en);
+    let ctx = use_context::<TranslationContext>();
+    let messages = ctx.and_then(|ctx| ctx.messages.get());
+    let overrides = ctx.and_then(|ctx| ctx.overrides.get());
+    if let Some(key) = key {
+        if let Some(value) = resolve_message(
+            locale.as_ref(),
+            messages.as_ref(),
+            overrides.as_ref(),
+            key,
+            en,
+        ) {
+            return intern(value);
+        }
+    }
+    let primary = locale
+        .split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if primary == "zh" {
+        zh
+    } else {
+        en
+    }
+}
+
+/// Kept for compatibility with older call sites.
+pub fn get_locale_direction_for(locale: &str) -> TextDirection {
+    get_locale_direction(locale)
+}
+
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct InternationalizationProviderProps {
     /// BCP 47 language tag (e.g. `"en"`, `"en-US"`, `"zh-CN"`, `"ar-SA"`).
@@ -86,11 +662,15 @@ pub struct InternationalizationProviderProps {
     pub dir: Prop<Option<TextDirection>>,
     /// Calendar system identifier (defaults to `"gregory"`).
     pub calendar: Prop<Option<SharedString>>,
+    /// Locale-keyed message catalogs (`Record<locale, Record<key, string | { defaultMessage }>>`).
+    pub messages: Prop<Option<JsonValue>>,
+    /// Sparse per-locale overrides applied over messages and shipped catalogs.
+    pub overrides: Prop<Option<JsonValue>>,
     /// Subtree rendered under this localization context.
     pub children: Prop<Children>,
 }
 
-/// Provides locale, writing direction, and calendar context to descendant components.
+/// Provides locale, writing direction, calendar, and message catalogs to descendant components.
 #[component]
 pub fn InternationalizationProvider(
     props: InternationalizationProviderProps,
@@ -109,10 +689,16 @@ pub fn InternationalizationProvider(
             .get()
             .unwrap_or_else(|| SharedString::new_static("gregory"))
     });
+    let messages = computed(move || props.messages.get());
+    let overrides = computed(move || props.overrides.get());
     provide_context(I18nContext {
         locale,
         direction,
         calendar,
+    });
+    provide_context(TranslationContext {
+        messages,
+        overrides,
     });
     Children::from(props.children)
 }
@@ -137,5 +723,17 @@ mod tests {
         assert_eq!(get_locale_direction("ku-Latn"), TextDirection::Ltr);
         assert_eq!(get_locale_direction("ar-Latn"), TextDirection::Ltr);
         assert_eq!(get_locale_direction(""), TextDirection::Ltr);
+    }
+
+    #[test]
+    fn shipped_french_catalog_resolves_selector_placeholder() {
+        assert_eq!(
+            shipped_translation("fr", "@astryx.selector.placeholder"),
+            Some("Sélectionner…")
+        );
+        assert_eq!(
+            shipped_translation("fr-FR", "@astryx.selector.placeholder"),
+            Some("Sélectionner…")
+        );
     }
 }

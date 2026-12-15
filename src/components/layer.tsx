@@ -1,4 +1,5 @@
 import { cleanup, context, effect, signal, type JSX, type ViewRef } from "nsh";
+import { ToastViewport } from "astryx-nsh/Toast";
 import {
   LayerProvider as NativeLayerProvider,
   NativeLayerSurface,
@@ -91,7 +92,7 @@ export function LayerProvider(props: LayerProviderProps): JSX.Element {
         toast={props.toast}
         inset={props.inset as NativeLayerInset | undefined}
       >
-        {props.children}
+        <ToastViewport>{props.children}</ToastViewport>
       </NativeLayerProvider>
     </LayerContext.Provider>
   );
@@ -321,6 +322,7 @@ export function useLayer(
   options: ContextLayerOptions | FixedLayerOptions,
 ): ContextLayerReturn | FixedLayerReturn {
   const seq = ++nextLayerId;
+  const lazyMount = "lazyMount" in options ? (options as ContextLayerOptions).lazyMount ?? false : false;
   const id = `astryx-layer-${seq}`;
   const anchorId = `--astryx-anchor-${seq}`;
   const isOpen = signal(false);
@@ -353,6 +355,8 @@ export function useLayer(
         lightDismiss={options.lightDismiss ?? false}
         role={mapRole(renderProps.role)}
         label={renderProps["aria-label"]}
+        className={renderProps.className}
+        style={renderProps.style}
         onHide={hide}
       >
         <LayerDepthProvider>{children}</LayerDepthProvider>
@@ -386,9 +390,16 @@ export function useLayer(
       placement={renderProps?.placement ?? "below"}
       alignment={renderProps?.alignment ?? "start"}
       offset={parseOffset(renderProps?.offset)}
+      positioning={renderProps?.positioning}
+      lazyMount={lazyMount}
       lightDismiss={options.lightDismiss ?? false}
       role={mapRole(renderProps?.role)}
       label={renderProps?.["aria-label"]}
+      className={renderProps?.className}
+      style={renderProps?.style}
+      as={renderProps?.as}
+      onMouseEnter={renderProps?.onMouseEnter}
+      onMouseLeave={renderProps?.onMouseLeave}
       onHide={hide}
     >
       <LayerDepthProvider>{children}</LayerDepthProvider>
@@ -407,3 +418,16 @@ export function useLayer(
     render,
   };
 }
+
+
+/**
+ * Direction-aware layer entrance animation descriptors mirrored from upstream
+ * `layerAnimations.stylex.ts`. Native layers use the same duration/easing and
+ * directional travel through the Rust `layer_enter_style` primitive.
+ */
+export const layerAnimations = {
+  below: { placement: "below", duration: 165, easing: "standard", travel: 8, scale: 0.95 },
+  above: { placement: "above", duration: 165, easing: "standard", travel: 8, scale: 0.95 },
+  start: { placement: "start", duration: 165, easing: "standard", travel: 8, scale: 0.95 },
+  end: { placement: "end", duration: 165, easing: "standard", travel: 8, scale: 0.95 },
+} as const;

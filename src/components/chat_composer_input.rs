@@ -1,7 +1,7 @@
-use super::{chat::words, chat_composer::ComposerContext, chat_tokens::*};
+use super::{chat::words, chat_composer::ComposerContext, chat_tokens::*, interaction};
 use crate::{CallbackProp, EnterKeyHint, theme};
 use nsh_core::{
-    PasteBehavior, PasteEvent, SubmitBehavior,
+    LineHeight, PasteBehavior, PasteEvent, SubmitBehavior,
     element::{JsHost, JsIn, JsOwned, PropError, Selection, TsTypes, input},
     keymap::When,
     prelude::*,
@@ -597,8 +597,12 @@ pub fn ChatComposerInput(
         .value(move || value.get().to_string())
         .min_w(px(0.))
         .w_full()
-        .min_h(px(28.))
-        .max_h(move || px(20. * props.max_rows.get().unwrap_or(8).max(1) as f32 + 8.))
+        .min_h(px(22.))
+        .max_h(px(176.))
+        .p(px(0.))
+        .style_with(|s| s.placeholder_color(theme::text_disabled()))
+        .text_size(super::field::body_input_font_size())
+        .line_height(LineHeight::Multiple(22.0 / 14.0))
         .on_focus(move || focused.set(true))
         .on_blur(move || focused.set(false))
         .on_composition_change(move |c: &Composition| composing.set(c.composing))
@@ -729,7 +733,9 @@ pub fn ChatComposerInput(
             }
         });
     view()
+        .relative()
         .min_w(px(0.))
+        .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
         .child(input)
         .child(dynamic(move || {
             let text = value.get();
@@ -753,22 +759,35 @@ pub fn ChatComposerInput(
                     .element_ref(&menu_ref)
                     .role(AccessibilityRole::Listbox)
                     .label(trigger.menu_label())
+                    .min_w(px(220.))
+                    .max_w(px(320.))
+                    .max_h(px(320.))
+                    .overflow_hidden()
+                    .rounded(theme::radius_container())
                     .border_1()
-                    .border_color(theme::border)
-                    .bg(theme::surface);
+                    .border_color(theme::portal_border())
+                    .bg(theme::surface())
+                    .text_color(theme::portal_foreground())
+                    .shadow_lg()
+                    .p(px(4.))
+                    .gap(px(2.));
                 let items = results.get();
                 if loading.get() {
-                    menu = menu.child(text(
-                        trigger
-                            .loading_text
-                            .unwrap_or_else(|| words("Loading…", "加载中…").into()),
-                    ));
+                    menu = menu.child(
+                        view().px(px(8.)).py(px(6.)).child(text(
+                            trigger
+                                .loading_text
+                                .unwrap_or_else(|| words("Loading…", "加载中…").into()),
+                        )),
+                    );
                 } else if items.is_empty() {
                     menu = menu.child(
-                        trigger
-                            .empty_search_text
-                            .unwrap_or_else(|| words("No results", "无结果").into())
-                            .render(cx.__host(), "emptySearchText"),
+                        view().px(px(8.)).py(px(6.)).child(
+                            trigger
+                                .empty_search_text
+                                .unwrap_or_else(|| words("No results", "无结果").into())
+                                .render(cx.__host(), "emptySearchText"),
+                        ),
                     );
                 }
                 let refs: Vec<_> = (0..items.len()).map(|_| element_ref()).collect();
@@ -784,20 +803,44 @@ pub fn ChatComposerInput(
                             })
                         })
                         .unwrap_or_else(|| text(item.label.clone()).into_element());
-                    menu = menu.child(
-                        view()
-                            .element_ref(&refs[i])
-                            .role(AccessibilityRole::Option)
-                            .label(item.label.clone())
-                            .accessibility_state(move || AccessibilityState {
-                                selected: highlight.get() == i,
-                                ..Default::default()
-                            })
-                            .on_press(move || choose(item.clone()))
-                            .child(row),
+                    let option = view()
+                        .element_ref(&refs[i])
+                        .role(AccessibilityRole::Option)
+                        .label(item.label.clone())
+                        .accessibility_state(move || AccessibilityState {
+                            selected: highlight.get() == i,
+                            ..Default::default()
+                        })
+                        .px(px(8.))
+                        .py(px(6.))
+                        .min_h(px(28.))
+                        .rounded(theme::radius_element())
+                        .gap(px(2.))
+                        .style_when(move || highlight.get() == i, |s| {
+                            s.bg(super::field::muted_surface())
+                        })
+                        .hover(|s| s.bg(theme::button_hover(AdaptiveColor::TRANSPARENT)))
+                        .child(row);
+                    let option = interaction::non_focusable_option_press(
+                        option,
+                        || false,
+                        move |_: &PressEvent| choose(item.clone()),
                     );
+                    menu = menu.child(option);
                 }
-                menu
+                overlay()
+                    .anchor(&field)
+                    .placement(Placement::Bottom)
+                    .align(Align::Start)
+                    .offset(px(4.))
+                    .margin(px(8.))
+                    .on_press_outside(move |_: &Point<Points>| {
+                        dismissed.set(query.get());
+                    })
+                    .on_cancel(move || {
+                        dismissed.set(query.get());
+                    })
+                    .child(menu)
             })
         }))
 }

@@ -1,7 +1,12 @@
 use super::chat::{ChatDensity, chat_children, slot, words};
 use super::chat_composer_input::chat_composer_input;
-use crate::{ButtonSize, ButtonVariant, CallbackProp, NodeContent, button, icon, theme};
-use nsh_core::{LiveRegion, prelude::*};
+use crate::{CallbackProp, NodeContent, icon, theme};
+use nsh_core::{
+    BoxShadow, Color, Cursor, LineHeight, LiveRegion,
+    element::{dark, input_modality},
+    platform::InputModality,
+    prelude::*,
+};
 
 pub type ChatComposerDensity = ChatDensity;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
@@ -136,11 +141,16 @@ pub fn ChatComposer(props: ChatComposerProps, cx: Scope<ChatComposerEvent>) -> i
                 .filter(|_| props.status_position.get() == position)
                 .map(|status| {
                     let error = status.r#type == ChatComposerStatusType::Error;
-                    view()
+                    let radius = theme::radius_chat();
+                    let bar = view()
+                        .relative()
+                        .z_index(0)
                         .flex_row()
                         .items_center()
                         .gap(px(8.))
-                        .p(px(8.))
+                        .px(px(16.))
+                        .text_size(px(12.))
+                        .line_height(LineHeight::Points(px(20.)))
                         .bg(if error {
                             theme::danger_muted()
                         } else {
@@ -157,8 +167,22 @@ pub fn ChatComposer(props: ChatComposerProps, cx: Scope<ChatComposerEvent>) -> i
                             } else {
                                 LiveRegion::Polite
                             }
-                        })
-                        .child(
+                        });
+                    let bar = match position {
+                        ChatStatusPosition::Top => bar
+                            .pt(px(12.))
+                            .pb(px(40.))
+                            .mb(px(-radius.0))
+                            .rounded_t(radius)
+                            .rounded_b(px(0.)),
+                        ChatStatusPosition::Bottom => bar
+                            .pt(px(40.))
+                            .pb(px(12.))
+                            .mt(px(-radius.0))
+                            .rounded_b(radius)
+                            .rounded_t(px(0.)),
+                    };
+                    bar.child(
                             icon(if error { "error" } else { "warning" })
                                 .color(crate::IconColor::Inherit),
                         )
@@ -179,79 +203,172 @@ pub fn ChatComposer(props: ChatComposerProps, cx: Scope<ChatComposerEvent>) -> i
             }
         }
     };
-    view()
+    let body_ref = element_ref();
+    let keyboard_focused = signal(false);
+    body_ref.on_focus_in(move || {
+        keyboard_focused.set(input_modality() == Some(InputModality::Keyboard));
+    });
+    body_ref.on_focus_out(move || keyboard_focused.set(false));
+    let shadow_layers = move |med: bool| -> Vec<BoxShadow> {
+        let dark = dark();
+        let layer = |offset: f32, blur: f32, light_alpha: u8, dark_alpha: u8| BoxShadow {
+            offset_x: px(0.),
+            offset_y: px(offset),
+            blur: px(blur),
+            spread: px(0.),
+            color: Color::rgba(0, 0, 0, if dark { dark_alpha } else { light_alpha }),
+            inset: false,
+        };
+        if med {
+            vec![layer(2., 4., 13, 89), layer(4., 12., 26, 128)]
+        } else {
+            vec![layer(2., 4., 13, 64), layer(4., 8., 26, 102)]
+        }
+    };
+    let body = view()
+        .element_ref(&body_ref)
         .min_w(px(0.))
+        .p(move || props.density.get().spacing(8., 12., 12.))
+        .gap(move || props.density.get().spacing(4., 8., 8.))
+        .rounded(theme::radius_chat())
+        .bg(theme::surface())
         .text_color(theme::foreground)
-        .child(status_bar(ChatStatusPosition::Top))
-        .child(slot(props.drawer, host, "drawer"))
-        .child(
-            view()
-                .min_w(px(0.))
-                .p(move || props.density.get().spacing(8., 12., 12.))
-                .gap(px(8.))
-                .rounded(px(12.))
-                .border_1()
-                .border_color(theme::border)
-                .bg(theme::surface)
-                .style_with(move |s| {
-                    if props.elevation.get() == ChatComposerElevation::Low {
-                        s.shadow_sm()
-                    } else {
-                        s
-                    }
-                })
-                .focus_within(|s| s.outline(px(2.)).outline_color(theme::focus))
-                .on_press(focus_editor)
-                .child(when(
-                    move || {
-                        props.header_context.get().is_some() || props.header_actions.get().is_some()
-                    },
-                    move || {
+        .cursor(move || {
+            if props.is_disabled.get() {
+                Cursor::Default
+            } else {
+                Cursor::Text
+            }
+        })
+        .style_with(move |s| {
+            let s = theme::transition_surface(s, theme::MotionSpec::FAST)
+                .rounded(theme::radius_chat())
+                .bg(theme::surface())
+                .text_color(theme::foreground);
+            if props.elevation.get() == ChatComposerElevation::Low {
+                s.shadow(shadow_layers(false))
+            } else {
+                s.border_1()
+                    .border_color(super::field::control_border())
+                    .blur(px(0.))
+            }
+        })
+        .hover(move |s| {
+            if props.elevation.get() == ChatComposerElevation::Low {
+                s.shadow(shadow_layers(true))
+            } else {
+                s.inset_ring(px(2.))
+                    .inset_ring_color(super::field::hover_inset_ring_color(None))
+            }
+        })
+        .focus_within(move |s| {
+            let s = if props.elevation.get() == ChatComposerElevation::Low {
+                s.shadow(shadow_layers(true))
+            } else {
+                s.border_color(theme::accent())
+                    .inset_ring(px(2.))
+                    .inset_ring_color(super::field::accent_muted())
+            };
+            if keyboard_focused.get() {
+                s.outline(px(2.))
+                    .outline_offset(px(3.))
+                    .outline_color(theme::focus())
+            } else {
+                s
+            }
+        })
+        .child(when(
+            move || props.header_context.get().is_some() || props.header_actions.get().is_some(),
+            move || {
+                view()
+                    .min_h(px(28.))
+                    .flex_row()
+                    .justify_between()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
                         view()
                             .flex_row()
-                            .justify_between()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(slot(props.header_actions, host, "headerActions")),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
                             .items_center()
                             .gap(px(8.))
-                            .child(slot(props.header_actions, host, "headerActions"))
-                            .child(slot(props.header_context, host, "headerContext"))
-                    },
-                ))
-                .child(dynamic(move || {
-                    props.input.get().map_or_else(
-                        || chat_composer_input().into_element(),
-                        |c| c.render(host, "input"),
+                            .ms(Length::Auto)
+                            .text_size(px(12.))
+                            .line_height(LineHeight::Points(px(20.)))
+                            .text_color(theme::secondary_foreground())
+                            .child(slot(props.header_context, host, "headerContext")),
                     )
-                }))
+            },
+        ))
+        .child(dynamic(move || {
+            props.input.get().map_or_else(
+                || chat_composer_input().into_element(),
+                |c| c.render(host, "input"),
+            )
+        }))
+        .child(
+            view()
+                .min_h(px(32.))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(8.))
                 .child(
                     view()
                         .flex_row()
                         .flex_wrap()
+                        .flex_1()
+                        .min_w(px(0.))
                         .items_center()
-                        .justify_between()
-                        .gap(px(8.))
-                        .child(
-                            view()
-                                .flex_row()
-                                .flex_wrap()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .child(slot(props.footer_actions, host, "footerActions")),
-                        )
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(4.))
-                                .child(slot(props.send_actions, host, "sendActions"))
-                                .child(dynamic(move || {
-                                    props.send_button.get().map_or_else(
-                                        || chat_send_button().into_element(),
-                                        |c| c.render(host, "sendButton"),
-                                    )
-                                })),
-                        ),
+                        .gap(px(4.))
+                        .child(slot(props.footer_actions, host, "footerActions")),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap(px(4.))
+                        .pointer_events(move || {
+                            if props.is_disabled.get() && props.is_stop_shown.get() {
+                                PointerEvents::Auto
+                            } else {
+                                PointerEvents::Auto
+                            }
+                        })
+                        .child(slot(props.send_actions, host, "sendActions"))
+                        .child(dynamic(move || {
+                            props.send_button.get().map_or_else(
+                                || chat_send_button().into_element(),
+                                |c| c.render(host, "sendButton"),
+                            )
+                        })),
                 ),
-        )
+        );
+    let body = super::interaction::non_button_pointer_activate(body, move || props.is_disabled.get(), move |_: &PressEvent| {
+        focus_editor()
+    });
+    view()
+        .relative()
+        .z_index(0)
+        .min_w(px(0.))
+        .text_color(theme::foreground)
+        .style_with(move |s| {
+            if props.is_disabled.get() {
+                s.opacity(0.6).pointer_events(PointerEvents::None)
+            } else {
+                s
+            }
+        })
+        .child(status_bar(ChatStatusPosition::Top))
+        .child(slot(props.drawer, host, "drawer"))
+        .child(body)
         .child(status_bar(ChatStatusPosition::Bottom))
 }
 
@@ -297,61 +414,126 @@ pub fn ChatSendButton(
             .get()
             .unwrap_or_else(|| ctx.is_some_and(|c| c.stop_shown.get()))
     };
-    button(move || {
+    let disabled = move || {
+        !stop()
+            && props.is_disabled.get().unwrap_or_else(|| {
+                ctx.is_none_or(|c| c.disabled.get() || c.value.get().trim().is_empty())
+            })
+    };
+    let label = move || -> SharedString {
         if stop() {
             words("Stop", "停止")
         } else {
             words("Send", "发送")
         }
-    })
-    .variant(move || {
+        .into()
+    };
+    let fill = move || {
         if stop() {
-            ButtonVariant::Secondary
+            theme::neutral()
         } else {
-            ButtonVariant::Primary
+            theme::accent()
         }
-    })
-    .size(move || {
-        if props.size.get() == ChatSendButtonSize::Sm {
-            ButtonSize::Sm
+    };
+    let fg = move || {
+        if stop() {
+            theme::foreground()
         } else {
-            ButtonSize::Md
+            theme::on_accent()
         }
-    })
-    .is_icon_only(true)
-    .icon(move || {
-        Some(if stop() {
-            props
-                .stop_icon
-                .get()
-                .unwrap_or_else(|| NodeContent::new(|| icon("stop")))
-        } else {
-            props
-                .send_icon
-                .get()
-                .unwrap_or_else(|| NodeContent::new(|| icon("arrowUp")))
+    };
+    let side = move || {
+        px(match props.size.get() {
+            ChatSendButtonSize::Sm => 28.0,
+            ChatSendButtonSize::Md => 32.0,
         })
-    })
-    .is_disabled(move || {
-        !stop()
-            && props.is_disabled.get().unwrap_or_else(|| {
-                ctx.is_none_or(|c| c.disabled.get() || c.value.get().trim().is_empty())
+    };
+    let host = cx.__host();
+    view()
+        .role(AccessibilityRole::Button)
+        .focusable(true)
+        .optional_label(move || Some(label()))
+        .size(side)
+        .min_w(move || side())
+        .min_h(move || side())
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .rounded(theme::radius_full())
+        .bg(fill)
+        .text_color(fg)
+        .line_height(LineHeight::Points(px(20.)))
+        .style_with(move |s| {
+            let s = theme::transition_surface(s, theme::MotionSpec::FAST)
+                .rounded(theme::radius_full())
+                .scale(move || {
+                    if !disabled() && !reduce_motion() {
+                        super::interaction::PRESS_SCALE_FACTOR
+                    } else {
+                        1.0
+                    }
+                });
+            if disabled() {
+                s.opacity(0.5)
+            } else {
+                s
+            }
+        })
+        .style_when(disabled, |s| s.opacity(0.5))
+        .cursor(move || {
+            if disabled() {
+                Cursor::Default
+            } else {
+                Cursor::Pointer
+            }
+        })
+        .hover(move |s| {
+            s.bg(move || {
+                if disabled() {
+                    fill()
+                } else {
+                    theme::button_hover(fill())
+                }
             })
-    })
-    .on_click(move || {
-        let stop = stop();
-        let callback = if stop {
-            props.on_stop.get_untracked()
-        } else {
-            props.on_send.get_untracked()
-        };
-        if let Some(callback) = callback {
-            spawn(async move {
-                let _ = callback.call(()).await;
-                cx.emit(ChatSendButtonEvent::Click);
-            });
-        } else {
-            if let Some(ctx) = ctx {
+        })
+        .active(move |s| {
+            s.bg(move || {
+                if disabled() {
+                    fill()
+                } else {
+                    theme::button_pressed(fill())
+                }
+            })
+        })
+        .focus_visible(|s| {
+            super::interaction::focus_ring_style(s, super::interaction::FocusRingTone::Accent)
+        })
+        .disabled(disabled)
+        .capture_keys(move || {
+            if disabled() {
+                KeyCapture::keys(
+                    ["space", "shift+space", "enter", "shift+enter"]
+                        .map(|key| nsh_core::keymap::Keystroke::parse_with(key, false).expect("key")),
+                )
+            } else {
+                KeyCapture::None
+            }
+        })
+        .on_press(move |_: &PressEvent| {
+            if disabled() {
+                return;
+            }
+            let stop = stop();
+            let callback = if stop {
+                props.on_stop.get_untracked()
+            } else {
+                props.on_send.get_untracked()
+            };
+            if let Some(callback) = callback {
+                spawn(async move {
+                    let _ = callback.call(()).await;
+                });
+            } else if let Some(ctx) = ctx {
                 if stop {
                     ctx.cx.emit(ChatComposerEvent::Stop);
                 } else {
@@ -359,8 +541,26 @@ pub fn ChatSendButton(
                 }
             }
             cx.emit(ChatSendButtonEvent::Click);
-        }
-    })
+        })
+        .child(dynamic(move || {
+            let custom = if stop() {
+                props.stop_icon.get()
+            } else {
+                props.send_icon.get()
+            };
+            let icon_size = if props.size.get() == ChatSendButtonSize::Sm {
+                crate::IconSize::Sm
+            } else {
+                crate::IconSize::Sm
+            };
+            custom.map_or_else(
+                || {
+                    let name = if stop() { "stop" } else { "arrowUp" };
+                    icon(name).size(icon_size).into_element()
+                },
+                |content| content.render(host, "icon"),
+            )
+        }))
 }
 
 #[derive(Clone, Debug, PartialEq, Props)]
