@@ -72,7 +72,10 @@ pub fn Skeleton(props: SkeletonProps) -> impl IntoElement {
     effect(move || {
         opacity.set(0.25);
         if !reduce_motion() {
-            let timing = Timing::new(550., Easing::Steps(10, StepPosition::JumpNone));
+            let timing = Timing::new(
+                theme::DURATION_MEDIUM_MAX,
+                Easing::Steps(10, StepPosition::JumpNone),
+            );
             let fade = Animation::sequence([
                 Animation::timing(&opacity, 0.925, timing),
                 Animation::timing(&opacity, 0.25, timing),
@@ -102,14 +105,13 @@ pub fn Skeleton(props: SkeletonProps) -> impl IntoElement {
                 .and_then(|v| v.length())
                 .unwrap_or(relative(1.).into())
         })
-        .rounded(move || {
-            px(match props.radius.get() {
-                SkeletonRadius::Zero | SkeletonRadius::None => 0.,
-                SkeletonRadius::Inner => 4.,
-                SkeletonRadius::Element => 8.,
-                SkeletonRadius::Container | SkeletonRadius::Four => 12.,
-                SkeletonRadius::Rounded => 9999.,
-            })
+        .rounded(move || match props.radius.get() {
+            SkeletonRadius::None => px(0.),
+            SkeletonRadius::Zero => theme::radius_none(),
+            SkeletonRadius::Inner => theme::radius_inner(),
+            SkeletonRadius::Element => theme::radius_element(),
+            SkeletonRadius::Container | SkeletonRadius::Four => theme::radius_container(),
+            SkeletonRadius::Rounded => theme::radius_full(),
         })
         .bg(|| theme::adaptive("astryx-skeleton", theme::border()))
         .bind_opacity(&opacity)

@@ -1,12 +1,13 @@
 use super::{chat::slot, field::tip, theme_variant::theme_variant};
 use crate::{NodeContent, theme};
-use nsh_core::prelude::*;
+use nsh_core::{LineHeight, prelude::*};
 
 theme_variant!(
     BadgeVariant,
     BadgeVariantMap,
     Neutral,
     Neutral = "neutral",
+    Gray = "gray",
     Info = "info",
     Success = "success",
     Warning = "warning",
@@ -25,7 +26,13 @@ theme_variant!(
 impl BadgeVariant {
     pub(super) fn colors(self) -> (AdaptiveColor, AdaptiveColor) {
         match self {
-            Self::Neutral => (theme::neutral(), theme::foreground()),
+            Self::Neutral | Self::Gray => (
+                theme::adaptive(
+                    "astryx-background-gray",
+                    AdaptiveColor::rgb(0xe2e2e2, 0x303030),
+                ),
+                theme::adaptive("astryx-text-gray", AdaptiveColor::rgb(0x1b1b1b, 0xd4d4d4)),
+            ),
             Self::Info => (theme::info(), theme::on_info()),
             Self::Success => (theme::success(), theme::on_success()),
             Self::Warning => (theme::warning(), theme::on_warning()),
@@ -102,6 +109,22 @@ impl BadgeVariant {
     }
 }
 
+/// Provides the enclosing inverted surface background color so a neutral [`Badge`]
+/// can paint `(on_fill, surface_bg)` with guaranteed contrast (e.g. inside `Toast`).
+#[derive(Clone, Copy)]
+pub(super) struct InvertedBadgeSurface(pub Memo<AdaptiveColor>);
+
+fn contrasting_text(bg: AdaptiveColor) -> AdaptiveColor {
+    let pick = |c: nsh_core::Hsla| {
+        if c.l > 0.5 {
+            rgb(0x171717)
+        } else {
+            rgb(0xffffff)
+        }
+    };
+    AdaptiveColor::new(pick(bg.light), pick(bg.dark))
+}
+
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct BadgeProps {
     #[prop(default)]
@@ -114,20 +137,48 @@ pub struct BadgeProps {
 #[component]
 pub fn Badge(props: BadgeProps, cx: Scope<NoEvent>) -> impl IntoElement {
     theme::enable_icon_foreground_inheritance();
-    let colors = computed(move || props.variant.get().colors());
+    let fg_override = use_context::<theme::ForegroundOverride>().and_then(|ov| ov.0);
+    let inverted_surface = use_context::<InvertedBadgeSurface>().map(|s| s.0);
+    let colors = computed(move || {
+        let variant = props.variant.get();
+        if matches!(variant, BadgeVariant::Neutral | BadgeVariant::Gray)
+            && let Some(Some(on_fill)) = fg_override.and_then(|ov| ov.try_get())
+        {
+            let fallback = contrasting_text(on_fill);
+            let text = if let Some(surface) = inverted_surface.map(|s| s.get()) {
+                let pick = |s_side: nsh_core::Hsla, f_side: nsh_core::Hsla, fb: nsh_core::Hsla| {
+                    if (s_side.l > 0.5) != (f_side.l > 0.5) {
+                        s_side
+                    } else {
+                        fb
+                    }
+                };
+                AdaptiveColor::new(
+                    pick(surface.light, on_fill.light, fallback.light),
+                    pick(surface.dark, on_fill.dark, fallback.dark),
+                )
+            } else {
+                fallback
+            };
+            return (on_fill, text);
+        }
+        variant.colors()
+    });
     view()
-        .self_start()
         .flex_row()
+        .app_class("w-fit")
         .justify_center()
         .items_center()
         .gap(px(4.))
         .px(px(8.))
+        .h(px(20.))
         .min_h(px(20.))
         .min_w(px(0.))
         .max_w(relative(1.))
         .rounded_full()
         .overflow_hidden()
         .text_size(px(12.))
+        .line_height(LineHeight::Points(px(20.)))
         .font_weight(FontWeight::MEDIUM)
         .bg(move || colors.get().0)
         .text_color(move || colors.get().1)

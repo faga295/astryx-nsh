@@ -503,8 +503,8 @@ mount(() => View({
         "LayoutContent text must be flush-left aligned with DialogHeader title: title={modal_title:?}, body={modal_body:?}"
     );
     assert!(
-        layout_dialog.size.height.0 <= 96.0,
-        "Dialog with Layout must not stack outer 16px padding on top of LayoutContent padding, got height={}",
+        layout_dialog.size.height.0 <= 112.0,
+        "Dialog with Layout must not stack outer 16px padding on top of LayoutContent padding (108pt single-padded vs 140pt double-padded), got height={}",
         layout_dialog.size.height.0
     );
 
@@ -617,8 +617,8 @@ mount(() => {
     );
     let gap = dismiss.origin.x.0 - (action.origin.x.0 + action.size.width.0);
     assert!(
-        (gap - 12.0).abs() <= 1.5,
-        "Toast horizontal gap between endContent and dismiss button should be 12px, got {gap}"
+        (gap - 8.0).abs() <= 1.5,
+        "Toast horizontal gap between endContent and dismiss button should be 8px (--spacing-2), got {gap}"
     );
 
     app.press("role:button[Dismiss notification]")?;
@@ -915,7 +915,7 @@ fn stage1_b1_overlay_dark_scrim_resets_media_theme_in_nested_portals() -> Result
     let popover_js = transpile_popover_tsx()?;
     let source = format!(
         r#"
-import {{ computed, mount, untracked, View }} from 'nsh';
+import {{ computed, effect, mount, signal, untracked, View }} from 'nsh';
 import {{
   BottomSheet, Button, Dialog, Drawer, MediaTheme,
   Overlay as NativeOverlay, Popover as NativePopover, Text
@@ -1150,28 +1150,24 @@ fn stage1_b4_overlay_tsx_wraps_function_content_and_preserves_state_on_scrim_swi
 import { computed, mount, signal, untracked, View, Text as NshText } from 'nsh';
 import { Banner, Button, MediaTheme, Overlay as NativeOverlay } from 'astryx-nsh/native';
 
-function wrapMediaScope(value, mode) {
+function wrapScrimHost(value, scrim) {
   if (value == null) return value;
   if (typeof value === "function") {
     const renderFn = value;
     return () => {
       const rendered = renderFn();
-      return untracked(() => wrapMediaScope(rendered, mode));
+      return untracked(() => wrapScrimHost(rendered, scrim));
     };
   }
   if (typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map((item) => wrapMediaScope(item, mode));
-  return MediaTheme({ get mode() { return mode(); }, children: value });
+  if (Array.isArray(value)) return value.map((item) => wrapScrimHost(item, scrim));
+  return NativeOverlay({ __scrimHost: true, get scrim() { return scrim(); }, content: value });
 }
 function Overlay(props) {
-  const mediaMode = () => {
-    const scrim = props.scrim ?? "dark";
-    if (scrim === false) return "off";
-    return scrim === "light" ? "light" : "dark";
-  };
+  const scrim = () => props.scrim;
   const content = computed(() => {
     const value = props.content;
-    return untracked(() => wrapMediaScope(value, mediaMode));
+    return untracked(() => wrapScrimHost(value, scrim));
   });
   const merged = {};
   for (const k of Object.keys(props)) {
@@ -1347,7 +1343,7 @@ fn stage4_portal_media_reset_dropdown_selector_hovercard_and_raw_string_popover(
     let hover_card_js = transpile_hover_card_tsx()?;
     let source = format!(
         r#"
-import {{ computed, mount, untracked, View }} from 'nsh';
+import {{ computed, effect, mount, signal, untracked, View }} from 'nsh';
 import {{
   Button, DropdownMenu, DropdownMenuItem, HoverCard as NativeHoverCard,
   MediaTheme, Overlay as NativeOverlay, Popover as NativePopover,
@@ -1437,14 +1433,22 @@ mount(() => View({{
     assert_eq!(menu_trig_bg, 0xffffff1a, "DropdownMenu trigger on dark scrim must preserve dark secondary bg, got #{menu_trig_bg:08x}");
     assert_eq!(menu_trig_fg, 0xffffffff, "DropdownMenu trigger on dark scrim must preserve white text, got #{menu_trig_fg:08x}");
 
-    // Popover raw string content (B5) and portal border (N2) use light portal tokens.
+    // Popover raw string content uses light portal foreground and borderless low-elevation surface.
     let raw_pop_fg = app.screen().span_style("text:RawCanonString")?.color.0;
-    let raw_pop_border = view_style_for(&app, &styles, "role:dialog[RawStringPop]")?
-        .borders
-        .colors[0]
-        .0;
+    let raw_pop_style = view_style_for(&app, &styles, "role:dialog[RawStringPop]")?;
     assert_eq!(raw_pop_fg, 0x000000ff, "Popover raw string content must be black on white surface, got #{raw_pop_fg:08x}");
-    assert_eq!(raw_pop_border, 0xd4d4d4ff, "Popover border in light mode must use portal_border #d4d4d4ff, got #{raw_pop_border:08x}");
+    assert!(
+        !raw_pop_style.borders.is_visible(),
+        "Popover in normal mode must render borderless shadow-only surface, got {:?}",
+        raw_pop_style.borders
+    );
+    assert!(
+        raw_pop_style
+            .effects
+            .as_ref()
+            .is_some_and(|e| !e.box_shadows.is_empty()),
+        "Popover must render low-elevation box shadow"
+    );
 
     // HoverCard resets panel content while preserving dark trigger.
     let hover_fg = app.screen().span_style("text:HoverText")?.color.0;

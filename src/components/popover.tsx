@@ -1,4 +1,4 @@
-import { computed, untracked, type JSX } from "nsh";
+import { computed, effect, signal, untracked, type JSX, type ViewRef } from "nsh";
 import {
   Popover as NativePopover,
   type PopoverPresentation,
@@ -32,18 +32,62 @@ export function Popover(props: PopoverProps): JSX.Element {
     return untracked(() => resetMediaScope(value)) as PopoverProps["children"];
   });
 
+  // Resolve mutable `{ current }` anchor refs post-commit (mirroring search-menu.tsx)
+  // so Popovers declared before their sibling anchor or co-mounted conditionally still open.
+  const anchorProp = computed(() => props.anchorRef);
+  const resolvedAnchor = signal<ViewRef | undefined>(undefined);
+  effect(() => {
+    const raw = anchorProp();
+    const isOpen = props.isOpen ?? props.open ?? false;
+    const isBox = raw != null && typeof raw === "object" && "current" in raw;
+    const readCurrent = (): ViewRef | undefined =>
+      isBox ? (raw.current ?? undefined) : (raw ?? undefined);
+    const immediate = readCurrent();
+    if (untracked(resolvedAnchor) !== immediate) {
+      resolvedAnchor.set(immediate);
+    }
+    if (!isBox) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sync = () => {
+      if (!active) return;
+      const next = readCurrent();
+      if (untracked(resolvedAnchor) !== next) {
+        resolvedAnchor.set(next);
+      }
+      if (next == null && isOpen) {
+        timer = setTimeout(() => {
+          if (!active) return;
+          const retry = readCurrent();
+          if (untracked(resolvedAnchor) !== retry) {
+            resolvedAnchor.set(retry);
+          }
+        }, 0);
+      }
+    };
+    if (immediate == null) {
+      queueMicrotask(sync);
+    }
+    return () => {
+      active = false;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  });
+
   if ("content" in props) {
     return "children" in props ? (
-      <NativePopover {...props} content={content()}>
+      <NativePopover {...props} anchorRef={resolvedAnchor()} content={content()}>
         {children()}
       </NativePopover>
     ) : (
-      <NativePopover {...props} content={content()} />
+      <NativePopover {...props} anchorRef={resolvedAnchor()} content={content()} />
     );
   }
   return "children" in props ? (
-    <NativePopover {...props}>{children()}</NativePopover>
+    <NativePopover {...props} anchorRef={resolvedAnchor()}>
+      {children()}
+    </NativePopover>
   ) : (
-    <NativePopover {...props} />
+    <NativePopover {...props} anchorRef={resolvedAnchor()} />
   );
 }

@@ -1,9 +1,22 @@
-use super::callback::CallbackProp;
+use super::{button::ButtonElevation, callback::CallbackProp, field::{effective_rtl, local}, interaction};
 use crate::{NodeContent, SpacingStep, theme};
 use nsh_core::{
-    element::{layout_rtl, watch_scroll},
+    LineHeight,
+    element::watch_scroll,
     prelude::*,
 };
+
+/// Internal context letting `AlertDialog` associate its description element with
+/// the enclosing `Dialog` via `aria-describedby` without adding public props.
+#[derive(Clone, Copy)]
+pub(crate) struct DialogDescriptionTarget(pub ElementRef);
+
+/// Internal motion override for touch `AlertDialog` (scale 1.2 -> 1 on enter,
+/// opacity fade out on exit while kept presented).
+#[derive(Clone, Copy)]
+pub(crate) struct DialogTouchMotion {
+    pub is_open: Memo<bool>,
+}
 
 // At the ends of an HTML dialog, native Tab traversal may enter the browser chrome.
 pub(crate) fn focus_guard(redirect: impl Fn() + 'static) -> View {
@@ -119,6 +132,8 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
             Edges::default()
         }
     };
+    let desc_target = use_context::<DialogDescriptionTarget>();
+    let touch_motion = use_context::<DialogTouchMotion>();
     let inline_padding = move |start: bool| {
         let padding = props
             .padding
@@ -126,7 +141,7 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
             .unwrap_or(SpacingStep::from(4.))
             .points();
         let insets = safe_insets();
-        let inset = if start != layout_rtl() {
+        let inset = if start != effective_rtl() {
             insets.left
         } else {
             insets.right
@@ -189,9 +204,45 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
     when(
         move || props.is_open.get().unwrap_or_else(|| props.open.get()),
         move || {
+            let desktop = is_desktop();
+            let instant_reduced = reduce_motion() && desktop;
+            let entered = signal(instant_reduced || props.is_inline.get_untracked());
+            let dir_offset = signal((0.0_f32, 16.0_f32));
+            if !props.is_inline.get_untracked() {
+                if let Some(opener) = super::search_handles::focused_opener() {
+                    spawn(async move {
+                        if let Some(m) = opener.measure().await {
+                            let win = window();
+                            let cx_pt = m.page.x.0 + m.frame.size.width.0 * 0.5;
+                            let cy_pt = m.page.y.0 + m.frame.size.height.0 * 0.5;
+                            let dx = cx_pt - win.width.0 * 0.5;
+                            let dy = cy_pt - win.height.0 * 0.5;
+                            let dist = (dx * dx + dy * dy).sqrt().max(1.0);
+                            dir_offset.set((
+                                (dx / dist * 16.0).round(),
+                                (dy / dist * 16.0).round(),
+                            ));
+                        }
+                    });
+                }
+                if !entered.get_untracked() {
+                    after_answer(move || entered.set(true));
+                }
+            }
+            let is_exiting_touch = move || touch_motion.is_some_and(|m| !m.is_open.get());
+            let is_visible_phase = move || {
+                entered.get() && !is_exiting_touch()
+            };
             let card = move || {
                 view()
                     .on_press(|| {})
+                    .pointer_events(move || {
+                        if is_exiting_touch() {
+                            PointerEvents::None
+                        } else {
+                            PointerEvents::Auto
+                        }
+                    })
                     .role(move || {
                         if props.is_inline.get() {
                             props.role.get().unwrap_or(AccessibilityRole::Group)
@@ -209,6 +260,13 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                             None
                         }
                     })
+                    .accessibility_described_by(move || {
+                        if props.is_inline.get() {
+                            desc_target.map(|d| d.0)
+                        } else {
+                            None
+                        }
+                    })
                     .focusable(false)
                     .style_with(move |style| {
                         let fullscreen = props.variant.get() == DialogVariant::Fullscreen;
@@ -217,20 +275,18 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                             style
                                 .w_full()
                                 .h_full()
-                                .rounded(px(0.))
+                                .rounded(theme::radius_none())
                                 .pt(insets.top)
                                 .pb(insets.bottom)
                                 .pl(insets.left)
                                 .pr(insets.right)
                         } else {
-                            style
+                            let base = style
                                 .w(props.width.get().unwrap_or(px(400.).into()))
                                 .max_w(relative(1.))
                                 .max_h(props.max_height.get().unwrap_or(relative(0.75).into()))
-                                .rounded(px(12.))
-                                .border(px(1.))
-                                .border_color(theme::border())
-                                .shadow_lg()
+                                .rounded(theme::radius_container());
+                            ButtonElevation::High.style(base)
                         };
                         if !fullscreen && let Some(position) = props.position.get() {
                             style = style.absolute();
@@ -241,18 +297,78 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                                 style = style.bottom(value);
                             }
                             if let Some(value) = position.start {
-                                style = if layout_rtl() {
+                                style = if effective_rtl() {
                                     style.right(value)
                                 } else {
                                     style.left(value)
                                 };
                             }
                             if let Some(value) = position.end {
-                                style = if layout_rtl() {
+                                style = if effective_rtl() {
                                     style.left(value)
                                 } else {
                                     style.right(value)
                                 };
+                            }
+                        }
+                        if !props.is_inline.get() {
+                            let reduced = reduce_motion();
+                            let visible = is_visible_phase();
+                            if let Some(tm) = touch_motion {
+                                let leaving = !tm.is_open.get();
+                                if reduced {
+                                    let fade = if desktop {
+                                        style.transition_none()
+                                    } else {
+                                        theme::transition_opacity(style, theme::MotionSpec::REDUCED_FADE)
+                                    };
+                                    style = fade.opacity(if visible { 1.0 } else { 0.0 }).scale(1.0);
+                                } else if leaving {
+                                    style = theme::transition_opacity(style, theme::MotionSpec::EXIT)
+                                        .opacity(0.0)
+                                        .scale(1.0);
+                                } else {
+                                    let spec = theme::MotionSpec::new(
+                                        theme::DURATION_MEDIUM_MAX,
+                                        theme::EASE_ENTRANCE,
+                                    );
+                                    style = theme::transition_surface(style, spec)
+                                        .opacity(if visible { 1.0 } else { 0.0 })
+                                        .scale(if visible { 1.0 } else { 1.2 });
+                                }
+                            } else if reduced {
+                                if desktop {
+                                    style = style
+                                        .transition_none()
+                                        .opacity(1.0)
+                                        .translate_x(px(0.0))
+                                        .translate_y(px(0.0))
+                                        .scale(1.0);
+                                } else {
+                                    style = theme::transition_opacity(
+                                        style,
+                                        theme::MotionSpec::REDUCED_FADE,
+                                    )
+                                    .opacity(if visible { 1.0 } else { 0.0 });
+                                }
+                            } else if fullscreen {
+                                let spec = theme::MotionSpec::new(
+                                    theme::DURATION_MEDIUM_MAX,
+                                    theme::EASE_STANDARD,
+                                );
+                                style = theme::transition_opacity(style, spec)
+                                    .opacity(if visible { 1.0 } else { 0.0 });
+                            } else {
+                                let (dx, dy) = if visible { (0.0, 0.0) } else { dir_offset.get() };
+                                let spec = theme::MotionSpec::new(
+                                    theme::DURATION_MEDIUM_MAX,
+                                    theme::EASE_STANDARD,
+                                );
+                                style = theme::transition_surface(style, spec)
+                                    .opacity(if visible { 1.0 } else { 0.0 })
+                                    .translate_x(px(dx))
+                                    .translate_y(px(dy))
+                                    .scale(if visible { 1.0 } else { theme::LAYER_ENTER_SCALE });
                             }
                         }
                         style
@@ -281,12 +397,20 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                             .element_ref(&scroll_ref)
                             .min_h(px(0.))
                             .flex_shrink(1.0_f32)
+                            .style_when(
+                                move || props.variant.get() == DialogVariant::Fullscreen,
+                                |s| s.flex_1(),
+                            )
                             .child(
                                 view()
                                     .element_ref(&content_ref)
                                     .on_layout(move |_: &Bounds<Points>| {
                                         layout_tick.update(|n| *n += 1);
                                     })
+                                    .style_when(
+                                        move || props.variant.get() == DialogVariant::Fullscreen,
+                                        |s| s.h(relative(1.)).min_h(px(0.)).flex_shrink_0(),
+                                    )
                                     .ps(move || container_padding.inline_start.get())
                                     .pe(move || container_padding.inline_end.get())
                                     .pt(move || container_padding.effective_block_start.get())
@@ -304,7 +428,15 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                 }
 
                 nsh_base::dialog()
-                    .role(move || props.role.get().unwrap_or(AccessibilityRole::Dialog))
+                    .role(move || {
+                        props.role.get().unwrap_or_else(|| {
+                            if props.purpose.get() == DialogPurpose::Required {
+                                AccessibilityRole::AlertDialog
+                            } else {
+                                AccessibilityRole::Dialog
+                            }
+                        })
+                    })
                     .animation(ModalAnimation::None)
                     .close_on_escape(false)
                     .close_on_backdrop_press(false)
@@ -314,29 +446,65 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                             header_name.get().unwrap_or_else(|| props.title.get())
                         })
                     })
+                    .accessibility_described_by(move || desc_target.map(|d| d.0))
+                    .pointer_events(move || {
+                        if is_exiting_touch() {
+                            PointerEvents::None
+                        } else {
+                            PointerEvents::Auto
+                        }
+                    })
+                    .accessibility_elements_hidden(is_exiting_touch)
                     .on_cancel(move || {
                         if props.purpose.get_untracked() != DialogPurpose::Required {
                             dismiss();
                         }
                     })
                     .flex_1()
+                    .px(move || {
+                        if props.variant.get() == DialogVariant::Fullscreen {
+                            px(0.)
+                        } else {
+                            px(16.)
+                        }
+                    })
                     .items_center()
                     .justify_center()
                     .child(
-                        view()
-                            .absolute()
-                            .inset_0()
-                            .accessibility_elements_hidden(true)
-                            .bg(AdaptiveColor::rgb(0, 0).opacity(0.45))
-                            .on_press(move || {
+                        interaction::non_button_pointer_activate(
+                            view()
+                                .absolute()
+                                .inset_0()
+                                .accessibility_elements_hidden(true)
+                                .pointer_events(move || {
+                                    if is_exiting_touch() {
+                                        PointerEvents::None
+                                    } else {
+                                        PointerEvents::Auto
+                                    }
+                                })
+                                .bg(|| {
+                                    theme::adaptive(
+                                        "astryx-overlay",
+                                        AdaptiveColor::new(
+                                            rgb(0).opacity(0.5),
+                                            rgb(0).opacity(0.8),
+                                        ),
+                                    )
+                                })
+                                .style_with(move |s| {
+                                    theme::fade_enter_style(s, is_visible_phase())
+                                }),
+                            || false,
+                            move |_: &PressEvent| {
                                 if permits_backdrop(
                                     props.purpose.get_untracked(),
                                     props.dismiss_on_backdrop.get_untracked(),
                                 ) {
                                     dismiss();
                                 }
-                            })
-                            .focusable(false),
+                            },
+                        ),
                     )
                     .child(card())
                     .child(announcements.region())
@@ -389,16 +557,23 @@ pub struct DialogHeaderProps {
     pub end_content_edge_compensation: Prop<Option<DialogHeaderEdgeCompensation>>,
     /// Providing this callback adds the close action.
     pub on_open_change: Prop<Option<CallbackProp<bool>>>,
-    /// Draw a separator below the header.
-    #[prop(default)]
-    pub has_divider: Prop<bool>,
+    /// Draw a separator below the header. Defaults to parent Layout's `defaultHasDividers`.
+    pub has_divider: Prop<Option<bool>>,
+}
+
+fn is_renderable_header_slot(content: &NodeContent) -> bool {
+    match content {
+        NodeContent::Empty | NodeContent::Bool(_) => false,
+        NodeContent::Text(value) => !value.is_empty(),
+        _ => true,
+    }
 }
 
 /// A heading and optional actions that name their parent Dialog.
 #[component]
 pub fn DialogHeader(props: DialogHeaderProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let context = use_context::<DialogContext>();
-    let layout_pad = super::layout::direct_layout_padding();
+    let in_layout = super::layout::direct_layout_padding().is_some();
     let heading = element_ref();
     let sync_name = move || {
         if let Some(context) = context {
@@ -413,116 +588,160 @@ pub fn DialogHeader(props: DialogHeaderProps, cx: Scope<NoEvent>) -> impl IntoEl
             heading.set_accessibility_focus();
         }
     });
-    view()
-        .flex_row()
-        .items_start()
-        .gap(px(12.))
-        .flex_shrink_0()
-        .style_with(move |mut style| {
-            if let Some(pad) = layout_pad {
-                let inset = pad.get();
-                style = style.px(inset).pt(inset);
-            }
-            if props.has_divider.get() {
-                style
-                    .pb(px(16.))
-                    .border_b(px(1.))
-                    .border_color(theme::border)
-            } else {
-                style
-            }
-        })
-        .child(NodeContent::place(
-            props.start_content,
-            cx.__host(),
-            "dialog-header:start_content",
-            |slot| slot.flex_shrink_0(),
-        ))
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.))
-                .child(NodeContent::place(
-                    props.title,
-                    cx.__host(),
-                    "dialog-header:title",
-                    move |slot| {
-                        slot.element_ref(&heading)
-                            .role(AccessibilityRole::Header)
-                            .accessibility_level(2)
-                            .on_layout(move |_: &Bounds<Points>| sync_name())
-                            .text_size(px(20.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                    },
-                ))
-                .child(NodeContent::place(
-                    props.subtitle,
-                    cx.__host(),
-                    "dialog-header:subtitle",
-                    |slot| {
-                        slot.text_size(px(14.))
-                            .text_color(theme::secondary_foreground)
-                    },
-                )),
-        )
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(8.))
-                .flex_shrink_0()
-                .style_with(move |mut style| {
-                    let close = props.on_open_change.get().is_some();
-                    let compensation = props
-                        .end_content_edge_compensation
-                        .get()
-                        .or_else(|| close.then_some(DialogHeaderEdgeCompensation::All));
-                    if matches!(
-                        compensation,
-                        Some(
-                            DialogHeaderEdgeCompensation::Inline
-                                | DialogHeaderEdgeCompensation::All
-                        )
-                    ) {
-                        style = if layout_rtl() {
-                            style.ml(px(-8.))
-                        } else {
-                            style.mr(px(-8.))
-                        };
-                    }
-                    if matches!(
-                        compensation,
-                        Some(
-                            DialogHeaderEdgeCompensation::Block | DialogHeaderEdgeCompensation::All
-                        )
-                    ) {
-                        style = style.my(px(-8.));
-                    }
+    let has_start = move || {
+        props
+            .start_content
+            .get()
+            .as_ref()
+            .is_some_and(is_renderable_header_slot)
+    };
+    let has_end = move || {
+        props
+            .end_content
+            .get()
+            .as_ref()
+            .is_some_and(is_renderable_header_slot)
+    };
+    let has_subtitle = move || {
+        props
+            .subtitle
+            .get()
+            .as_ref()
+            .is_some_and(is_renderable_header_slot)
+    };
+    let host = cx.__host();
+    let row = move || {
+        view()
+            .flex_row()
+            .items_start()
+            .gap(px(12.))
+            .flex_shrink_0()
+            .style_with(move |style| {
+                if !in_layout && props.has_divider.get() == Some(true) {
                     style
-                })
-                .child(NodeContent::place(
-                    props.end_content,
-                    cx.__host(),
-                    "dialog-header:end_content",
-                    |slot| slot,
-                ))
-                .child(when(
-                    move || props.on_open_change.get().is_some(),
-                    move || {
-                        crate::button("Close dialog")
-                            .is_icon_only(true)
-                            .variant(crate::ButtonVariant::Ghost)
-                            .icon(NodeContent::new(|| crate::icon("close")))
-                            .on_click(move || {
-                                if let Some(callback) = props.on_open_change.get_untracked() {
-                                    spawn(async move {
-                                        let _ = callback.call(false).await;
-                                    });
-                                }
-                            })
-                    },
-                )),
-        )
+                        .pb(px(16.))
+                        .border_b(px(1.))
+                        .border_color(theme::border)
+                } else {
+                    style
+                }
+            })
+            .child(when(has_start, move || {
+                NodeContent::place(
+                    props.start_content,
+                    host,
+                    "dialog-header:start_content",
+                    |slot| slot.flex_shrink_0(),
+                )
+            }))
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .child(NodeContent::place(
+                        props.title,
+                        host,
+                        "dialog-header:title",
+                        move |slot| {
+                            slot.element_ref(&heading)
+                                .role(AccessibilityRole::Header)
+                                .accessibility_level(2)
+                                .on_layout(move |_: &Bounds<Points>| sync_name())
+                                .text_size(px(20.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                        },
+                    ))
+                    .child(when(has_subtitle, move || {
+                        NodeContent::place(
+                            props.subtitle,
+                            host,
+                            "dialog-header:subtitle",
+                            |slot| {
+                                slot.text_size(px(12.))
+                                    .line_height(LineHeight::Points(px(20.)))
+                                    .text_color(theme::secondary_foreground)
+                            },
+                        )
+                    })),
+            )
+            .child(when(
+                move || has_end() || props.on_open_change.get().is_some(),
+                move || {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .flex_shrink_0()
+                        .style_with(move |mut style| {
+                            let close = props.on_open_change.get().is_some();
+                            let compensation = props
+                                .end_content_edge_compensation
+                                .get()
+                                .or_else(|| close.then_some(DialogHeaderEdgeCompensation::All));
+                            if matches!(
+                                compensation,
+                                Some(
+                                    DialogHeaderEdgeCompensation::Inline
+                                        | DialogHeaderEdgeCompensation::All
+                                )
+                            ) {
+                                style = if effective_rtl() {
+                                    style.ml(px(-8.))
+                                } else {
+                                    style.mr(px(-8.))
+                                };
+                            }
+                            if matches!(
+                                compensation,
+                                Some(
+                                    DialogHeaderEdgeCompensation::Block
+                                        | DialogHeaderEdgeCompensation::All
+                                )
+                            ) {
+                                style = style.my(px(-8.));
+                            }
+                            style
+                        })
+                        .child(when(has_end, move || {
+                            NodeContent::place(
+                                props.end_content,
+                                host,
+                                "dialog-header:end_content",
+                                |slot| slot,
+                            )
+                        }))
+                        .child(when(
+                            move || props.on_open_change.get().is_some(),
+                            move || {
+                                crate::button(move || local("Close", "关闭"))
+                                    .tooltip(move || Some(SharedString::from(local("Close", "关闭"))))
+                                    .is_icon_only(true)
+                                    .variant(crate::ButtonVariant::Ghost)
+                                    .icon(NodeContent::new(|| crate::icon("close")))
+                                    .on_click(move || {
+                                        if let Some(callback) = props.on_open_change.get_untracked()
+                                        {
+                                            spawn(async move {
+                                                let _ = callback.call(false).await;
+                                            });
+                                        }
+                                    })
+                            },
+                        ))
+                },
+            ))
+    };
+    if in_layout {
+        crate::layout_header()
+            .has_divider(props.has_divider)
+            .padding_block_end(move || {
+                (props.has_divider.get() == Some(false)).then_some(SpacingStep::from(0.))
+            })
+            .children(Some(NodeContent::new(row)))
+            .into_element()
+    } else {
+        row().into_element()
+    }
 }
 
 impl DialogElement {

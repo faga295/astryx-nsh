@@ -1,4 +1,5 @@
 use super::{
+    button::ButtonElevation,
     field::local,
     i18n::{I18nContext, TextDirection},
     layer::{LayerContextScope, LayerToastInset, LayerToastPosition},
@@ -6,8 +7,12 @@ use super::{
 use crate::{ContentRenderer, NodeContent, theme};
 use nsh_core::{
     NodeId,
-    element::{Arg, Class, Instance, JsHost, JsIn, JsOwned, PropError, Ret, TsTypes, layout_rtl},
+    element::{
+        Arg, Class, Instance, JsHost, JsIn, JsOwned, PropError, Ret, TsTypes, layout_rtl,
+        lifecycle, set_timeout,
+    },
     overlay::OverlayAnchor,
+    platform::Lifecycle,
     prelude::*,
     time::{self, Instant},
 };
@@ -105,12 +110,16 @@ struct ToastEntry {
     id: u64,
     row_key: u64,
     revision: u64,
+    exiting: bool,
     options: ToastOptions,
 }
 
 impl PartialEq for ToastEntry {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id && self.row_key == other.row_key && self.revision == other.revision
+        self.id == other.id
+            && self.row_key == other.row_key
+            && self.revision == other.revision
+            && self.exiting == other.exiting
     }
 }
 
@@ -133,7 +142,7 @@ impl ShowToast {
             && self.entries.with_untracked(|entries| {
                 entries
                     .iter()
-                    .any(|entry| entry.options.unique_id.as_ref() == Some(unique_id))
+                    .any(|entry| !entry.exiting && entry.options.unique_id.as_ref() == Some(unique_id))
             })
         {
             return Rc::new(|| {});
@@ -146,8 +155,13 @@ impl ShowToast {
                     .iter_mut()
                     .find(|entry| entry.options.unique_id.as_ref() == Some(unique_id))
             {
+                let keeps_row = !existing.exiting;
                 existing.id = id;
+                if !keeps_row {
+                    existing.row_key = id;
+                }
                 existing.revision = existing.revision.wrapping_add(1);
+                existing.exiting = false;
                 existing.options = options;
                 return;
             }
@@ -155,6 +169,7 @@ impl ShowToast {
                 id,
                 row_key: id,
                 revision: 0,
+                exiting: false,
                 options,
             });
         });
@@ -163,16 +178,30 @@ impl ShowToast {
     }
 
     fn dismiss(&self, id: u64, reason: ToastDismissReason) {
-        let mut removed = None;
+        let mut callback = None;
+        let mut start_exit = false;
         self.entries.update(|entries| {
-            if let Some(index) = entries.iter().position(|entry| entry.id == id) {
-                removed = Some(entries.remove(index));
+            if let Some(entry) = entries.iter_mut().find(|entry| entry.id == id && !entry.exiting) {
+                entry.exiting = true;
+                callback = entry.options.on_hide.take();
+                start_exit = true;
             }
         });
-        if let Some(entry) = removed
-            && let Some(on_hide) = entry.options.on_hide
-        {
+        if let Some(on_hide) = callback {
             on_hide(reason);
+        }
+        if start_exit {
+            let entries_sig = self.entries;
+            if reduce_motion() {
+                entries_sig.update(|entries| entries.retain(|entry| entry.id != id));
+            } else {
+                drop(set_timeout(
+                    Duration::from_millis(theme::DURATION_FAST as u64),
+                    move || {
+                        entries_sig.update(|entries| entries.retain(|entry| entry.id != id));
+                    },
+                ));
+            }
         }
     }
 
@@ -308,6 +337,8 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
             cx.emit(ToastEvent::Dismiss(reason));
         }
     };
+    let swipe_y = signal(0.0_f32);
+    let swipe_origin = stored(None::<(f32, f32)>);
     effect(move || {
         props.timer_key.get();
         remaining.replace(Duration::from_millis(u64::from(
@@ -315,13 +346,17 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         )));
         running.replace(None);
         done.set(false);
+        dragging.set(false);
+        swipe_origin.replace(None);
+        swipe_y.set(0.0);
         generation.update(|v| *v += 1);
     });
     anchor.on_focus_in(move || focus.set(true));
     anchor.on_focus_out(move || focus.set(false));
     effect(move || {
         generation.get();
-        let paused = hover.get() || focus.get() || dragging.get();
+        let window_blurred = lifecycle() != Lifecycle::Active;
+        let paused = hover.get() || focus.get() || dragging.get() || window_blurred;
         if let Some(start) = running.replace(None) {
             let left = remaining
                 .get()
@@ -349,21 +384,29 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         }
     });
     let height = signal(0_f32);
+    let entered = signal(reduce_motion() || props.has_entry_started.get_untracked());
+    if !entered.get_untracked() {
+        after_answer(move || entered.set(true));
+    }
     let fg_memo = computed(move || {
         if props.kind.get() == ToastType::Error {
-            theme::on_danger()
+            theme::adaptive("astryx-on-dark", AdaptiveColor::rgb(0xffffff, 0xffffff))
         } else {
             theme::surface()
         }
     });
-    let bg_color = move || {
+    let bg_memo = computed(move || {
         if props.kind.get() == ToastType::Error {
-            theme::danger()
+            theme::adaptive(
+                "astryx-background-error-inverted",
+                AdaptiveColor::rgb(0xaa071e, 0xe3193b),
+            )
         } else {
             theme::inverse_surface()
         }
-    };
+    });
     theme::provide_foreground_override(fg_memo);
+    provide_context(super::badge::InvertedBadgeSurface(bg_memo));
     let viewport = use_context::<InsideToastViewport>();
     let render_host = viewport
         .map(|vp| vp.render_host)
@@ -375,18 +418,66 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         .w(px(400.))
         .max_w(relative(1.))
         .flex_row()
-        .items_center()
+        .items_start()
         .gap(px(12.))
         .p(px(16.))
-        .rounded(px(12.))
-        .shadow_lg()
-        .bg(bg_color)
+        .rounded(theme::radius_container)
+        .bg(move || bg_memo.get())
         .text_color(move || {
             let color = fg_memo.get();
             if mounted.get() > 0 {
                 color
             } else {
                 AdaptiveColor::new(color.light.opacity(0.996), color.dark.opacity(0.996))
+            }
+        })
+        .accessibility_elements_hidden(move || props.is_exiting.get())
+        .style_with(move |s| {
+            let s = ButtonElevation::Med.style(s);
+            let dir = if props.gesture_direction.get() < 0 {
+                -1.0_f32
+            } else {
+                1.0_f32
+            };
+            let is_exiting = props.is_exiting.get();
+            let is_entered = entered.get();
+            let drag_y = swipe_y.get();
+            if dragging.get() {
+                let progress = ((drag_y * dir).max(0.0) / 160.0).clamp(0.0, 0.85);
+                let swipe_scale = 1.0 - ((drag_y * dir).max(0.0) / 800.0).clamp(0.0, 0.05);
+                s.transition_none()
+                    .opacity((1.0 - progress).max(0.15))
+                    .translate_y(px(drag_y))
+                    .scale(swipe_scale)
+            } else {
+                let (op, ty) = if is_exiting {
+                    let exit_y = if drag_y.abs() > 1.0 {
+                        drag_y
+                    } else {
+                        theme::LAYER_ENTER_STEP * dir
+                    };
+                    (0.0_f32, if reduce_motion() { 0.0 } else { exit_y })
+                } else if !is_entered {
+                    (
+                        0.0_f32,
+                        if reduce_motion() {
+                            0.0
+                        } else {
+                            theme::LAYER_ENTER_STEP * dir
+                        },
+                    )
+                } else {
+                    (1.0_f32, 0.0_f32)
+                };
+                theme::transition_surface(s, theme::MotionSpec::FAST)
+                    .opacity(op)
+                    .translate_y(px(ty))
+                    .scale(1.0)
+                    .pointer_events(if is_exiting {
+                        PointerEvents::None
+                    } else {
+                        PointerEvents::Auto
+                    })
             }
         })
         .accessibility_live_region(move || {
@@ -399,22 +490,49 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         .on_mouse_enter(move |_: &MouseEvent| hover.set(true))
         .on_mouse_leave(move |_: &MouseEvent| hover.set(false))
         .on_layout(move |b: &Bounds<Points>| height.set(b.size.height.0))
-        .on_pan_start(move |_: &nsh_core::element::PanEvent| dragging.set(true))
-        .on_pan_end(move |p: &nsh_core::element::PanEvent| {
-            dragging.set(false);
-            let direction = if props.gesture_direction.get() < 0 {
-                -1.
-            } else {
-                1.
-            };
-            let dy = p.translation.y.0 * direction;
-            if !p.cancelled
-                && dy > 8.
-                && dy > p.translation.x.0.abs()
-                && (dy >= (0.4 * height.get()).max(48.) || p.velocity_y * direction > 1200.)
-            {
-                dismiss(ToastDismissReason::Manual);
+        .claim_touches(TouchClaim::on_move().ask(|claim: &ClaimRequest| {
+            claim.claim();
+        }))
+        .keep_touches(true)
+        .on_responder_grant(move |e: &ResponderEvent| {
+            dragging.set(true);
+            swipe_origin.replace(Some((e.gesture.position.x.0, e.gesture.position.y.0)));
+            swipe_y.set(0.0);
+        })
+        .on_responder_move(move |e: &ResponderEvent| {
+            if let Some((_, sy)) = swipe_origin.get() {
+                let dir = if props.gesture_direction.get_untracked() < 0 {
+                    -1.0_f32
+                } else {
+                    1.0_f32
+                };
+                let raw = e.gesture.position.y.0 - sy;
+                let signed = if raw * dir > 0.0 { raw } else { raw * 0.2 };
+                swipe_y.set(signed);
             }
+        })
+        .on_responder_release(move |e: &ResponderEvent| {
+            dragging.set(false);
+            let dir = if props.gesture_direction.get_untracked() < 0 {
+                -1.0_f32
+            } else {
+                1.0_f32
+            };
+            let (dx, dy_raw) = swipe_origin
+                .replace(None)
+                .map(|(sx, sy)| (e.gesture.position.x.0 - sx, e.gesture.position.y.0 - sy))
+                .unwrap_or((0.0, swipe_y.get_untracked()));
+            let dy = dy_raw * dir;
+            if dy > 8. && dy > dx.abs() && dy >= (0.4 * height.get_untracked()).max(48.) {
+                dismiss(ToastDismissReason::Manual);
+            } else {
+                swipe_y.set(0.0);
+            }
+        })
+        .on_responder_terminate(move |_: &ResponderEvent| {
+            dragging.set(false);
+            swipe_origin.replace(None);
+            swipe_y.set(0.0);
         });
     root.child(dynamic(move || {
         let body = props.body.get();
@@ -445,7 +563,7 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         }
         view()
             .flex_row()
-            .items_center()
+            .items_start()
             .gap(px(12.))
             .flex_1()
             .min_w(px(0.))
@@ -462,23 +580,29 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
                     .line_height(nsh_core::LineHeight::Points(px(20.)))
                     .child(body.render(render_host, "body")),
             )
-            .child(end.map(|node| {
-                view()
-                    .my(px(-4.))
-                    .flex_shrink_0()
-                    .child(node.render(render_host, "endContent"))
-            }))
             .child(
-                view().my(px(-4.)).flex_shrink_0().child(
-                    crate::button(move || local("Dismiss notification", "关闭通知"))
-                        .variant(crate::ButtonVariant::Ghost)
-                        .size(crate::ButtonSize::Sm)
-                        .is_icon_only(true)
-                        .icon(NodeContent::new(|| {
-                            crate::icon("close").size(crate::IconSize::Sm)
-                        }))
-                        .on_click(move || dismiss(ToastDismissReason::Manual)),
-                ),
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.))
+                    .h(px(20.))
+                    .me(px(-4.))
+                    .flex_shrink_0()
+                    .child(end.map(|node| {
+                        view()
+                            .flex_shrink_0()
+                            .child(node.render(render_host, "endContent"))
+                    }))
+                    .child(
+                        crate::button(move || local("Dismiss notification", "关闭通知"))
+                            .variant(crate::ButtonVariant::Ghost)
+                            .size(crate::ButtonSize::Sm)
+                            .is_icon_only(true)
+                            .icon(NodeContent::new(|| {
+                                crate::icon("close").size(crate::IconSize::Sm)
+                            }))
+                            .on_click(move || dismiss(ToastDismissReason::Manual)),
+                    ),
             )
             .into_element()
     }))
@@ -505,11 +629,17 @@ pub struct ToastViewportEntry {
     pub end_content: Option<NodeContent>,
     /// Optional custom content renderer.
     pub render_content: Option<ContentRenderer<ToastContentRenderProps>>,
+    /// Whether this entry is playing its exit transition before unmount.
+    #[prop(default)]
+    pub is_exiting: bool,
 }
 
 impl PartialEq for ToastViewportEntry {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id && self.row_key == other.row_key && self.revision == other.revision
+        self.id == other.id
+            && self.row_key == other.row_key
+            && self.revision == other.revision
+            && self.is_exiting == other.is_exiting
     }
 }
 
@@ -540,6 +670,7 @@ enum ToastDismissTarget {
 struct ViewportToastItem {
     row_key: SharedString,
     revision: u64,
+    exiting: bool,
     dismiss_target: ToastDismissTarget,
     kind: ToastType,
     body: NodeContent,
@@ -553,6 +684,7 @@ impl PartialEq for ViewportToastItem {
     fn eq(&self, other: &Self) -> bool {
         self.row_key == other.row_key
             && self.revision == other.revision
+            && self.exiting == other.exiting
             && self.dismiss_target == other.dismiss_target
     }
 }
@@ -565,6 +697,9 @@ pub struct ToastViewportProps {
     pub max_visible: Prop<Option<u32>>,
     /// Edge inset overrides in points.
     pub inset: Prop<Option<ToastInset>>,
+    /// Render in the top-layer viewport overlay (default `true`). When `false`, renders in-tree.
+    #[prop(default = true)]
+    pub is_top_layer: Prop<bool>,
     /// Internal TSX-managed toast entries rendered by the native viewport stack.
     #[prop(rename = "__entries")]
     pub js_entries: Prop<Vec<ToastViewportEntry>>,
@@ -626,6 +761,7 @@ pub fn ToastViewport(props: ToastViewportProps, cx: Scope<ToastViewportEvent>) -
             combined.extend(rust_all.iter().map(|entry| ViewportToastItem {
                 row_key: SharedString::from(format!("rust:{}", entry.row_key)),
                 revision: entry.revision,
+                exiting: entry.exiting,
                 dismiss_target: ToastDismissTarget::Rust(entry.id),
                 kind: entry.options.kind,
                 body: entry.options.body.clone(),
@@ -639,6 +775,7 @@ pub fn ToastViewport(props: ToastViewportProps, cx: Scope<ToastViewportEvent>) -
             combined.extend(js_all.iter().map(|entry| ViewportToastItem {
                 row_key: SharedString::from(format!("js:{}", entry.row_key)),
                 revision: u64::from(entry.revision),
+                exiting: entry.is_exiting,
                 dismiss_target: ToastDismissTarget::Js(entry.id.clone()),
                 kind: entry.r#type,
                 body: entry.body.clone(),
@@ -664,66 +801,68 @@ pub fn ToastViewport(props: ToastViewportProps, cx: Scope<ToastViewportEvent>) -
             provide_context(InsideToastViewport {
                 render_host: viewport_host,
             });
-            let stack = view()
-                .max_w(move || px((window().width.0 - 32.).max(200.)))
-                .gap(px(8.))
-                .style_when(move || is_top.get(), |s| s.flex_col_reverse())
-                .style_when(move || !is_top.get(), |s| s.flex_col())
-                .style_when(move || align_left.get(), |s| s.items_start())
-                .style_when(move || !align_left.get(), |s| s.items_end())
-                .child(each(
-                    visible_items,
-                    |item| item.row_key.clone(),
-                    move |item, _| {
-                        let row_key = item.get_untracked().row_key;
-                        toast()
-                            .key(format!("toast-{row_key}"))
-                            .kind(move || item.get().kind)
-                            .body(move || item.get().body)
-                            .end_content(move || item.get().end_content)
-                            .is_auto_hide(move || item.get().is_auto_hide)
-                            .auto_hide_duration(move || item.get().auto_hide_duration)
-                            .render_content(move || item.get().render_content)
-                            .gesture_direction(move || if is_top.get() { -1 } else { 1 })
-                            .timer_key(move || {
-                                let current = item.get();
-                                Some(format!("{}:{}", current.row_key, current.revision).into())
-                            })
-                            .on_dismiss(move |reason: &ToastDismissReason| {
-                                match item.get_untracked().dismiss_target {
-                                    ToastDismissTarget::Rust(id) => {
-                                        controller.dismiss(id, *reason);
+            let make_stack = move || {
+                view()
+                    .max_w(move || px((window().width.0 - 32.).max(200.)))
+                    .gap(px(8.))
+                    .style_when(move || is_top.get(), |s| s.flex_col_reverse())
+                    .style_when(move || !is_top.get(), |s| s.flex_col())
+                    .style_when(move || align_left.get(), |s| s.items_start())
+                    .style_when(move || !align_left.get(), |s| s.items_end())
+                    .child(each(
+                        visible_items,
+                        |item| item.row_key.clone(),
+                        move |item, _| {
+                            let row_key = item.get_untracked().row_key;
+                            toast()
+                                .key(format!("toast-{row_key}"))
+                                .kind(move || item.get().kind)
+                                .body(move || item.get().body)
+                                .end_content(move || item.get().end_content)
+                                .is_auto_hide(move || item.get().is_auto_hide)
+                                .auto_hide_duration(move || item.get().auto_hide_duration)
+                                .is_exiting(move || item.get().exiting)
+                                .render_content(move || item.get().render_content)
+                                .gesture_direction(move || if is_top.get() { -1 } else { 1 })
+                                .timer_key(move || {
+                                    let current = item.get();
+                                    Some(format!("{}:{}", current.row_key, current.revision).into())
+                                })
+                                .on_dismiss(move |reason: &ToastDismissReason| {
+                                    match item.get_untracked().dismiss_target {
+                                        ToastDismissTarget::Rust(id) => {
+                                            controller.dismiss(id, *reason);
+                                        }
+                                        ToastDismissTarget::Js(id) => {
+                                            cx.emit(ToastViewportEvent::EntryDismiss(
+                                                ToastEntryDismiss {
+                                                    id,
+                                                    reason: *reason,
+                                                },
+                                            ));
+                                        }
                                     }
-                                    ToastDismissTarget::Js(id) => {
-                                        cx.emit(ToastViewportEvent::EntryDismiss(
-                                            ToastEntryDismiss {
-                                                id,
-                                                reason: *reason,
-                                            },
-                                        ));
-                                    }
-                                }
-                            })
-                    },
-                ));
+                                })
+                        },
+                    ))
+            };
 
-            nsh_core::prelude::overlay()
-                .anchor_to(|| OverlayAnchor::None)
-                .top(move || {
+            dynamic(move || {
+                let top_val = move || {
                     if is_top.get() {
                         Length::from(px(inset.get().top.unwrap_or(16.)))
                     } else {
                         Length::Auto
                     }
-                })
-                .bottom(move || {
+                };
+                let bottom_val = move || {
                     if !is_top.get() {
                         Length::from(px(inset.get().bottom.unwrap_or(16.)))
                     } else {
                         Length::Auto
                     }
-                })
-                .left(move || {
+                };
+                let left_val = move || {
                     if align_left.get() {
                         let margins = inset.get();
                         let horizontal = if is_start.get() {
@@ -735,8 +874,8 @@ pub fn ToastViewport(props: ToastViewportProps, cx: Scope<ToastViewportEvent>) -
                     } else {
                         Length::Auto
                     }
-                })
-                .right(move || {
+                };
+                let right_val = move || {
                     if !align_left.get() {
                         let margins = inset.get();
                         let horizontal = if is_start.get() {
@@ -748,8 +887,29 @@ pub fn ToastViewport(props: ToastViewportProps, cx: Scope<ToastViewportEvent>) -
                     } else {
                         Length::Auto
                     }
-                })
-                .child(stack)
+                };
+                if props.is_top_layer.get() {
+                    nsh_core::prelude::overlay()
+                        .anchor_to(|| OverlayAnchor::None)
+                        .top(top_val)
+                        .bottom(bottom_val)
+                        .left(left_val)
+                        .right(right_val)
+                        .child(make_stack())
+                        .into_element()
+                } else {
+                    view()
+                        .absolute()
+                        .z_index(1000)
+                        .pointer_events(PointerEvents::BoxNone)
+                        .top(top_val)
+                        .bottom(bottom_val)
+                        .left(left_val)
+                        .right(right_val)
+                        .child(make_stack())
+                        .into_element()
+                }
+            })
         },
     );
 

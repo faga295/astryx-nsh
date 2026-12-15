@@ -1,13 +1,182 @@
-use super::content_renderer::ContentRenderer;
-use super::dropdown_menu::{DropdownMenuTriggerAction, DropdownMenuTriggerRef};
+use super::{
+    button::ButtonElevation,
+    content_renderer::ContentRenderer,
+    dropdown_menu::{DropdownMenuTriggerAction, DropdownMenuTriggerRef},
+    field::{effective_rtl, local},
+    interaction::{self, FocusRingTone},
+};
 use crate::{NodeContent, SpacingStep, theme};
-use nsh_core::element::{JsHost, JsIn, JsKind, JsOwned, JsValue, PropError, TsTypes};
+use nsh_core::element::{JsHost, JsIn, JsKind, JsOwned, JsValue, NodeRef, PropError, TsTypes};
 use nsh_core::{
     TouchEvent, TouchPhase,
-    element::{layout_rtl, modal},
+    element::modal,
+    overlay::OverlayAnchor,
     prelude::*,
 };
+use crate::CallbackProp;
 use std::rc::Rc;
+
+type ResolvedAnchorSlot = Rc<std::cell::RefCell<Option<(NodeRef, Option<CallbackProp>)>>>;
+
+struct AnchorResolve {
+    source: super::node_content::RetainedJsValue,
+    slot: ResolvedAnchorSlot,
+}
+
+fn extract_anchor_target(target: JsIn<'_>) -> Option<(NodeRef, Option<CallbackProp>)> {
+    if matches!(target.kind(), JsKind::Null | JsKind::Undefined) {
+        return None;
+    }
+    let node = NodeRef::from_js(target).ok()?;
+    let focus_cb = if let Ok(method) = target.field("focus")
+        && method.get().kind() == JsKind::Function
+        && let Ok(retained) = super::node_content::retain_js_value(target)
+        && let Ok(receiver) = retained.to_js(target.host())
+        && let Ok(bound) = super::js_method::invoke(method.get(), "bind", vec![receiver])
+    {
+        CallbackProp::from_js(bound.get()).ok()
+    } else {
+        None
+    };
+    Some((node, focus_cb))
+}
+
+impl JsValue for AnchorResolve {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "void".into()
+    }
+    fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
+        Err(v.expected("an anchor resolution"))
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        if let Ok(root) = self.source.to_js(host) {
+            let target = if let Ok(current) = root.get().field("current")
+                && !matches!(current.get().kind(), JsKind::Undefined)
+            {
+                current
+            } else {
+                root
+            };
+            *self.slot.borrow_mut() = extract_anchor_target(target.get());
+        }
+        Ok(JsOwned::new(host, host.undefined()))
+    }
+}
+
+#[derive(Clone)]
+struct DeferredAnchor {
+    source: super::node_content::RetainedJsValue,
+    trigger: CallbackProp<AnchorResolve>,
+}
+
+/// External anchor reference for sibling-mode `Popover` anchoring (`ViewRef` or `{ current: ViewRef | null }`).
+#[derive(Clone)]
+pub struct PopoverAnchorRef {
+    pub node: Option<NodeRef>,
+    focus_cb: Option<CallbackProp>,
+    deferred: Option<DeferredAnchor>,
+}
+
+impl PartialEq for PopoverAnchorRef {
+    fn eq(&self, other: &Self) -> bool {
+        self.node == other.node
+            && self.focus_cb == other.focus_cb
+            && match (&self.deferred, &other.deferred) {
+                (Some(a), Some(b)) => a.source == b.source,
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+impl std::fmt::Debug for PopoverAnchorRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PopoverAnchorRef")
+            .field("node", &self.node)
+            .field("has_deferred", &self.deferred.is_some())
+            .finish()
+    }
+}
+
+impl PopoverAnchorRef {
+    fn focus(&self) {
+        if let Some(cb) = self.focus_cb.clone() {
+            spawn(async move {
+                let _ = cb.call(()).await;
+            });
+        }
+    }
+
+    fn resolve_later(&self, out: Signal<Option<(NodeRef, Option<CallbackProp>)>>) {
+        if let Some(deferred) = self.deferred.clone() {
+            spawn(async move {
+                let slot: ResolvedAnchorSlot = Rc::new(std::cell::RefCell::new(None));
+                let _ = deferred
+                    .trigger
+                    .call(AnchorResolve {
+                        source: deferred.source,
+                        slot: slot.clone(),
+                    })
+                    .await;
+                let resolved = slot.borrow_mut().take();
+                let _ = out.try_set(resolved);
+            });
+        }
+    }
+}
+
+impl From<NodeRef> for PopoverAnchorRef {
+    fn from(node: NodeRef) -> Self {
+        Self {
+            node: Some(node),
+            focus_cb: None,
+            deferred: None,
+        }
+    }
+}
+
+impl JsValue for PopoverAnchorRef {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "{ current: ViewRef | null } | ViewRef".into()
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        let is_ref_box = value
+            .field("current")
+            .is_ok_and(|c| !matches!(c.get().kind(), JsKind::Undefined));
+        let deferred = if is_ref_box {
+            let source = super::node_content::retain_js_value(value)?;
+            let dispatch = JsOwned::new(value.host(), value.host().new_function(Box::new(|| {}))?);
+            let trigger = CallbackProp::from_js(dispatch.get())?;
+            Some(DeferredAnchor { source, trigger })
+        } else {
+            None
+        };
+        let target = if is_ref_box {
+            value.field("current")?
+        } else {
+            super::node_content::retain_js_value(value)?.to_js(value.host())?
+        };
+        if let Some((node, focus_cb)) = extract_anchor_target(target.get()) {
+            Ok(Self {
+                node: Some(node),
+                focus_cb,
+                deferred,
+            })
+        } else {
+            Ok(Self {
+                node: None,
+                focus_cb: None,
+                deferred,
+            })
+        }
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self.node {
+            Some(node) => node.to_js(host),
+            None => Option::<NodeRef>::None.to_js(host),
+        }
+    }
+}
 
 /// Internal wiring for this library's button, independent of platform key bubbling.
 #[derive(Clone)]
@@ -52,6 +221,29 @@ impl LayerPlacement {
             Self::End if rtl => Placement::Left,
             Self::Start | Self::Left => Placement::Left,
             Self::End | Self::Right => Placement::Right,
+        }
+    }
+
+    pub(crate) fn motion(self, rtl: bool) -> theme::LayerMotionPlacement {
+        match self {
+            Self::Above | Self::Top => theme::LayerMotionPlacement::Above,
+            Self::Below | Self::Bottom => theme::LayerMotionPlacement::Below,
+            Self::Start => theme::LayerMotionPlacement::Start,
+            Self::End => theme::LayerMotionPlacement::End,
+            Self::Left => {
+                if rtl {
+                    theme::LayerMotionPlacement::End
+                } else {
+                    theme::LayerMotionPlacement::Start
+                }
+            }
+            Self::Right => {
+                if rtl {
+                    theme::LayerMotionPlacement::Start
+                } else {
+                    theme::LayerMotionPlacement::End
+                }
+            }
         }
     }
 }
@@ -261,6 +453,8 @@ pub struct PopoverProps {
     pub has_close_button: Prop<bool>,
     /// Accessible name of the fallback close control.
     pub close_button_label: Prop<Option<SharedString>>,
+    /// External element reference for sibling-mode anchoring without wrapping a trigger.
+    pub anchor_ref: Prop<Option<PopoverAnchorRef>>,
     /// Trigger node or function receiving PopoverTriggerRenderProps; panel content in legacy mode.
     pub children: Prop<Option<PopoverChildren>>,
 }
@@ -368,7 +562,38 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
             .unwrap_or_else(|| props.close_on_escape.get())
             || light_dismiss()
     };
-    let shown = move || open() && (props.trigger.get().is_some() || props.children.get().is_some());
+    let late_anchor = signal(None::<(NodeRef, Option<CallbackProp>)>);
+    effect(move || {
+        let is_open = open();
+        let ext = props.anchor_ref.get();
+        match ext {
+            Some(ref a) if a.node.is_some() => {
+                late_anchor.set(None);
+            }
+            Some(a) if is_open && a.deferred.is_some() => {
+                after_answer(move || {
+                    a.resolve_later(late_anchor);
+                });
+            }
+            None => {
+                late_anchor.set(None);
+            }
+            _ => {}
+        }
+    });
+    let resolved_anchor_node = move || {
+        props
+            .anchor_ref
+            .get()
+            .and_then(|a| a.node)
+            .or_else(|| late_anchor.get().map(|(n, _)| n))
+    };
+    let shown = move || {
+        open()
+            && (resolved_anchor_node().is_some()
+                || props.trigger.get().is_some()
+                || props.children.get().is_some())
+    };
     let modal_panel = move || props.is_modal.get() && props.role.get() == PopoverRole::Dialog;
     let request = move |next, _reason: PopoverReason| {
         cx.emit(PopoverEvent::OpenChange(next));
@@ -425,6 +650,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
 
     let was_shown = stored(false);
     let generation = stored(0_u64);
+    let probing_focus = signal(false);
     let restore_ref = trigger_ref.clone();
     effect(move || {
         let is_shown = shown();
@@ -432,23 +658,36 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
             (false, true) => {
                 return_to_trigger.replace(false);
                 let opening = generation.get();
+                let wants_auto_focus = props
+                    .has_auto_focus
+                    .get_untracked()
+                    .unwrap_or_else(|| props.auto_focus.get_untracked())
+                    && props.role.get_untracked() == PopoverRole::Dialog
+                    && !untracked(sheet);
+                if wants_auto_focus {
+                    probing_focus.set(true);
+                }
                 after_answer(move || {
                     if generation.get() != opening {
+                        probing_focus.set(false);
                         return;
                     }
-                    if props
-                        .has_auto_focus
-                        .get_untracked()
-                        .unwrap_or_else(|| props.auto_focus.get_untracked())
-                        && props.role.get_untracked() == PopoverRole::Dialog
-                        && !untracked(sheet)
-                    {
-                        panel.focus();
+                    if wants_auto_focus {
+                        // Focus the first focusable caller content control (skipping the
+                        // sr-only fallback close button); if none exists, the sentinel
+                        // redirects focus to the panel itself.
+                        panel.focus_past(None, true);
+                        after_answer(move || {
+                            if generation.get() == opening {
+                                probing_focus.set(false);
+                            }
+                        });
                     }
                     cx.emit(PopoverEvent::Open);
                 });
             }
             (true, false) => {
+                probing_focus.set(false);
                 generation.replace(generation.get().wrapping_add(1));
                 if focus_inside.get() {
                     if native_trigger.get().is_some() {
@@ -466,8 +705,19 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                                 });
                             }
                         });
-                    } else {
+                    } else if anchor.node().is_some() {
                         anchor.focus_back(panel);
+                    } else if let Some(ext) = props.anchor_ref.get_untracked()
+                        && ext.focus_cb.is_some()
+                    {
+                        after_answer(move || ext.focus());
+                    } else if let Some((_, Some(cb))) = late_anchor.get_untracked() {
+                        after_answer(move || {
+                            let cb = cb.clone();
+                            spawn(async move {
+                                let _ = cb.call(()).await;
+                            });
+                        });
                     }
                 }
                 after_answer(move || cx.emit(PopoverEvent::Close));
@@ -662,8 +912,25 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                     ))
                 }))
                 .child(when(
+                    move || probing_focus.get(),
+                    move || {
+                        view()
+                            .absolute()
+                            .w(px(1.))
+                            .h(px(1.))
+                            .opacity(0.0_f32)
+                            .pointer_events(PointerEvents::None)
+                            .focusable(true)
+                            .on_focus(move || {
+                                probing_focus.set(false);
+                                panel.focus();
+                            })
+                    },
+                ))
+                .child(when(
                     move || props.has_close_button.get(),
                     move || {
+                        let close_focused = signal(false);
                         view()
                             .role(AccessibilityRole::Button)
                             .focusable(true)
@@ -671,17 +938,40 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                                 props
                                     .close_button_label
                                     .get()
-                                    .unwrap_or_else(|| "Close popover".into())
+                                    .unwrap_or_else(|| local("Close popover", "关闭弹层").into())
                             })
                             .absolute()
                             .bottom(px(0.))
                             .right(px(0.))
                             .items_center()
                             .justify_center()
-                            .text_color(theme::foreground)
-                            .opacity(0.0_f32)
-                            .focus(|style| style.opacity(1.0_f32))
-                            .on_press(move || request(false, PopoverReason::Cancel))
+                            .rounded(theme::radius_inner)
+                            .text_color(theme::portal_foreground)
+                            .on_focus(move || close_focused.set(true))
+                            .on_blur(move || close_focused.set(false))
+                            .style_with(move |s| {
+                                if close_focused.get() {
+                                    s.size(px(28.))
+                                        .opacity(1.0_f32)
+                                        .pointer_events(PointerEvents::Auto)
+                                        .cursor(Cursor::Pointer)
+                                        .bg(theme::surface())
+                                } else {
+                                    s.size(px(1.))
+                                        .overflow_hidden()
+                                        .opacity(0.0_f32)
+                                        .pointer_events(PointerEvents::None)
+                                        .cursor(Cursor::Default)
+                                }
+                            })
+                            .focus_visible(|s| {
+                                interaction::focus_ring_style(s, FocusRingTone::Accent)
+                            })
+                            .on_press(move || {
+                                if close_focused.get_untracked() {
+                                    request(false, PopoverReason::Cancel);
+                                }
+                            })
                             .child(crate::icon("close").size(crate::IconSize::Sm))
                     },
                 )),
@@ -722,6 +1012,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                 (!desktop).then(|| {
                     overlay()
                         .inset_0()
+                        .role(AccessibilityRole::Group)
                         .focusable(false)
                         .pointer_events(move || {
                             if light_dismiss() {
@@ -737,11 +1028,21 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
         .child(when(
             move || shown() && !sheet(),
             move || {
+                let entered = signal(reduce_motion());
+                if !entered.get_untracked() {
+                    after_answer(move || entered.set(true));
+                }
                 dynamic(move || {
+                    let is_dialog_role = props.role.get() == PopoverRole::Dialog;
                     let layer = overlay()
-                        .on_press(|| {})
-                        .anchor_content(&anchor)
-                        .placement(move || props.placement.get().physical(layout_rtl()))
+                        .when(is_dialog_role, |layer| layer.on_press(|| {}))
+                        .anchor_to(move || {
+                            resolved_anchor_node()
+                                .map(|a| OverlayAnchor::Node(a.0))
+                                .or_else(|| anchor.node().map(OverlayAnchor::Content))
+                                .unwrap_or(OverlayAnchor::None)
+                        })
+                        .placement(move || props.placement.get().physical(effective_rtl()))
                         .align(move || props.alignment.get().unwrap_or_else(|| props.align.get()))
                         .offset(px(6.0))
                         .margin(px(8.0))
@@ -768,10 +1069,22 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                         })
                         .optional_label(props.label)
                         .focusable(move || props.role.get() == PopoverRole::Dialog)
-                        .focus_visible(|style| style.outline(px(2.0)).outline_color(theme::focus))
-                        .style_with(move |style| match props.width.get() {
-                            Some(width) => style.w(width),
-                            None => style,
+                        .focus_visible(|style| {
+                            interaction::focus_ring_style(style, FocusRingTone::Accent)
+                        })
+                        .style_with(move |style| {
+                            let style = match props.width.get() {
+                                Some(width) => style.w(width),
+                                None => style,
+                            };
+                            let style = ButtonElevation::Low.style(style);
+                            let rtl = effective_rtl();
+                            theme::layer_enter_style(
+                                style,
+                                entered.get(),
+                                props.placement.get().motion(rtl),
+                                rtl,
+                            )
                         })
                         .min_w(move || {
                             if props.width.get().is_none() {
@@ -782,12 +1095,14 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                         })
                         .max_w(relative(1.0))
                         .max_h(relative(1.0))
-                        .rounded(px(12.0))
-                        .border(px(1.0))
-                        .border_color(theme::portal_border)
-                        .bg(theme::surface)
+                        .rounded(theme::radius_container)
+                        .bg(|| {
+                            theme::adaptive(
+                                "astryx-background-popover",
+                                AdaptiveColor::rgb(0xffffff, 0x1b1b1b),
+                            )
+                        })
                         .text_color(theme::portal_foreground)
-                        .shadow_lg()
                         .child(super::table::layer_content(body));
                     if !modal_panel() {
                         return layer.into_element();
@@ -806,14 +1121,18 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                             }
                         })
                         .child(dynamic(move || {
-                            view().absolute().inset_0().focusable(false).when(
-                                light_dismiss(),
-                                |backdrop| {
-                                    backdrop.on_press(move || {
-                                        request(false, PopoverReason::PressOutside)
-                                    })
-                                },
-                            )
+                            let base = view().absolute().inset_0().focusable(false);
+                            if light_dismiss() {
+                                interaction::non_button_pointer_activate(
+                                    base,
+                                    || false,
+                                    move |_: &PressEvent| {
+                                        request(false, PopoverReason::PressOutside);
+                                    },
+                                )
+                            } else {
+                                base
+                            }
                         }))
                         .child(layer)
                         .into_element()
@@ -834,11 +1153,13 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                 .close_on_swipe(true)
                 .accessibility_label(move || props.label.get().or_else(|| trigger_text.get()))
                 .popup_style(|style| {
-                    style
-                        .bg(theme::surface)
-                        .text_color(theme::portal_foreground)
-                        .rounded_t(px(16.))
-                        .max_h(relative(0.85))
+                    ButtonElevation::High.style(
+                        style
+                            .bg(theme::surface)
+                            .text_color(theme::portal_foreground)
+                            .rounded_t(theme::radius_container())
+                            .max_h(relative(0.85)),
+                    )
                 })
                 .backdrop_style(|style| style.bg(AdaptiveColor::rgb(0, 0).opacity(0.45)))
                 .on_open_change(move |event: &nsh_base::SheetEvent| {

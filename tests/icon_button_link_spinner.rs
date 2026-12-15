@@ -159,9 +159,10 @@ fn spinner_tracks_its_size_and_announces_label_changes_once() -> Result<(), Stri
         .map_err(|e| e.to_string())?;
     app.wait_for("role:progressbar[Working]")?;
     let dimensions = |name: &str| app.screen().layout(name).unwrap().unwrap().bounds.size;
-    assert_eq!(
-        dimensions("role:progressbar[Working]"),
-        size(px(36.), px(36.))
+    let working_size = dimensions("role:progressbar[Working]");
+    assert!(
+        working_size.width >= px(36.) && working_size.height == px(64.),
+        "labeled XL spinner progressbar wraps 36pt ring + 8pt gap + 20pt label, got {working_size:?}"
     );
     assert_eq!(
         dimensions("role:progressbar[Background]"),

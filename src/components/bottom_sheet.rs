@@ -1,8 +1,116 @@
+use super::{
+    button::ButtonElevation,
+    callback::CallbackProp,
+    interaction,
+    js_method,
+    node_content::retain_js_value,
+};
 use crate::{CodeBlockLength, DialogPurpose, SpacingStep, theme};
 use nsh_core::{
-    element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
+    element::{JsHost, JsIn, JsKind, JsOwned, PropError, TsTypes, set_timeout},
     prelude::*,
 };
+use std::time::Duration;
+
+struct FocusInvoke {
+    source: super::node_content::RetainedJsValue,
+}
+
+impl JsValue for FocusInvoke {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "void".into()
+    }
+    fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
+        Err(v.expected("a focus invocation"))
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        let root = self.source.to_js(host)?;
+        let target = if let Ok(current) = root.get().field("current")
+            && !matches!(current.get().kind(), JsKind::Undefined)
+        {
+            current
+        } else {
+            root
+        };
+        if !matches!(target.get().kind(), JsKind::Null | JsKind::Undefined)
+            && let Ok(method) = target.get().field("focus")
+            && method.get().kind() == JsKind::Function
+        {
+            let _ = js_method::invoke(target.get(), "focus", Vec::new());
+        }
+        Ok(JsOwned::new(host, host.undefined()))
+    }
+}
+
+#[derive(Clone)]
+enum BottomSheetFocusTarget {
+    Native(ElementRef),
+    Js(
+        super::node_content::RetainedJsValue,
+        CallbackProp<FocusInvoke>,
+    ),
+}
+
+/// Optional focus target restored when a `BottomSheet` closes.
+#[derive(Clone)]
+pub struct BottomSheetFocusRef(BottomSheetFocusTarget);
+
+impl PartialEq for BottomSheetFocusRef {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (BottomSheetFocusTarget::Native(a), BottomSheetFocusTarget::Native(b)) => a == b,
+            (BottomSheetFocusTarget::Js(a, _), BottomSheetFocusTarget::Js(b, _)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl std::fmt::Debug for BottomSheetFocusRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            BottomSheetFocusTarget::Native(_) => f.write_str("BottomSheetFocusRef::Native"),
+            BottomSheetFocusTarget::Js(_, _) => f.write_str("BottomSheetFocusRef::Js"),
+        }
+    }
+}
+
+impl BottomSheetFocusRef {
+    fn focus(&self) {
+        match &self.0 {
+            BottomSheetFocusTarget::Native(el) => el.focus(),
+            BottomSheetFocusTarget::Js(source, trigger) => {
+                let source = source.clone();
+                let trigger = trigger.clone();
+                spawn(async move {
+                    let _ = trigger.call(FocusInvoke { source }).await;
+                });
+            }
+        }
+    }
+}
+
+impl From<ElementRef> for BottomSheetFocusRef {
+    fn from(el: ElementRef) -> Self {
+        Self(BottomSheetFocusTarget::Native(el))
+    }
+}
+
+impl JsValue for BottomSheetFocusRef {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "{ current: ViewRef | null } | ViewRef".into()
+    }
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        let source = retain_js_value(value)?;
+        let dispatch = JsOwned::new(value.host(), value.host().new_function(Box::new(|| {}))?);
+        let trigger = CallbackProp::from_js(dispatch.get())?;
+        Ok(Self(BottomSheetFocusTarget::Js(source, trigger)))
+    }
+    fn to_js<'a>(&self, _: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        Err(PropError(
+            "BottomSheetFocusRef is only accepted as an input prop".into(),
+        ))
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum BottomSheetHeight {
@@ -98,6 +206,8 @@ pub struct BottomSheetProps {
     pub purpose: Prop<DialogPurpose>,
     #[prop(default = true)]
     pub has_scrim: Prop<bool>,
+    /// Optional element to receive focus when the sheet finishes closing.
+    pub final_focus_ref: Prop<Option<BottomSheetFocusRef>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Event)]
@@ -113,7 +223,6 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
         props.is_open.get() && props.has_scrim.get()
     });
     super::table::reset_table_context();
-    super::scrollable_area::reset_container_padding();
     provide_context(None::<super::form_layout::FormDefaults>);
 
     let padding = move || {
@@ -127,22 +236,123 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                     .unwrap_or(16.))
             })
     };
-    super::list::provide_list_padding(padding, padding);
+    let scroll_ref = element_ref();
+    let content_ref = element_ref();
+    let layout_tick = signal(0_u64);
+    let scroll_content_height = signal(0_f32);
+    let inline_pad = computed(padding);
+    let block_start_pad = computed(move || px((padding().0 - 8.).max(0.)));
+    let block_end_pad = computed(padding);
+    let zero_border = computed(|| px(0.));
+    let container_padding = super::scrollable_area::ContainerPadding::new(
+        inline_pad,
+        inline_pad,
+        block_start_pad,
+        block_end_pad,
+        zero_border,
+        zero_border,
+        Prop::bind(|| None::<crate::NodeContent>),
+        content_ref,
+        layout_tick,
+        scroll_content_height,
+    );
+    super::scrollable_area::provide_container_padding(container_padding);
+    super::list::provide_list_padding(move || inline_pad.get(), move || inline_pad.get());
+    nsh_core::element::watch_scroll(
+        move || scroll_ref.node(),
+        move |event: &nsh_core::element::ScrollEvent| {
+            let next = event.content_size.height.0;
+            if (scroll_content_height.get_untracked() - next).abs() > 0.5 {
+                scroll_content_height.set(next);
+                layout_tick.update(|n| *n += 1);
+            }
+        },
+    );
 
     let active_snap = signal(None::<f32>);
     let drag_start_y = stored(None::<f32>);
     let drag_offset = signal(0.0f32);
+    let dragging = signal(false);
+
+    // Keep the sheet mounted during exit animation, matching upstream presence hold.
+    let is_rendered = signal(props.is_open.get_untracked());
+    let presented = signal(false);
+    let exit_timer = stored(None::<Spawned<()>>);
+    let was_open = stored(props.is_open.get_untracked());
 
     effect(move || {
-        if !props.is_open.get() {
+        let open = props.is_open.get();
+        let prev = was_open.replace(open);
+        if let Some(t) = exit_timer.replace(None) {
+            t.cancel();
+        }
+        if open {
+            is_rendered.set(true);
+            if reduce_motion() && is_desktop() {
+                presented.set(true);
+            } else {
+                presented.set(false);
+                after_answer(move || {
+                    if props.is_open.get_untracked() {
+                        presented.set(true);
+                    }
+                });
+            }
+        } else {
+            presented.set(false);
             active_snap.set(None);
             drag_offset.set(0.);
             drag_start_y.replace(None);
+            dragging.set(false);
+            let restore_final_focus = move || {
+                if !props.is_open.get_untracked()
+                    && let Some(target) = props.final_focus_ref.get_untracked()
+                {
+                    // Run after modal unmount has unlocked inert page siblings.
+                    after_answer(move || {
+                        if !props.is_open.get_untracked() {
+                            target.focus();
+                        }
+                    });
+                }
+            };
+            if is_rendered.get_untracked() {
+                let exit_ms = if reduce_motion() {
+                    if is_desktop() {
+                        0.0
+                    } else {
+                        theme::DURATION_REDUCED_FADE
+                    }
+                } else {
+                    theme::DURATION_MEDIUM
+                };
+                if exit_ms <= 0.0 {
+                    is_rendered.set(false);
+                    if prev {
+                        restore_final_focus();
+                    }
+                } else {
+                    exit_timer.replace(Some(set_timeout(
+                        Duration::from_millis(exit_ms as u64),
+                        move || {
+                            if !props.is_open.get_untracked() {
+                                is_rendered.set(false);
+                                if prev {
+                                    restore_final_focus();
+                                }
+                            }
+                        },
+                    )));
+                }
+            } else if prev {
+                restore_final_focus();
+            }
         }
     });
 
     let cancel = move || {
-        if props.purpose.get_untracked() != DialogPurpose::Required {
+        if props.is_open.get_untracked() && props.purpose.get_untracked() != DialogPurpose::Required
+        {
             cx.emit(BottomSheetEvent::OpenChange(false));
         }
     };
@@ -162,11 +372,23 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
     };
 
     let panel = move || {
+        let can_drag = move || {
+            props.purpose.get() == DialogPurpose::Info || !props.snap_points.get().is_empty()
+        };
         let grab_bar = view()
             .w_full()
             .h(px(24.))
             .items_center()
             .justify_center()
+            .cursor(move || {
+                if !can_drag() {
+                    Cursor::Default
+                } else if dragging.get() {
+                    Cursor::Grabbing
+                } else {
+                    Cursor::Grab
+                }
+            })
             .claim_touches(TouchClaim::on_start().ask(move |claim: &ClaimRequest| {
                 if props.purpose.get_untracked() == DialogPurpose::Info
                     || !props.snap_points.get_untracked().is_empty()
@@ -178,15 +400,27 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             .on_responder_grant(move |e: &ResponderEvent| {
                 drag_start_y.replace(Some(e.gesture.position.y.0));
                 drag_offset.set(0.);
+                dragging.set(true);
             })
             .on_responder_move(move |e: &ResponderEvent| {
                 if let Some(start) = drag_start_y.get() {
-                    drag_offset.set((e.gesture.position.y.0 - start).max(-80.));
+                    let vh = window().height.0.max(320.);
+                    let current_h = active_snap.get_untracked().unwrap_or_else(base_max_height);
+                    let max_h = props
+                        .snap_points
+                        .get_untracked()
+                        .iter()
+                        .map(|s| s.resolve(vh))
+                        .fold(base_max_height(), f32::max)
+                        .min(vh * 0.95);
+                    let min_delta = -((max_h - current_h).max(0.) + 40.);
+                    drag_offset.set((e.gesture.position.y.0 - start).max(min_delta));
                 }
             })
             .on_responder_release(move |_: &ResponderEvent| {
                 let delta = drag_offset.get_untracked();
                 drag_start_y.replace(None);
+                dragging.set(false);
                 drag_offset.set(0.);
                 let vh = window().height.0.max(320.);
                 let full_h = base_max_height();
@@ -197,7 +431,14 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                     let mut candidates: Vec<f32> =
                         snaps.iter().map(|s| s.resolve(vh)).collect();
                     candidates.push(full_h);
-                    if delta > 100. && props.purpose.get_untracked() == DialogPurpose::Info {
+                    let min_snap = candidates
+                        .iter()
+                        .copied()
+                        .fold(f32::INFINITY, f32::min);
+                    if props.purpose.get_untracked() == DialogPurpose::Info
+                        && ((current_h <= min_snap + 1.0 && delta > 80.)
+                            || target_h < min_snap - 80.)
+                    {
                         cx.emit(BottomSheetEvent::OpenChange(false));
                         return;
                     }
@@ -212,6 +453,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             })
             .on_responder_terminate(move |_: &ResponderEvent| {
                 drag_start_y.replace(None);
+                dragging.set(false);
                 drag_offset.set(0.);
             })
             .child(
@@ -221,6 +463,11 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                     .rounded_full()
                     .bg(theme::border),
             );
+
+        let fixed_height = move || {
+            !matches!(props.height.get(), BottomSheetHeight::Hug)
+                || active_snap.get().is_some()
+        };
 
         view()
             .absolute()
@@ -233,34 +480,68 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                 view()
                     .w_full()
                     .max_w(px(640.))
-                    .rounded_t(px(16.))
+                    .rounded_t(theme::radius_container)
                     .bg(theme::surface)
                     .text_color(theme::foreground)
                     .border_t(px(1.))
+                    .border_l(px(1.))
+                    .border_r(px(1.))
                     .border_color(theme::border)
+                    .role(AccessibilityRole::Group)
                     .on_press(|| {})
                     .focusable(false)
-                    .style_with(move |mut s| {
+                    .style_with(move |s| {
+                        let mut s = ButtonElevation::High.style(s);
+                        let vh = window().height.0.max(320.);
                         let mh = active_snap.get().unwrap_or_else(base_max_height);
-                        let adjusted = (mh - drag_offset.get().max(0.)).max(80.);
+                        let adjusted = (mh - drag_offset.get()).clamp(80., vh * 0.95);
                         s = s.max_h(px(adjusted));
-                        if matches!(props.height.get(), BottomSheetHeight::Tall)
-                            || active_snap.get().is_some()
-                        {
+                        if fixed_height() {
                             s = s.h(px(adjusted));
                         }
-                        s
+                        s = s.pointer_events(if props.is_open.get() {
+                            PointerEvents::Auto
+                        } else {
+                            PointerEvents::None
+                        });
+                        let is_shown = presented.get();
+                        let reduced = reduce_motion();
+                        if dragging.get() {
+                            s.transition_none()
+                                .translate_y(relative(0.))
+                                .opacity(1.0_f32)
+                        } else if reduced {
+                            if is_desktop() {
+                                s.transition_none()
+                                    .translate_y(relative(0.))
+                                    .opacity(if is_shown { 1.0_f32 } else { 0.0_f32 })
+                            } else {
+                                theme::transition_opacity(s, theme::MotionSpec::REDUCED_FADE)
+                                    .translate_y(relative(0.))
+                                    .opacity(if is_shown { 1.0_f32 } else { 0.0_f32 })
+                            }
+                        } else {
+                            let spec = if is_shown {
+                                theme::MotionSpec::MEDIUM
+                            } else {
+                                theme::MotionSpec::new(theme::DURATION_MEDIUM, theme::EASE_EXIT)
+                            };
+                            theme::transition_surface(s, spec)
+                                .translate_y(relative(if is_shown { 0.0 } else { 1.0 }))
+                                .opacity(1.0_f32)
+                        }
                     })
                     .child(grab_bar)
                     .child(
                         scroll()
+                            .element_ref(&scroll_ref)
                             .w_full()
                             .style_with(move |s| {
+                                let vh = window().height.0.max(320.);
                                 let mh = active_snap.get().unwrap_or_else(base_max_height);
-                                let body_max = (mh - drag_offset.get().max(0.) - 24.).max(56.);
-                                if matches!(props.height.get(), BottomSheetHeight::Tall)
-                                    || active_snap.get().is_some()
-                                {
+                                let body_max =
+                                    ((mh - drag_offset.get()).clamp(80., vh * 0.95) - 24.).max(56.);
+                                if fixed_height() {
                                     s.h(px(body_max))
                                 } else {
                                     s.max_h(px(body_max))
@@ -268,9 +549,17 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                             })
                             .child(
                                 view()
-                                    .px(padding)
-                                    .pb(padding)
-                                    .pt(move || px((padding().0 - 8.).max(0.)))
+                                    .element_ref(&content_ref)
+                                    .on_layout(move |_: &Bounds<Points>| {
+                                        layout_tick.update(|n| *n += 1);
+                                    })
+                                    .style_when(fixed_height, |s| {
+                                        s.h(relative(1.)).min_h(px(0.)).flex_shrink_0()
+                                    })
+                                    .ps(move || container_padding.inline_start.get())
+                                    .pe(move || container_padding.inline_end.get())
+                                    .pt(move || container_padding.effective_block_start.get())
+                                    .pb(move || container_padding.effective_block_end.get())
                                     .child(props.children),
                             ),
                     ),
@@ -278,7 +567,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
     };
 
     when(
-        move || props.is_open.get(),
+        move || is_rendered.get(),
         move || {
             dynamic(move || {
                 let role = move || {
@@ -297,19 +586,63 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                         .close_on_backdrop_press(false)
                         .close_on_swipe(false)
                         .on_cancel(cancel)
+                        .pointer_events(move || {
+                            if props.is_open.get() {
+                                PointerEvents::Auto
+                            } else {
+                                PointerEvents::None
+                            }
+                        })
+                        .accessibility_elements_hidden(move || !props.is_open.get())
                         .flex_1()
-                        .child(
+                        .child(interaction::non_button_pointer_activate(
                             view()
                                 .absolute()
                                 .inset_0()
-                                .bg(AdaptiveColor::rgb(0, 0).opacity(0.4))
-                                .on_press(move || {
-                                    if props.purpose.get() == DialogPurpose::Info {
-                                        cx.emit(BottomSheetEvent::OpenChange(false));
+                                .accessibility_elements_hidden(true)
+                                .pointer_events(move || {
+                                    if props.is_open.get() {
+                                        PointerEvents::Auto
+                                    } else {
+                                        PointerEvents::None
                                     }
                                 })
-                                .focusable(false),
-                        )
+                                .bg(|| {
+                                    theme::adaptive(
+                                        "astryx-overlay",
+                                        AdaptiveColor::new(
+                                            rgb(0).opacity(0.5),
+                                            rgb(0).opacity(0.8),
+                                        ),
+                                    )
+                                })
+                                .style_with(move |s| {
+                                    let is_shown = presented.get();
+                                    let mh = active_snap.get().unwrap_or_else(base_max_height).max(80.);
+                                    let drag_thin = (1.0 - (drag_offset.get().max(0.) / mh).clamp(0.0, 0.85)).max(0.0);
+                                    let target_opacity = if is_shown { drag_thin } else { 0.0_f32 };
+                                    if dragging.get() {
+                                        s.transition_none().opacity(target_opacity)
+                                    } else {
+                                        let spec = if reduce_motion() {
+                                            theme::MotionSpec::REDUCED_FADE
+                                        } else if is_shown {
+                                            theme::MotionSpec::MEDIUM
+                                        } else {
+                                            theme::MotionSpec::EXIT
+                                        };
+                                        theme::transition_opacity(s, spec).opacity(target_opacity)
+                                    }
+                                }),
+                            || false,
+                            move |_: &PressEvent| {
+                                if props.is_open.get_untracked()
+                                    && props.purpose.get_untracked() == DialogPurpose::Info
+                                {
+                                    cx.emit(BottomSheetEvent::OpenChange(false));
+                                }
+                            },
+                        ))
                         .child(panel())
                         .child(announcements.region())
                         .into_element()
@@ -318,6 +651,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                         .absolute()
                         .inset_0()
                         .pointer_events(PointerEvents::BoxNone)
+                        .accessibility_elements_hidden(move || !props.is_open.get())
                         .label(props.label)
                         .role(role)
                         .on_cancel(cancel)

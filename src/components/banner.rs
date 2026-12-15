@@ -1,6 +1,10 @@
-use super::button::ButtonElevation;
-use super::callback::CallbackProp;
-use super::node_content::NodeContent;
+use super::{
+    button::ButtonElevation,
+    callback::CallbackProp,
+    field::{local, tip},
+    interaction::{self, FocusRingTone},
+    node_content::NodeContent,
+};
 use crate::{IconSize, icon as named_icon, theme};
 use nsh_core::element::{IntoProp, JsHost, JsIn, JsOwned, PropError, TsTypes};
 use nsh_core::{AccessibilityState, LineHeight, prelude::*};
@@ -161,9 +165,11 @@ pub struct BannerProps {
     pub expand_label: Prop<Option<SharedString>>,
     /// Translated accessible name for closing the details.
     pub collapse_label: Prop<Option<SharedString>>,
-    /// Marks the title and description as an alert for urgent messages.
+    /// Marks the title and description as an alert for urgent messages (compatibility alias for `role="alert"`).
     #[prop(default)]
     pub urgent: Prop<bool>,
+    /// Accessibility role applied to the inner message container (e.g. `"alert"` for urgent banners).
+    pub role: Prop<Option<AccessibilityRole>>,
     /// Supplemental content below the header.
     pub children: Prop<Option<NodeContent>>,
 }
@@ -195,6 +201,16 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
             .and_then(|config| config.default_is_open)
             .unwrap_or_else(|| props.default_open.get_untracked()),
     );
+    let banner_ref = element_ref();
+    let inner_ref = element_ref();
+    let banner_focused = stored(false);
+    banner_ref.on_focus_in(move || {
+        banner_focused.replace(true);
+    });
+    banner_ref.on_focus_out(move || {
+        banner_focused.replace(false);
+    });
+    let has_description = move || props.description.get().is_some_and(is_renderable);
     let has_details = move || props.children.get().is_some_and(is_renderable);
     let has_end_content = move || props.end_content.get().is_some_and(is_renderable);
     let has_toggle = move || has_details() && props.collapsible.get().enabled();
@@ -232,11 +248,13 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                 .flex_1()
                 .min_w(px(0.0))
                 .role(move || {
-                    if props.urgent.get() {
-                        AccessibilityRole::Alert
-                    } else {
-                        AccessibilityRole::None
-                    }
+                    props.role.get().unwrap_or_else(|| {
+                        if props.urgent.get() {
+                            AccessibilityRole::Alert
+                        } else {
+                            AccessibilityRole::None
+                        }
+                    })
                 })
                 .child(NodeContent::place(
                     props.title,
@@ -283,8 +301,9 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                     .otherwise(move || named_icon(move || props.status.get().icon_name())),
                 );
 
+            let has_actions = move || has_end_content() || has_toggle() || props.is_dismissable.get();
             let actions = when(
-                move || has_end_content() || has_toggle() || props.is_dismissable.get(),
+                has_actions,
                 move || {
                     view()
                         .flex_row()
@@ -292,8 +311,9 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                         .items_center()
                         .justify_end()
                         .ms(Length::Auto)
+                        .my(px(-4.0))
                         .max_w(relative(1.0))
-                        .gap(px(4.0))
+                        .gap(px(8.0))
                         .child(NodeContent::place(
                             Prop::bind(move || {
                                 props
@@ -325,6 +345,19 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                                         default_details_label(&title_text.get(), expanded)
                                     })
                                 })
+                                .tooltip(tip(move || {
+                                    if expanded() {
+                                        props
+                                            .collapse_label
+                                            .get()
+                                            .unwrap_or_else(|| local("Collapse", "收起").into())
+                                    } else {
+                                        props
+                                            .expand_label
+                                            .get()
+                                            .unwrap_or_else(|| local("Expand", "展开").into())
+                                    }
+                                }))
                                 .accessibility_state(move || AccessibilityState {
                                     expanded: Some(expanded()),
                                     ..AccessibilityState::default()
@@ -333,7 +366,7 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                                 .text_color(foreground)
                                 .child(
                                     view()
-                                        .rotate(move || deg(if expanded() { 180. } else { 0. }))
+                                        .style_with(move |s| theme::chevron_rotation(s, expanded()))
                                         .child(named_icon("chevronDown").size(IconSize::Sm)),
                                 )
                                 .on_press(move || {
@@ -361,62 +394,80 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                                 .label(move || {
                                     props.dismiss_label.get().unwrap_or_else(|| {
                                         let title = title_text.get();
-                                        if locale().language() == "zh" {
-                                            format!("关闭{title}").into()
+                                        let trimmed = title.trim();
+                                        let is_zh = super::i18n::current_locale()
+                                            .to_ascii_lowercase()
+                                            .starts_with("zh");
+                                        if trimmed.is_empty() {
+                                            if is_zh { "关闭" } else { "Dismiss" }.into()
+                                        } else if is_zh {
+                                            format!("关闭{trimmed}").into()
                                         } else {
-                                            format!("Dismiss {title}").into()
+                                            format!("Dismiss {trimmed}").into()
                                         }
                                     })
                                 })
-                                .tooltip(nsh_base::tooltip().child(text(move || {
-                                    props.dismiss_label.get().unwrap_or_else(|| {
-                                        let title = title_text.get();
-                                        if locale().language() == "zh" {
-                                            format!("关闭{title}").into()
-                                        } else {
-                                            format!("Dismiss {title}").into()
-                                        }
-                                    })
-                                })))
+                                .tooltip(tip(move || {
+                                    props
+                                        .dismiss_label
+                                        .get()
+                                        .unwrap_or_else(|| local("Dismiss", "关闭").into())
+                                }))
                                 .text_color(foreground)
                                 .child(named_icon("close").size(IconSize::Sm))
                                 .on_press(move || {
-                                    dismissed.set(true);
+                                    if banner_focused.get() {
+                                        banner_ref.focus_past(Some(inner_ref), true);
+                                    }
                                     cx.emit(BannerEvent::Dismiss);
+                                    after_answer(move || {
+                                        dismissed.set(true);
+                                    });
                                 })
                         }))
                 },
             );
 
             view()
+                .element_ref(&banner_ref)
                 .style_with(move |s| {
                     let elevation = props.elevation.get();
                     let radius = if card() && elevation != ButtonElevation::None {
-                        px(12.0)
+                        theme::radius_container()
                     } else {
-                        px(0.0)
+                        theme::radius_none()
                     };
                     elevation.style(s.rounded(radius))
                 })
                 .child(
                     view()
-                        .flex_row()
+                        .element_ref(&inner_ref)
+                        .child(
+                            view()
+                                .flex_row()
                         .flex_wrap()
-                        .items_start()
-                        .gap(px(8.0))
-                        .px(px(16.0))
-                        .py(px(12.0))
                         .style_with(move |s| {
+                            let s = if !has_description() && has_actions() {
+                                s.items_center()
+                            } else {
+                                s.items_start()
+                            };
                             if card() {
-                                s.rounded_t(px(12.0)).rounded_b(px(if show_details() {
-                                    0.0
-                                } else {
-                                    12.0
-                                }))
+                                s.rounded_t(theme::radius_container()).rounded_b(
+                                    if show_details() {
+                                        theme::radius_none()
+                                    } else {
+                                        theme::radius_container()
+                                    },
+                                )
                             } else {
                                 s
                             }
                         })
+                        .gap_x(px(8.0))
+                        .gap_y(px(12.0))
+                        .px(px(16.0))
+                        .py(px(12.0))
                         .bg(move || props.status.get().background())
                         .text_color(foreground)
                         .child(
@@ -449,6 +500,7 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                                 .map(|content| content.render(cx.__host(), "children"))
                         }))
                 }))
+                )
         },
     )
 }
@@ -483,18 +535,25 @@ fn control() -> View {
         .flex_shrink_0()
         .items_center()
         .justify_center()
-        .rounded(px(8.0))
+        .rounded(theme::radius_element)
         .cursor_pointer()
         .hover(|s| s.bg(theme::neutral))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(theme::focus))
+        .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
 }
 
 fn default_details_label(title: &str, expanded: bool) -> SharedString {
-    match (locale().language(), expanded) {
-        ("zh", false) => format!("展开{title}的详情"),
-        ("zh", true) => format!("收起{title}的详情"),
-        (_, false) => format!("Show details for {title}"),
-        (_, true) => format!("Hide details for {title}"),
+    let is_zh = super::i18n::current_locale()
+        .to_ascii_lowercase()
+        .starts_with("zh");
+    let trimmed = title.trim();
+    match (is_zh, expanded, trimmed.is_empty()) {
+        (true, false, true) => "展开详情".into(),
+        (true, true, true) => "收起详情".into(),
+        (true, false, false) => format!("展开{trimmed}的详情").into(),
+        (true, true, false) => format!("收起{trimmed}的详情").into(),
+        (false, false, true) => "Show details".into(),
+        (false, true, true) => "Hide details".into(),
+        (false, false, false) => format!("Show details for {trimmed}").into(),
+        (false, true, false) => format!("Hide details for {trimmed}").into(),
     }
-    .into()
 }

@@ -29,7 +29,7 @@ with installed_sample("docs/examples/table/context") as page:
     page.get_by_role("button", name="Change density").click()
     page.get_by_role("button", name="Show dialog").click()
     shows("Dialog: none")
-    page.get_by_role("button", name="Close dialog").click()
+    page.get_by_role("button", name="Close").click()
     page.get_by_role("button", name="Show popup").click()
     shows("Popup: none")
     shows("Anchor: spacious / grid / true / true / top / wrap")
