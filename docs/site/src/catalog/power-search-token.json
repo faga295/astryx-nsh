@@ -1,0 +1,16 @@
+{
+  "id": "PowerSearchToken",
+  "slug": "power-search-token/",
+  "rustExample": "examples/power-search-token/rust/example.rs",
+  "tsxExample": "examples/power-search-token/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Exported PowerSearch filter token pill showing the field, operator, and formatted value in bold, with optional activation and removal actions.",
+      "keyboard": "The token action and remove button are separate Tab stops. Both are disabled for a disabled token."
+    },
+    "zh": {
+      "description": "导出的 PowerSearch 筛选条件标签，显示字段、运算符以及加粗的格式化值，可选提供激活和移除操作。",
+      "keyboard": "标签操作与移除按钮是两个独立的 Tab 停靠点；禁用状态下两者均不可操作。"
+    }
+  }
+}

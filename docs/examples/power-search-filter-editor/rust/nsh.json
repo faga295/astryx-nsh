@@ -1,0 +1,6 @@
+{
+  "name": "Astryx PowerSearchFilterEditor",
+  "id": "dev.astryx.nsh.power-search-filter-editor",
+  "rust": "../../settings",
+  "root": "PowerSearchFilterEditorExample"
+}

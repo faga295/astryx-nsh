@@ -1,0 +1,16 @@
+{
+  "id": "BottomSheetSwitcher",
+  "slug": "bottom-sheet-switcher/",
+  "rustExample": "examples/bottom-sheet-switcher/rust/example.rs",
+  "tsxExample": "examples/bottom-sheet-switcher/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Coordinates multiple BottomSheet panels as a mutually exclusive flow with one shared scrim, an inert outgoing panel during handoff, and shared dismissal semantics.",
+      "keyboard": "Press Escape to dismiss when the active sheet's purpose allows it. Required sheets stay open until an explicit action changes the active sheet."
+    },
+    "zh": {
+      "description": "将多个 BottomSheet 面板协调为互斥流程，共享单一遮罩，切换时退出的面板保持不可交互，并遵循统一的关闭策略。",
+      "keyboard": "当前面板的 purpose 允许时可按 Escape 关闭；required 模式下需通过面板内的显式操作切换或关闭流程。"
+    }
+  }
+}

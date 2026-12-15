@@ -72,10 +72,9 @@ pub(super) fn selectors(
         }
         current.field = field;
         current.operator = op;
+        editor.set(Some(current.clone()));
         if changed && current.operator.value.r#type.as_ref() == "empty" {
             after_answer(move || save(current, json!({"type":"empty"})));
-        } else {
-            editor.set(Some(current));
         }
     };
     let option = |value: SharedString, title: SharedString| {

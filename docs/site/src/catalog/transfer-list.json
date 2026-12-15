@@ -1,0 +1,16 @@
+{
+  "id": "TransferList",
+  "slug": "transfer-list/",
+  "rustExample": "examples/transfer-list/rust/example.rs",
+  "tsxExample": "examples/transfer-list/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Dual-list picker for moving options between available and selected lists with shared search, bulk actions, and optional selected-order reordering.",
+      "keyboard": "Tab reaches each row action, the shared search field, and bulk actions. Reorder selected rows with the move up and move down buttons while search is empty."
+    },
+    "zh": {
+      "description": "双列表选择器，可在可用列表与已选列表之间移动选项，支持共享搜索、批量操作以及可选的已选顺序调整。",
+      "keyboard": "按 Tab 可依次聚焦每行操作、共享搜索框和批量操作。搜索为空时，可通过上移和下移按钮调整已选行的顺序。"
+    }
+  }
+}

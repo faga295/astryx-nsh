@@ -1,0 +1,16 @@
+{
+  "id": "MarkdownPluginNodeRenderer",
+  "slug": "markdown-plugin-node-renderer/",
+  "rustExample": "examples/markdown-plugin-node-renderer/rust/example.rs",
+  "tsxExample": "examples/markdown-plugin-node-renderer/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Renders one parsed Markdown plugin extension node exactly as Markdown does, showing the node source or plugin text when no renderer owns it.",
+      "keyboard": "Adds no keyboard interaction or focus stop of its own; rendered plugin content keeps its own controls."
+    },
+    "zh": {
+      "description": "与 Markdown 一致地渲染单个已解析的 Markdown 插件扩展节点；没有渲染器处理该节点时显示节点源码或插件提供的文本。",
+      "keyboard": "自身不增加键盘交互或焦点停靠点；插件渲染的内容保留其自身控件。"
+    }
+  }
+}

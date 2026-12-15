@@ -1,0 +1,6 @@
+{
+  "name": "Astryx TransferListSelector",
+  "id": "dev.astryx.nsh.transfer-list-selector",
+  "rust": "../../settings",
+  "root": "TransferListSelectorExample"
+}

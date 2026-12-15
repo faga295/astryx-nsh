@@ -1,0 +1,6 @@
+{
+  "name": "Astryx PowerSearchToken",
+  "id": "dev.astryx.nsh.power-search-token",
+  "rust": "../../settings",
+  "root": "PowerSearchTokenExample"
+}

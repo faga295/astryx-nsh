@@ -15,6 +15,7 @@ pub use components::banner::{
 };
 pub use components::blockquote::*;
 pub use components::bottom_sheet::*;
+pub use components::bottom_sheet_switcher::*;
 pub use components::breadcrumbs::*;
 pub use components::button::{
     Button, ButtonClickEvent, ButtonClickHandler, ButtonElement, ButtonElevation, ButtonEvent,
@@ -137,10 +138,12 @@ pub use components::markdown::{
     MarkdownElement, MarkdownEvent, MarkdownHeadingLevel, MarkdownLinkDecision, MarkdownProps,
     OutlineItem, ParseOutlineFromMarkdownOptions, parse_outline_from_markdown,
 };
+pub use components::markdown_plugin_node_renderer::*;
 pub use components::markdown_plugins::{
-    MarkdownCodeLanguage, MarkdownCodeLanguages, MarkdownCodeToken, MarkdownInlineMatchProps,
-    MarkdownInlinePlugin, MarkdownInlinePlugins, MarkdownMatch, MarkdownMatchEnd, MarkdownPlugin,
-    MarkdownPlugins, MarkdownTokenizerInput, MarkdownTransformContext,
+    MarkdownCodeLanguage, MarkdownCodeLanguages, MarkdownCodeToken, MarkdownExtensionProps,
+    MarkdownInlineMatchProps, MarkdownInlinePlugin, MarkdownInlinePlugins, MarkdownMatch,
+    MarkdownMatchEnd, MarkdownPlugin, MarkdownPlugins, MarkdownTokenizerInput,
+    MarkdownTransformContext,
 };
 pub use components::markdown_renderers::*;
 pub use components::media_theme::*;
@@ -215,6 +218,8 @@ pub use components::timer::*;
 pub use components::timestamp::*;
 pub use components::toast::*;
 pub use components::toggle_button::*;
+pub use components::transfer_list::*;
+pub use components::transfer_list_selector::*;
 pub use components::token::*;
 pub use components::tokenizer::*;
 pub use components::top_nav::*;
@@ -438,6 +443,9 @@ fn native(registry: &mut Registry) {
         .register::<Step>()
         .register::<Slider>()
         .register::<BottomSheet>()
+        .register::<BottomSheetSwitcher>()
+        .register::<TransferList>()
+        .register::<TransferListSelector>()
         .register::<Lightbox>()
         .class::<ComplexSelectorHandle>()
         .register::<ComplexSelector>()
@@ -532,6 +540,8 @@ fn native(registry: &mut Registry) {
         .register::<TableFooter>()
         .class::<PowerSearchCustomEditorProps>()
         .register::<PowerSearch>()
+        .register::<PowerSearchToken>()
+        .register::<PowerSearchFilterEditor>()
         .register::<Kbd>()
         .register::<MoreMenu>()
         .register::<Heading>()
@@ -604,6 +614,7 @@ fn native(registry: &mut Registry) {
         .register::<List>()
         .register::<ListItem>()
         .register::<Markdown>()
+        .register::<MarkdownPluginNodeRenderer>()
         .register::<Popover>()
         .register::<ResizeHandle>()
         .register::<ScrollableArea>()
