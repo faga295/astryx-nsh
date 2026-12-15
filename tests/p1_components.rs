@@ -697,7 +697,7 @@ mount(() => {
     app.wait_for("role:combobox[Teams]")?;
     app.press("role:combobox[Teams]")?;
     app.wait_for("role:option[Sales]")?;
-    app.type_text("role:textbox[Search]", "De")?;
+    app.type_text("role:combobox[Search]", "De")?;
     app.press("role:option[Select all]")?;
     app.wait_for("select Locked,Design,Development")?;
     assert!(!app.screen().matches("role:option[Sales]")?);

@@ -1,15 +1,20 @@
 use super::{
-    chat::slot,
-    field::{FieldLabelIds, field_props, local},
+    field::{
+        FieldLabelIds, accent_muted, body_input_font_size, control_foreground, control_surface,
+        effective_rtl, field_props, hover_inset_ring_color, inline_row, input_clear_button, local,
+        secondary_icon_slot, tip,
+    },
+    interaction,
     search_groups::GroupOrder,
     search_source::{QueryEntries, QueryEntrySource, SearchConsumer, SearchPhase, Suggestions},
+    token::{TokenNamingContext, with_token_context},
 };
 use crate::{
-    ContentRenderer, FieldSize, NodeContent, SearchSource, SearchableItem, TextEntryEvent,
-    TextEntryHandler, theme,
+    ButtonClickHandler, ButtonSize, ContentRenderer, FieldSize, NodeContent, SearchSource,
+    SearchableItem, TextEntryEvent, TextEntryHandler, theme,
 };
 use nsh_core::{
-    AccessibilityState, AutoFill, ReturnKeyType, SubmitBehavior,
+    AccessibilityState, AutoFill, LineHeight, PointerEvents, ReturnKeyType, SubmitBehavior,
     element::{NodeRef, input},
     keymap::When,
     prelude::*,
@@ -267,6 +272,7 @@ impl ResultList {
         self,
         label: Prop<SharedString>,
         selected: Prop<Option<SearchableItem>>,
+        size: Prop<FieldSize>,
         renderer: Prop<Option<ContentRenderer<SearchableItem>>>,
         empty: Prop<Option<NodeContent>>,
         host: nsh_core::NodeId,
@@ -280,20 +286,24 @@ impl ResultList {
             .max_h(px(300.))
             .p(px(4.))
             .bg(theme::surface)
-            .text_color(theme::ambient_foreground)
-            .rounded(px(8.))
+            .text_color(theme::portal_foreground)
+            .rounded(theme::radius_container)
             .border_1()
-            .border_color(theme::border)
-            .child(when(
-                move || self.state.loading() && self.state.rows.with(Vec::is_empty),
-                move || text(move || local("Loading", "加载中")),
-            ))
+            .border_color(theme::portal_border)
+            .shadow_lg()
             .child(when(
                 move || self.state.is_empty_search(),
                 move || {
                     view()
                         .role(AccessibilityRole::Option)
+                        .focusable(false)
                         .disabled(true)
+                        .p(px(12.))
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(12.))
+                        .line_height(LineHeight::Points(px(16.)))
+                        .text_color(theme::secondary_foreground)
                         .child(dynamic(move || {
                             empty
                                 .get()
@@ -325,29 +335,46 @@ impl ResultList {
                     let is_selected = computed(move || {
                         selected.with(|v| v.as_ref().is_some_and(|selected| selected.id == id))
                     });
-                    view()
-                        .element_ref(&node)
-                        .role(AccessibilityRole::Option)
-                        .label(item.label.clone())
-                        .accessibility_state(move || AccessibilityState {
-                            selected: is_selected.get(),
-                            ..Default::default()
-                        })
-                        .style_when(
-                            move || self.state.active.get() == index,
-                            |s| s.bg(theme::neutral),
-                        )
-                        .p(px(6.))
-                        .rounded(px(4.))
-                        .on_mouse_move(move |_: &nsh_core::MouseEvent| self.state.active.set(index))
-                        .on_press(move || select(value.clone()))
-                        .flex_row()
-                        .items_center()
-                        .child(view().flex_1().min_w(px(0.)).child(body))
-                        .child(when(
-                            move || is_selected.get(),
-                            || crate::icon("check").size(crate::IconSize::Sm),
-                        ))
+                    interaction::non_focusable_option_press(
+                        view()
+                            .element_ref(&node)
+                            .role(AccessibilityRole::Option)
+                            .label(item.label.clone())
+                            .accessibility_state(move || AccessibilityState {
+                                selected: is_selected.get(),
+                                ..Default::default()
+                            })
+                            .style_when(
+                                move || self.state.active.get() == index,
+                                |s| s.bg(theme::neutral),
+                            )
+                            .style_when(
+                                move || is_selected.get(),
+                                |s| s.font_weight(FontWeight::MEDIUM),
+                            )
+                            .px(px(8.))
+                            .py(move || {
+                                px(match size.get() {
+                                    FieldSize::Sm => 4.,
+                                    FieldSize::Md => 6.,
+                                    FieldSize::Lg => 8.,
+                                })
+                            })
+                            .rounded(theme::radius_element)
+                            .on_mouse_move(move |_: &nsh_core::MouseEvent| {
+                                self.state.active.set(index)
+                            })
+                            .style_with(move |s| inline_row(s, effective_rtl()))
+                            .items_center()
+                            .gap(px(6.))
+                            .child(view().flex_1().min_w(px(0.)).child(body))
+                            .child(when(
+                                move || is_selected.get(),
+                                || crate::icon("check").size(crate::IconSize::Sm),
+                            )),
+                        || false,
+                        move |_| select(value.clone()),
+                    )
                 };
                 super::search_groups::grouped_options(
                     &rows,
@@ -421,7 +448,10 @@ fn render_field(
     search: SearchField,
     base: Option<BaseTypeaheadProps>,
 ) -> AnyElement {
+    let outer_media = super::media_theme::current_media_scope();
+    super::media_theme::reset_media_theme_scope();
     let bare = base.is_some();
+    let owner = Owner::current();
     let mounted = std::rc::Rc::new(std::cell::Cell::new(true));
     {
         let mounted = mounted.clone();
@@ -541,14 +571,27 @@ fn render_field(
             cx.emit(TypeaheadEvent::ChangeQuery(value));
         }
     };
-    let reset = move || {
+    let reset = move |focus_token: bool| {
         close();
         editing.set(false);
         change_query(SharedString::default());
+        if focus_token && !bare && props.value.get_untracked().is_some() {
+            owner.run(|| {
+                after_answer(move || {
+                    owner.run(|| {
+                        after_answer(move || {
+                            if !editing.get_untracked() && props.value.get_untracked().is_some() {
+                                selected_ref.focus();
+                            }
+                        });
+                    });
+                });
+            });
+        }
     };
     let dismiss = move || {
         if editing.get_untracked() && !open.get_untracked() {
-            reset();
+            reset(true);
         } else {
             close();
         }
@@ -559,32 +602,70 @@ fn render_field(
             list.state.forget();
             props.search_source.get_untracked().cancel();
             cx.emit(TypeaheadEvent::Change(Some(item)));
-            after_answer(move || {
-                editing.set(false);
-                typed.set(false);
-                change_query(SharedString::default());
-                if search.open_requests.get().get() == before {
-                    close();
-                    if bare {
-                        search.input.focus();
+            owner.run(|| {
+                after_answer(move || {
+                    editing.set(false);
+                    typed.set(false);
+                    change_query(SharedString::default());
+                    if search.open_requests.get().get() == before {
+                        close();
+                        if bare {
+                            search.input.focus();
+                        } else {
+                            owner.run(|| {
+                                after_answer(move || {
+                                    if !editing.get_untracked()
+                                        && props.value.get_untracked().is_some()
+                                    {
+                                        selected_ref.focus();
+                                    }
+                                });
+                            });
+                        }
                     }
-                }
+                });
             });
         }
     };
     let edit = move || {
-        if !props.is_disabled.get() {
+        if !props.is_disabled.get_untracked() {
+            let label = props
+                .value
+                .get_untracked()
+                .map(|i| i.label)
+                .unwrap_or_default();
+            let utf16_len = label.encode_utf16().count() as u32;
             editing.set(true);
-            change_query(props.value.get().map(|i| i.label).unwrap_or_default());
+            change_query(label);
             search.request_list(is_dialog);
-            after_answer(move || search.input.focus());
+            owner.run(|| {
+                after_answer(move || {
+                    if !editing.get_untracked() {
+                        return;
+                    }
+                    owner.run(|| {
+                        after_answer(move || {
+                            if editing.get_untracked() {
+                                search.input.focus();
+                                search.input.set_selection(0, utf16_len);
+                            }
+                        });
+                    });
+                });
+            });
         }
     };
     let clear = move || {
-        if !props.is_disabled.get() {
-            reset();
+        if !props.is_disabled.get_untracked() {
+            reset(false);
             cx.emit(TypeaheadEvent::Change(None));
-            after_answer(move || search.input.focus());
+            owner.run(|| {
+                after_answer(move || {
+                    if props.value.get_untracked().is_none() {
+                        search.input.focus();
+                    }
+                });
+            });
         }
     };
     let handle_key = move |key: &KeyEvent, shortcut: bool| {
@@ -649,7 +730,7 @@ fn render_field(
             ("end", "End"),
         ] {
             let arrow = matches!(key, "ArrowDown" | "ArrowUp");
-            if arrow || open.get() || (key == "Escape" && wants_list.get()) {
+            if arrow || open.get() || (key == "Escape" && (wants_list.get() || editing.get())) {
                 let options = KeyOptions {
                     when: When::Always,
                     for_focus: true,
@@ -681,32 +762,16 @@ fn render_field(
         }
     };
     let input_or_token = move || {
-        if token() {
-            return view()
-                .element_ref(&selected_ref)
-                .flex_1()
-                .role(AccessibilityRole::Button)
-                .focusable(true)
-                .disabled(props.is_disabled)
-                .label(move || props.value.get().map(|i| i.label).unwrap_or_default())
-                .on_press(edit)
-                .on_key_down(move |key: &KeyEvent| {
-                    if matches!(key.key.as_ref(), "Backspace" | "Delete") {
-                        if props.has_clear.get() {
-                            clear()
-                        } else {
-                            edit()
-                        }
-                    }
-                })
-                .child(text(move || {
-                    props.value.get().map(|i| i.label).unwrap_or_default()
-                }))
-                .into_element();
-        }
-        let input = input();
-        let input = if bare { input } else { input.flex_1() };
-        input
+        let is_focusable_disabled = move || {
+            if bare {
+                focusable_disabled.is_some_and(|p| p.get())
+            } else {
+                props.is_disabled.get()
+            }
+        };
+        let input_el = input();
+        let input_el = if bare { input_el } else { input_el.flex_1() };
+        let input_el = input_el
             .element_ref(&search.input)
             .on_layout(move |bounds: &nsh_core::geometry::Bounds<Points>| {
                 if bare {
@@ -715,10 +780,22 @@ fn render_field(
             })
             .role(AccessibilityRole::Combobox)
             .label(move || field.name())
-            .disabled(move || {
-                props.is_disabled.get() && !focusable_disabled.is_some_and(|p| p.get())
+            .focusable(move || !token())
+            .disabled(move || token() || (props.is_disabled.get() && !is_focusable_disabled()))
+            .readonly(move || is_focusable_disabled() || token())
+            .pointer_events(move || {
+                if token() {
+                    PointerEvents::None
+                } else {
+                    PointerEvents::Auto
+                }
             })
-            .readonly(move || focusable_disabled.is_some_and(|p| p.get()))
+            .project_data("disabled", props.is_disabled)
+            .style_when(props.is_disabled, |s| s.cursor(Cursor::Default))
+            .style_when(token, |s| s.opacity(0.))
+            .text_color(control_foreground)
+            .style_with(|s| s.placeholder_color(theme::secondary_foreground))
+            .text_size(body_input_font_size)
             .inline_style(move || input_style.get().0)
             .optional_accessibility_description(move || {
                 field.description(props.disabled_message.get(), false)
@@ -747,9 +824,18 @@ fn render_field(
                 }
             })
             .min_w(px(if bare { 60. } else { 0. }))
-            .h(move || props.size.get().height())
+            .h(move || {
+                if bare {
+                    props.size.get().height()
+                } else {
+                    px((props.size.get().height().0 - 2.0).max(16.0))
+                }
+            })
             .auto_focus(props.has_auto_focus)
             .placeholder(move || {
+                if token() {
+                    return String::new();
+                }
                 props
                     .placeholder
                     .get()
@@ -774,11 +860,13 @@ fn render_field(
             })
             .on_mouse_up(move |event: &nsh_core::MouseEvent| {
                 if event.button == Some(nsh_core::MouseButton::Left)
-                    && search.focused.get_untracked()
-                    && !open.get_untracked()
                     && !props.is_disabled.get_untracked()
                 {
-                    search.request_on_focus(is_dialog, list.state);
+                    if token() {
+                        edit();
+                    } else if search.focused.get_untracked() && !open.get_untracked() {
+                        search.request_on_focus(is_dialog, list.state);
+                    }
                 }
             })
             .on_focus(move || {
@@ -801,7 +889,7 @@ fn render_field(
                             && !search.focused.get_untracked()
                         {
                             if editing.get_untracked() {
-                                reset();
+                                reset(false);
                             } else {
                                 close();
                             }
@@ -823,7 +911,86 @@ fn render_field(
                 change_query(v.to_owned().into());
                 search.request_list(is_dialog);
             })
-            .on_key_down(move |key: &KeyEvent| handle_key(key, false))
+            .on_key_down(move |key: &KeyEvent| handle_key(key, false));
+        if bare {
+            return view()
+                .style_with(move |s| inline_row(s, effective_rtl()))
+                .items_center()
+                .gap(px(4.))
+                .child(input_el)
+                .child(when(
+                    move || list.state.loading(),
+                    || super::button::spinner_sized(px(14.), theme::secondary_foreground),
+                ))
+                .into_element();
+        }
+        view()
+            .relative()
+            .flex_1()
+            .min_w(px(0.))
+            .style_with(move |s| inline_row(s, effective_rtl()))
+            .items_center()
+            .child(input_el)
+            .child(when(token, move || {
+                let token_label = move || props.value.get().map(|i| i.label).unwrap_or_default();
+                let token_desc = move || {
+                    let field_desc = field.description(props.disabled_message.get(), false);
+                    let field_lbl = field.name();
+                    match (field_lbl.trim().is_empty(), field_desc) {
+                        (false, Some(d)) => Some(format!("{field_lbl}. {d}").into()),
+                        (false, None) => Some(field_lbl),
+                        (true, desc) => desc,
+                    }
+                };
+                view()
+                    .absolute()
+                    .top(px(0.))
+                    .bottom(px(0.))
+                    .style_with(move |s| {
+                        let s = inline_row(s, effective_rtl());
+                        if effective_rtl() {
+                            s.right(px(0.))
+                        } else {
+                            s.left(px(0.))
+                        }
+                    })
+                    .max_w(relative(1.))
+                    .items_center()
+                    .on_key_down(move |key: &KeyEvent| {
+                        if props.is_disabled.get_untracked() {
+                            return;
+                        }
+                        if matches!(key.key.as_ref(), "Backspace" | "Delete") {
+                            if props.has_clear.get_untracked() {
+                                clear();
+                            } else {
+                                edit();
+                            }
+                        }
+                    })
+                    .child(with_token_context(
+                        TokenNamingContext {
+                            action_name: Prop::bind(token_label),
+                            remove_name: Prop::bind(token_label),
+                            description: Prop::bind(token_desc),
+                            action_ref: Some(selected_ref),
+                            has_popup: Prop::new(false),
+                            expanded: Prop::new(None),
+                        },
+                        move || {
+                            crate::token()
+                                .label(token_label)
+                                .size(move || match props.size.get() {
+                                    FieldSize::Sm => ButtonSize::Sm,
+                                    FieldSize::Md => ButtonSize::Md,
+                                    FieldSize::Lg => ButtonSize::Lg,
+                                })
+                                .is_disabled(props.is_disabled)
+                                .click_handler(Some(ButtonClickHandler::new(move |_| edit())))
+                                .into_element()
+                        },
+                    ))
+            }))
             .into_element()
     };
     let popup = move || {
@@ -852,6 +1019,7 @@ fn render_field(
                         list.content(
                             props.label,
                             props.value,
+                            props.size,
                             props.render_item,
                             props.empty_search_text,
                             cx.__host(),
@@ -864,63 +1032,152 @@ fn render_field(
         )
     };
     if bare {
-        return view()
-            .flex_col()
-            .min_w(px(0.))
-            .role(move || {
-                if focusable_disabled.is_some_and(|p| p.get()) {
-                    AccessibilityRole::Group
-                } else {
-                    AccessibilityRole::None
-                }
-            })
-            .disabled(move || focusable_disabled.is_some_and(|p| p.get()))
-            .child(dynamic(input_or_token))
-            .child(popup())
-            .into_element();
+        return super::media_theme::restore_media_theme_scope(outer_media, move || {
+            view()
+                .flex_col()
+                .min_w(px(0.))
+                .role(move || {
+                    if focusable_disabled.is_some_and(|p| p.get()) {
+                        AccessibilityRole::Group
+                    } else {
+                        AccessibilityRole::None
+                    }
+                })
+                .disabled(move || focusable_disabled.is_some_and(|p| p.get()))
+                .child(input_or_token())
+                .child(popup())
+                .into_element()
+        });
     }
-    let control = view()
-        .element_ref(&anchor)
-        .on_layout(move |bounds: &nsh_core::geometry::Bounds<Points>| {
-            anchor_width.set(bounds.size.width)
-        })
-        .flex_row()
-        .items_center()
-        .min_w(px(0.))
-        .gap(px(6.))
-        .px(px(8.))
-        .border_1()
-        .rounded(px(6.))
-        .border_color(move || field.status_color())
-        .child(slot(props.start_icon, cx.__host(), "startIcon"))
-        .child(dynamic(input_or_token))
-        .child(when(
-            move || {
-                props.has_clear.get() && props.value.get().is_some() && !props.is_disabled.get()
-            },
-            move || {
-                view()
-                    .role(AccessibilityRole::Button)
-                    .focusable(true)
-                    .label(move || format!("{} {}", local("Clear", "清除"), field.label.get()))
-                    .on_press(clear)
-                    .child(crate::icon("close").size(crate::IconSize::Sm))
-            },
-        ))
-        .child(popup());
-    field
-        .wrap(
-            control,
-            move || {
-                if token() {
-                    edit()
-                } else {
-                    search.input.focus()
-                }
-            },
-            None,
-            FieldLabelIds::default(),
-            cx.__host(),
-        )
-        .into_element()
+    let effective_size = computed(move || props.size.get());
+    super::media_theme::restore_media_theme_scope(outer_media, move || {
+        let control = interaction::non_button_pointer_activate(
+            view()
+                .element_ref(&anchor)
+                .on_layout(move |bounds: &nsh_core::geometry::Bounds<Points>| {
+                    anchor_width.set(bounds.size.width)
+                })
+                .style_with(move |s| inline_row(s, effective_rtl()))
+                .items_center()
+                .min_w(px(0.))
+                .min_h(move || props.size.get().height())
+                .gap(px(6.))
+                .px(px(8.))
+                .z_index(1)
+                .border_1()
+                .rounded(theme::radius_element)
+                .border_color(move || field.status_color())
+                .bg(control_surface)
+                .text_color(control_foreground)
+                .project_data("disabled", props.is_disabled)
+                .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
+                .hover(move |s| {
+                    s.inset_ring(move || {
+                        if search.focused.get() || !props.is_disabled.get() {
+                            px(2.)
+                        } else {
+                            px(0.)
+                        }
+                    })
+                    .inset_ring_color(move || {
+                        if search.focused.get() {
+                            accent_muted()
+                        } else {
+                            hover_inset_ring_color(field.status.get())
+                        }
+                    })
+                })
+                .focus_within(move |s| {
+                    s.z_index(2)
+                        .border_color(move || {
+                            if field.status.get().is_some() {
+                                field.status_color()
+                            } else {
+                                theme::accent()
+                            }
+                        })
+                        .inset_ring(px(2.))
+                        .inset_ring_color(accent_muted)
+                })
+                .opacity(move || if props.is_disabled.get() { 0.5_f32 } else { 1. })
+                .style_when(props.is_disabled, |s| s.cursor(Cursor::Default))
+                .tooltip(tip(move || {
+                    if props.is_disabled.get() {
+                        props.disabled_message.get().unwrap_or_default()
+                    } else {
+                        SharedString::default()
+                    }
+                }))
+                .child(when(
+                    move || props.start_icon.get().is_some(),
+                    move || {
+                        secondary_icon_slot()
+                            .content(props.start_icon)
+                            .host(cx.__host())
+                            .key_name("startIcon")
+                    },
+                ))
+                .child(input_or_token())
+                .child(when(
+                    move || list.state.loading(),
+                    || super::button::spinner_sized(px(14.), theme::secondary_foreground),
+                ))
+                .child(when(
+                    move || {
+                        props.has_clear.get()
+                            && props.value.get().is_some()
+                            && !props.is_disabled.get()
+                    },
+                    move || {
+                        input_clear_button(
+                            move || format!("{} {}", local("Clear", "清除"), field.label.get()),
+                            clear,
+                        )
+                    },
+                ))
+                .child(field.indicator())
+                .child(popup())
+                .child(when(
+                    move || {
+                        !open.get()
+                            && editing.get()
+                            && search.focused.get()
+                            && !search.composing.get()
+                            && !props.is_disabled.get()
+                            && !is_dialog.get()
+                    },
+                    move || {
+                        nsh_core::element::overlay()
+                            .escape_only(true)
+                            .w(px(0.))
+                            .h(px(0.))
+                            .pointer_events(PointerEvents::None)
+                            .on_cancel(move || {
+                                let mut event = KeyEvent::default();
+                                event.key = "Escape".into();
+                                event.code = "Escape".into();
+                                handle_key(&event, true);
+                            })
+                    },
+                )),
+            move || props.is_disabled.get() || !token(),
+            move |_| edit(),
+        );
+        field
+            .wrap_sized(
+                control,
+                move || {
+                    if token() {
+                        edit()
+                    } else {
+                        search.input.focus()
+                    }
+                },
+                None,
+                FieldLabelIds::default(),
+                cx.__host(),
+                effective_size,
+            )
+            .into_element()
+    })
 }

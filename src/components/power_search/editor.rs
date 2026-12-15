@@ -52,6 +52,7 @@ pub(super) fn selectors(
     draft: Signal<Value>,
     text_value: Signal<String>,
     disabled: Prop<bool>,
+    compact: bool,
     save: impl Fn(Editor, Value) + Copy + 'static,
 ) -> AnyElement {
     let Some(ed) = editor.get() else {
@@ -96,47 +97,58 @@ pub(super) fn selectors(
         .iter()
         .map(|op| option(op.key.clone(), op.title()))
         .collect::<Vec<_>>();
-    view()
-        .gap(px(6.))
-        .child(
-            crate::components::selector::selector()
-                .is_disabled(disabled)
-                .label(move || local("Field", "字段"))
-                .options(fields)
-                .value(Some(ed.field.key.clone()))
-                .on_change(Some(SyncCallbackProp::new(
-                    move |key: Option<SharedString>| {
-                        if let Some(field) = config
-                            .get_untracked()
-                            .fields
-                            .into_iter()
-                            .find(|f| Some(&f.key) == key.as_ref())
-                            && let Some(op) = field.operator(None).cloned()
-                        {
-                            select(field, op, true);
-                        }
-                    },
-                ))),
-        )
-        .child(
-            crate::components::selector::selector()
-                .is_disabled(disabled)
-                .label(move || local("Operator", "运算符"))
-                .options(ops)
-                .value(Some(ed.operator.key))
-                .on_change(Some(SyncCallbackProp::new(
-                    move |key: Option<SharedString>| {
-                        if let Some(current) = editor.get_untracked()
-                            && let Some(op) = current.field.operator(key.as_deref()).cloned()
-                        {
-                            select(current.field, op, false);
-                        }
-                    },
-                ))),
-        )
-        .into_element()
+    let field_sel = crate::components::selector::selector()
+        .is_disabled(disabled)
+        .is_label_hidden(compact)
+        .label(move || local("Field", "字段"))
+        .options(fields)
+        .value(Some(ed.field.key.clone()))
+        .on_change(Some(SyncCallbackProp::new(
+            move |key: Option<SharedString>| {
+                if let Some(field) = config
+                    .get_untracked()
+                    .fields
+                    .into_iter()
+                    .find(|f| Some(&f.key) == key.as_ref())
+                    && let Some(op) = field.operator(None).cloned()
+                {
+                    select(field, op, true);
+                }
+            },
+        )));
+    let op_sel = crate::components::selector::selector()
+        .is_disabled(disabled)
+        .is_label_hidden(compact)
+        .label(move || local("Operator", "运算符"))
+        .options(ops)
+        .value(Some(ed.operator.key))
+        .on_change(Some(SyncCallbackProp::new(
+            move |key: Option<SharedString>| {
+                if let Some(current) = editor.get_untracked()
+                    && let Some(op) = current.field.operator(key.as_deref()).cloned()
+                {
+                    select(current.field, op, false);
+                }
+            },
+        )));
+    if compact {
+        view()
+            .style_with(move |s| super::super::field::inline_row(s, effective_rtl()))
+            .items_start()
+            .gap(px(8.))
+            .child(view().min_w(px(140.)).child(field_sel))
+            .child(view().min_w(px(140.)).child(op_sel))
+            .into_element()
+    } else {
+        view()
+            .gap(px(6.))
+            .child(field_sel)
+            .child(op_sel)
+            .into_element()
+    }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn value_editor(
     config: Prop<PowerSearchConfig>,
     editor: Signal<Option<Editor>>,
@@ -147,6 +159,7 @@ pub(super) fn value_editor(
     host: nsh_core::NodeId,
     presentation: crate::PopoverPresentation,
     disabled: Prop<bool>,
+    compact: bool,
     save: impl Fn(Editor, Value) + Copy + 'static,
 ) -> AnyElement {
     let Some(ed) = editor.get() else {
@@ -214,13 +227,19 @@ pub(super) fn value_editor(
             )
         }
         "date_range" => range_editor(
+            editor,
             draft,
+            text_value,
+            timezone,
             dates::zone(timezone.get().as_deref(), true),
             disabled,
+            compact,
+            save,
         )
         .into_element(),
         "date_relative" => crate::components::selector::selector()
             .is_disabled(disabled)
+            .is_label_hidden(compact)
             .label(label)
             .options(relative)
             .value(move || Some(SharedString::from(text_value.get())).filter(|s| !s.is_empty()))
@@ -262,6 +281,7 @@ pub(super) fn value_editor(
         }
         "enum" => crate::components::selector::selector()
             .is_disabled(disabled)
+            .is_label_hidden(compact)
             .label(label)
             .options(options)
             .value(move || {
@@ -280,6 +300,18 @@ pub(super) fn value_editor(
             )))
             .into_element(),
         "enum_list" => {
+            let catalog: Vec<SearchableItem> = options
+                .into_iter()
+                .filter_map(|item| match item {
+                    SelectorItem::Option(o) => Some(SearchableItem {
+                        id: o.value.clone(),
+                        label: o.title(),
+                        ..Default::default()
+                    }),
+                    _ => None,
+                })
+                .collect();
+            let catalog_for_selected = catalog.clone();
             let selected = move || {
                 draft
                     .get()
@@ -288,19 +320,55 @@ pub(super) fn value_editor(
                     .into_iter()
                     .flatten()
                     .filter_map(Value::as_str)
-                    .map(|s| SharedString::from(s.to_owned()))
+                    .map(|id| {
+                        catalog_for_selected
+                            .iter()
+                            .find(|item| item.id.as_ref() == id)
+                            .cloned()
+                            .unwrap_or_else(|| SearchableItem {
+                                id: id.to_owned().into(),
+                                label: id.to_owned().into(),
+                                ..Default::default()
+                            })
+                    })
                     .collect::<Vec<_>>()
             };
-            let change =
-                move |(items, _): (Vec<SharedString>, Option<crate::MultiSelectorChange>)| {
-                    let values = items.iter().map(|s| s.as_ref()).collect::<Vec<&str>>();
-                    draft.set(json!({"type":"enum_list","value":values}));
-                };
-            crate::multi_selector()
+            let boot_items = catalog.clone();
+            let search_items = catalog;
+            let enum_source = SearchSource {
+                bootstrap: CallbackProp::sync(move |()| boot_items.clone()),
+                search: CallbackProp::sync(move |(q, _): (SharedString, _)| {
+                    let needle = q.trim().to_lowercase();
+                    if needle.is_empty() {
+                        search_items.clone()
+                    } else {
+                        search_items
+                            .iter()
+                            .filter(|item| {
+                                item.label.to_lowercase().contains(&needle)
+                                    || item.id.to_lowercase().contains(&needle)
+                            })
+                            .cloned()
+                            .collect()
+                    }
+                }),
+                cancel: None,
+            };
+            let change = move |(items, _): (Vec<SearchableItem>, TokenizerChange)| {
+                let values = items.iter().map(|v| v.id.as_ref()).collect::<Vec<&str>>();
+                draft.set(json!({"type":"enum_list","value":values}));
+            };
+            crate::tokenizer()
                 .is_disabled(disabled)
+                .presentation(presentation)
+                .is_label_hidden(compact)
                 .label(|| local("Values", "值"))
-                .options(options)
                 .value(selected)
+                .search_source(enum_source)
+                .debounce_ms(0u32)
+                .min_query_length(0u32)
+                .has_entries_on_focus(true)
+                .max_menu_items(max_operator_menu_items)
                 .on_change(Some(SyncCallbackProp::new(change)))
                 .into_element()
         }
@@ -387,18 +455,40 @@ pub(super) fn value_editor(
                 .on_change(Some(SyncCallbackProp::new(change)))
                 .into_element()
         }
-        _ => input()
-            .role(AccessibilityRole::Textbox)
-            .disabled(disabled)
-            .readonly(disabled)
-            .label(label)
-            .value(move || text_value.get())
-            .on_change(move |s: &str| text_value.set(s.to_owned()))
+        _ => crate::text_input(label)
+            .is_disabled(disabled)
+            .is_label_hidden(compact)
+            .has_auto_focus(compact)
+            .placeholder(move || Some(local("Enter value", "输入值").into()))
+            .value(move || SharedString::from(text_value.get()))
+            .on_change(Some(SyncCallbackProp::new(
+                move |(s, _): (SharedString, crate::TextEntryEvent)| {
+                    text_value.set(s.to_string());
+                },
+            )))
+            .on_enter(Some(SyncCallbackProp::new(move |()| {
+                if !disabled.get_untracked()
+                    && let Some(ed) = editor.get_untracked()
+                    && let Some(v) = candidate(editor, draft, text_value, timezone)
+                {
+                    save(ed, v);
+                }
+            })))
             .into_element(),
     }
 }
 
-fn range_editor(draft: Signal<Value>, tz: chrono_tz::Tz, disabled: Prop<bool>) -> impl IntoElement {
+#[allow(clippy::too_many_arguments)]
+fn range_editor(
+    editor: Signal<Option<Editor>>,
+    draft: Signal<Value>,
+    text_value: Signal<String>,
+    timezone: Prop<Option<SharedString>>,
+    tz: chrono_tz::Tz,
+    disabled: Prop<bool>,
+    compact: bool,
+    save: impl Fn(Editor, Value) + Copy + 'static,
+) -> impl IntoElement {
     let initial = draft.get_untracked();
     let now = nsh_core::time::unix_ms() / 1000.;
     let initial_day = |which| {
@@ -412,22 +502,32 @@ fn range_editor(draft: Signal<Value>, tz: chrono_tz::Tz, disabled: Prop<bool>) -
     let end = signal(initial_day("end"));
     let input_day = move |is_start, label: fn() -> &'static str| {
         let day = if is_start { start } else { end };
-        input()
-            .role(AccessibilityRole::Textbox)
-            .disabled(disabled)
-            .readonly(disabled)
-            .label(label)
-            .value(move || day.get())
-            .on_change(move |s: &str| {
-                day.set(s.to_owned());
-                draft.set(
-                    dates::range_value(&start.get_untracked(), &end.get_untracked(), tz)
-                        .unwrap_or(Value::Null),
-                );
-            })
+        crate::text_input(label)
+            .is_disabled(disabled)
+            .is_label_hidden(compact)
+            .has_auto_focus(compact && is_start)
+            .placeholder(move || Some(label().into()))
+            .value(move || SharedString::from(day.get()))
+            .on_change(Some(SyncCallbackProp::new(
+                move |(s, _): (SharedString, crate::TextEntryEvent)| {
+                    day.set(s.to_string());
+                    draft.set(
+                        dates::range_value(&start.get_untracked(), &end.get_untracked(), tz)
+                            .unwrap_or(Value::Null),
+                    );
+                },
+            )))
+            .on_enter(Some(SyncCallbackProp::new(move |()| {
+                if !disabled.get_untracked()
+                    && let Some(ed) = editor.get_untracked()
+                    && let Some(v) = candidate(editor, draft, text_value, timezone)
+                {
+                    save(ed, v);
+                }
+            })))
     };
     view()
-        .gap(px(4.))
+        .gap(px(6.))
         .child(input_day(true, || local("Start date", "开始日期")))
         .child(input_day(false, || local("End date", "结束日期")))
 }

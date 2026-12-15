@@ -1,17 +1,24 @@
 mod sheet;
 
 use super::{
-    field::{FieldLabelIds, field_props, local},
+    field::{
+        FieldLabelIds, accent_muted, body_input_font_size, control_foreground, control_surface,
+        effective_rtl, field_props, hover_inset_ring_color, inline_row, input_clear_button, local,
+        secondary_icon_slot, tip,
+    },
+    interaction::{self, DisabledTabStop, FocusRingTone},
     search_groups::GroupOrder,
     search_source::{SearchConsumer, SearchPhase, Suggestions},
     typeahead::{ResultList, SearchField},
 };
 use crate::{
     ButtonClickHandler, ButtonSize, ContentRenderer, FieldSize, NodeContent, PairRenderer,
-    SearchSource, SearchableItem, SyncCallbackProp, UiAction,
+    SearchSource, SearchableItem, SyncCallbackProp, UiAction, theme,
 };
 use nsh_core::element::{JsHost, JsIn, JsOwned, PropError, TsTypes};
-use nsh_core::{AccessibilityState, SubmitBehavior, element::input, keymap::When, prelude::*};
+use nsh_core::{
+    AccessibilityState, LineHeight, SubmitBehavior, element::input, keymap::When, prelude::*,
+};
 use std::{collections::HashSet, rc::Rc};
 
 #[derive(Clone, Copy, Debug, PartialEq, PropEnum)]
@@ -69,6 +76,11 @@ pub(super) struct Removable(pub Rc<dyn Fn(&SearchableItem) -> bool>);
 #[derive(Clone, Copy)]
 pub(super) struct ClearAllMessage(pub fn(bool) -> &'static str);
 
+/// Internal context supplied by `PowerSearch` when `isReadOnly` is true so `Tokenizer`
+/// blocks edits and suggestions without dimming to `0.5` or announcing `"Disabled"`.
+#[derive(Clone, Copy)]
+pub(super) struct ReadOnlyTokenizer(pub Prop<bool>);
+
 pub(super) fn edit_message(label: &str, kind: TokenizerChangeType) -> String {
     let prefix = if kind == TokenizerChangeType::Remove {
         local("Removed ", "已移除 ")
@@ -95,6 +107,7 @@ field_props!(TokenizerProps {
     pub on_focus: Prop<Option<crate::TextEntryHandler>>,
     pub on_blur: Prop<Option<crate::TextEntryHandler>>,
     pub max_entries:Prop<Option<u32>>,
+    pub html_name:Prop<Option<SharedString>>,
     pub placeholder:Prop<Option<SharedString>>,
     #[prop(default)] pub has_entries_on_focus:Prop<bool>,
     #[prop(default=10u32)] pub max_menu_items:Prop<u32>,
@@ -185,6 +198,9 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
         cleanup(move || mounted.set(false));
     }
     let clear_words = use_context::<ClearAllMessage>();
+    let read_only_ctx = use_context::<ReadOnlyTokenizer>();
+    let is_read_only = move || read_only_ctx.is_some_and(|r| r.0.get());
+    let is_frozen = move || props.is_disabled.get() || is_read_only();
     let lock = stored(use_context::<Removable>());
     let removable =
         move |item: &SearchableItem| lock.with(|r| r.as_ref().is_none_or(|r| (r.0)(item)));
@@ -197,9 +213,9 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
     let dialog = crate::BaseTypeaheadMenu::dialog(props.menu);
     let is_dialog = computed(move || dialog.with(Option::is_some));
     let dialog_ref = element_ref();
-    let unavailable = move || sheet_mode.get() || props.is_disabled.get() || full.get();
+    let unavailable = move || sheet_mode.get() || is_frozen() || full.get();
     effect(move || {
-        if props.is_disabled.get() && !sheet_mode.get() && !full.get() {
+        if is_frozen() && !sheet_mode.get() && !full.get() {
             props.search_source.get_untracked().cancel();
         }
     });
@@ -386,8 +402,8 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
             done();
         }
     };
-    let remove = move |id: &SharedString, from_token: bool| {
-        if props.is_disabled.get_untracked() {
+    let remove = move |id: &SharedString, _from_token: bool| {
+        if props.is_disabled.get_untracked() || read_only_ctx.is_some_and(|r| r.0.get_untracked()) {
             return;
         }
         let mut values = props.value.get_untracked();
@@ -399,25 +415,18 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                 TokenizerChangeType::Remove,
                 item,
                 Box::new(move || {
+                    suppress_focus_open.replace(true);
                     focus_field();
-                    if from_token && is_desktop() && !sheet_mode.get_untracked() {
-                        // A native token button can leave the field focused throughout the click.
-                        // In that case there is no focus event to show the updated choices.
-                        after_answer(move || {
-                            if search.focused.get_untracked()
-                                && search.query.with_untracked(|q| eligible(q))
-                            {
-                                search.request_list(is_dialog);
-                            }
-                        });
-                    }
                 }),
             );
             announce(words);
         }
     };
     let choose = move |item: SearchableItem| {
-        if props.is_disabled.get_untracked() || full.get_untracked() {
+        if props.is_disabled.get_untracked()
+            || read_only_ctx.is_some_and(|r| r.0.get_untracked())
+            || full.get_untracked()
+        {
             return;
         }
         let mut values = props.value.get_untracked();
@@ -490,7 +499,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
         }
     };
     effect(move || {
-        if !search.focused.get() || search.composing.get() || props.is_disabled.get() {
+        if !search.focused.get() || search.composing.get() || is_frozen() {
             return;
         }
         let opts = || KeyOptions {
@@ -528,7 +537,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
     });
     let clear = move || {
         let values = props.value.get_untracked();
-        if props.is_disabled.get_untracked() {
+        if props.is_disabled.get_untracked() || read_only_ctx.is_some_and(|r| r.0.get_untracked()) {
             return;
         }
         if let Some(last) = values.iter().rfind(|v| removable(v)).cloned() {
@@ -541,7 +550,10 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                 kept,
                 TokenizerChangeType::Remove,
                 last,
-                Box::new(focus_field),
+                Box::new(move || {
+                    suppress_focus_open.replace(true);
+                    focus_field();
+                }),
             );
             announce(words.into());
         }
@@ -621,7 +633,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
         };
         if let Some(handler) = handler.get_untracked() {
             let event = crate::TextEntryEvent::snapshot(
-                None,
+                props.html_name.get_untracked(),
                 search.query.get_untracked(),
                 None,
                 search.composing.get_untracked(),
@@ -648,7 +660,10 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
         })
     };
     let open_layer = move || {
-        if !props.is_disabled.get_untracked() && !layer_open.get_untracked() {
+        if !props.is_disabled.get_untracked()
+            && !read_only_ctx.is_some_and(|r| r.0.get_untracked())
+            && !layer_open.get_untracked()
+        {
             layer_open.set(true);
             after_answer(move || search.input.focus());
         }
@@ -676,7 +691,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
             let action = UiAction::new(move || remove(&id, true));
             return render.render(cx.__host(), format!("token:{}", item.id), item, action);
         }
-        let can_remove = removable(&item);
+        let can_remove = !is_frozen() && removable(&item);
         crate::token()
             .label(item.label)
             .is_disabled(props.is_disabled)
@@ -697,6 +712,12 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                 .collect();
             let count = ContentRenderer::new(|hidden: &Vec<crate::OverflowItem>| {
                 text(format!("+{} {}", hidden.len(), local("more", "项")))
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
+                    .px(px(4.))
+                    .text_size(px(12.))
+                    .line_height(LineHeight::Points(px(16.)))
+                    .text_color(theme::secondary_foreground)
             });
             return vec![
                 view()
@@ -716,28 +737,75 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
     };
     let frame = move || {
         view()
-            .flex_row()
-            .flex_wrap()
+            .style_with(move |s| inline_row(s, effective_rtl()))
             .items_center()
             .gap(px(4.))
             .min_h(move || props.size.get().height())
             .min_w(px(0.))
-            .p(px(4.))
+            .py(px(3.))
+            .px(px(6.))
+            .z_index(1)
             .border_1()
-            .rounded(px(6.))
+            .rounded(theme::radius_element)
             .border_color(move || field.status_color())
-            .style_when(move || layer_open.get(), |s| s.bg(crate::theme::surface))
+            .bg(control_surface)
+            .text_color(control_foreground)
+            .project_data("disabled", props.is_disabled)
+            .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
+            .hover(move |s| {
+                s.inset_ring(move || {
+                    if search.focused.get() || in_field.get() || !props.is_disabled.get() {
+                        px(2.)
+                    } else {
+                        px(0.)
+                    }
+                })
+                .inset_ring_color(move || {
+                    if search.focused.get() || in_field.get() {
+                        accent_muted()
+                    } else {
+                        hover_inset_ring_color(field.status.get())
+                    }
+                })
+            })
+            .focus_within(move |s| {
+                s.z_index(2)
+                    .border_color(move || {
+                        if field.status.get().is_some() {
+                            field.status_color()
+                        } else {
+                            theme::accent()
+                        }
+                    })
+                    .inset_ring(px(2.))
+                    .inset_ring_color(accent_muted)
+            })
+            .opacity(move || if props.is_disabled.get() { 0.5_f32 } else { 1. })
+            .style_when(props.is_disabled, |s| s.cursor(Cursor::Default))
+            .tooltip(tip(move || {
+                if props.is_disabled.get() {
+                    props.disabled_message.get().unwrap_or_default()
+                } else {
+                    SharedString::default()
+                }
+            }))
     };
     let control = move || {
-        frame()
-            .element_ref(&anchor)
-            .on_layout(move |bounds: &nsh_core::geometry::Bounds<Points>| {
-                anchor_width.set(bounds.size.width)
-            })
-            .child(super::chat::slot(
-                props.start_icon,
-                cx.__host(),
-                "startIcon",
+        let token_track = view()
+            .flex_1()
+            .min_w(px(0.))
+            .style_with(move |s| inline_row(s, effective_rtl()))
+            .style_when(move || !folded(), |s| s.flex_wrap())
+            .items_center()
+            .gap(px(4.))
+            .child(when(
+                move || props.start_icon.get().is_some(),
+                move || {
+                    secondary_icon_slot()
+                        .content(props.start_icon)
+                        .host(cx.__host())
+                        .key_name("startIcon")
+                },
             ))
             .child(dynamic(render_tokens))
             .child(
@@ -745,17 +813,20 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                     .element_ref(&search.input)
                     .role(AccessibilityRole::Combobox)
                     .label(move || field.name())
-                    .disabled(props.is_disabled)
+                    .focusable(true)
+                    .readonly(is_frozen)
+                    .project_data("disabled", props.is_disabled)
+                    .style_when(props.is_disabled, |s| s.cursor(Cursor::Default))
                     .auto_focus(move || props.has_auto_focus.get() || layer_open.get())
                     .accessibility_state(move || AccessibilityState {
                         expanded: Some(open.get()),
-                        has_popup: true,
+                        has_popup: !is_read_only(),
                         busy: filtered.loading(),
                         invalid: field.invalid(),
                         ..Default::default()
                     })
                     .optional_accessibility_description(move || {
-                        field.description(props.disabled_message.get(), false)
+                        field.description(props.disabled_message.get(), is_read_only())
                     })
                     .accessibility_controls(move || {
                         open.get().then(|| {
@@ -769,25 +840,46 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                     .accessibility_active_descendant(move || {
                         list_open.get().then(|| list.active_ref()).flatten()
                     })
-                    .min_w(px(36.))
+                    .min_w(move || {
+                        if props.value.with(|v| v.is_empty())
+                            || !search.query.with(|q| q.is_empty())
+                            || search.focused.get()
+                        {
+                            px(36.)
+                        } else {
+                            px(8.)
+                        }
+                    })
                     .flex_1()
                     .style_when(folded, |s| s.flex_grow(0.).w(px(36.)))
-                    .h(move || props.size.get().height())
-                    .text_color(crate::theme::foreground)
-                    .placeholder(move || props.placeholder.get().unwrap_or_default().to_string())
+                    .h(move || px((props.size.get().height().0 - 8.0).max(20.0)))
+                    .text_size(body_input_font_size)
+                    .text_color(control_foreground)
+                    .style_with(|s| s.placeholder_color(theme::secondary_foreground))
+                    .placeholder(move || {
+                        if props.value.with(|v| v.is_empty()) {
+                            props.placeholder.get().unwrap_or_default().to_string()
+                        } else {
+                            String::new()
+                        }
+                    })
                     .value(move || search.query.get().to_string())
                     .on_mouse_up(move |event: &nsh_core::MouseEvent| {
                         if event.button == Some(nsh_core::MouseButton::Left)
                             && search.focused.get_untracked()
                             && !open.get_untracked()
                             && !props.is_disabled.get_untracked()
+                            && !read_only_ctx.is_some_and(|r| r.0.get_untracked())
                         {
                             search.request_on_focus(is_dialog, results);
                         }
                     })
                     .on_focus(move || {
                         search.focused.set(true);
-                        if !suppress_focus_open.replace(false) {
+                        if !props.is_disabled.get_untracked()
+                            && !read_only_ctx.is_some_and(|r| r.0.get_untracked())
+                            && !suppress_focus_open.replace(false)
+                        {
                             search.request_on_focus(is_dialog, results);
                         }
                     })
@@ -807,6 +899,11 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                         }
                     })
                     .on_change(move |s: &str| {
+                        if props.is_disabled.get_untracked()
+                            || read_only_ctx.is_some_and(|r| r.0.get_untracked())
+                        {
+                            return;
+                        }
                         if !eligible(s) {
                             props.search_source.get_untracked().cancel_after_event();
                         }
@@ -822,27 +919,39 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                             list.choose(choose);
                         }
                     }),
-            )
+            );
+        let end_lane = view()
+            .flex_shrink_0()
+            .style_with(move |s| inline_row(s, effective_rtl()))
+            .items_center()
+            .gap(px(4.))
             .child(super::chat::slot(
                 props.end_content,
                 cx.__host(),
                 "endContent",
             ))
             .child(when(
+                move || filtered.loading(),
+                || super::button::spinner_sized(px(14.), theme::secondary_foreground),
+            ))
+            .child(when(
                 move || {
                     props.has_clear.get()
-                        && !props.is_disabled.get()
+                        && !is_frozen()
                         && props.value.with(|v| v.iter().any(removable))
                 },
                 move || {
-                    crate::icon_button(
-                        move || local("Clear all", "全部清除"),
-                        NodeContent::new(|| crate::icon("close").size(crate::IconSize::Sm)),
-                    )
-                    .on_click(clear)
+                    input_clear_button(move || local("Clear all", "全部清除").to_owned(), clear)
                 },
             ))
-            .child(field.indicator())
+            .child(field.indicator());
+        frame()
+            .element_ref(&anchor)
+            .on_layout(move |bounds: &nsh_core::geometry::Bounds<Points>| {
+                anchor_width.set(bounds.size.width)
+            })
+            .child(token_track)
+            .child(end_lane)
             .child(when(
                 move || open.get(),
                 move || {
@@ -863,6 +972,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                             list.content(
                                 props.label,
                                 Prop::new(None),
+                                props.size,
                                 props.render_item,
                                 props.empty_search_text,
                                 cx.__host(),
@@ -874,10 +984,8 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                 },
             ))
     };
-    // NSH removes a disabled view from Tab order. Put the disabled semantics on
-    // the container so the named placeholder remains reachable to read its help.
+    let size_prop = props.size;
     let content = view()
-        .disabled(move || layer_mode() && props.is_disabled.get())
         .element_ref(&wrapper)
         .min_w(px(0.))
         .on_layout(move |b: &nsh_core::geometry::Bounds<Points>| {
@@ -921,28 +1029,50 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                     )
                     .into_element()
             } else if layer_mode() {
-                frame()
-                    .element_ref(&placeholder)
-                    .role(AccessibilityRole::Group)
-                    .label(move || field.name())
-                    .optional_accessibility_description(move || {
-                        field.description(props.disabled_message.get(), false)
-                    })
-                    .focusable(true)
-                    .on_focus(open_layer)
-                    .on_press(open_layer)
-                    .child(super::chat::slot(
-                        props.start_icon,
-                        cx.__host(),
-                        "startIcon",
-                    ))
-                    .child(dynamic(render_tokens))
-                    .into_element()
+                interaction::guarded_press(
+                    interaction::apply_disabled_contract(
+                        frame()
+                            .element_ref(&placeholder)
+                            .role(AccessibilityRole::Group)
+                            .label(move || field.name())
+                            .optional_accessibility_description(move || {
+                                field.description(props.disabled_message.get(), is_read_only())
+                            })
+                            .focus_visible(|s| {
+                                interaction::focus_ring_style(s, FocusRingTone::Accent)
+                            })
+                            .on_focus(open_layer)
+                            .child(when(
+                                move || props.start_icon.get().is_some(),
+                                move || {
+                                    secondary_icon_slot()
+                                        .content(props.start_icon)
+                                        .host(cx.__host())
+                                        .key_name("startIcon")
+                                },
+                            ))
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .style_with(move |s| inline_row(s, effective_rtl()))
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .child(dynamic(render_tokens)),
+                            ),
+                        move || props.is_disabled.get(),
+                        DisabledTabStop::Focusable,
+                    ),
+                    move || props.is_disabled.get(),
+                    move |_| open_layer(),
+                )
+                .into_element()
             } else {
                 control().into_element()
             }
         }));
-    field.wrap(
+    let effective_size = computed(move || size_prop.get());
+    field.wrap_sized(
         content,
         move || {
             if sheet_mode.get_untracked() || (layer_mode() && !layer_open.get_untracked()) {
@@ -954,5 +1084,6 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
         None,
         FieldLabelIds::default(),
         cx.__host(),
+        effective_size,
     )
 }

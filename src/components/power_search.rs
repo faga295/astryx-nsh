@@ -12,21 +12,32 @@ pub use overrides::*;
 mod suggestions;
 mod token_text;
 use super::{
-    field::local,
-    tokenizer::{ClearAllMessage, Removable},
+    field::{effective_rtl, inline_row, local},
+    token::{TokenNamingContext, with_token_context},
+    tokenizer::{ClearAllMessage, ReadOnlyTokenizer, Removable},
 };
 use crate::{
-    ButtonClickHandler, CallbackProp, DialogPurpose, FieldSize, FieldStatusPlacement, InputStatus,
-    NodeContent, PairRenderer, SearchSource, SearchableItem, SelectorItem, SyncCallbackProp,
-    TokenizerChange, TokenizerChangeType,
+    ButtonClickHandler, ButtonSize, ButtonVariant, CallbackProp, ContentRenderer, FieldSize,
+    FieldStatusPlacement, IconColor, IconSize, InputStatus, NodeContent, PairRenderer,
+    SearchSource, SearchableItem, SelectorItem, SyncCallbackProp, TokenizerChange,
+    TokenizerChangeType, theme,
 };
 pub use model::*;
-use nsh_core::{element::input, prelude::*};
+use nsh_core::{LineHeight, element::input, prelude::*};
 use serde_json::{Value, json};
 use std::rc::Rc;
 use suggestions::suggestions;
 
 const MAX_BROWSE_MENU_ITEMS: u32 = 1000;
+
+fn operator_value_type_icon(value_type: &str) -> &'static str {
+    match value_type {
+        "date_absolute" | "date_range" | "date_relative" => "calendar",
+        "time" => "clock",
+        "enum" | "enum_list" => "menu",
+        _ => "search",
+    }
+}
 
 fn suggestion_limit(browsing: bool, max_search_results: u32) -> u32 {
     if browsing {
@@ -110,6 +121,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
     let editor = signal(None::<Editor>);
     let draft = signal(Value::Null);
     let text_value = signal(String::new());
+    let token_refs = stored(std::collections::BTreeMap::<usize, ElementRef>::new());
     let frozen = move || props.is_disabled.get() || props.is_read_only.get();
     let can_remove = move |item: &SearchableItem| {
         !frozen()
@@ -150,27 +162,59 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             original,
         }));
     };
+    let control = component_ref::<crate::Tokenizer>();
+    let restore_focus = move |token_index: Option<usize>| {
+        owner.run(|| {
+            after_answer(move || {
+                if editor.get_untracked().is_some() {
+                    return;
+                }
+                owner.run(|| {
+                    after_answer(move || {
+                        if editor.get_untracked().is_some() {
+                            return;
+                        }
+                        if let Some(tok) =
+                            token_index.and_then(|i| token_refs.with(|map| map.get(&i).copied()))
+                        {
+                            tok.focus();
+                        } else if let Some(api) = control.api::<super::tokenizer::TokenizerApi>() {
+                            api.focus_quiet();
+                        }
+                    });
+                });
+            });
+        });
+    };
     let finish = move |ed: Editor, filter: Option<PowerSearchFilter>| {
         if frozen() {
             return;
         }
         let mut next = props.filters.get_untracked();
-        if let Some((index, original)) = ed.original {
+        let focus_target = if let Some((index, original)) = ed.original {
             if next.get(index) == Some(&original) && original.is_read_only != Some(true) {
                 if let Some(filter) = filter {
                     next[index] = filter;
                     emit(next, PowerSearchChangeType::Edit, index);
+                    Some(index)
                 } else {
                     next.remove(index);
                     emit(next, PowerSearchChangeType::Remove, index);
+                    None
                 }
+            } else {
+                None
             }
         } else if let Some(filter) = filter {
             let index = next.len();
             next.push(filter);
             emit(next, PowerSearchChangeType::Add, index);
-        }
+            None
+        } else {
+            None
+        };
         editor.set(None);
+        restore_focus(focus_target);
     };
     let save = move |ed: Editor, value: Value| {
         let filter = PowerSearchFilter {
@@ -255,6 +299,10 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
     });
     let items = move || {
         props.filters.with(|filters| {
+            let len = filters.len();
+            token_refs.with(|map| {
+                map.split_off(&len);
+            });
             let config = props.config.get();
             filters
                 .iter()
@@ -290,7 +338,6 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                 crate::PopoverPresentation::Adaptive => super::popover::compact_touch_viewport(),
             }
     });
-    let control = component_ref::<crate::Tokenizer>();
     let initial_mount = stored(true);
     let field_focused = stored(false);
     let swapping_focus = signal(false);
@@ -396,32 +443,82 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             );
         }
 
-        crate::token()
-            .label(item.label.clone())
-            .size(move || match props.size.get() {
-                FieldSize::Sm => crate::ButtonSize::Sm,
-                FieldSize::Md => crate::ButtonSize::Md,
-                FieldSize::Lg => crate::ButtonSize::Lg,
-            })
-            .is_disabled(props.is_disabled)
-            .click_handler(editable.then(|| ButtonClickHandler::new(move |_| click())))
-            .remove_handler(
-                remove
-                    .filter(|_| editable)
-                    .cloned()
-                    .map(|remove| ButtonClickHandler::new(move |_| remove.call())),
+        let (token_label, token_value) = if let Some((i, filter, config, _, _)) = details() {
+            let custom = custom_labels.with(|labels| {
+                labels
+                    .get(&i)
+                    .filter(|(original, _)| original == &filter)
+                    .map(|(_, v)| v.clone())
+            });
+            token_text::parts(
+                &filter,
+                &config,
+                props.timezone_id.get().as_deref(),
+                props.max_token_length.get(),
+                custom,
             )
-            .into_element()
+        } else {
+            (item.label.clone(), None)
+        };
+        let full_name = item.label.clone();
+        let size_prop = props.size;
+        let disabled_prop = props.is_disabled;
+        let remove_handler = remove
+            .filter(|_| editable)
+            .cloned()
+            .map(|remove| ButtonClickHandler::new(move |_| remove.call()));
+        let tok_ref = element_ref();
+        if let Some(i) = index {
+            token_refs.with(|map| {
+                map.insert(i, tok_ref);
+            });
+        }
+        let expanded = move || {
+            editable.then(|| {
+                editor.get().is_some_and(|ed| {
+                    ed.original
+                        .as_ref()
+                        .is_some_and(|(idx, _)| Some(*idx) == index)
+                })
+            })
+        };
+        with_token_context(
+            TokenNamingContext {
+                action_name: Prop::new(full_name.clone()),
+                remove_name: Prop::new(full_name),
+                description: Prop::new(None),
+                action_ref: editable.then_some(tok_ref),
+                has_popup: Prop::new(editable),
+                expanded: Prop::bind(expanded),
+            },
+            move || {
+                crate::token()
+                    .label(token_label.clone())
+                    .end_content(token_value.clone().map(|val| {
+                        NodeContent::new(move || {
+                            text(val.clone())
+                                .font_weight(FontWeight::BOLD)
+                                .truncate()
+                        })
+                    }))
+                    .size(move || match size_prop.get() {
+                        FieldSize::Sm => crate::ButtonSize::Sm,
+                        FieldSize::Md => crate::ButtonSize::Md,
+                        FieldSize::Lg => crate::ButtonSize::Lg,
+                    })
+                    .is_disabled(disabled_prop)
+                    .click_handler(editable.then(|| ButtonClickHandler::new(move |_| click())))
+                    .remove_handler(remove_handler.clone())
+                    .into_element()
+            },
+        )
+        .into_element()
     };
     let start_icon = Prop::bind(move || {
-        Some(match props.start_icon.get() {
-            Some(icon) => NodeContent::new(move || icon.render(_cx.__host(), "power-start-icon")),
-            None => NodeContent::new(|| {
-                crate::icon("search")
-                    .size(crate::IconSize::Sm)
-                    .color(crate::IconColor::Secondary)
-            }),
-        })
+        props
+            .start_icon
+            .get()
+            .map(|icon| NodeContent::new(move || icon.render(_cx.__host(), "power-start-icon")))
     });
     let has_end = computed(move || {
         props
@@ -433,14 +530,19 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
     });
     let end_lane = NodeContent::new(move || {
         view()
-            .flex_row()
+            .style_with(move |s| super::field::inline_row(s, super::field::effective_rtl()))
             .items_center()
             .gap(px(4.))
             .child(dynamic(move || {
-                count
-                    .content
-                    .get()
-                    .map(|value| value.render(_cx.__host(), "power-result-count"))
+                count.content.get().map(|value| {
+                    view()
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .text_size(px(12.))
+                        .line_height(LineHeight::Points(px(16.)))
+                        .text_color(theme::secondary_foreground)
+                        .child(value.render(_cx.__host(), "power-result-count"))
+                })
             }))
             .child(super::chat::slot(
                 props.end_content,
@@ -449,6 +551,29 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             ))
     });
     let end_content = Prop::bind(move || has_end.get().then(|| end_lane.clone()));
+    let render_suggestion = ContentRenderer::new(move |item: &SearchableItem| {
+        let config = props.config.get();
+        let parsed = serde_json::from_str::<(String, Option<String>, Option<Value>)>(&item.id).ok();
+        let field = parsed
+            .as_ref()
+            .and_then(|(field_key, _, _)| config.fields.iter().find(|f| f.key.as_ref() == field_key));
+        let icon = field.map(|f| {
+            let op_key = parsed.as_ref().and_then(|(_, op, _)| op.as_deref());
+            let op = f.operator(op_key);
+            let icon_name = op
+                .map(|o| operator_value_type_icon(o.value.r#type.as_str()))
+                .unwrap_or("search");
+            NodeContent::new(move || {
+                crate::icon(icon_name)
+                    .size(IconSize::Sm)
+                    .color(IconColor::Secondary)
+            })
+        });
+        crate::typeahead_item()
+            .item(item.clone())
+            .icon(icon)
+            .into_element()
+    });
     let tokens = move |auto_focus: bool| {
         crate::tokenizer()
             .component_ref(&control)
@@ -484,7 +609,8 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             .on_change_query(move |query: &SharedString| browsing.set(query.trim().is_empty()))
             .value(items)
             .search_source(source.clone())
-            .is_disabled(frozen)
+            .render_item(Some(render_suggestion.clone()))
+            .is_disabled(props.is_disabled)
             .disabled_message(props.disabled_message)
             .has_auto_focus(auto_focus)
             .status(props.status)
@@ -525,10 +651,43 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
     let editor_host = _cx.__host();
     let menu_limit = props.max_operator_menu_items;
     let timezone = props.timezone_id;
+    let bar_anchor = element_ref();
+    let bar_width = signal(px(0.));
+    let edit_panel = element_ref();
     let edit = when(
         move || !sheet_mode.get() && editor.get().is_some() && !frozen(),
         move || {
-            let body = NodeContent::new(move || {
+            let entered = signal(reduce_motion());
+            after_answer(move || {
+                entered.set(true);
+                let has_auto_focus_input = editor.with_untracked(|ed| {
+                    ed.as_ref().is_some_and(|ed| {
+                        !matches!(
+                            ed.operator.value.r#type.as_str(),
+                            "empty"
+                                | "nested"
+                                | "custom"
+                                | "date_relative"
+                                | "enum"
+                                | "enum_list"
+                                | "string_list"
+                                | "entity_list"
+                        ) && !(ed.operator.value.r#type.as_str() == "string"
+                            && ed.operator.value.search_source.is_some())
+                    })
+                });
+                if !has_auto_focus_input {
+                    edit_panel.focus();
+                }
+            });
+            let cancel_editor = move || {
+                let target = editor
+                    .get_untracked()
+                    .and_then(|ed| ed.original.map(|(i, _)| i));
+                editor.set(None);
+                restore_focus(target);
+            };
+            let body = move || {
                 if let Some(ed) = editor.get()
                     && let Some(render) = props.components.with(|all| {
                         all.as_ref()?
@@ -559,7 +718,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                                     finish(ed, filter);
                                 }
                             }),
-                            on_cancel: crate::UiAction::new(move || editor.set(None)),
+                            on_cancel: crate::UiAction::new(cancel_editor),
                             save_button_label: props.popover_save_button_label.get(),
                             is_read_only: props.is_read_only.get(),
                             timezone_id: props.timezone_id.get(),
@@ -567,86 +726,148 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                     );
                 }
                 let controls = view()
-                    .flex_row()
-                    .gap(px(6.))
-                    .child(when(
-                        move || editor.get().is_some_and(|ed| ed.original.is_some()),
-                        move || {
-                            crate::button(move || local("Delete", "删除")).on_click(move || {
-                                if let Some(ed) = editor.get_untracked() {
-                                    finish(ed, None);
-                                }
-                            })
-                        },
-                    ))
+                    .style_with(move |s| inline_row(s, effective_rtl()))
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.))
+                    .pt(px(4.))
                     .child(
-                        crate::button(move || local("Cancel", "取消"))
-                            .on_click(move || editor.set(None)),
+                        when(
+                            move || editor.get().is_some_and(|ed| ed.original.is_some()),
+                            move || {
+                                crate::button(move || local("Delete", "删除"))
+                                    .variant(ButtonVariant::Ghost)
+                                    .size(ButtonSize::Sm)
+                                    .on_click(move || {
+                                        if let Some(ed) = editor.get_untracked() {
+                                            finish(ed, None);
+                                        }
+                                    })
+                            },
+                        )
+                        .otherwise(view),
                     )
                     .child(
-                        crate::button(move || {
-                            props
-                                .popover_save_button_label
-                                .get()
-                                .unwrap_or_else(|| local("Apply", "应用").into())
-                        })
-                        .is_disabled(move || candidate().is_none())
-                        .on_click(move || {
-                            if let Some(value) = candidate()
-                                && let Some(ed) = editor.get()
-                            {
-                                save(ed, value);
-                            }
-                        }),
+                        view()
+                            .style_with(move |s| inline_row(s, effective_rtl()))
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                crate::button(move || local("Cancel", "取消"))
+                                    .variant(ButtonVariant::Ghost)
+                                    .size(ButtonSize::Sm)
+                                    .on_click(cancel_editor),
+                            )
+                            .child(
+                                crate::button(move || {
+                                    props
+                                        .popover_save_button_label
+                                        .get()
+                                        .unwrap_or_else(|| local("Apply", "应用").into())
+                                })
+                                .variant(ButtonVariant::Primary)
+                                .size(ButtonSize::Sm)
+                                .is_disabled(move || candidate().is_none())
+                                .on_click(move || {
+                                    if let Some(value) = candidate()
+                                        && let Some(ed) = editor.get()
+                                    {
+                                        save(ed, value);
+                                    }
+                                }),
+                            ),
                     );
+                let is_nested = move || {
+                    editor
+                        .get()
+                        .is_some_and(|ed| ed.operator.value.r#type.as_str() == "nested")
+                };
+                let fields_row = dynamic(move || {
+                    let sel = editor::selectors(
+                        props.config,
+                        editor,
+                        draft,
+                        text_value,
+                        Prop::bind(frozen),
+                        true,
+                        save,
+                    );
+                    let val = editor::value_editor(
+                        props.config,
+                        editor,
+                        draft,
+                        text_value,
+                        menu_limit,
+                        timezone,
+                        editor_host,
+                        crate::PopoverPresentation::Adaptive,
+                        Prop::bind(frozen),
+                        true,
+                        save,
+                    );
+                    if is_nested() {
+                        view().gap(px(8.)).child(sel).child(val).into_element()
+                    } else {
+                        view()
+                            .style_with(move |s| inline_row(s, effective_rtl()))
+                            .items_start()
+                            .gap(px(8.))
+                            .child(sel)
+                            .child(view().flex_1().min_w(px(200.)).child(val))
+                            .into_element()
+                    }
+                });
                 view()
                     .gap(px(8.))
-                    .child(dynamic(move || {
-                        editor::selectors(
-                            props.config,
-                            editor,
-                            draft,
-                            text_value,
-                            Prop::bind(frozen),
-                            save,
-                        )
-                    }))
-                    .child(dynamic(move || {
-                        editor::value_editor(
-                            props.config,
-                            editor,
-                            draft,
-                            text_value,
-                            menu_limit,
-                            timezone,
-                            editor_host,
-                            crate::PopoverPresentation::Adaptive,
-                            Prop::bind(frozen),
-                            save,
-                        )
-                    }))
+                    .child(fields_row)
                     .child(controls)
                     .into_element()
-            });
-            crate::components::dialog::dialog()
-                .is_open(Some(true))
-                .label(move || {
+            };
+            let max_inline = move || px((window().width.0 - 16.0).max(200.0));
+            overlay()
+                .anchor(&bar_anchor)
+                .placement(Placement::Bottom)
+                .align(Align::Start)
+                .offset(px(4.))
+                .margin(px(8.))
+                .w(move || {
+                    let min_w = px(520.0).min(max_inline());
+                    bar_width.get().max(min_w).min(max_inline())
+                })
+                .max_w(relative(1.))
+                .rounded(theme::radius_container)
+                .p(px(12.))
+                .border_1()
+                .border_color(theme::portal_border)
+                .bg(theme::surface)
+                .text_color(theme::portal_foreground)
+                .shadow_lg()
+                .style_with(move |s| {
+                    theme::layer_enter_style(
+                        s,
+                        entered.get(),
+                        theme::LayerMotionPlacement::Below,
+                        effective_rtl(),
+                    )
+                })
+                .element_ref(&edit_panel)
+                .role(AccessibilityRole::Dialog)
+                .focusable(true)
+                .optional_label(move || {
                     editor.get().map(|ed| {
                         ed.original
                             .and_then(|(i, _)| items().get(i).map(|item| item.label.clone()))
                             .unwrap_or(ed.field.label)
                     })
                 })
-                .purpose(DialogPurpose::Info)
-                .on_open_change(move |open: &bool| {
-                    if !*open {
-                        editor.set(None);
-                    }
-                })
-                .children(body)
+                .on_press_outside(move |_: &Point<Points>| editor.set(None))
+                .on_cancel(cancel_editor)
+                .child(super::table::layer_content(body))
         },
     );
     view()
+        .element_ref(&bar_anchor)
+        .on_layout(move |b: &Bounds<Points>| bar_width.set(b.size.width))
         .child(dynamic(move || {
             let is_sheet = sheet_mode.get();
             let first_mount = initial_mount.replace(false);
@@ -710,6 +931,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             }
             provide_context(Removable(Rc::new(can_remove)));
             provide_context(ClearAllMessage(clear_message));
+            provide_context(ReadOnlyTokenizer(props.is_read_only));
             tokens(auto_focus).into_element()
         }))
         .child(edit)

@@ -212,6 +212,8 @@ pub(super) fn menu_surface<E: IntoElement>(
         let insets = safe_area();
         px((window().width.0 - gutter.max(insets.left).0 - gutter.max(insets.right).0).max(0.))
     };
+    let entered = signal(reduce_motion());
+    after_answer(move || entered.set(true));
     nsh_core::element::overlay()
         .anchor_to(move || {
             external_anchor
@@ -229,6 +231,14 @@ pub(super) fn menu_surface<E: IntoElement>(
             menu_width
                 .get()
                 .map_or(Length::Auto, |w| Length::from(px(w.max(0.)).min(cap())))
+        })
+        .style_with(move |s| {
+            crate::theme::layer_enter_style(
+                s,
+                entered.get(),
+                crate::theme::LayerMotionPlacement::Below,
+                super::field::effective_rtl(),
+            )
         })
         .on_cancel(dismiss)
         .on_press_outside(move |_: &nsh_core::geometry::Point<Points>| close())
@@ -251,9 +261,10 @@ pub(super) fn menu_surface<E: IntoElement>(
                         .p(px(8.))
                         .bg(crate::theme::surface)
                         .text_color(crate::theme::portal_foreground)
-                        .rounded(px(8.))
+                        .rounded(crate::theme::radius_container)
                         .border_1()
                         .border_color(crate::theme::portal_border)
+                        .shadow_lg()
                         .child(dynamic(move || {
                             dialog.get().map(|menu| {
                                 menu.render.render_snapshot(

@@ -277,6 +277,7 @@ fn available_panel(flow: Flow, props: &PowerSearchProps, host: NodeId) -> AnyEle
             host,
             crate::PopoverPresentation::BottomSheet,
             Prop::bind(move || !flow.editable()),
+            false,
             move |_, value| flow.value.set(value),
         )
     });
