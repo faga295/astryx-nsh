@@ -1,13 +1,20 @@
-use super::{chat::slot, field::local, interactive_card::activate};
+use super::{
+    chat::slot,
+    field::{effective_rtl, inline_row, local, tip},
+    interaction::{self, FocusRingTone, InteractiveChromeOptions},
+    interactive_card::activate,
+};
 use crate::{
-    ButtonClickHandler, ButtonSize, CallbackProp, LinkComponentType, LinkDestination, LinkTextType,
-    NodeContent, ResizableRegion, ResizeController, TextColor, TextType, ThemedTextColor, theme,
+    ButtonClickHandler, ButtonSize, CallbackProp, IconColor, IconSize, LinkComponentType,
+    LinkDestination, LinkTextType, NodeContent, ResizableRegion, ResizeController, TextColor,
+    TextType, ThemedTextColor, theme,
 };
 use nsh_core::{
     AccessibilityCurrent, AccessibilityState, LineHeight,
-    element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
+    element::{JsHost, JsIn, JsOwned, PropError, TsTypes, after_render},
     prelude::*,
 };
+use std::time::Duration;
 
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
 pub struct SideNavCollapsibleConfig {
@@ -85,20 +92,30 @@ struct Collapse {
     own: Signal<bool>,
     region: Memo<Option<ResizableRegion>>,
 }
+#[derive(Clone, Copy)]
+struct SideNavDepth(u32);
+
 impl Collapse {
     fn new(
         option: Prop<Option<SideNavCollapsible>>,
         region: Memo<Option<ResizableRegion>>,
     ) -> Self {
+        Self::new_with_default(option, region, false)
+    }
+
+    fn new_with_default(
+        option: Prop<Option<SideNavCollapsible>>,
+        region: Memo<Option<ResizableRegion>>,
+        default_enabled: bool,
+    ) -> Self {
         let config = computed(move || match option.get() {
             Some(SideNavCollapsible::Config(c)) => c,
             _ => Default::default(),
         });
-        let enabled = computed(move || {
-            matches!(
-                option.get(),
-                Some(SideNavCollapsible::Enabled(true) | SideNavCollapsible::Config(_))
-            )
+        let enabled = computed(move || match option.get() {
+            Some(SideNavCollapsible::Enabled(flag)) => flag,
+            Some(SideNavCollapsible::Config(_)) => true,
+            None => default_enabled,
         });
         let own = signal(config.get_untracked().default_is_collapsed.unwrap_or(false));
         let collapsed = computed(move || {
@@ -201,34 +218,44 @@ pub fn SideNav(props: SideNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
         }
     });
     provide_context(collapse);
+    provide_context(SideNavDepth(0));
+    let in_app_shell = use_context::<super::app_shell::MobileShellScope>().is_some();
     let expanded = move || !collapse.collapsed.get();
     view()
-        .flex_row()
-        .h(relative(1.))
+        .style_with(|s| inline_row(s, effective_rtl()))
+        .style_when(move || in_app_shell, |s| s.h(relative(1.)))
         .min_h(px(0.))
         .flex_shrink(1.0_f32)
         .text_color(theme::foreground)
         .child(
             view()
-                .h(relative(1.))
+                .style_when(move || in_app_shell, |s| s.h(relative(1.)))
                 .role(AccessibilityRole::Navigation)
                 .label(move || local("Side navigation", "侧边导航"))
-                .w(move || {
-                    px(if expanded() {
+                .style_with(move |s| {
+                    let s = if reduce_motion() {
+                        s.transition_none()
+                    } else {
+                        let [x1, y1, x2, y2] = theme::EASE_STANDARD;
+                        s.transition_all()
+                            .duration(theme::DURATION_MEDIUM)
+                            .ease_bezier(x1, y1, x2, y2)
+                    };
+                    s.w(px(if expanded() {
                         region.get().map_or_else(|| width.get(), |r| r.size)
                     } else {
                         48.
-                    })
+                    }))
                 })
-                .px(move || px(if expanded() { 12. } else { 6. }))
-                .py(px(12.))
+                .px(move || px(if expanded() { 8. } else { 6. }))
+                .py(px(8.))
                 .min_h(px(0.))
                 .gap(px(4.))
                 .child(when(
                     move || props.header.get().as_ref().is_some_and(super::chat::visible),
                     move || {
                         view()
-                            .pb(px(12.))
+                            .pb(px(8.))
                             .child(slot(props.header, cx.__host(), "header"))
                     },
                 ))
@@ -308,48 +335,72 @@ pub fn SideNavCollapseButton(
     when(
         move || state().is_some_and(|s| s.enabled.get()),
         move || {
-            view()
-                .role(AccessibilityRole::Button)
-                .focusable(true)
-                .label(label)
-                .text_color(theme::foreground)
-                .min_h(move || {
-                    px(if props.size.get() == Some(ButtonSize::Lg) {
-                        40.
-                    } else {
-                        32.
+            theme::enable_icon_foreground_inheritance();
+            let side_dim = move || {
+                px(match props.size.get().unwrap_or_default() {
+                    ButtonSize::Sm => 28.,
+                    ButtonSize::Md => 32.,
+                    ButtonSize::Lg => 36.,
+                })
+            };
+            let btn = interaction::interactive_chrome(
+                view()
+                    .role(AccessibilityRole::Button)
+                    .focusable(true)
+                    .label(label)
+                    .text_color(theme::secondary_foreground)
+                    .size(side_dim)
+                    .min_w(side_dim)
+                    .min_h(side_dim)
+                    .rounded(theme::radius_element)
+                    .items_center()
+                    .justify_center()
+                    .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
+                    .accessibility_state(move || AccessibilityState {
+                        expanded: state().map(|s| !s.collapsed.get()),
+                        ..Default::default()
                     })
-                })
-                .px(px(6.))
-                .items_center()
-                .justify_center()
-                .accessibility_state(move || AccessibilityState {
-                    expanded: state().map(|s| !s.collapsed.get()),
-                    ..Default::default()
-                })
-                .on_press(move || {
-                    if let Some(s) = state() {
-                        s.toggle()
-                    }
-                })
-                .child(dynamic(move || {
-                    props.children.get().map_or_else(
-                        || {
-                            crate::icon(move || {
-                                if state().is_some_and(|s| s.collapsed.get())
-                                    != nsh_core::element::layout_rtl()
-                                {
-                                    "chevronRight"
-                                } else {
-                                    "chevronLeft"
-                                }
-                            })
-                            .size(crate::IconSize::Sm)
-                            .into_element()
-                        },
-                        |v| v.render(cx.__host(), "children"),
-                    )
-                }))
+                    .on_press(move || {
+                        if let Some(s) = state() {
+                            s.toggle()
+                        }
+                    })
+                    .child(dynamic(move || {
+                        props.children.get().map_or_else(
+                            || {
+                                view()
+                                    .items_center()
+                                    .justify_center()
+                                    .style_with(move |s| {
+                                        let collapsed =
+                                            state().is_some_and(|st| st.collapsed.get());
+                                        let rtl = effective_rtl();
+                                        let base = theme::transition_transform(
+                                            s,
+                                            theme::MotionSpec::FAST,
+                                        );
+                                        let mirrored = if rtl { base.scale_x(-1.0) } else { base };
+                                        mirrored.rotate(deg(if collapsed { 180.0 } else { 0.0 }))
+                                    })
+                                    .child(
+                                        crate::icon("chevronLeft")
+                                            .size(IconSize::Sm)
+                                            .color(IconColor::Inherit),
+                                    )
+                                    .into_element()
+                            },
+                            |v| v.render(cx.__host(), "children"),
+                        )
+                    })),
+                || true,
+                interaction::transparent_fill,
+                InteractiveChromeOptions {
+                    overlay: true,
+                    press_scale: true,
+                    focus_ring: FocusRingTone::Accent,
+                },
+            );
+            btn
         },
     )
 }
@@ -363,6 +414,8 @@ pub struct SideNavItemProps {
     #[prop(default)]
     pub is_disabled: Prop<bool>,
     pub href: Prop<Option<SharedString>>,
+    #[prop(rename = "as")]
+    pub link_as: Prop<Option<LinkComponentType>>,
     #[prop(rename = "onClick")]
     pub click_handler: Prop<Option<ButtonClickHandler>>,
     pub end_content: Prop<Option<NodeContent>>,
@@ -375,12 +428,15 @@ pub struct SideNavItemProps {
 #[component]
 pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let parent = use_context::<Collapse>();
+    let depth = use_context::<SideNavDepth>().map_or(0, |d| d.0);
     let rail = move || parent.is_some_and(|s| s.collapsed.get());
-    let group = Collapse::new(props.collapsible, computed(|| None));
+    let has_children = move || props.children.get().is_some();
+    let group = Collapse::new_with_default(props.collapsible, computed(|| None), true);
     let flyout = signal(false);
     let anchor = element_ref();
-    let has_children = move || props.children.get().is_some();
     let primary = move || props.href.get().is_some() || props.click_handler.get().is_some();
+    let is_collapsible_parent = move || has_children() && group.enabled.get();
+    let is_expanded_group = move || !group.collapsed.get();
     let toggle = move || {
         if rail() {
             flyout.set(!flyout.get_untracked());
@@ -390,10 +446,48 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
     };
     let name = move || props.label.get();
     theme::enable_icon_foreground_inheritance();
+
+    // Smooth expand/collapse animation state for nested children
+    let children_mounted = signal(is_expanded_group());
+    let children_open_visual = signal(is_expanded_group());
+    let children_measured_h = signal(None::<f32>);
+    let anim_gen = stored(0u64);
+    effect(move || {
+        let want_open = !rail() && has_children() && is_expanded_group();
+        let ticket = anim_gen.get().wrapping_add(1);
+        anim_gen.replace(ticket);
+        if want_open {
+            children_mounted.set(true);
+            if reduce_motion() {
+                children_open_visual.set(true);
+            } else {
+                after_render(move || {
+                    if anim_gen.get() == ticket {
+                        children_open_visual.set(true);
+                    }
+                });
+            }
+        } else {
+            children_open_visual.set(false);
+            if reduce_motion() {
+                children_mounted.set(false);
+            } else {
+                spawn(async move {
+                    timer(Duration::from_millis(theme::DURATION_MEDIUM as u64)).await;
+                    if anim_gen.get() == ticket {
+                        children_mounted.set(false);
+                    }
+                });
+            }
+        }
+    });
+
     let body = move || {
         view()
-            .flex_row()
+            .style_with(|s| inline_row(s, effective_rtl()))
             .items_center()
+            .min_w(px(0.))
+            .w_full()
             .style_when(rail, |s| s.justify_center())
             .gap(px(10.))
             .child(dynamic(move || {
@@ -422,6 +516,9 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                 move || !rail(),
                 move || {
                     text(name)
+                        .flex_1()
+                        .min_w(px(0.))
+                        .truncate()
                         .text_size(px(14.))
                         .line_height(LineHeight::Multiple(20. / 14.))
                         .text_color(theme::foreground)
@@ -434,111 +531,195 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                         })
                 },
             ))
+            .child(when(
+                move || !rail() && !primary() && is_collapsible_parent(),
+                move || {
+                    view()
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .text_color(theme::secondary_foreground)
+                        .style_with(move |s| theme::chevron_rotation(s, is_expanded_group()))
+                        .child(
+                            crate::icon("chevronDown")
+                                .size(IconSize::Sm)
+                                .color(IconColor::Inherit),
+                        )
+                },
+            ))
     };
+
+    let host = cx.__host();
+    let item_surface = move || {
+        let enabled = move || !props.is_disabled.get();
+        let item_row = interaction::interactive_cursor(
+            view()
+                .element_ref(&anchor)
+                .flex_1()
+                .min_w(px(0.))
+                .focusable(true)
+                .disabled(props.is_disabled)
+                .label(name)
+                .role(move || {
+                    if props.href.get().is_some() {
+                        AccessibilityRole::Link
+                    } else {
+                        AccessibilityRole::Button
+                    }
+                })
+                .__link_href(move || {
+                    props
+                        .href
+                        .get()
+                        .filter(|v| !props.is_disabled.get() && super::valid_destination(v))
+                })
+                .accessibility_state(move || AccessibilityState {
+                    current: props
+                        .is_selected
+                        .get()
+                        .then_some(AccessibilityCurrent::Page),
+                    expanded: (has_children() && !primary()).then(|| {
+                        if rail() {
+                            flyout.get()
+                        } else {
+                            is_expanded_group()
+                        }
+                    }),
+                    ..Default::default()
+                })
+                .rounded(theme::radius_element)
+                .style_with(move |s| {
+                    let s = theme::transition_colors(s, theme::MotionSpec::FAST);
+                    let s = if props.is_selected.get() {
+                        s.bg(theme::neutral())
+                    } else {
+                        s
+                    };
+                    if props.is_disabled.get() {
+                        s.opacity(0.5)
+                    } else {
+                        s
+                    }
+                })
+                .hover(move |s| {
+                    s.bg(move || {
+                        if props.is_selected.get() {
+                            theme::neutral()
+                        } else if props.is_disabled.get() {
+                            AdaptiveColor::TRANSPARENT
+                        } else {
+                            theme::button_hover(AdaptiveColor::TRANSPARENT)
+                        }
+                    })
+                })
+                .active(move |s| {
+                    s.bg(move || {
+                        if props.is_selected.get() {
+                            theme::neutral()
+                        } else if props.is_disabled.get() {
+                            AdaptiveColor::TRANSPARENT
+                        } else {
+                            theme::button_pressed(AdaptiveColor::TRANSPARENT)
+                        }
+                    })
+                })
+                .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+                .min_h(move || {
+                    px(match props.size.get() {
+                        ButtonSize::Sm => 28.,
+                        ButtonSize::Md => 32.,
+                        ButtonSize::Lg => 36.,
+                    })
+                })
+                .ps(move || {
+                    if rail() {
+                        px(0.)
+                    } else {
+                        px(8. + 24. * (depth as f32))
+                    }
+                })
+                .pe(move || px(if rail() { 0. } else { 8. }))
+                .py(px(4.))
+                .justify_center()
+                .tooltip(tip(move || {
+                    if rail() {
+                        name()
+                    } else {
+                        SharedString::default()
+                    }
+                }))
+                .on_press(move |p: &PressEvent| {
+                    if !props.is_disabled.get() {
+                        if has_children() && !primary() {
+                            toggle()
+                        } else {
+                            activate(
+                                *p,
+                                props.click_handler.get(),
+                                props.href.get().filter(|v| super::valid_destination(v)),
+                            )
+                        }
+                    }
+                })
+                .on_mouse_enter(move |_: &MouseEvent| {
+                    if rail() && has_children() && !props.is_disabled.get() {
+                        flyout.set(true);
+                    }
+                })
+                .child(body()),
+            enabled,
+        );
+        if props.link_as.get().is_some()
+            && !props.is_disabled.get()
+            && let Some(href) = props.href.get().filter(|v| super::valid_destination(v))
+        {
+            crate::link(NodeContent::element(item_row))
+                .href(Some(LinkDestination::Path(href)))
+                .link_as(props.link_as)
+                .click_handler(props.click_handler)
+                .has_underline(false)
+                .into_element()
+        } else {
+            item_row.into_element()
+        }
+    };
+
     when(
         move || !rail() || props.icon.get().is_some(),
         move || {
             view()
+                .w_full()
                 .text_color(theme::foreground)
                 .child(
                     view()
-                        .flex_row()
+                        .w_full()
+                        .style_with(|s| inline_row(s, effective_rtl()))
                         .items_center()
                         .gap(px(4.))
-                        .child(
-                            view()
-                                .element_ref(&anchor)
-                                .flex_1()
-                                .focusable(true)
-                                .disabled(props.is_disabled)
-                                .label(name)
-                                .role(move || {
-                                    if props.href.get().is_some() {
-                                        AccessibilityRole::Link
-                                    } else {
-                                        AccessibilityRole::Button
-                                    }
-                                })
-                                .__link_href(move || {
-                                    props.href.get().filter(|v| {
-                                        !props.is_disabled.get() && super::valid_destination(v)
-                                    })
-                                })
-                                .accessibility_state(move || AccessibilityState {
-                                    current: props
-                                        .is_selected
-                                        .get()
-                                        .then_some(AccessibilityCurrent::Page),
-                                    expanded: (has_children() && !primary()).then(|| {
-                                        if rail() {
-                                            flyout.get()
-                                        } else {
-                                            !group.collapsed.get()
-                                        }
-                                    }),
-                                    ..Default::default()
-                                })
-                                .rounded(px(8.))
-                                .style_when(props.is_selected, |s| s.bg(theme::neutral))
-                                .style_when(props.is_disabled, |s| s.opacity(0.5))
-                                .hover(move |s| {
-                                    s.bg(move || {
-                                        if props.is_selected.get() {
-                                            theme::neutral()
-                                        } else if props.is_disabled.get() {
-                                            AdaptiveColor::TRANSPARENT
-                                        } else {
-                                            theme::button_hover(AdaptiveColor::TRANSPARENT)
-                                        }
-                                    })
-                                })
-                                .focus_visible(|s| {
-                                    s.outline(px(2.)).outline_color(theme::focus)
-                                })
-                                .min_h(move || {
-                                    px(match props.size.get() {
-                                        ButtonSize::Sm => 28.,
-                                        ButtonSize::Md => 32.,
-                                        ButtonSize::Lg => 40.,
-                                    })
-                                })
-                                .px(move || px(if rail() { 0. } else { 8. }))
-                                .py(px(4.))
-                                .justify_center()
-                                .on_press(move |p: &PressEvent| {
-                                    if !props.is_disabled.get() {
-                                        if has_children() && !primary() {
-                                            toggle()
-                                        } else {
-                                            activate(
-                                                *p,
-                                                props.click_handler.get(),
-                                                props
-                                                    .href
-                                                    .get()
-                                                    .filter(|v| super::valid_destination(v)),
-                                            )
-                                        }
-                                    }
-                                })
-                                .on_mouse_enter(move |_: &MouseEvent| {
-                                    if rail() && has_children() && !props.is_disabled.get() {
-                                        flyout.set(true);
-                                    }
-                                })
-                                .child(body()),
-                        )
+                        .child(dynamic(item_surface))
                         .child(when(
                             move || !rail(),
-                            move || slot(props.end_content, cx.__host(), "endContent"),
+                            move || slot(props.end_content, host, "endContent"),
                         ))
                         .child(when(
                             move || has_children() && primary() && (rail() || group.enabled.get()),
                             move || {
                                 crate::icon_button(
-                                    move || format!("{} {}", local("Toggle", "展开或收起"), name()),
-                                    NodeContent::new(|| {
-                                        crate::icon("chevronDown").size(crate::IconSize::Sm)
+                                    move || {
+                                        format!("{} {}", local("Toggle", "展开或收起"), name())
+                                    },
+                                    NodeContent::new(move || {
+                                        view()
+                                            .items_center()
+                                            .justify_center()
+                                            .style_with(move |s| {
+                                                theme::chevron_rotation(s, is_expanded_group())
+                                            })
+                                            .child(
+                                                crate::icon("chevronDown")
+                                                    .size(IconSize::Sm)
+                                                    .color(IconColor::Inherit),
+                                            )
                                     }),
                                 )
                                 .is_disabled(props.is_disabled)
@@ -547,35 +728,114 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                         ))
                         .child(when(
                             move || !rail(),
-                            move || slot(props.actions, cx.__host(), "actions"),
+                            move || slot(props.actions, host, "actions"),
                         )),
                 )
                 .child(when(
-                    move || !rail() && !group.collapsed.get(),
+                    move || !rail() && has_children() && children_mounted.get(),
                     move || {
+                        provide_context(SideNavDepth(depth + 1));
                         view()
-                            .pl(px(12.))
-                            .child(slot(props.children, cx.__host(), "children"))
+                            .w_full()
+                            .overflow_hidden()
+                            .accessibility_elements_hidden(move || !children_open_visual.get())
+                            .pointer_events(move || {
+                                if children_open_visual.get() {
+                                    PointerEvents::Auto
+                                } else {
+                                    PointerEvents::None
+                                }
+                            })
+                            .style_with(move |s| {
+                                let open_vis = children_open_visual.get();
+                                let s = if reduce_motion() {
+                                    s.transition_none()
+                                } else {
+                                    let [x1, y1, x2, y2] = theme::EASE_STANDARD;
+                                    s.transition_all()
+                                        .duration(theme::DURATION_MEDIUM)
+                                        .ease_bezier(x1, y1, x2, y2)
+                                };
+                                if open_vis {
+                                    let s = s.opacity(1.0);
+                                    if let Some(h) = children_measured_h.get() {
+                                        s.max_h(px(h + 2.0))
+                                    } else {
+                                        s
+                                    }
+                                } else {
+                                    s.opacity(0.0).max_h(px(0.))
+                                }
+                            })
+                            .child(
+                                view()
+                                    .w_full()
+                                    .gap(px(2.))
+                                    .on_layout(move |bounds: &Bounds<Points>| {
+                                        if bounds.size.height.0 > 0.0 {
+                                            children_measured_h.set(Some(bounds.size.height.0));
+                                        }
+                                    })
+                                    .child(slot(props.children, host, "children")),
+                            )
                     },
                 ))
                 .child(when(
                     move || rail() && flyout.get() && has_children(),
                     move || {
+                        let flyout_entered = signal(false);
+                        after_render(move || flyout_entered.set(true));
                         nsh_core::element::overlay()
                             .anchor(&anchor)
+                            .placement(if effective_rtl() {
+                                Placement::Left
+                            } else {
+                                Placement::Right
+                            })
+                            .align(Align::Start)
+                            .offset(px(6.))
                             .on_cancel(move || flyout.set(false))
                             .on_press_outside(move |_: &nsh_core::geometry::Point<Points>| {
                                 flyout.set(false)
                             })
-                            .child(super::table::layer_content({
-                                let host = cx.__host();
-                                move || {
-                                    view()
-                                        .p(px(6.))
-                                        .bg(theme::surface)
-                                        .text_color(theme::foreground)
-                                        .child(slot(props.children, host, "flyout"))
-                                }
+                            .child(super::table::layer_content(move || {
+                                // Inside the flyout, render nested items as expanded top-level rows.
+                                provide_context(Collapse::new(
+                                    Prop::new(None),
+                                    computed(|| None),
+                                ));
+                                provide_context(SideNavDepth(0));
+                                view()
+                                    .min_w(px(180.))
+                                    .p(px(4.))
+                                    .gap(px(2.))
+                                    .rounded(theme::radius_container)
+                                    .border(px(1.))
+                                    .border_color(theme::portal_border)
+                                    .bg(theme::surface)
+                                    .text_color(theme::portal_foreground)
+                                    .shadow_lg()
+                                    .style_with(move |s| {
+                                        theme::layer_enter_style(
+                                            s,
+                                            flyout_entered.get(),
+                                            theme::LayerMotionPlacement::End,
+                                            effective_rtl(),
+                                        )
+                                    })
+                                    .child(
+                                        view()
+                                            .px(px(8.))
+                                            .py(px(4.))
+                                            .child(
+                                                text(name)
+                                                    .text_size(px(12.))
+                                                    .line_height(LineHeight::Points(px(16.)))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(theme::secondary_foreground),
+                                            ),
+                                    )
+                                    .child(slot(props.children, host, "flyout"))
                             }))
                     },
                 ))
@@ -600,32 +860,43 @@ pub fn SideNavSection(props: SideNavSectionProps, cx: Scope<NoEvent>) -> impl In
         .gap(px(2.))
         .text_color(theme::foreground)
         .child(when(
-            move || !props.is_header_hidden.get() && !nav.is_some_and(|n| n.collapsed.get()),
+            move || !nav.is_some_and(|n| n.collapsed.get()),
             move || {
-                view()
-                    .flex_row()
-                    .items_center()
-                    .px(px(8.))
-                    .py(px(4.))
-                    .child(
+                dynamic(move || {
+                    if props.is_header_hidden.get() {
+                        crate::visually_hidden(move || props.title.get())
+                            .role(AccessibilityRole::Header)
+                            .into_element()
+                    } else {
                         view()
-                            .flex_1()
+                            .flex_row()
+                            .items_center()
+                            .px(px(8.))
+                            .py(px(4.))
                             .child(
-                                text(props.title)
-                                    .role(AccessibilityRole::Header)
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(theme::secondary_foreground),
+                                view()
+                                    .flex_1()
+                                    .child(
+                                        text(props.title)
+                                            .role(AccessibilityRole::Header)
+                                            .text_size(px(12.))
+                                            .line_height(LineHeight::Points(px(16.)))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme::secondary_foreground),
+                                    )
+                                    .child(dynamic(move || {
+                                        props.subtitle.get().map(|s| {
+                                            text(s)
+                                                .text_size(px(12.))
+                                                .line_height(LineHeight::Points(px(16.)))
+                                                .text_color(theme::secondary_foreground)
+                                        })
+                                    })),
                             )
-                            .child(dynamic(move || {
-                                props.subtitle.get().map(|s| {
-                                    text(s)
-                                        .text_size(px(12.))
-                                        .text_color(theme::secondary_foreground)
-                                })
-                            })),
-                    )
-                    .child(slot(props.end_content, cx.__host(), "endContent"))
+                            .child(slot(props.end_content, cx.__host(), "endContent"))
+                            .into_element()
+                    }
+                })
             },
         ))
         .child(dynamic(move || {
@@ -696,18 +967,59 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
             })
         };
     let collapsed = move || nav.is_some_and(|n| n.collapsed.get());
+    let trigger_hovered = signal(false);
+    let panel_hovered = signal(false);
+    let opened_by_hover = signal(false);
+    let hover_gen = signal(0u64);
+    let set_open = move |next: bool| {
+        if !next {
+            panel_hovered.set(false);
+            opened_by_hover.set(false);
+        }
+        open.set(next);
+    };
+    let schedule_open = move || {
+        let next_gen = hover_gen.get_untracked().wrapping_add(1);
+        hover_gen.set(next_gen);
+        spawn(async move {
+            timer(Duration::from_millis(150)).await;
+            if hover_gen.get_untracked() == next_gen
+                && trigger_hovered.get_untracked()
+                && !open.get_untracked()
+            {
+                opened_by_hover.set(true);
+                set_open(true);
+            }
+        });
+    };
+    let schedule_close = move || {
+        let next_gen = hover_gen.get_untracked().wrapping_add(1);
+        hover_gen.set(next_gen);
+        spawn(async move {
+            timer(Duration::from_millis(200)).await;
+            if hover_gen.get_untracked() == next_gen
+                && opened_by_hover.get_untracked()
+                && !trigger_hovered.get_untracked()
+                && !panel_hovered.get_untracked()
+            {
+                set_open(false);
+            }
+        });
+    };
+
     let make_row = move || {
         view()
-            .flex_row()
+            .style_with(|s| inline_row(s, effective_rtl()))
             .items_center()
             .style_when(collapsed, |s| s.w_full().justify_center())
-            .gap(move || px(if collapsed() { 0. } else { 10. }))
+            .gap(move || px(if collapsed() { 0. } else { 8. }))
             .child(slot(props.icon, host, "icon"))
             .child(when(
                 move || !collapsed(),
                 move || {
                     view()
                         .flex_1()
+                        .min_w(px(0.))
                         .child(line(props.superheading, props.superheading_href, false))
                         .child(line(
                             Prop::bind(move || Some(props.heading.get())),
@@ -723,55 +1035,228 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
                 },
             ))
     };
+    let trigger_anchor = element_ref();
+    let chevron_trigger_ref = element_ref();
+    effect(move || {
+        if !open.get() {
+            return;
+        }
+        on_key_with(
+            "escape",
+            nsh_core::element::KeyOptions {
+                when: nsh_core::keymap::When::Always,
+                repeat: false,
+                ..Default::default()
+            },
+            move |_| {
+                set_open(false);
+                chevron_trigger_ref.focus();
+            },
+        );
+    });
+
     dynamic(move || {
         if let Some(menu) = props.menu.get() {
             let label = props.heading.get();
+            let menu_btn_label = format!("{}, {}", label, local("Open menu", "打开菜单"));
+            let close_btn_label = format!("{}, {}", label, local("Close menu", "关闭菜单"));
+            let trigger_toggle = move || {
+                hover_gen.set(hover_gen.get_untracked().wrapping_add(1));
+                if open.get_untracked() {
+                    if opened_by_hover.get_untracked() {
+                        opened_by_hover.set(false);
+                    } else {
+                        set_open(false);
+                    }
+                } else {
+                    opened_by_hover.set(false);
+                    set_open(true);
+                }
+            };
             view()
-                .style_when(collapsed, |s| s.w_full().items_center())
-                .child(
-                    crate::popover()
-                        .is_open(move || Some(open.get()))
-                        .on_open_change(move |next: &bool| open.set(*next))
-                        .role(crate::PopoverRole::Dialog)
-                        .label(Some(label.clone()))
-                        .trigger(Some(NodeContent::new(move || {
-                            let label = label.clone();
-                            dynamic(move || {
-                                if collapsed() {
-                                    crate::button(label.clone())
-                                        .variant(crate::ButtonVariant::Ghost)
-                                        .is_icon_only(true)
-                                        .icon(Some(NodeContent::new(move || {
-                                            slot(props.icon, host, "icon")
-                                        })))
-                                        .into_element()
-                                } else {
-                                    crate::button(label.clone())
-                                        .variant(crate::ButtonVariant::Ghost)
-                                        .children(Some(NodeContent::new(move || {
-                                            view()
-                                                .flex_row()
-                                                .items_center()
-                                                .gap(px(6.))
-                                                .child(make_row())
-                                                .child(
-                                                    crate::icon("chevronDown")
-                                                        .size(crate::IconSize::Xsm),
-                                                )
-                                        })))
-                                        .into_element()
-                                }
+                .w_full()
+                .element_ref(&trigger_anchor)
+                .style_when(collapsed, |s| s.items_center())
+                .child(dynamic(move || {
+                    let label = label.clone();
+                    let menu_btn_label = menu_btn_label.clone();
+                    if collapsed() {
+                        crate::button(label)
+                            .element_ref(&chevron_trigger_ref)
+                            .variant(crate::ButtonVariant::Ghost)
+                            .is_icon_only(true)
+                            .icon(Some(NodeContent::new(move || {
+                                slot(props.icon, host, "icon")
+                            })))
+                            .on_click(trigger_toggle)
+                            .into_element()
+                    } else {
+                        theme::enable_icon_foreground_inheritance();
+                        let chevron_btn = interaction::interactive_chrome(
+                            view()
+                                .element_ref(&chevron_trigger_ref)
+                                .role(AccessibilityRole::Button)
+                                .focusable(true)
+                                .label(menu_btn_label)
+                                .accessibility_state(move || AccessibilityState {
+                                    expanded: Some(open.get()),
+                                    has_popup: true,
+                                    ..Default::default()
+                                })
+                                .size(px(28.))
+                                .min_w(px(28.))
+                                .min_h(px(28.))
+                                .flex_shrink_0()
+                                .rounded(theme::radius_element)
+                                .items_center()
+                                .justify_center()
+                                .text_color(theme::secondary_foreground)
+                                .style_with(|s| {
+                                    theme::transition_colors(s, theme::MotionSpec::FAST)
+                                })
+                                .on_press(move || trigger_toggle())
+                                .child(
+                                    view()
+                                        .items_center()
+                                        .justify_center()
+                                        .style_with(move |s| theme::chevron_rotation(s, open.get()))
+                                        .child(
+                                            crate::icon("chevronDown")
+                                                .size(IconSize::Sm)
+                                                .color(IconColor::Inherit),
+                                        ),
+                                ),
+                            || true,
+                            interaction::transparent_fill,
+                            InteractiveChromeOptions::default(),
+                        );
+                        view()
+                            .w_full()
+                            .style_with(|s| inline_row(s, effective_rtl()))
+                            .items_center()
+                            .gap(px(4.))
+                            .on_mouse_enter(move |_: &MouseEvent| {
+                                trigger_hovered.set(true);
+                                schedule_open();
                             })
-                        })))
-                        .children(Some(crate::PopoverChildren::from(NodeContent::new(
-                            move || {
+                            .on_mouse_leave(move |_: &MouseEvent| {
+                                trigger_hovered.set(false);
+                                schedule_close();
+                            })
+                            .child(view().flex_1().min_w(px(0.)).child(make_row()))
+                            .child(chevron_btn)
+                            .into_element()
+                    }
+                }))
+                .child(when(
+                    move || open.get(),
+                    move || {
+                        let menu = menu.clone();
+                        let close_btn_label = close_btn_label.clone();
+                        let entered = signal(false);
+                        after_render(move || entered.set(true));
+                        let is_rail = collapsed();
+                        nsh_core::element::overlay()
+                            .anchor(&trigger_anchor)
+                            .placement(if is_rail {
+                                if effective_rtl() {
+                                    Placement::Left
+                                } else {
+                                    Placement::Right
+                                }
+                            } else {
+                                Placement::Bottom
+                            })
+                            .align(Align::Start)
+                            .offset(if is_rail { px(6.) } else { px(-36.) })
+                            .margin(px(8.))
+                            .role(AccessibilityRole::None)
+                            .on_cancel(move || {
+                                set_open(false);
+                                chevron_trigger_ref.focus();
+                            })
+                            .on_press_outside(move |_: &Point<Points>| set_open(false))
+                            .child(super::table::layer_content(move || {
                                 provide_context(super::nav_menu::NavHeadingCloseScope {
-                                    close: std::rc::Rc::new(move || open.set(false)),
+                                    close: std::rc::Rc::new(move || set_open(false)),
                                 });
-                                view().p(px(8.)).child(menu.render(host, "menu"))
-                            },
-                        )))),
-                )
+                                theme::enable_icon_foreground_inheritance();
+                                let replica_label = close_btn_label.clone();
+                                let replica_header = when(
+                                    move || !collapsed(),
+                                    move || {
+                                        interaction::transparent_interactive_chrome(
+                                            view()
+                                                .role(AccessibilityRole::Button)
+                                                .focusable(true)
+                                                .label(replica_label.clone())
+                                                .w_full()
+                                                .min_h(px(32.))
+                                                .px(px(8.))
+                                                .py(px(4.))
+                                                .mb(px(4.))
+                                                .rounded(theme::radius_inner)
+                                                .style_with(|s| inline_row(s, effective_rtl()))
+                                                .items_center()
+                                                .gap(px(8.))
+                                                .on_press(move || set_open(false))
+                                                .child(
+                                                    view().flex_1().min_w(px(0.)).child(make_row()),
+                                                )
+                                                .child(
+                                                    view()
+                                                        .size(px(28.))
+                                                        .flex_shrink_0()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .text_color(theme::secondary_foreground)
+                                                        .style_with(|s| {
+                                                            theme::chevron_rotation(s, true)
+                                                        })
+                                                        .child(
+                                                            crate::icon("chevronDown")
+                                                                .size(IconSize::Sm)
+                                                                .color(IconColor::Inherit),
+                                                        ),
+                                                ),
+                                            || true,
+                                        )
+                                    },
+                                );
+                                view()
+                                    .min_w(px(220.))
+                                    .p(px(4.))
+                                    .rounded(theme::radius_container)
+                                    .border(px(1.))
+                                    .border_color(theme::portal_border)
+                                    .bg(theme::surface)
+                                    .text_color(theme::portal_foreground)
+                                    .shadow_lg()
+                                    .style_with(move |s| {
+                                        theme::layer_enter_style(
+                                            s,
+                                            entered.get(),
+                                            if is_rail {
+                                                theme::LayerMotionPlacement::End
+                                            } else {
+                                                theme::LayerMotionPlacement::Below
+                                            },
+                                            effective_rtl(),
+                                        )
+                                    })
+                                    .on_mouse_enter(move |_: &MouseEvent| {
+                                        panel_hovered.set(true);
+                                        hover_gen.set(hover_gen.get_untracked().wrapping_add(1));
+                                    })
+                                    .on_mouse_leave(move |_: &MouseEvent| {
+                                        panel_hovered.set(false);
+                                        schedule_close();
+                                    })
+                                    .child(replica_header)
+                                    .child(menu.render(host, "menu"))
+                            }))
+                    },
+                ))
                 .into_element()
         } else {
             make_row().into_element()

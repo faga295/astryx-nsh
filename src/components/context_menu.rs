@@ -9,7 +9,7 @@ use super::{
         DropdownMenuRadioGroupEvent, DropdownMenuRadioGroupProps, DropdownMenuRadioItem,
         DropdownMenuRadioItemElement, DropdownMenuRadioItemProps, DropdownMenuSubMenu,
         DropdownMenuSubMenuElement, DropdownMenuSubMenuEvent, DropdownMenuSubMenuProps,
-        MenuOpening, menu_surface_style, render_menu_options,
+        MenuOpening, MenuSizeContext, menu_surface_style, render_menu_options,
     },
     field::local,
     menu_surface::{MenuSurfaceContext, MenuSurfaceOptions, render_menu_surface},
@@ -152,6 +152,7 @@ pub fn ContextMenu(props: ContextMenuProps, cx: Scope<ContextMenuEvent>) -> impl
         || crate::PopoverPresentation::Adaptive,
     );
     provide_context(MenuOpening { compact_touch });
+    provide_context(MenuSizeContext(computed(move || props.size.get())));
 
     let sheet_mode = super::popover::latched_sheet_open(
         move || open.get(),
@@ -194,6 +195,8 @@ pub fn ContextMenu(props: ContextMenuProps, cx: Scope<ContextMenuEvent>) -> impl
 
     view()
         .element_ref(&trigger_ref)
+        .role(AccessibilityRole::Group)
+        .focusable(false)
         .relative()
         .style_when(
             move || props.trigger_as.get() == ContextMenuTriggerAs::Span,

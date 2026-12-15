@@ -229,7 +229,7 @@ mount(() => View({ style: { width: 1024, height: 600 }, children: [
 ]}));
 "#;
 
-    for (dark, surface) in [(false, Some(0xffffffff_u32)), (true, Some(0x262626ff_u32))] {
+    for (dark, surface) in [(false, Some(0xffffffcc_u32)), (true, Some(0x262626cc_u32))] {
         let (mut app, styles) = start_js(source, dark)?;
         for sel in [
             "role:navigation[OutsideTopNav]",
@@ -258,7 +258,7 @@ mount(() => View({ style: { width: 1024, height: 600 }, children: [
             shell_nav_bounds
         );
 
-        // Standalone TopNav outside AppShell and inside main/Card/Dialog keeps surface + 1pt border.
+        // Standalone TopNav outside AppShell and inside main/Card/Dialog keeps translucent surface bg and no border.
         for sel in [
             "role:navigation[OutsideTopNav]",
             "role:navigation[MainContentTopNav]",
@@ -267,8 +267,8 @@ mount(() => View({ style: { width: 1024, height: 600 }, children: [
         ] {
             assert_eq!(
                 inspect_nav_chrome(&app, &styles, sel)?,
-                (surface, 1.0),
-                "Standalone TopNav {sel} must keep surface bg and 1pt bottom border (dark={dark})"
+                (surface, 0.0),
+                "Standalone TopNav {sel} must keep translucent surface bg and no bottom border (dark={dark})"
             );
         }
     }
@@ -305,7 +305,7 @@ mount(() => View({ style: { width: 1024, height: 600 }, children: [
     );
     assert_eq!(
         inspect_nav_chrome(&rust_app, &rust_styles, "role:navigation[RustMainTopNav]")?,
-        (Some(0xffffffff), 1.0)
+        (Some(0xffffffcc), 0.0)
     );
     Ok(())
 }
@@ -742,8 +742,8 @@ fn rust_card_dialog_popover_in_top_nav_slot_keep_standalone_chrome() -> Result<(
     ] {
         assert_eq!(
             inspect_nav_chrome(&app, &styles, sel)?,
-            (Some(0xffffffff), 1.0),
-            "{sel} inside Card/Dialog/Popover must keep standalone surface bg and 1pt bottom border"
+            (Some(0xffffffcc), 0.0),
+            "{sel} inside Card/Dialog/Popover must keep standalone translucent surface bg and no bottom border"
         );
     }
     Ok(())
@@ -873,7 +873,7 @@ mount(() => {
     app.wait_for("role:navigation[MovableTopNav]")?;
     assert_eq!(
         inspect_nav_chrome(&app, &styles, "role:navigation[MovableTopNav]")?,
-        (Some(0xffffffff), 1.0)
+        (Some(0xffffffcc), 0.0)
     );
 
     // Move from main children -> AppShell.topNav
@@ -891,7 +891,7 @@ mount(() => {
     app.wait_for("role:navigation[MovableTopNav]")?;
     assert_eq!(
         inspect_nav_chrome(&app, &styles, "role:navigation[MovableTopNav]")?,
-        (Some(0xffffffff), 1.0)
+        (Some(0xffffffcc), 0.0)
     );
     Ok(())
 }

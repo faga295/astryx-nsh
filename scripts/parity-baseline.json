@@ -7,10 +7,7 @@
     "chat-composer",
     "chat-dictation-button",
     "chat-layout",
-    "context-menu",
     "internationalization-provider",
-    "pagination",
-    "stepper",
     "tree-list"
   ],
   "focusableOptions": [],

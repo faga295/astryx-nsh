@@ -51,6 +51,10 @@ mount(()=>{
     app.wait_for("Apple")?;
     app.press_key("return")?;
     app.wait_for("Chosen Apple")?;
+    // Upstream parity (#174): arrow keys reach disabled rows (Banana) without activating them.
+    app.press_key("down")?;
+    app.press_key("return")?;
+    app.wait_for("Chosen Apple")?;
     app.press_key("down")?;
     app.press_key("return")?;
     app.wait_for("Chosen Cherry")?;
@@ -78,6 +82,7 @@ mount(()=>{
     app.press_key("return")?;
     app.wait_for("Actions 6")?;
     app.press_key("home")?;
+    app.press_key("down")?;
     app.press_key("down")?;
     app.press_key("down")?;
     app.press_key("return")?;

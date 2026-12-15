@@ -1,5 +1,7 @@
 //! Menu interaction and surfaces built from NSH's public primitives.
 //! Regions stay outside the menu viewport, so they keep ordinary Tab behavior.
+use super::{field::effective_rtl, interaction};
+use crate::theme;
 use nsh_base::OpenChangeReason;
 use nsh_core::{
     RevealOptions, ScrollAlignment,
@@ -391,14 +393,8 @@ impl MenuSurfaceContext {
             close(reason);
         }
     }
-    fn enabled(&self) -> Vec<Row> {
-        self.0
-            .rows
-            .borrow()
-            .iter()
-            .filter(|row| !(row.disabled)())
-            .cloned()
-            .collect()
+    fn navigable(&self) -> Vec<Row> {
+        self.0.rows.borrow().clone()
     }
     fn flush_pending(&self) {
         if !self.is_open() {
@@ -410,7 +406,7 @@ impl MenuSurfaceContext {
             }
             return;
         };
-        let rows = self.enabled();
+        let rows = self.navigable();
         let row = if last { rows.last() } else { rows.first() };
         if let Some(row) = row.filter(|row| row.node.node().is_some()) {
             self.0.pending.set(None);
@@ -420,7 +416,7 @@ impl MenuSurfaceContext {
         }
     }
     fn focus(&self, id: u64, reveal: bool) {
-        let row = self.enabled().into_iter().find(|row| row.id == id);
+        let row = self.navigable().into_iter().find(|row| row.id == id);
         let Some(row) = row else {
             return;
         };
@@ -456,7 +452,7 @@ impl MenuSurfaceContext {
         });
     }
     fn step(&self, step: isize) {
-        let rows = self.enabled();
+        let rows = self.navigable();
         if rows.is_empty() {
             return;
         }
@@ -470,7 +466,7 @@ impl MenuSurfaceContext {
         self.focus(rows[next].id, true);
     }
     fn page(&self, forward: bool) {
-        let rows = self.enabled();
+        let rows = self.navigable();
         if rows.is_empty() {
             return;
         }
@@ -519,10 +515,13 @@ impl MenuSurfaceContext {
     fn choose(&self, submenu_only: bool) {
         let current = self.0.current.get_untracked();
         let row = self
-            .enabled()
+            .navigable()
             .into_iter()
             .find(|row| Some(row.id) == current);
         if let Some(row) = row {
+            if (row.disabled)() {
+                return;
+            }
             if let Some(submenu) = row.submenu {
                 submenu();
             } else if !submenu_only {
@@ -549,7 +548,7 @@ impl MenuSurfaceContext {
                 typing.0.clone()
             }
         };
-        let rows = self.enabled();
+        let rows = self.navigable();
         if rows.is_empty() {
             return;
         }
@@ -774,38 +773,48 @@ impl MenuRow {
         let hover = row.clone();
         let up_row = row.clone();
         let activate_up = activate.clone();
-        menu_row_visibility(view(), context)
-            .element_ref(&node)
-            .optional_label(label)
-            .disabled(disabled)
-            .focusable(move || tab.as_ref().is_none_or(|row| row.is_tab_stop()))
-            .on_mouse_enter(move |_: &MouseEvent| {
-                if let Some(row) = &hover {
-                    row.hover();
-                }
-            })
-            .on_mouse_up(move |event: &MouseEvent| {
-                if event.button == Some(nsh_core::MouseButton::Left)
-                    && let Some(row) = &up_row
-                    && row.context.take_pointer_drag()
-                    && !disabled()
-                {
-                    row.pressed();
-                    activate_up(PressEvent {
-                        position: event.position,
-                        page_position: event.page_position,
-                        modifiers: event.modifiers,
-                        clicks: 1,
-                    });
-                }
-            })
-            .on_press(move |event: &PressEvent| {
-                if let Some(row) = &row {
-                    row.context.clear_pointer_drag();
-                    row.pressed();
-                }
-                activate(*event);
-            })
+        interaction::interactive_cursor(
+            menu_row_visibility(view(), context)
+                .element_ref(&node)
+                .optional_label(label)
+                .project_data("disabled", disabled)
+                .focusable(move || tab.as_ref().is_none_or(|row| row.is_tab_stop()))
+                .on_mouse_enter(move |_: &MouseEvent| {
+                    if !untracked(disabled)
+                        && let Some(row) = &hover
+                    {
+                        row.hover();
+                    }
+                })
+                .on_mouse_up(move |event: &MouseEvent| {
+                    if event.button == Some(nsh_core::MouseButton::Left)
+                        && let Some(row) = &up_row
+                        && row.context.take_pointer_drag()
+                        && !untracked(disabled)
+                    {
+                        row.pressed();
+                        activate_up(PressEvent {
+                            position: event.position,
+                            page_position: event.page_position,
+                            modifiers: event.modifiers,
+                            clicks: 1,
+                        });
+                    }
+                })
+                .on_press(move |event: &PressEvent| {
+                    if let Some(row) = &row {
+                        row.context.clear_pointer_drag();
+                    }
+                    if untracked(disabled) {
+                        return;
+                    }
+                    if let Some(row) = &row {
+                        row.pressed();
+                    }
+                    activate(*event);
+                }),
+            move || !disabled(),
+        )
     }
 
     pub(crate) fn is_tab_stop(&self) -> bool {
@@ -962,6 +971,26 @@ pub(crate) fn render_menu_surface(
     let entered = options.on_hover.clone();
     let left = options.on_hover.clone();
     let popup_up = context.clone();
+    let popup_entered = signal(false);
+    nsh_core::element::after_render(move || popup_entered.set(true));
+    let motion_placement = match options.placement {
+        Placement::Top => theme::LayerMotionPlacement::Above,
+        Placement::Bottom => theme::LayerMotionPlacement::Below,
+        Placement::Left => {
+            if effective_rtl() {
+                theme::LayerMotionPlacement::End
+            } else {
+                theme::LayerMotionPlacement::Start
+            }
+        }
+        Placement::Right => {
+            if effective_rtl() {
+                theme::LayerMotionPlacement::Start
+            } else {
+                theme::LayerMotionPlacement::End
+            }
+        }
+    };
     let mut popup = overlay()
         .element_ref(&panel)
         .native_id(&panel_id)
@@ -988,6 +1017,9 @@ pub(crate) fn render_menu_surface(
             }
         })
         .inline_style(options.popup_style)
+        .style_with(move |s| {
+            theme::layer_enter_style(s, popup_entered.get(), motion_placement, effective_rtl())
+        })
         .max_h(move || room.get())
         .max_w(relative(1.))
         .overflow_hidden()
@@ -1050,7 +1082,7 @@ pub(crate) fn render_menu_surface(
             .close_on_backdrop_press(false)
             .close_on_swipe(false)
             .on_cancel(move || close.leave(OpenChangeReason::Cancel))
-            .child(
+            .child(interaction::non_button_pointer_activate(
                 view()
                     .absolute()
                     .inset_0()
@@ -1059,9 +1091,10 @@ pub(crate) fn render_menu_surface(
                         if event.button == Some(nsh_core::MouseButton::Left) {
                             backdrop_up.clear_pointer_drag();
                         }
-                    })
-                    .on_press(move || context.leave(OpenChangeReason::BackdropPress)),
-            )
+                    }),
+                || false,
+                move |_| context.leave(OpenChangeReason::BackdropPress),
+            ))
             .child(popup)
             .into_element()
     } else {

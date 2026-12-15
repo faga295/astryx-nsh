@@ -1,6 +1,7 @@
 //! Accessible menu container and items for navigation heading popovers.
 use super::{
     callback::CallbackProp,
+    interaction::{self, FocusRingTone},
     link_destination::LinkDestination,
     node_content::NodeContent,
 };
@@ -508,75 +509,86 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
         }
     };
 
-    view()
-        .element_ref(&node)
-        .role(AccessibilityRole::Menuitem)
-        .optional_label(item_label)
-        .disabled(props.is_disabled)
-        .focusable(move || {
-            if props.is_disabled.get() {
-                return false;
-            }
-            tab_scope
-                .as_ref()
-                .is_none_or(|s| s.focus.tab_stop() == Some(node))
-        })
-        .__link_href(href_path)
-        .flex_row()
-        .items_center()
-        .gap(px(8.0))
-        .w_full()
-        .rounded(px(6.0))
-        .py(move || menu_size.map(|s| s.get()).unwrap_or_default().item_padding().0)
-        .px(move || menu_size.map(|s| s.get()).unwrap_or_default().item_padding().1)
-        .text_color(theme::foreground)
-        .style_when(props.is_disabled, |s| s.opacity(0.5))
-        .style_when(move || !props.is_disabled.get(), |s| s.cursor_pointer())
-        .hover(|s| s.bg(theme::neutral))
-        .focus(|s| s.bg(theme::neutral))
-        .focus_visible(|s| {
-            s.outline(px(2.0))
-                .outline_offset(px(-2.0))
-                .outline_color(theme::focus)
-        })
-        .on_press(move |press: &PressEvent| {
-            if props.is_disabled.get_untracked() {
-                return;
-            }
-            if let Some(scope) = &press_scope {
-                scope.focus.focus_node(node);
-            }
-            activate(*press);
-        })
-        .child(dynamic(move || {
-            props
-                .icon
-                .get()
-                .map(|ic| super::icon::render_icon(&ic, host, "icon", px(16.0)))
-        }))
-        .child(
-            view()
-                .element_ref(&label_ref)
-                .flex_1()
-                .min_w(px(0.0))
-                .on_layout(move |_: &Bounds<Points>| sync_label())
-                .child(dynamic(move || match props.label.get() {
-                    NodeContent::Text(s) => text(s)
-                        .text_size(px(14.0))
-                        .text_color(theme::foreground)
-                        .truncate()
-                        .into_element(),
-                    other => other.render(host, "label"),
-                }))
-                .child(dynamic(move || {
-                    props.description.get().map(|desc| match desc {
+    theme::enable_icon_foreground_inheritance();
+    let enabled = move || !props.is_disabled.get();
+    interaction::transparent_interactive_chrome(
+        view()
+            .element_ref(&node)
+            .role(AccessibilityRole::Menuitem)
+            .optional_label(item_label)
+            .disabled(props.is_disabled)
+            .focusable(move || {
+                if props.is_disabled.get() {
+                    return false;
+                }
+                tab_scope
+                    .as_ref()
+                    .is_none_or(|s| s.focus.tab_stop() == Some(node))
+            })
+            .__link_href(href_path)
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .w_full()
+            .rounded(theme::radius_element)
+            .py(move || menu_size.map(|s| s.get()).unwrap_or_default().item_padding().0)
+            .px(move || menu_size.map(|s| s.get()).unwrap_or_default().item_padding().1)
+            .text_color(theme::foreground)
+            .style_with(move |s| {
+                let s = theme::transition_colors(s, theme::MotionSpec::FAST);
+                if props.is_disabled.get() {
+                    s.opacity(0.5)
+                } else {
+                    s
+                }
+            })
+            .focus(|s| s.bg(theme::neutral))
+            .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+            .on_press(move |press: &PressEvent| {
+                if props.is_disabled.get_untracked() {
+                    return;
+                }
+                if let Some(scope) = &press_scope {
+                    scope.focus.focus_node(node);
+                }
+                activate(*press);
+            })
+            .child(dynamic(move || {
+                props.icon.get().map(|ic| {
+                    provide_context(super::icon::IconSlotSize(computed(|| crate::IconSize::Sm)));
+                    view()
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .text_color(theme::secondary_foreground)
+                        .child(super::icon::render_icon(&ic, host, "icon", px(16.0)))
+                })
+            }))
+            .child(
+                view()
+                    .element_ref(&label_ref)
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .on_layout(move |_: &Bounds<Points>| sync_label())
+                    .child(dynamic(move || match props.label.get() {
                         NodeContent::Text(s) => text(s)
-                            .text_size(px(12.0))
-                            .text_color(theme::secondary_foreground)
+                            .text_size(px(14.0))
+                            .text_color(theme::foreground)
                             .truncate()
                             .into_element(),
-                        other => other.render(host, "description"),
-                    })
-                })),
-        )
+                        other => other.render(host, "label"),
+                    }))
+                    .child(dynamic(move || {
+                        props.description.get().map(|desc| match desc {
+                            NodeContent::Text(s) => text(s)
+                                .text_size(px(12.0))
+                                .text_color(theme::secondary_foreground)
+                                .truncate()
+                                .into_element(),
+                            other => other.render(host, "description"),
+                        })
+                    })),
+            ),
+        enabled,
+    )
 }

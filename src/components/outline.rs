@@ -1,15 +1,20 @@
-use super::{breadcrumbs::BreadcrumbCurrent, field::local};
-use crate::{CallbackProp, LinkDestination, OutlineItem, theme};
+use super::{
+    field::{effective_rtl, inline_row, local},
+    interaction,
+};
+use crate::{CallbackProp, OutlineItem, theme};
 mod viewport;
 use nsh_core::{
-    AccessibilityCurrent, RevealOptions, WebElement,
+    AccessibilityCurrent, AccessibilityState, KeyCapture, KeyEvent, LineHeight, RevealOptions,
+    WebElement,
     element::{
         EngineId, desktop::current_window, engine_id, reduce_motion, set_app_url_with, watch_scroll,
     },
+    keymap::Keystroke,
     prelude::*,
     url_scheme::HistoryBehavior,
 };
-use std::cell::RefCell;
+use std::{cell::RefCell, collections::HashMap};
 pub use viewport::OutlineScrollContainer;
 
 #[derive(Clone, PartialEq)]
@@ -341,6 +346,13 @@ pub fn Outline(props: OutlineProps, _cx: Scope<NoEvent>) -> impl IntoElement {
             });
         },
     );
+    let rects: Signal<HashMap<SharedString, Bounds<Points>>> = signal(HashMap::new());
+    let active_bounds = computed(move || {
+        let active_id = selected.get()?;
+        rects.with(|map| map.get(&active_id).copied())
+    });
+    let indicator_spec = theme::MotionSpec::new(theme::DURATION_FAST_MIN, theme::EASE_STANDARD);
+
     view()
         .role(AccessibilityRole::Navigation)
         .web_element(WebElement::Nav)
@@ -350,60 +362,156 @@ pub fn Outline(props: OutlineProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                 .get()
                 .unwrap_or_else(|| local("Table of contents", "目录").into())
         })
+        .relative()
+        .w_full()
+        .style_with(|s| inline_row(s, effective_rtl()))
+        .gap(px(2.))
+        .child(
+            // 2px pill-rounded track with sliding active indicator bar
+            view()
+                .relative()
+                .w(px(2.))
+                .flex_shrink_0()
+                .accessibility_elements_hidden(true)
+                .pointer_events(PointerEvents::None)
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(0.))
+                        .bottom(px(0.))
+                        .left(px(0.))
+                        .w(px(2.))
+                        .rounded_full()
+                        .bg(theme::border),
+                )
+                .child(
+                    view()
+                        .test_id("outline-indicator")
+                        .absolute()
+                        .top(px(0.))
+                        .left(px(0.))
+                        .w(px(2.))
+                        .rounded_full()
+                        .bg(theme::foreground)
+                        .style_with(move |s| {
+                            let s = theme::transition_surface(s, indicator_spec);
+                            if let Some(b) = active_bounds.get() {
+                                s.opacity(1.0).h(b.size.height).translate_y(b.origin.y)
+                            } else {
+                                s.opacity(0.0).h(px(0.)).translate_y(px(0.))
+                            }
+                        }),
+                ),
+        )
         .child(
             view()
                 .role(AccessibilityRole::List)
                 .web_element(WebElement::Ul)
+                .flex_1()
+                .min_w(px(0.))
+                .gap(px(2.))
                 .child(each(
                     move || items.get(),
                     |item| item.id.clone(),
                     move |item, _| {
                         let is_current =
                             computed(move || selected.get().as_ref() == Some(&item.get().id));
-                        provide_context(super::link::FollowLinkOnSpace);
-                        provide_context(BreadcrumbCurrent(computed(move || {
-                            is_current.get().then_some(AccessibilityCurrent::Location)
-                        })));
                         let press = nav.clone();
+                        let space_nav = nav.clone();
+                        let item_id_for_cleanup = item.get_untracked().id;
+                        cleanup(move || {
+                            if let Some(mut map) = rects.try_get()
+                                && map.remove(&item_id_for_cleanup).is_some()
+                            {
+                                rects.try_set(map);
+                            }
+                        });
+                        let link_view = interaction::transparent_interactive_chrome(
+                            view()
+                                .role(AccessibilityRole::Link)
+                                .focusable(true)
+                                .label(move || item.get().label)
+                                .__link_href(move || Some(format!("#{}", item.get().id).into()))
+                                .accessibility_state(move || AccessibilityState {
+                                    current: is_current
+                                        .get()
+                                        .then_some(AccessibilityCurrent::Location),
+                                    ..Default::default()
+                                })
+                                .capture_keys(|| {
+                                    KeyCapture::keys([
+                                        Keystroke::parse_with("space", false)
+                                            .expect("valid space key"),
+                                    ])
+                                })
+                                .w_full()
+                                .min_w(px(0.))
+                                .flex_row()
+                                .items_center()
+                                .rounded(theme::radius_element)
+                                .no_underline()
+                                .text_size(px(14.))
+                                .line_height(LineHeight::Points(px(20.)))
+                                .pe(px(8.))
+                                .ps(move || {
+                                    px(match item.get().level {
+                                        0..=2 => 12.,
+                                        3 => 28.,
+                                        4 => 44.,
+                                        _ => 48.,
+                                    })
+                                })
+                                .py(move || {
+                                    px(if props.density.get() == OutlineDensity::Compact {
+                                        4.
+                                    } else {
+                                        8.
+                                    })
+                                })
+                                .style_with(move |s| {
+                                    let s = theme::transition_colors(s, theme::MotionSpec::FAST);
+                                    if is_current.get() {
+                                        s.text_color(theme::foreground())
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                    } else {
+                                        s.text_color(theme::secondary_foreground())
+                                            .font_weight(FontWeight::NORMAL)
+                                    }
+                                })
+                                .hover(|s| s.text_color(theme::foreground))
+                                .on_press(move |event: &PressEvent| {
+                                    if event.modifiers == Default::default() {
+                                        press.navigate(item.get_untracked().id);
+                                    }
+                                })
+                                .on_key_down(move |event: &KeyEvent| {
+                                    if event.key == " " && event.modifiers == Default::default() {
+                                        space_nav.navigate(item.get_untracked().id);
+                                    }
+                                })
+                                .child(
+                                    text(move || item.get().label)
+                                        .min_w(px(0.))
+                                        .w_full()
+                                        .truncate(),
+                                ),
+                            || true,
+                        );
                         view()
                             .web_element(WebElement::Li)
-                            .border_l_1()
-                            .border_color(move || {
-                                if is_current.get() {
-                                    theme::accent()
-                                } else {
-                                    theme::border()
+                            .w_full()
+                            .min_w(px(0.))
+                            .on_layout(move |bounds: &Bounds<Points>| {
+                                let id = item.get_untracked().id;
+                                let changed = rects
+                                    .with_untracked(|map| map.get(&id).copied() != Some(*bounds));
+                                if changed {
+                                    rects.update(|map| {
+                                        map.insert(id, *bounds);
+                                    });
                                 }
                             })
-                            .pl(move || {
-                                px(match item.get().level {
-                                    0..=2 => 12.,
-                                    3 => 28.,
-                                    4 => 44.,
-                                    _ => 48.,
-                                })
-                            })
-                            .py(move || {
-                                px(if props.density.get() == OutlineDensity::Compact {
-                                    4.
-                                } else {
-                                    8.
-                                })
-                            })
-                            .child(
-                                crate::link(move || item.get().label)
-                                    .href(move || {
-                                        Some(LinkDestination::Path(
-                                            format!("#{}", item.get().id).into(),
-                                        ))
-                                    })
-                                    .on_click(move |event| {
-                                        if event.press().modifiers == Default::default() {
-                                            event.prevent_default();
-                                            press.navigate(item.get_untracked().id);
-                                        }
-                                    }),
-                            )
+                            .child(link_view)
                     },
                 )),
         )

@@ -1,10 +1,16 @@
-use super::{chat::slot, field::local, theme_variant::theme_variant};
+use super::{
+    chat::slot,
+    field::{effective_rtl, inline_row, local},
+    interaction::{self, FocusRingTone},
+    theme_variant::theme_variant,
+};
 use crate::{
-    ButtonClickHandler, ButtonSize, ButtonVariant, DropdownMenuButtonProps, DropdownMenuOption,
-    LinkComponentType, LinkDestination, NodeContent, TextColor, TextType,
+    ButtonClickHandler, ButtonSize, DropdownMenuOption, DropdownMenuTriggerEvent,
+    DropdownMenuTriggerProps, IconColor, IconSize, LinkComponentType, LinkDestination, NodeContent,
+    TextColor, TextType,
 };
 use nsh_core::{
-    AccessibilityCurrent, AccessibilityState,
+    AccessibilityCurrent, AccessibilityState, LineHeight,
     element::{JsHost, JsIn, JsOwned, OrderWatch, PropError, TsTypes, watch_order},
     prelude::*,
 };
@@ -100,7 +106,7 @@ pub fn Breadcrumbs(props: BreadcrumbsProps) -> impl IntoElement {
         .child(
             view()
                 .role(AccessibilityRole::List)
-                .flex_row()
+                .style_with(|s| inline_row(s, effective_rtl()))
                 .flex_wrap()
                 .items_center()
                 .gap(px(4.))
@@ -174,9 +180,9 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
         computed(move || config.is_some_and(|p| p.variant.get() == BreadcrumbsVariant::Supporting));
     let is_current = computed(move || current.get().is_some());
     let host = cx.__host();
-    let content = move || {
+    let content_inner = move || {
         view()
-            .flex_row()
+            .style_with(|s| inline_row(s, effective_rtl()))
             .items_center()
             .gap(px(4.))
             .child(slot(props.start_icon, host, "startIcon"))
@@ -184,11 +190,12 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
                 props.children.get().render(host, "children")
             }))
     };
+    let padded_content = move || view().py(px(4.)).child(content_inner());
     view()
         .element_ref(&node)
         .min_w(px(0.))
         .max_w(relative(1.))
-        .flex_row()
+        .style_with(|s| inline_row(s, effective_rtl()))
         .items_center()
         .gap(px(4.))
         .child(when(
@@ -200,43 +207,99 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
             move || {
                 view()
                     .flex_shrink_0()
+                    .py(px(4.))
                     .accessibility_elements_hidden(true)
                     .text_color(crate::theme::secondary_foreground)
+                    .text_size(move || px(if supporting.get() { 12. } else { 14. }))
+                    .line_height(move || {
+                        LineHeight::Points(px(if supporting.get() { 16. } else { 20. }))
+                    })
                     .child(dynamic(move || {
-                        config.map(|p| p.separator.get().render(host, "separator"))
+                        config.map(|p| match p.separator.get() {
+                            NodeContent::Text(ref s) if s.as_ref() == "/" => text("/")
+                                .style_when(effective_rtl, |st| st.scale_x(-1.0))
+                                .into_element(),
+                            other => other.render(host, "separator"),
+                        })
                     }))
             },
         ))
         .child(dynamic(move || {
             if let Some(menu) = props.menu.get() {
-                let trigger = super::dropdown_menu::breadcrumb_dropdown_menu()
-                    .is_current(move || is_current.get())
-                    .supporting(move || supporting.get())
-                    .button(move || {
-                        let raw = props.children.get();
-                        let label: SharedString = raw.plain_text().into();
-                        let children = match raw {
-                            NodeContent::Text(_) => None,
-                            other => Some(NodeContent::new(move || other.render(host, "children"))),
-                        };
-                        let icon = props
-                            .start_icon
-                            .get()
-                            .filter(super::chat::visible)
-                            .map(|icon| NodeContent::new(move || icon.render(host, "startIcon")));
-                        Some(DropdownMenuButtonProps {
-                            label,
-                            children,
-                            icon,
-                            variant: ButtonVariant::Ghost,
-                            size: props.menu_size.get().unwrap_or(if supporting.get() {
-                                ButtonSize::Sm
-                            } else {
-                                ButtonSize::Md
-                            }),
+                let trigger_node = element_ref();
+                let render_trigger = move |trigger: &DropdownMenuTriggerProps| {
+                    trigger.trigger_ref.attach(trigger_node);
+                    let toggle = trigger.on_click.clone();
+                    let is_open = trigger.is_menu_open;
+                    let menu_panel = super::dropdown_menu::current_menu_panel_ref();
+                    view()
+                        .element_ref(&trigger_node)
+                        .role(AccessibilityRole::Button)
+                        .focusable(true)
+                        .label(move || props.children.get().plain_text())
+                        .accessibility_controls(menu_panel)
+                        .accessibility_state(move || AccessibilityState {
+                            current: current.get(),
+                            expanded: Some(is_open),
+                            has_popup: true,
                             ..Default::default()
                         })
-                    });
+                        .style_with(|s| inline_row(s, effective_rtl()))
+                        .items_center()
+                        .gap(px(4.))
+                        .px(px(0.))
+                        .py(px(4.))
+                        .bg(AdaptiveColor::TRANSPARENT)
+                        .text_size(move || px(if supporting.get() { 12. } else { 14. }))
+                        .line_height(move || {
+                            LineHeight::Points(px(if supporting.get() { 16. } else { 20. }))
+                        })
+                        .style_with(move |s| {
+                            s.font_weight(if is_current.get() {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                        })
+                        .text_color(move || {
+                            if is_current.get() && !supporting.get() {
+                                crate::theme::foreground()
+                            } else {
+                                crate::theme::secondary_foreground()
+                            }
+                        })
+                        .cursor_pointer()
+                        .no_underline()
+                        .hover(|s| s.underline())
+                        .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+                        .on_press(move |event: &PressEvent| {
+                            toggle.call_event(Some(DropdownMenuTriggerEvent {
+                                default_prevented: false,
+                                detail: Some(event.clicks as f64),
+                            }))
+                        })
+                        .child(content_inner())
+                        .child(
+                            crate::icon("chevronDown")
+                                .size(IconSize::Xsm)
+                                .color(IconColor::Inherit),
+                        )
+                };
+                let resolved_menu_size = computed(move || {
+                    match props.menu_size.get().unwrap_or(if supporting.get() {
+                        ButtonSize::Sm
+                    } else {
+                        ButtonSize::Md
+                    }) {
+                        ButtonSize::Sm => crate::FieldSize::Sm,
+                        ButtonSize::Md => crate::FieldSize::Md,
+                        ButtonSize::Lg => crate::FieldSize::Lg,
+                    }
+                });
+                provide_context(super::dropdown_menu::MenuSizeContext(resolved_menu_size));
+                let trigger = crate::dropdown_menu()
+                    .render_trigger(render_trigger)
+                    .menu_width(Some(px(160.).into()));
                 let menu_el = match menu {
                     BreadcrumbMenu::Items(items) => trigger
                         .items(Some(
@@ -260,7 +323,7 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
             if props.is_current.get() != Some(true)
                 && (props.href.get().is_some() || props.click_handler.get().is_some())
             {
-                return crate::link(NodeContent::new(content))
+                return crate::link(NodeContent::new(padded_content))
                     .label(move || Some(props.children.get().plain_text().into()))
                     .href(move || props.href.get().map(LinkDestination::Path))
                     .link_as(props.link_as)
@@ -277,19 +340,35 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
             }
             view()
                 .role(AccessibilityRole::Text)
-                .text_color(crate::theme::foreground)
+                .py(px(4.))
+                .text_color(move || {
+                    if supporting.get() {
+                        crate::theme::secondary_foreground()
+                    } else {
+                        crate::theme::foreground()
+                    }
+                })
                 .label(move || props.children.get().plain_text())
                 .accessibility_state(move || AccessibilityState {
                     current: current.get(),
                     ..Default::default()
                 })
                 .text_size(move || px(if supporting.get() { 12. } else { 14. }))
-                .font_weight(if props.is_current.get() == Some(true) {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::NORMAL
+                .line_height(move || {
+                    LineHeight::Points(px(if supporting.get() { 16. } else { 20. }))
                 })
-                .child(content())
+                .style_with(move |s| {
+                    s.font_weight(
+                        if is_current.get()
+                            || (props.href.get().is_none() && props.click_handler.get().is_none())
+                        {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::NORMAL
+                        },
+                    )
+                })
+                .child(content_inner())
                 .into_element()
         }))
 }

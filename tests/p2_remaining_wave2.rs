@@ -99,6 +99,8 @@ mount(() => {
 
     app.right_click("data-target")?;
     app.wait_for("Cut")?;
+    // Upstream parity (#174): arrow-down reaches disabled item (Blocked) without activating, then Copy.
+    app.press_key("down")?;
     app.press_key("down")?;
     app.press_key("down")?;
     app.press_key("return")?;
@@ -387,7 +389,7 @@ mount(() => {
     let _ = app.press("role:menuitem[Beta]");
     app.wait_for("Top=none Blocked=0 Standalone=none Closed=0")?;
 
-    app.press("role:button[Workspace]")?;
+    app.press("role:button[Workspace, Open menu]")?;
     app.wait_for("role:menuitem[Dashboard]")?;
     app.wait_for("role:menuitem[Analytics]")?;
     assert!(
@@ -402,7 +404,7 @@ mount(() => {
     app.wait_for("Top=Analytics Blocked=0 Standalone=none Closed=0")?;
     app.wait_for_gone("role:menuitem[Dashboard]", Duration::from_secs(2))?;
 
-    app.press("role:button[Workspace]")?;
+    app.press("role:button[Workspace, Open menu]")?;
     app.wait_for("role:menuitem[Dashboard]")?;
     app.press_key("escape")?;
     app.wait_for_gone("role:menuitem[Dashboard]", Duration::from_secs(2))?;
