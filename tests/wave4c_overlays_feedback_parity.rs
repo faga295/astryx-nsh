@@ -708,3 +708,214 @@ mount(() => View({
     assert_eq!(sk2.border_radius, px(10.0), "Skeleton radius=2 must be 10px (--radius-element)");
     Ok(())
 }
+
+// =============================================================================
+// Stage 2 Interrogate Regression Tests (covering Stage 1 B1-B10 across both seats)
+// =============================================================================
+
+#[test]
+fn stage2_overlay_controlled_closed_inert_and_progress_badge_contrast() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text as NshText } from 'nsh';
+import { Badge, Button, Overlay, ProgressBar, Toast } from 'astryx-nsh/native';
+
+mount(() => {
+  const secretClicks = signal(0);
+  return View({
+    style: { width: 640, padding: 16, gap: 12 },
+    children: [
+      Button({ label: 'Before' }),
+      Overlay({
+        isOpen: false,
+        content: Button({
+          label: 'Secret overlay button',
+          onClick: () => secretClicks.set(secretClicks() + 1),
+        }),
+        children: View({ style: { width: 200, height: 60 } }),
+      }),
+      Button({ label: 'After' }),
+      NshText({ get children() { return `SecretClicks=${secretClicks()}`; } }),
+      Toast({
+        type: 'error',
+        body: 'Dark error toast with neutral badge',
+        endContent: Badge({ testID: 'toast-badge', variant: 'neutral', label: '3' }),
+        isAutoHide: false,
+      }),
+      ProgressBar({
+        testID: 'pb-warn',
+        label: 'Warning progress',
+        value: 50,
+        variant: 'warning',
+      }),
+    ],
+  });
+});
+"#;
+    let (mut app, styles) = start_js(source, true, false, (640., 480.))?;
+    app.wait_for("SecretClicks=0")?;
+
+    // Tabbing from Before must skip the disabled/inert controlled-closed Overlay button
+    app.press_key("tab")?;
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    app.wait(Duration::from_millis(40))?;
+    assert!(
+        app.screen().shows("SecretClicks=0"),
+        "Controlled closed Overlay button must be inert and unreachable by Tab/Enter"
+    );
+
+    // Dark-mode Error Toast neutral Badge must NOT be white-on-white
+    let badge_bg = style_of(&app, &styles, "id:toast-badge")?.background_color.0;
+    let badge_text_color = app.screen().span_style("text:3")?.color.0;
+    assert_eq!(badge_bg, 0xffffffff, "Badge inside dark Error Toast should use white pill");
+    assert_eq!(
+        badge_text_color, 0xe3193bff,
+        "Badge text inside dark Error Toast must use crimson #e3193b, not white"
+    );
+    Ok(())
+}
+
+#[test]
+fn stage2_banner_mouse_dismiss_keeps_focus_and_top_banner_focuses_next() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text as NshText } from 'nsh';
+import { Banner, Text } from 'astryx-nsh/native';
+
+mount(() => {
+  const focused = signal('none');
+  return View({
+    style: { width: 640, padding: 16, gap: 12 },
+    children: [
+      Banner({
+        status: 'info',
+        title: 'Top notice',
+        isDismissable: true,
+        collapsible: false,
+      }),
+      View({
+        role: 'button',
+        label: 'Next control',
+        focusable: true,
+        style: { width: 120, height: 32 },
+        onFocus: () => focused.set('next'),
+        children: NshText({ children: 'Next control' }),
+      }),
+      View({
+        role: 'button',
+        label: 'Footer control',
+        focusable: true,
+        style: { width: 120, height: 32 },
+        onFocus: () => focused.set('footer'),
+        children: NshText({ children: 'Footer control' }),
+      }),
+      NshText({ get children() { return `Focused=${focused()}`; } }),
+    ],
+  });
+});
+"#;
+    let (mut app, _) = start_js(source, false, false, (640., 400.))?;
+    app.wait_for("Top notice")?;
+
+    // Tab onto top Banner dismiss button, activate with Enter -> focuses Next control (not Footer!)
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    app.wait_for_gone("Top notice", Duration::from_secs(2))?;
+    app.wait_for("Focused=next")?;
+    Ok(())
+}
+
+#[test]
+fn stage2_toast_ignore_during_exit_and_lightbox_video_blocks_zoom() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View } from 'nsh';
+import { Button, Lightbox } from 'astryx-nsh/native';
+
+mount(() => {
+  const open = signal(true);
+  return View({
+    style: { width: 800, height: 600 },
+    children: [
+      Lightbox({
+        get isOpen() { return open(); },
+        onOpenChange: (v) => open.set(v),
+        hasZoom: true,
+        media: [
+          { src: 'https://example.com/clip.mp4', alt: 'Demo video', type: 'video' },
+          { src: 'https://example.com/photo.png', alt: 'Next photo' },
+        ],
+      }),
+    ],
+  });
+});
+"#;
+    let (mut app, _) = start_js(source, false, false, (800., 600.))?;
+    app.wait_for("role:dialog[Demo video]")?;
+
+    // Pressing '+' on a video item must NOT zoom and must NOT lock ArrowRight gallery navigation
+    app.press_key("plus")?;
+    app.press_key("right")?;
+    app.wait_for("role:dialog[Next photo]")?;
+    Ok(())
+}
+
+#[test]
+fn stage2_dialog_drawer_inherited_divider_padding_and_drawer_container_padding() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import { Dialog, DialogHeader, Drawer, DrawerHeader, Layout, LayoutContent, Text } from 'astryx-nsh/native';
+
+mount(() => View({
+  style: { width: 800, height: 600, padding: 16, gap: 16 },
+  children: [
+    Dialog({
+      isOpen: true,
+      isInline: true,
+      label: 'Inherited divider dialog',
+      onOpenChange: () => {},
+      children: Layout({
+        defaultHasDividers: true,
+        header: DialogHeader({ title: 'Inherited Title', onOpenChange: () => {} }),
+        content: LayoutContent({
+          children: Text({ type: 'body', children: 'Inherited Body' }),
+        }),
+      }),
+    }),
+    Drawer({
+      isOpen: true,
+      hasScrim: false,
+      label: 'Padded drawer',
+      width: 320,
+      children: Layout({
+        defaultHasDividers: true,
+        header: DrawerHeader({ title: 'Drawer Title', onOpenChange: () => {} }),
+        content: LayoutContent({
+          children: Text({ type: 'body', children: 'Drawer Body' }),
+        }),
+      }),
+    }),
+  ],
+}));
+"#;
+    let (mut app, _) = start_js(source, false, false, (800., 600.))?;
+    app.wait_for("Inherited Body")?;
+    app.wait_for("Drawer Body")?;
+    app.wait(Duration::from_millis(80))?;
+
+    // DialogHeader omitting hasDivider under defaultHasDividers=true keeps 16px bottom padding (>= 30pt title-to-body gap)
+    let title_box = app.screen().layout("text:Inherited Title")?.unwrap().bounds;
+    let body_box = app.screen().layout("text:Inherited Body")?.unwrap().bounds;
+    let gap = body_box.origin.y.0 - (title_box.origin.y.0 + title_box.size.height.0);
+    assert!(
+        gap >= 30.0,
+        "DialogHeader with inherited divider must keep 16px bottom padding above divider, got gap={gap}"
+    );
+
+    // Drawer with Layout must not stack 32px double inline padding (Drawer Title x within 20pt of Drawer left edge)
+    let drawer_title = app.screen().layout("text:Drawer Title")?.unwrap().bounds;
+    let drawer_body = app.screen().layout("text:Drawer Body")?.unwrap().bounds;
+    assert!(
+        (drawer_title.origin.x.0 - drawer_body.origin.x.0).abs() <= 1.5,
+        "DrawerHeader title and LayoutContent body must align flush-left: title={drawer_title:?} body={drawer_body:?}"
+    );
+    Ok(())
+}

@@ -105,13 +105,21 @@ export function Toast(props: ToastProps): JSX.Element {
 export function ToastViewport(props: ToastViewportProps): JSX.Element {
   const entries = signal<ToastEntry[]>([]);
 
+  const exitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  cleanup(() => {
+    for (const timer of exitTimers.values()) {
+      clearTimeout(timer);
+    }
+    exitTimers.clear();
+  });
+
   const addToast = (entry: ToastEntry): boolean => {
     const uniqueID = entry.options.uniqueID;
     if (
       uniqueID !== undefined &&
       entry.options.collisionBehavior === "ignore" &&
       untracked(() =>
-        entries().some((item) => item.options.uniqueID === uniqueID),
+        entries().some((item) => !item.isExiting && item.options.uniqueID === uniqueID),
       )
     ) {
       return false;
@@ -121,10 +129,16 @@ export function ToastViewport(props: ToastViewportProps): JSX.Element {
         const index = prev.findIndex((item) => item.options.uniqueID === uniqueID);
         if (index !== -1) {
           const existing = prev[index];
+          const pendingTimer = exitTimers.get(existing.id);
+          if (pendingTimer !== undefined) {
+            clearTimeout(pendingTimer);
+            exitTimers.delete(existing.id);
+          }
+          const keepsRow = !existing.isExiting;
           const updated = [...prev];
           updated[index] = {
             id: entry.id,
-            rowKey: existing.rowKey,
+            rowKey: keepsRow ? existing.rowKey : entry.id,
             revision: existing.revision + 1,
             isExiting: false,
             options: entry.options,
@@ -136,14 +150,6 @@ export function ToastViewport(props: ToastViewportProps): JSX.Element {
     });
     return true;
   };
-
-  const exitTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  cleanup(() => {
-    for (const timer of exitTimers.values()) {
-      clearTimeout(timer);
-    }
-    exitTimers.clear();
-  });
 
   const removeToast = (id: string, reason: ToastDismissReason): void => {
     let dismissed: ToastEntry | undefined;
@@ -157,6 +163,14 @@ export function ToastViewport(props: ToastViewportProps): JSX.Element {
     });
     if (!dismissed) return;
     dismissed.options.onHide?.(reason);
+    const reduced =
+      (
+        globalThis as { matchMedia?: (query: string) => { matches?: boolean } }
+      ).matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
+    if (reduced) {
+      entries.update((prev) => prev.filter((item) => item.id !== id));
+      return;
+    }
     const timer = setTimeout(() => {
       exitTimers.delete(id);
       entries.update((prev) => prev.filter((item) => item.id !== id));

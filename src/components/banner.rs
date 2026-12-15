@@ -202,7 +202,14 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
             .unwrap_or_else(|| props.default_open.get_untracked()),
     );
     let banner_ref = element_ref();
-    let focus_origin = stored(super::search_handles::focused_opener());
+    let inner_ref = element_ref();
+    let banner_focused = stored(false);
+    banner_ref.on_focus_in(move || {
+        banner_focused.replace(true);
+    });
+    banner_ref.on_focus_out(move || {
+        banner_focused.replace(false);
+    });
     let has_description = move || props.description.get().is_some_and(is_renderable);
     let has_details = move || props.children.get().is_some_and(is_renderable);
     let has_end_content = move || props.end_content.get().is_some_and(is_renderable);
@@ -362,101 +369,60 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                                         .style_with(move |s| theme::chevron_rotation(s, expanded()))
                                         .child(named_icon("chevronDown").size(IconSize::Sm)),
                                 )
-                                .on_press({
-                                    let activate_toggle = move || {
-                                        let next = !expanded();
-                                        if controlled().is_none() {
-                                            local_open.set(next);
-                                        }
-                                        if let Some(callback) = props
-                                            .collapsible
-                                            .get_untracked()
-                                            .config()
-                                            .and_then(|config| config.on_open_change.clone())
-                                        {
-                                            spawn(async move {
-                                                if let Err(error) = callback.call(next).await {
-                                                    cx.emit(BannerEvent::CallbackError(
-                                                        error.into(),
-                                                    ));
-                                                }
-                                            });
-                                        }
-                                        cx.emit(BannerEvent::OpenChange(next));
-                                    };
-                                    activate_toggle
-                                })
-                                .on_key_down(move |event: &KeyEvent| {
-                                    if !event.repeat
-                                        && !event.default_prevented
-                                        && matches!(event.key.as_ref(), "Enter" | " ")
-                                    {
-                                        let next = !expanded();
-                                        if controlled().is_none() {
-                                            local_open.set(next);
-                                        }
-                                        if let Some(callback) = props
-                                            .collapsible
-                                            .get_untracked()
-                                            .config()
-                                            .and_then(|config| config.on_open_change.clone())
-                                        {
-                                            spawn(async move {
-                                                if let Err(error) = callback.call(next).await {
-                                                    cx.emit(BannerEvent::CallbackError(
-                                                        error.into(),
-                                                    ));
-                                                }
-                                            });
-                                        }
-                                        cx.emit(BannerEvent::OpenChange(next));
+                                .on_press(move || {
+                                    let next = !expanded();
+                                    if controlled().is_none() {
+                                        local_open.set(next);
                                     }
+                                    if let Some(callback) = props
+                                        .collapsible
+                                        .get_untracked()
+                                        .config()
+                                        .and_then(|config| config.on_open_change.clone())
+                                    {
+                                        spawn(async move {
+                                            if let Err(error) = callback.call(next).await {
+                                                cx.emit(BannerEvent::CallbackError(error.into()));
+                                            }
+                                        });
+                                    }
+                                    cx.emit(BannerEvent::OpenChange(next));
                                 })
                         }))
                         .child(when(props.is_dismissable, move || {
-                            let activate_dismiss = move || {
-                                let origin = focus_origin.get();
-                                if let Some(target) = origin.filter(|el| el.node().is_some()) {
-                                    target.focus_back(banner_ref);
-                                } else {
-                                    banner_ref.focus_past(None, false);
-                                }
-                                cx.emit(BannerEvent::Dismiss);
-                                after_answer(move || {
-                                    dismissed.set(true);
-                                });
-                            };
                             control()
                                 .label(move || {
                                     props.dismiss_label.get().unwrap_or_else(|| {
                                         let title = title_text.get();
-                                        if locale().language() == "zh" {
-                                            format!("关闭{title}").into()
+                                        let trimmed = title.trim();
+                                        let is_zh = super::i18n::current_locale()
+                                            .to_ascii_lowercase()
+                                            .starts_with("zh");
+                                        if trimmed.is_empty() {
+                                            if is_zh { "关闭" } else { "Dismiss" }.into()
+                                        } else if is_zh {
+                                            format!("关闭{trimmed}").into()
                                         } else {
-                                            format!("Dismiss {title}").into()
+                                            format!("Dismiss {trimmed}").into()
                                         }
                                     })
                                 })
                                 .tooltip(tip(move || {
-                                    props.dismiss_label.get().unwrap_or_else(|| {
-                                        let title = title_text.get();
-                                        if locale().language() == "zh" {
-                                            format!("关闭{title}").into()
-                                        } else {
-                                            format!("Dismiss {title}").into()
-                                        }
-                                    })
+                                    props
+                                        .dismiss_label
+                                        .get()
+                                        .unwrap_or_else(|| local("Dismiss", "关闭").into())
                                 }))
                                 .text_color(foreground)
                                 .child(named_icon("close").size(IconSize::Sm))
-                                .on_press(activate_dismiss)
-                                .on_key_down(move |event: &KeyEvent| {
-                                    if !event.repeat
-                                        && !event.default_prevented
-                                        && matches!(event.key.as_ref(), "Enter" | " ")
-                                    {
-                                        activate_dismiss();
+                                .on_press(move || {
+                                    if banner_focused.get() {
+                                        banner_ref.focus_past(Some(inner_ref), true);
                                     }
+                                    cx.emit(BannerEvent::Dismiss);
+                                    after_answer(move || {
+                                        dismissed.set(true);
+                                    });
                                 })
                         }))
                 },
@@ -475,7 +441,10 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                 })
                 .child(
                     view()
-                        .flex_row()
+                        .element_ref(&inner_ref)
+                        .child(
+                            view()
+                                .flex_row()
                         .flex_wrap()
                         .style_with(move |s| {
                             let s = if !has_description() && has_actions() {
@@ -531,6 +500,7 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                                 .map(|content| content.render(cx.__host(), "children"))
                         }))
                 }))
+                )
         },
     )
 }
@@ -572,11 +542,18 @@ fn control() -> View {
 }
 
 fn default_details_label(title: &str, expanded: bool) -> SharedString {
-    match (locale().language(), expanded) {
-        ("zh", false) => format!("展开{title}的详情"),
-        ("zh", true) => format!("收起{title}的详情"),
-        (_, false) => format!("Show details for {title}"),
-        (_, true) => format!("Hide details for {title}"),
+    let is_zh = super::i18n::current_locale()
+        .to_ascii_lowercase()
+        .starts_with("zh");
+    let trimmed = title.trim();
+    match (is_zh, expanded, trimmed.is_empty()) {
+        (true, false, true) => "展开详情".into(),
+        (true, true, true) => "收起详情".into(),
+        (true, false, false) => format!("展开{trimmed}的详情").into(),
+        (true, true, false) => format!("收起{trimmed}的详情").into(),
+        (false, false, true) => "Show details".into(),
+        (false, true, true) => "Hide details".into(),
+        (false, false, false) => format!("Show details for {trimmed}").into(),
+        (false, true, false) => format!("Hide details for {trimmed}").into(),
     }
-    .into()
 }

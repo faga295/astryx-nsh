@@ -12,31 +12,86 @@ use nsh_core::{
 };
 use std::time::Duration;
 
-/// Optional focus target restored when a `BottomSheet` closes.
-#[derive(Clone, Debug, PartialEq)]
-pub enum BottomSheetFocusRef {
+struct FocusInvoke {
+    source: super::node_content::RetainedJsValue,
+}
+
+impl JsValue for FocusInvoke {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "void".into()
+    }
+    fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
+        Err(v.expected("a focus invocation"))
+    }
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        let root = self.source.to_js(host)?;
+        let target = if let Ok(current) = root.get().field("current")
+            && !matches!(current.get().kind(), JsKind::Undefined)
+        {
+            current
+        } else {
+            root
+        };
+        if !matches!(target.get().kind(), JsKind::Null | JsKind::Undefined)
+            && let Ok(method) = target.get().field("focus")
+            && method.get().kind() == JsKind::Function
+        {
+            let _ = js_method::invoke(target.get(), "focus", Vec::new());
+        }
+        Ok(JsOwned::new(host, host.undefined()))
+    }
+}
+
+#[derive(Clone)]
+enum BottomSheetFocusTarget {
     Native(ElementRef),
-    Js(Option<CallbackProp>),
+    Js(
+        super::node_content::RetainedJsValue,
+        CallbackProp<FocusInvoke>,
+    ),
+}
+
+/// Optional focus target restored when a `BottomSheet` closes.
+#[derive(Clone)]
+pub struct BottomSheetFocusRef(BottomSheetFocusTarget);
+
+impl PartialEq for BottomSheetFocusRef {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (BottomSheetFocusTarget::Native(a), BottomSheetFocusTarget::Native(b)) => a == b,
+            (BottomSheetFocusTarget::Js(a, _), BottomSheetFocusTarget::Js(b, _)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl std::fmt::Debug for BottomSheetFocusRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            BottomSheetFocusTarget::Native(_) => f.write_str("BottomSheetFocusRef::Native"),
+            BottomSheetFocusTarget::Js(_, _) => f.write_str("BottomSheetFocusRef::Js"),
+        }
+    }
 }
 
 impl BottomSheetFocusRef {
     fn focus(&self) {
-        match self {
-            Self::Native(el) => el.focus(),
-            Self::Js(Some(cb)) => {
-                let cb = cb.clone();
+        match &self.0 {
+            BottomSheetFocusTarget::Native(el) => el.focus(),
+            BottomSheetFocusTarget::Js(source, trigger) => {
+                let source = source.clone();
+                let trigger = trigger.clone();
                 spawn(async move {
-                    let _ = cb.call(()).await;
+                    let _ = trigger.call(FocusInvoke { source }).await;
                 });
             }
-            Self::Js(None) => {}
         }
     }
 }
 
 impl From<ElementRef> for BottomSheetFocusRef {
     fn from(el: ElementRef) -> Self {
-        Self::Native(el)
+        Self(BottomSheetFocusTarget::Native(el))
     }
 }
 
@@ -45,26 +100,10 @@ impl JsValue for BottomSheetFocusRef {
         "{ current: ViewRef | null } | ViewRef".into()
     }
     fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
-        let extract_focus = |target: JsIn<'_>| -> Result<Option<CallbackProp>, PropError> {
-            if matches!(target.kind(), JsKind::Null | JsKind::Undefined) {
-                return Ok(None);
-            }
-            let Ok(method) = target.field("focus") else {
-                return Ok(None);
-            };
-            if method.get().kind() != JsKind::Function {
-                return Ok(None);
-            }
-            let retained = retain_js_value(target)?.to_js(target.host())?;
-            let bound = js_method::invoke(method.get(), "bind", vec![retained])?;
-            Ok(Some(CallbackProp::from_js(bound.get())?))
-        };
-        if let Ok(current) = value.field("current")
-            && !matches!(current.get().kind(), JsKind::Undefined)
-        {
-            return extract_focus(current.get()).map(Self::Js);
-        }
-        extract_focus(value).map(Self::Js)
+        let source = retain_js_value(value)?;
+        let dispatch = JsOwned::new(value.host(), value.host().new_function(Box::new(|| {}))?);
+        let trigger = CallbackProp::from_js(dispatch.get())?;
+        Ok(Self(BottomSheetFocusTarget::Js(source, trigger)))
     }
     fn to_js<'a>(&self, _: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
         Err(PropError(
@@ -184,7 +223,6 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
         props.is_open.get() && props.has_scrim.get()
     });
     super::table::reset_table_context();
-    super::scrollable_area::reset_container_padding();
     provide_context(None::<super::form_layout::FormDefaults>);
 
     let padding = move || {
@@ -198,7 +236,38 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                     .unwrap_or(16.))
             })
     };
-    super::list::provide_list_padding(padding, padding);
+    let scroll_ref = element_ref();
+    let content_ref = element_ref();
+    let layout_tick = signal(0_u64);
+    let scroll_content_height = signal(0_f32);
+    let inline_pad = computed(padding);
+    let block_start_pad = computed(move || px((padding().0 - 8.).max(0.)));
+    let block_end_pad = computed(padding);
+    let zero_border = computed(|| px(0.));
+    let container_padding = super::scrollable_area::ContainerPadding::new(
+        inline_pad,
+        inline_pad,
+        block_start_pad,
+        block_end_pad,
+        zero_border,
+        zero_border,
+        Prop::bind(|| None::<crate::NodeContent>),
+        content_ref,
+        layout_tick,
+        scroll_content_height,
+    );
+    super::scrollable_area::provide_container_padding(container_padding);
+    super::list::provide_list_padding(move || inline_pad.get(), move || inline_pad.get());
+    nsh_core::element::watch_scroll(
+        move || scroll_ref.node(),
+        move |event: &nsh_core::element::ScrollEvent| {
+            let next = event.content_size.height.0;
+            if (scroll_content_height.get_untracked() - next).abs() > 0.5 {
+                scroll_content_height.set(next);
+                layout_tick.update(|n| *n += 1);
+            }
+        },
+    );
 
     let active_snap = signal(None::<f32>);
     let drag_start_y = stored(None::<f32>);
@@ -235,9 +304,18 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             drag_offset.set(0.);
             drag_start_y.replace(None);
             dragging.set(false);
-            if prev && let Some(target) = props.final_focus_ref.get_untracked() {
-                after_answer(move || target.focus());
-            }
+            let restore_final_focus = move || {
+                if !props.is_open.get_untracked()
+                    && let Some(target) = props.final_focus_ref.get_untracked()
+                {
+                    // Run after modal unmount has unlocked inert page siblings.
+                    after_answer(move || {
+                        if !props.is_open.get_untracked() {
+                            target.focus();
+                        }
+                    });
+                }
+            };
             if is_rendered.get_untracked() {
                 let exit_ms = if reduce_motion() {
                     if is_desktop() {
@@ -250,16 +328,24 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                 };
                 if exit_ms <= 0.0 {
                     is_rendered.set(false);
+                    if prev {
+                        restore_final_focus();
+                    }
                 } else {
                     exit_timer.replace(Some(set_timeout(
                         Duration::from_millis(exit_ms as u64),
                         move || {
                             if !props.is_open.get_untracked() {
                                 is_rendered.set(false);
+                                if prev {
+                                    restore_final_focus();
+                                }
                             }
                         },
                     )));
                 }
+            } else if prev {
+                restore_final_focus();
             }
         }
     });
@@ -318,7 +404,17 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             })
             .on_responder_move(move |e: &ResponderEvent| {
                 if let Some(start) = drag_start_y.get() {
-                    drag_offset.set((e.gesture.position.y.0 - start).max(-80.));
+                    let vh = window().height.0.max(320.);
+                    let current_h = active_snap.get_untracked().unwrap_or_else(base_max_height);
+                    let max_h = props
+                        .snap_points
+                        .get_untracked()
+                        .iter()
+                        .map(|s| s.resolve(vh))
+                        .fold(base_max_height(), f32::max)
+                        .min(vh * 0.95);
+                    let min_delta = -((max_h - current_h).max(0.) + 40.);
+                    drag_offset.set((e.gesture.position.y.0 - start).max(min_delta));
                 }
             })
             .on_responder_release(move |_: &ResponderEvent| {
@@ -335,7 +431,14 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                     let mut candidates: Vec<f32> =
                         snaps.iter().map(|s| s.resolve(vh)).collect();
                     candidates.push(full_h);
-                    if delta > 100. && props.purpose.get_untracked() == DialogPurpose::Info {
+                    let min_snap = candidates
+                        .iter()
+                        .copied()
+                        .fold(f32::INFINITY, f32::min);
+                    if props.purpose.get_untracked() == DialogPurpose::Info
+                        && ((current_h <= min_snap + 1.0 && delta > 80.)
+                            || target_h < min_snap - 80.)
+                    {
                         cx.emit(BottomSheetEvent::OpenChange(false));
                         return;
                     }
@@ -389,8 +492,9 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                     .focusable(false)
                     .style_with(move |s| {
                         let mut s = ButtonElevation::High.style(s);
+                        let vh = window().height.0.max(320.);
                         let mh = active_snap.get().unwrap_or_else(base_max_height);
-                        let adjusted = (mh - drag_offset.get().max(0.)).max(80.);
+                        let adjusted = (mh - drag_offset.get()).clamp(80., vh * 0.95);
                         s = s.max_h(px(adjusted));
                         if fixed_height() {
                             s = s.h(px(adjusted));
@@ -430,10 +534,13 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                     .child(grab_bar)
                     .child(
                         scroll()
+                            .element_ref(&scroll_ref)
                             .w_full()
                             .style_with(move |s| {
+                                let vh = window().height.0.max(320.);
                                 let mh = active_snap.get().unwrap_or_else(base_max_height);
-                                let body_max = (mh - drag_offset.get().max(0.) - 24.).max(56.);
+                                let body_max =
+                                    ((mh - drag_offset.get()).clamp(80., vh * 0.95) - 24.).max(56.);
                                 if fixed_height() {
                                     s.h(px(body_max))
                                 } else {
@@ -442,9 +549,14 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                             })
                             .child(
                                 view()
-                                    .px(padding)
-                                    .pb(padding)
-                                    .pt(move || px((padding().0 - 8.).max(0.)))
+                                    .element_ref(&content_ref)
+                                    .on_layout(move |_: &Bounds<Points>| {
+                                        layout_tick.update(|n| *n += 1);
+                                    })
+                                    .ps(move || container_padding.inline_start.get())
+                                    .pe(move || container_padding.inline_end.get())
+                                    .pt(move || container_padding.effective_block_start.get())
+                                    .pb(move || container_padding.effective_block_end.get())
                                     .child(props.children),
                             ),
                     ),
@@ -536,6 +648,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                         .absolute()
                         .inset_0()
                         .pointer_events(PointerEvents::BoxNone)
+                        .accessibility_elements_hidden(move || !props.is_open.get())
                         .label(props.label)
                         .role(role)
                         .on_cancel(cancel)

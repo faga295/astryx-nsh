@@ -148,6 +148,19 @@ fn render_preview(
             timer.cancel();
         }
     };
+    effect(move || {
+        if !p.enabled.get() {
+            cancel();
+            over_anchor.set(false);
+            over_panel.set(false);
+            focus_on_anchor.set(false);
+            focus_on_panel.set(false);
+            if p.open.get_untracked().is_none() && own.get_untracked() {
+                own.set(false);
+                cx.emit(PreviewEvent::OpenChange(false));
+            }
+        }
+    });
     let request = move |value: bool, delay: f64| {
         cancel();
         if !delay.is_finite() || !p.enabled.get_untracked() {
@@ -214,6 +227,11 @@ fn render_preview(
         }
     };
     let touch = matches!(idiom(), Idiom::Phone | Idiom::Pad);
+    let is_named_dialog = computed(move || {
+        label
+            .and_then(|l| l.get())
+            .is_some_and(|s| !s.trim().is_empty())
+    });
     let trigger = view()
         .element_ref(&anchor)
         .pointer_events(move || {
@@ -246,7 +264,10 @@ fn render_preview(
                 s
             }
         })
-        .accessibility_described_by(move || shown.get().then_some(panel))
+        .accessibility_controls(move || (shown.get() && is_named_dialog.get()).then_some(panel))
+        .accessibility_described_by(move || {
+            (shown.get() && !is_named_dialog.get()).then_some(panel)
+        })
         .on_mouse_enter(move |_: &MouseEvent| {
             if !touch {
                 over_anchor.set(true);
@@ -259,7 +280,7 @@ fn render_preview(
         })
         .child(slot(p.children, cx.__host(), "children"));
     let trigger = if touch {
-        trigger.focusable(false).on_press(move || {
+        interaction::non_button_pointer_activate(trigger, || false, move |_: &PressEvent| {
             if p.touch.get_untracked() != LayerTouchTrigger::None {
                 cancel();
                 change(!shown.get_untracked());

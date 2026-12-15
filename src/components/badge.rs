@@ -109,6 +109,22 @@ impl BadgeVariant {
     }
 }
 
+/// Provides the enclosing inverted surface background color so a neutral [`Badge`]
+/// can paint `(on_fill, surface_bg)` with guaranteed contrast (e.g. inside `Toast`).
+#[derive(Clone, Copy)]
+pub(super) struct InvertedBadgeSurface(pub Memo<AdaptiveColor>);
+
+fn contrasting_text(bg: AdaptiveColor) -> AdaptiveColor {
+    let pick = |c: nsh_core::Hsla| {
+        if c.l > 0.5 {
+            rgb(0x171717)
+        } else {
+            rgb(0xffffff)
+        }
+    };
+    AdaptiveColor::new(pick(bg.light), pick(bg.dark))
+}
+
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct BadgeProps {
     #[prop(default)]
@@ -122,12 +138,16 @@ pub struct BadgeProps {
 pub fn Badge(props: BadgeProps, cx: Scope<NoEvent>) -> impl IntoElement {
     theme::enable_icon_foreground_inheritance();
     let fg_override = use_context::<theme::ForegroundOverride>().and_then(|ov| ov.0);
+    let inverted_surface = use_context::<InvertedBadgeSurface>().map(|s| s.0);
     let colors = computed(move || {
         let variant = props.variant.get();
-        if variant == BadgeVariant::Neutral
+        if matches!(variant, BadgeVariant::Neutral | BadgeVariant::Gray)
             && let Some(Some(on_fill)) = fg_override.and_then(|ov| ov.try_get())
         {
-            return (on_fill, theme::inverse_surface());
+            let text = inverted_surface
+                .map(|surface| surface.get())
+                .unwrap_or_else(|| contrasting_text(on_fill));
+            return (on_fill, text);
         }
         variant.colors()
     });

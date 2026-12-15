@@ -13,15 +13,32 @@ use nsh_core::{
     overlay::OverlayAnchor,
     prelude::*,
 };
+use crate::CallbackProp;
 use std::rc::Rc;
 
 /// External anchor reference for sibling-mode `Popover` anchoring (`ViewRef` or `{ current: ViewRef | null }`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PopoverAnchorRef(pub Option<NodeRef>);
+#[derive(Clone, Debug, PartialEq)]
+pub struct PopoverAnchorRef {
+    pub node: Option<NodeRef>,
+    focus_cb: Option<CallbackProp>,
+}
+
+impl PopoverAnchorRef {
+    fn focus(&self) {
+        if let Some(cb) = self.focus_cb.clone() {
+            spawn(async move {
+                let _ = cb.call(()).await;
+            });
+        }
+    }
+}
 
 impl From<NodeRef> for PopoverAnchorRef {
     fn from(node: NodeRef) -> Self {
-        Self(Some(node))
+        Self {
+            node: Some(node),
+            focus_cb: None,
+        }
     }
 }
 
@@ -30,18 +47,38 @@ impl JsValue for PopoverAnchorRef {
         "{ current: ViewRef | null } | ViewRef".into()
     }
     fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        let extract = |target: JsIn<'_>| -> Result<Self, PropError> {
+            if matches!(target.kind(), JsKind::Null | JsKind::Undefined) {
+                return Ok(Self {
+                    node: None,
+                    focus_cb: None,
+                });
+            }
+            let node = NodeRef::from_js(target)?;
+            let focus_cb = if let Ok(method) = target.field("focus")
+                && method.get().kind() == JsKind::Function
+                && let Ok(retained) = super::node_content::retain_js_value(target)
+                && let Ok(receiver) = retained.to_js(target.host())
+                && let Ok(bound) = super::js_method::invoke(method.get(), "bind", vec![receiver])
+            {
+                CallbackProp::from_js(bound.get()).ok()
+            } else {
+                None
+            };
+            Ok(Self {
+                node: Some(node),
+                focus_cb,
+            })
+        };
         if let Ok(current) = value.field("current")
             && !matches!(current.get().kind(), JsKind::Undefined)
         {
-            if current.get().kind() == JsKind::Null {
-                return Ok(Self(None));
-            }
-            return NodeRef::from_js(current.get()).map(|node| Self(Some(node)));
+            return extract(current.get());
         }
-        NodeRef::from_js(value).map(|node| Self(Some(node)))
+        extract(value)
     }
     fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
-        match self.0 {
+        match self.node {
             Some(node) => node.to_js(host),
             None => Option::<NodeRef>::None.to_js(host),
         }
@@ -434,7 +471,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
     };
     let shown = move || {
         open()
-            && (props.anchor_ref.get().is_some_and(|a| a.0.is_some())
+            && (props.anchor_ref.get().is_some_and(|a| a.node.is_some())
                 || props.trigger.get().is_some()
                 || props.children.get().is_some())
     };
@@ -549,8 +586,10 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                                 });
                             }
                         });
-                    } else {
+                    } else if anchor.node().is_some() {
                         anchor.focus_back(panel);
+                    } else if let Some(ext) = props.anchor_ref.get_untracked() {
+                        after_answer(move || ext.focus());
                     }
                 }
                 after_answer(move || cx.emit(PopoverEvent::Close));
@@ -753,7 +792,6 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                             .h(px(1.))
                             .opacity(0.0_f32)
                             .pointer_events(PointerEvents::None)
-                            .accessibility_elements_hidden(true)
                             .focusable(true)
                             .on_focus(move || {
                                 probing_focus.set(false);
@@ -846,6 +884,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                 (!desktop).then(|| {
                     overlay()
                         .inset_0()
+                        .role(AccessibilityRole::Group)
                         .focusable(false)
                         .pointer_events(move || {
                             if light_dismiss() {
@@ -866,13 +905,14 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                     after_answer(move || entered.set(true));
                 }
                 dynamic(move || {
+                    let is_dialog_role = props.role.get() == PopoverRole::Dialog;
                     let layer = overlay()
-                        .on_press(|| {})
+                        .when(is_dialog_role, |layer| layer.on_press(|| {}))
                         .anchor_to(move || {
                             props
                                 .anchor_ref
                                 .get()
-                                .and_then(|a| a.0)
+                                .and_then(|a| a.node)
                                 .map(|a| OverlayAnchor::Node(a.0))
                                 .or_else(|| anchor.node().map(OverlayAnchor::Content))
                                 .unwrap_or(OverlayAnchor::None)

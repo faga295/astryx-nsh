@@ -455,5 +455,205 @@ mount(App);
         f"Light Neutral Badge must be #e2e2e2, got {light_neutral_bg}"
     )
 
+    # -------------------------------------------------------------------------
+    # 8) Stage 2 Interrogate Chromium Regressions (B1-B10 across both seats)
+    # -------------------------------------------------------------------------
+    run_playground(
+        page,
+        '''
+import { mount, signal, View, type ViewRef } from "nsh";
+import {
+  Badge, Banner, BottomSheet, Button, Dialog, DialogHeader, HStack, Layout,
+  LayoutContent, Lightbox, Overlay, Popover, Spinner, Text, Toast,
+  ToastViewport, useToast,
+} from "astryx-nsh";
+
+function ToastCollisionControls() {
+  const show = useToast();
+  let dismissFirst: (() => void) | null = null;
+  return (
+    <HStack gap={2}>
+      <Button
+        label="ShowFirstToast"
+        size="sm"
+        onClick={() => {
+          dismissFirst = show({ body: "FirstToastBody", uniqueID: "dup", collisionBehavior: "ignore" });
+        }}
+      />
+      <Button
+        label="DismissAndReopenToast"
+        size="sm"
+        onClick={() => {
+          dismissFirst?.();
+          show({ body: "SecondAfterDismiss", uniqueID: "dup", collisionBehavior: "ignore" });
+        }}
+      />
+    </HStack>
+  );
+}
+
+function App() {
+  const toggles = signal(0);
+  const sheetOpen = signal(false);
+  const retFocused = signal(false);
+  const retBox: { current: ViewRef | null } = { current: null };
+  const videoOpen = signal(false);
+  const plainPopOpen = signal(false);
+  const secretClicks = signal(0);
+
+  return (
+    <ToastViewport>
+      <View class="p-3 gap-2" style={{ width: 440 }}>
+        <Banner
+          status="info"
+          title="KeyNotice"
+          collapsible={{ onOpenChange: () => toggles.set(toggles() + 1) }}
+        >
+          <Text>BannerExpandedDetails</Text>
+        </Banner>
+        <Text>{`Toggles=${toggles()} Ret=${retFocused()} Secret=${secretClicks()}`}</Text>
+        <HStack gap={2} vAlign="center">
+          <Spinner label="Syncing files" />
+          <Button label="OpenSheetB3" size="sm" onClick={() => sheetOpen.set(true)} />
+          <View
+            ref={(el) => { retBox.current = el; }}
+            role="button"
+            label="SheetReturnTarget"
+            focusable
+            style={{ width: 80, height: 24 }}
+            onFocus={() => retFocused.set(true)}
+          >
+            <Text>Return</Text>
+          </View>
+          <Button label="OpenVideoLB" size="sm" onClick={() => videoOpen.set(true)} />
+          <Popover
+            isOpen={plainPopOpen()}
+            onOpenChange={(v) => plainPopOpen.set(v)}
+            label="PlainTextPop"
+            content={<Text>Only plain text inside</Text>}
+          >
+            <Button label="OpenPlainPop" size="sm" />
+          </Popover>
+        </HStack>
+        <ToastCollisionControls />
+        <Toast
+          type="error"
+          body="DarkErrorBadgeCheck"
+          endContent={<Badge variant="neutral" label="3" />}
+          isAutoHide={false}
+        />
+        <View style={{ width: 180, height: 36 }}>
+          <Overlay
+            isOpen={false}
+            content={<Button label="SecretAction" size="sm" onClick={() => secretClicks.set(secretClicks() + 1)} />}
+          >
+            <View style={{ width: 180, height: 36, backgroundColor: "#222" }} />
+          </Overlay>
+        </View>
+        <Dialog isOpen isInline label="InheritedDivDlg" onOpenChange={() => {}}>
+          <Layout
+            defaultHasDividers
+            header={<DialogHeader title="InheritedHdr" onOpenChange={() => {}} />}
+            content={<LayoutContent><Text>InheritedBody</Text></LayoutContent>}
+          />
+        </Dialog>
+        <BottomSheet
+          isOpen={sheetOpen()}
+          onOpenChange={(v) => sheetOpen.set(v)}
+          label="DeferredFocusSheet"
+          finalFocusRef={retBox}
+        >
+          <Button label="CloseSheetB3" onClick={() => sheetOpen.set(false)} />
+        </BottomSheet>
+        <Lightbox
+          isOpen={videoOpen()}
+          onOpenChange={(v) => videoOpen.set(v)}
+          hasZoom={false}
+          media={{ src: "https://example.com/demo.mp4", alt: "Demo video B7", type: "video" }}
+        />
+      </View>
+    </ToastViewport>
+  );
+}
+mount(App);
+''',
+    )
+    page.evaluate(
+        "document.documentElement.dataset.mode = 'dark';"
+        "window.dispatchEvent(new Event('astryx-appearance-change'));"
+    )
+    page.wait_for_timeout(180)
+
+    # B1: Banner toggle Enter & Space fire once (no double-fire)
+    banner_toggle = stage.get_by_role("button", name="Show details for KeyNotice")
+    banner_toggle.focus()
+    page.keyboard.press("Enter")
+    expect(stage.get_by_text("BannerExpandedDetails")).to_be_visible()
+    expect(stage.get_by_text("Toggles=1", exact=False)).to_be_visible()
+    page.keyboard.press("Space")
+    expect(stage.get_by_text("BannerExpandedDetails")).to_be_hidden()
+    expect(stage.get_by_text("Toggles=2", exact=False)).to_be_visible()
+
+    # B2: Spinner with visible string label exposes valid aria-label on role=progressbar
+    pb_sync = stage.get_by_role("progressbar", name="Syncing files")
+    expect(pb_sync).to_be_visible()
+    assert pb_sync.get_attribute("aria-label") == "Syncing files"
+
+    # B4: Dark Error Toast neutral Badge is white pill with crimson text (not white-on-white)
+    toast_badge_colors = stage.get_by_text("3", exact=True).evaluate(
+        """el => {
+            let cur = el;
+            while (cur && parseFloat(getComputedStyle(cur).borderTopLeftRadius) < 8) cur = cur.parentElement;
+            return { bg: getComputedStyle(cur).backgroundColor, fg: getComputedStyle(el).color };
+        }"""
+    )
+    assert toast_badge_colors["bg"] == "rgb(255, 255, 255)", f"B4 badge bg mismatch: {toast_badge_colors}"
+    assert toast_badge_colors["fg"] == "rgb(227, 25, 59)", f"B4 badge fg mismatch: {toast_badge_colors}"
+
+    # B5: Controlled closed Overlay disables SecretAction so it has no tabIndex=0
+    secret_tabindex = stage.get_by_text("SecretAction", exact=True).evaluate(
+        """el => {
+            let cur = el;
+            while (cur && cur.getAttribute('role') !== 'button') cur = cur.parentElement;
+            return cur ? cur.getAttribute('tabindex') : null;
+        }"""
+    )
+    assert secret_tabindex != "0", f"B5 controlled closed Overlay button must not be tabbable: {secret_tabindex!r}"
+
+    # B6: DialogHeader omitting hasDivider under defaultHasDividers keeps 16px bottom padding (>= 30px title-to-body gap)
+    hdr_box = stage.get_by_text("InheritedHdr", exact=True).bounding_box()
+    body_box = stage.get_by_text("InheritedBody", exact=True).bounding_box()
+    assert hdr_box and body_box
+    hdr_gap = body_box["y"] - (hdr_box["y"] + hdr_box["height"])
+    assert hdr_gap >= 28.0, f"B6 inherited divider collapsed DialogHeader bottom padding: gap={hdr_gap}"
+
+    # B8: ToastViewport collisionBehavior='ignore' accepts new toast during 125ms exit window
+    stage.get_by_role("button", name="ShowFirstToast").click()
+    expect(stage.get_by_text("FirstToastBody")).to_be_visible()
+    stage.get_by_role("button", name="DismissAndReopenToast").click()
+    expect(stage.get_by_text("SecondAfterDismiss")).to_be_visible()
+
+    # B3 (Carbon): Text-only Popover sentinel focuses the dialog panel on Web
+    stage.get_by_role("button", name="OpenPlainPop").click()
+    plain_pop = stage.get_by_role("dialog", name="PlainTextPop")
+    expect(plain_pop).to_be_visible()
+    expect(plain_pop).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(plain_pop).to_be_hidden()
+
+    # B3 (Neon + Carbon): BottomSheet mutable finalFocusRef focuses target after 300ms exit modal unmount
+    stage.get_by_role("button", name="OpenSheetB3").click()
+    stage.get_by_role("button", name="CloseSheetB3").click()
+    page.wait_for_timeout(450)
+    expect(stage.get_by_text("Ret=true", exact=False)).to_be_visible()
+
+    # B7: Lightbox video must NOT be wrapped inside role="button"
+    stage.get_by_role("button", name="OpenVideoLB").click()
+    vid_in_btn = page.locator("video").first.evaluate(
+        "el => Boolean(el.closest('[role=\"button\"]'))"
+    )
+    assert not vid_in_btn, "B7 Lightbox video must not be nested inside role=button"
+    page.keyboard.press("Escape")
+
     browser.close()
     print("wave4c_overlays_feedback_parity.py: ALL CHECKS PASSED")

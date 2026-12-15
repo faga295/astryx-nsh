@@ -72,7 +72,11 @@ pub fn AlertDialog(props: AlertDialogProps, cx: Scope<AlertDialogEvent>) -> impl
             };
             exit_timer.replace(Some(set_timeout(
                 Duration::from_millis(hold_ms as u64),
-                move || presented.set(false),
+                move || {
+                    if !props.is_open.get_untracked() {
+                        presented.set(false);
+                    }
+                },
             )));
         } else {
             presented.set(false);

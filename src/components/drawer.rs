@@ -7,8 +7,12 @@ use crate::{
     CallbackProp, CodeBlockLength, DialogHeaderEdgeCompensation, DialogPurpose, NodeContent,
     SpacingStep, theme,
 };
-use nsh_core::{LineHeight, element::set_timeout, prelude::*};
+use nsh_core::{LineHeight, element::set_timeout, platform::Idiom, prelude::*};
 use std::time::Duration;
+
+fn is_desktop() -> bool {
+    matches!(idiom(), Idiom::Desktop)
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, PropEnum)]
 pub enum DrawerSide {
@@ -49,7 +53,6 @@ pub fn Drawer(props: DrawerProps, cx: Scope<DrawerEvent>) -> impl IntoElement {
         props.is_open.get() && props.has_scrim.get()
     });
     super::table::reset_table_context();
-    super::scrollable_area::reset_container_padding();
     provide_context(None::<super::form_layout::FormDefaults>);
     let padding = move || {
         props
@@ -62,8 +65,38 @@ pub fn Drawer(props: DrawerProps, cx: Scope<DrawerEvent>) -> impl IntoElement {
                     .unwrap_or(16.))
             })
     };
-    super::list::provide_list_padding(padding, padding);
-    let left = move || (props.side.get() == DrawerSide::Start) != effective_rtl();
+    let scroll_ref = element_ref();
+    let content_ref = element_ref();
+    let layout_tick = signal(0_u64);
+    let scroll_content_height = signal(0_f32);
+    let pad = computed(padding);
+    let zero_border = computed(|| px(0.));
+    let container_padding = super::scrollable_area::ContainerPadding::new(
+        pad,
+        pad,
+        pad,
+        pad,
+        zero_border,
+        zero_border,
+        Prop::bind(|| None::<NodeContent>),
+        content_ref,
+        layout_tick,
+        scroll_content_height,
+    );
+    super::scrollable_area::provide_container_padding(container_padding);
+    super::list::provide_list_padding(move || pad.get(), move || pad.get());
+    nsh_core::element::watch_scroll(
+        move || scroll_ref.node(),
+        move |event: &nsh_core::element::ScrollEvent| {
+            let next = event.content_size.height.0;
+            if (scroll_content_height.get_untracked() - next).abs() > 0.5 {
+                scroll_content_height.set(next);
+                layout_tick.update(|n| *n += 1);
+            }
+        },
+    );
+    let active_side = signal(props.side.get_untracked());
+    let left = move || (active_side.get() == DrawerSide::Start) != effective_rtl();
     let full_mobile = move || {
         window().width.0 < 640.
             && props
@@ -83,8 +116,9 @@ pub fn Drawer(props: DrawerProps, cx: Scope<DrawerEvent>) -> impl IntoElement {
             t.cancel();
         }
         if open {
+            active_side.set(props.side.get());
             is_rendered.set(true);
-            if reduce_motion() {
+            if reduce_motion() && is_desktop() {
                 presented.set(true);
             } else {
                 presented.set(false);
@@ -97,11 +131,20 @@ pub fn Drawer(props: DrawerProps, cx: Scope<DrawerEvent>) -> impl IntoElement {
         } else {
             presented.set(false);
             if is_rendered.get_untracked() {
-                if reduce_motion() {
+                let exit_ms = if reduce_motion() {
+                    if is_desktop() {
+                        0.0
+                    } else {
+                        theme::DURATION_REDUCED_FADE
+                    }
+                } else {
+                    theme::DURATION_MEDIUM
+                };
+                if exit_ms <= 0.0 {
                     is_rendered.set(false);
                 } else {
                     exit_timer.replace(Some(set_timeout(
-                        Duration::from_millis(theme::DURATION_MEDIUM as u64),
+                        Duration::from_millis(exit_ms as u64),
                         move || {
                             if !props.is_open.get_untracked() {
                                 is_rendered.set(false);
@@ -149,18 +192,30 @@ pub fn Drawer(props: DrawerProps, cx: Scope<DrawerEvent>) -> impl IntoElement {
                 };
                 let is_shown = presented.get();
                 let hidden_x = if is_left { -1.0 } else { 1.0 };
-                let spec = if is_shown {
-                    theme::MotionSpec::MEDIUM
+                let s = s.pointer_events(if props.is_open.get() {
+                    PointerEvents::Auto
                 } else {
-                    theme::MotionSpec::new(theme::DURATION_MEDIUM, theme::EASE_EXIT)
-                };
-                theme::transition_transform(s, spec)
-                    .pointer_events(if props.is_open.get() {
-                        PointerEvents::Auto
+                    PointerEvents::None
+                });
+                if reduce_motion() {
+                    if is_desktop() {
+                        s.transition_none()
+                            .translate_x(relative(0.0))
+                            .opacity(if is_shown { 1.0_f32 } else { 0.0_f32 })
                     } else {
-                        PointerEvents::None
-                    })
-                    .translate_x(relative(if is_shown { 0.0 } else { hidden_x }))
+                        theme::transition_opacity(s, theme::MotionSpec::REDUCED_FADE)
+                            .translate_x(relative(0.0))
+                            .opacity(if is_shown { 1.0_f32 } else { 0.0_f32 })
+                    }
+                } else {
+                    let spec = if is_shown {
+                        theme::MotionSpec::MEDIUM
+                    } else {
+                        theme::MotionSpec::new(theme::DURATION_MEDIUM, theme::EASE_EXIT)
+                    };
+                    theme::transition_transform(s, spec)
+                        .translate_x(relative(if is_shown { 0.0 } else { hidden_x }))
+                }
             })
             .w(width)
             .max_w(move || {
@@ -177,9 +232,21 @@ pub fn Drawer(props: DrawerProps, cx: Scope<DrawerEvent>) -> impl IntoElement {
             .focusable(false)
             .child(
                 scroll()
+                    .element_ref(&scroll_ref)
                     .flex_1()
                     .min_h(px(0.))
-                    .child(view().p(padding).child(props.children)),
+                    .child(
+                        view()
+                            .element_ref(&content_ref)
+                            .on_layout(move |_: &Bounds<Points>| {
+                                layout_tick.update(|n| *n += 1);
+                            })
+                            .ps(move || container_padding.inline_start.get())
+                            .pe(move || container_padding.inline_end.get())
+                            .pt(move || container_padding.effective_block_start.get())
+                            .pb(move || container_padding.effective_block_end.get())
+                            .child(props.children),
+                    ),
             )
     };
     when(
@@ -259,6 +326,7 @@ pub fn Drawer(props: DrawerProps, cx: Scope<DrawerEvent>) -> impl IntoElement {
                         .absolute()
                         .inset_0()
                         .pointer_events(PointerEvents::BoxNone)
+                        .accessibility_elements_hidden(move || !props.is_open.get())
                         .label(props.label)
                         .role(role)
                         .on_cancel(cancel)
@@ -439,7 +507,7 @@ pub fn DrawerHeader(props: DrawerHeaderProps, cx: Scope<NoEvent>) -> impl IntoEl
         crate::layout_header()
             .has_divider(props.has_divider)
             .padding_block_end(move || {
-                (props.has_divider.get() != Some(true)).then_some(SpacingStep::from(0.))
+                (props.has_divider.get() == Some(false)).then_some(SpacingStep::from(0.))
             })
             .children(Some(NodeContent::new(row)))
             .into_element()

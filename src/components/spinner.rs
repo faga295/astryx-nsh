@@ -1,7 +1,7 @@
 use super::button::SpinnerOwner;
 use crate::{NodeContent, theme};
 use nsh_core::{
-    element::{Animation, ImageSrc, Timing, announce_for_accessibility, locale, reduce_motion},
+    element::{Animation, ImageSrc, Timing, announce_for_accessibility, reduce_motion},
     prelude::*,
 };
 
@@ -94,10 +94,7 @@ fn has_visible_label(label: &Option<NodeContent>) -> bool {
 /// An indeterminate loading ring with an optional visible label.
 #[component]
 pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    let fallback = || match locale().language() {
-        "zh" => "加载中",
-        _ => "Loading",
-    };
+    let fallback = || super::field::local("Loading", "加载中");
     let name = computed(move || {
         props
             .accessibility_label
@@ -206,16 +203,21 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .flex_shrink_0()
             .accessibility_elements_hidden(props.accessibility_elements_hidden);
         if by_visible {
-            // Let the visible string label name the progressbar directly without duplicating
-            // it as aria-label (preventing double screen-reader announcements).
+            // WAI-ARIA 1.2 progressbar requires an author-supplied name (aria-label);
+            // hide the visible string copy from AT to prevent double announcements.
             wrapper
                 .role(role)
+                .label(name)
                 .child(progress_ring())
                 .child(dynamic(move || {
                     props.label.get().map(|label| match label {
-                        NodeContent::Text(value) => crate::text(value)
-                            .element_ref(&label_ref)
-                            .weight(crate::TextWeight::Bold)
+                        NodeContent::Text(value) => view()
+                            .accessibility_elements_hidden(true)
+                            .child(
+                                crate::text(value)
+                                    .element_ref(&label_ref)
+                                    .weight(crate::TextWeight::Bold),
+                            )
                             .into_element(),
                         _ => view()
                             .element_ref(&label_ref)

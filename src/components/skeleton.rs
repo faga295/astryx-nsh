@@ -106,7 +106,8 @@ pub fn Skeleton(props: SkeletonProps) -> impl IntoElement {
                 .unwrap_or(relative(1.).into())
         })
         .rounded(move || match props.radius.get() {
-            SkeletonRadius::Zero | SkeletonRadius::None => theme::radius_none(),
+            SkeletonRadius::None => px(0.),
+            SkeletonRadius::Zero => theme::radius_none(),
             SkeletonRadius::Inner => theme::radius_inner(),
             SkeletonRadius::Element => theme::radius_element(),
             SkeletonRadius::Container | SkeletonRadius::Four => theme::radius_container(),

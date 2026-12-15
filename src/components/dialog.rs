@@ -229,12 +229,20 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                     after_answer(move || entered.set(true));
                 }
             }
+            let is_exiting_touch = move || touch_motion.is_some_and(|m| !m.is_open.get());
             let is_visible_phase = move || {
-                entered.get() && touch_motion.is_none_or(|m| m.is_open.get())
+                entered.get() && !is_exiting_touch()
             };
             let card = move || {
                 view()
                     .on_press(|| {})
+                    .pointer_events(move || {
+                        if is_exiting_touch() {
+                            PointerEvents::None
+                        } else {
+                            PointerEvents::Auto
+                        }
+                    })
                     .role(move || {
                         if props.is_inline.get() {
                             props.role.get().unwrap_or(AccessibilityRole::Group)
@@ -412,7 +420,15 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                 }
 
                 nsh_base::dialog()
-                    .role(move || props.role.get().unwrap_or(AccessibilityRole::Dialog))
+                    .role(move || {
+                        props.role.get().unwrap_or_else(|| {
+                            if props.purpose.get() == DialogPurpose::Required {
+                                AccessibilityRole::AlertDialog
+                            } else {
+                                AccessibilityRole::Dialog
+                            }
+                        })
+                    })
                     .animation(ModalAnimation::None)
                     .close_on_escape(false)
                     .close_on_backdrop_press(false)
@@ -423,12 +439,27 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                         })
                     })
                     .accessibility_described_by(move || desc_target.map(|d| d.0))
+                    .pointer_events(move || {
+                        if is_exiting_touch() {
+                            PointerEvents::None
+                        } else {
+                            PointerEvents::Auto
+                        }
+                    })
+                    .accessibility_elements_hidden(is_exiting_touch)
                     .on_cancel(move || {
                         if props.purpose.get_untracked() != DialogPurpose::Required {
                             dismiss();
                         }
                     })
                     .flex_1()
+                    .px(move || {
+                        if props.variant.get() == DialogVariant::Fullscreen {
+                            px(0.)
+                        } else {
+                            px(16.)
+                        }
+                    })
                     .items_center()
                     .justify_center()
                     .child(
@@ -437,6 +468,13 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                                 .absolute()
                                 .inset_0()
                                 .accessibility_elements_hidden(true)
+                                .pointer_events(move || {
+                                    if is_exiting_touch() {
+                                        PointerEvents::None
+                                    } else {
+                                        PointerEvents::Auto
+                                    }
+                                })
                                 .bg(|| {
                                     theme::adaptive(
                                         "astryx-overlay",
@@ -689,7 +727,7 @@ pub fn DialogHeader(props: DialogHeaderProps, cx: Scope<NoEvent>) -> impl IntoEl
         crate::layout_header()
             .has_divider(props.has_divider)
             .padding_block_end(move || {
-                (props.has_divider.get() != Some(true)).then_some(SpacingStep::from(0.))
+                (props.has_divider.get() == Some(false)).then_some(SpacingStep::from(0.))
             })
             .children(Some(NodeContent::new(row)))
             .into_element()

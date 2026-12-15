@@ -95,11 +95,6 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
     });
     let outer_media = use_context::<super::media_theme::MediaThemeScope>();
     let surface_height = signal(px(0.));
-    effect(move || {
-        if props.is_open.get() == Some(false) {
-            surface_height.set(px(0.));
-        }
-    });
     let surface = move || {
         let side = computed(move || match props.scrim.get() {
             OverlayScrim::Dark => Some(super::media_theme::ResolvedMediaSide::Dark),
@@ -114,7 +109,8 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .gap(px(8.))
             .p(px(12.))
             .text_color(theme::foreground)
-            .accessibility_elements_hidden(move || !shown.get())
+            .disabled(move || props.is_open.get() == Some(false))
+            .accessibility_elements_hidden(move || props.is_open.get() == Some(false))
             .on_layout(move |b: &Bounds<Points>| surface_height.set(b.size.height))
             .style_with(move |mut s| {
                 let pos = props.position.get();
@@ -179,7 +175,7 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .child(slot(props.children, cx.__host(), "children"))
         .child(when(|| true, surface));
     if touch() {
-        root.focusable(false).on_press(move || {
+        super::interaction::non_button_pointer_activate(root, || false, move |_: &PressEvent| {
             if props.is_open.get_untracked().is_none() && shows_on_hover() {
                 tapped.set(!tapped.get_untracked());
             }

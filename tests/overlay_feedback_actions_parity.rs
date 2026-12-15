@@ -503,8 +503,8 @@ mount(() => View({
         "LayoutContent text must be flush-left aligned with DialogHeader title: title={modal_title:?}, body={modal_body:?}"
     );
     assert!(
-        layout_dialog.size.height.0 <= 96.0,
-        "Dialog with Layout must not stack outer 16px padding on top of LayoutContent padding, got height={}",
+        layout_dialog.size.height.0 <= 112.0,
+        "Dialog with Layout must not stack outer 16px padding on top of LayoutContent padding (108pt single-padded vs 140pt double-padded), got height={}",
         layout_dialog.size.height.0
     );
 

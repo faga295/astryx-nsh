@@ -14,13 +14,14 @@ export type { OverlayPosition, OverlayProps, OverlayShowOn };
 export function Overlay(props: OverlayProps): JSX.Element {
   const mediaMode = (): MediaThemeMode => {
     const scrim = props.scrim ?? "dark";
-    if (scrim === false) {
-      return "off";
-    }
     return scrim === "light" ? "light" : "dark";
   };
   const content = computed((): JSX.Element => {
     const value = props.content;
+    const scrim = props.scrim ?? "dark";
+    if (scrim === false) {
+      return value;
+    }
     return untracked(() => wrapMediaScope(value, mediaMode));
   });
 

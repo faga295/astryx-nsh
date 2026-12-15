@@ -142,7 +142,7 @@ impl ShowToast {
             && self.entries.with_untracked(|entries| {
                 entries
                     .iter()
-                    .any(|entry| entry.options.unique_id.as_ref() == Some(unique_id))
+                    .any(|entry| !entry.exiting && entry.options.unique_id.as_ref() == Some(unique_id))
             })
         {
             return Rc::new(|| {});
@@ -155,7 +155,11 @@ impl ShowToast {
                     .iter_mut()
                     .find(|entry| entry.options.unique_id.as_ref() == Some(unique_id))
             {
+                let keeps_row = !existing.exiting;
                 existing.id = id;
+                if !keeps_row {
+                    existing.row_key = id;
+                }
                 existing.revision = existing.revision.wrapping_add(1);
                 existing.exiting = false;
                 existing.options = options;
@@ -333,6 +337,8 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
             cx.emit(ToastEvent::Dismiss(reason));
         }
     };
+    let swipe_y = signal(0.0_f32);
+    let swipe_origin = stored(None::<(f32, f32)>);
     effect(move || {
         props.timer_key.get();
         remaining.replace(Duration::from_millis(u64::from(
@@ -340,6 +346,9 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         )));
         running.replace(None);
         done.set(false);
+        dragging.set(false);
+        swipe_origin.replace(None);
+        swipe_y.set(0.0);
         generation.update(|v| *v += 1);
     });
     anchor.on_focus_in(move || focus.set(true));
@@ -379,8 +388,6 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
     if !entered.get_untracked() {
         after_answer(move || entered.set(true));
     }
-    let swipe_y = signal(0.0_f32);
-    let swipe_origin = stored(None::<(f32, f32)>);
     let fg_memo = computed(move || {
         if props.kind.get() == ToastType::Error {
             theme::adaptive("astryx-on-dark", AdaptiveColor::rgb(0xffffff, 0xffffff))
@@ -388,7 +395,7 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
             theme::surface()
         }
     });
-    let bg_color = move || {
+    let bg_memo = computed(move || {
         if props.kind.get() == ToastType::Error {
             theme::adaptive(
                 "astryx-background-error-inverted",
@@ -397,8 +404,9 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         } else {
             theme::inverse_surface()
         }
-    };
+    });
     theme::provide_foreground_override(fg_memo);
+    provide_context(super::badge::InvertedBadgeSurface(bg_memo));
     let viewport = use_context::<InsideToastViewport>();
     let render_host = viewport
         .map(|vp| vp.render_host)
@@ -414,7 +422,7 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
         .gap(px(12.))
         .p(px(16.))
         .rounded(theme::radius_container)
-        .bg(bg_color)
+        .bg(move || bg_memo.get())
         .text_color(move || {
             let color = fg_memo.get();
             if mounted.get() > 0 {
@@ -525,26 +533,6 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
             dragging.set(false);
             swipe_origin.replace(None);
             swipe_y.set(0.0);
-        })
-        .on_pan_start(move |_: &nsh_core::element::PanEvent| dragging.set(true))
-        .on_pan_end(move |p: &nsh_core::element::PanEvent| {
-            dragging.set(false);
-            let direction = if props.gesture_direction.get() < 0 {
-                -1.
-            } else {
-                1.
-            };
-            let dy = p.translation.y.0 * direction;
-            if !p.cancelled
-                && dy > 8.
-                && dy > p.translation.x.0.abs()
-                && (dy >= (0.4 * height.get()).max(48.) || p.velocity_y * direction > 1200.)
-            {
-                swipe_y.set(p.translation.y.0);
-                dismiss(ToastDismissReason::Manual);
-            } else {
-                swipe_y.set(0.0);
-            }
         });
     root.child(dynamic(move || {
         let body = props.body.get();

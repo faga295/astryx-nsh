@@ -31,19 +31,32 @@ export function Popover(props: PopoverProps): JSX.Element {
     }
     return untracked(() => resetMediaScope(value)) as PopoverProps["children"];
   });
+  // Unwrap mutable `{ current }` anchor refs on open transitions so late-populated
+  // sibling refs resolve their mounted ViewRef without requiring a wrapper re-render.
+  const resolvedAnchor = computed((): PopoverProps["anchorRef"] => {
+    void props.isOpen;
+    void props.open;
+    const raw = props.anchorRef;
+    if (raw != null && typeof raw === "object" && "current" in raw) {
+      return raw.current ?? undefined;
+    }
+    return raw;
+  });
 
   if ("content" in props) {
     return "children" in props ? (
-      <NativePopover {...props} content={content()}>
+      <NativePopover {...props} anchorRef={resolvedAnchor()} content={content()}>
         {children()}
       </NativePopover>
     ) : (
-      <NativePopover {...props} content={content()} />
+      <NativePopover {...props} anchorRef={resolvedAnchor()} content={content()} />
     );
   }
   return "children" in props ? (
-    <NativePopover {...props}>{children()}</NativePopover>
+    <NativePopover {...props} anchorRef={resolvedAnchor()}>
+      {children()}
+    </NativePopover>
   ) : (
-    <NativePopover {...props} />
+    <NativePopover {...props} anchorRef={resolvedAnchor()} />
   );
 }

@@ -26,9 +26,9 @@ impl ProgressBarVariant {
         match self {
             Self::Accent => theme::accent(),
             Self::Neutral => AdaptiveColor::rgb(0x474747, 0xb9b9b9),
-            Self::Error => theme::danger(),
-            Self::Success => theme::success(),
-            Self::Warning => theme::warning(),
+            Self::Error => theme::adaptive("astryx-text-error", AdaptiveColor::rgb(0xc0262c, 0xffaea7)),
+            Self::Success => theme::adaptive("astryx-text-success", AdaptiveColor::rgb(0x2f7d33, 0x90ca90)),
+            Self::Warning => theme::adaptive("astryx-text-warning", AdaptiveColor::rgb(0x836700, 0xeec448)),
             Self::Custom(s) => theme::adaptive(&format!("astryx-{s}"), theme::accent()),
         }
     }

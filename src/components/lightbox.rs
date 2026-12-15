@@ -188,8 +188,15 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
         }
     };
 
+    let current_is_image = move || {
+        items
+            .get_untracked()
+            .get(active_index.get_untracked())
+            .is_some_and(|m| m.media_type.unwrap_or_default() == LightboxMediaType::Image)
+    };
+
     let adjust_zoom = move |next: f32| {
-        if !props.has_zoom.get_untracked() {
+        if !props.has_zoom.get_untracked() || !current_is_image() {
             return;
         }
         let clamped = next.clamp(1.0, 3.0);
@@ -200,7 +207,7 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
     };
 
     let toggle_zoom = move || {
-        if !props.has_zoom.get_untracked() {
+        if !props.has_zoom.get_untracked() || !current_is_image() {
             return;
         }
         if zoom.get_untracked() > 1.01 {
@@ -425,7 +432,14 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                         crate::icon_button(
                                             local("Previous item", "上一项"),
                                             NodeContent::new(|| {
-                                                crate::icon("chevronLeft").size(IconSize::Sm)
+                                                crate::icon(move || {
+                                                    if effective_rtl() {
+                                                        "chevronRight"
+                                                    } else {
+                                                        "chevronLeft"
+                                                    }
+                                                })
+                                                .size(IconSize::Sm)
                                             }),
                                         )
                                         .variant(ButtonVariant::Secondary)
@@ -436,6 +450,7 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                 ))
                                 .child(
                                     view()
+                                        .role(AccessibilityRole::Group)
                                         .flex_1()
                                         .h_full()
                                         .min_h(px(0.))
@@ -469,16 +484,10 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                                 b.size.height.0.max(120.),
                                             ));
                                         })
-                                        .on_press(move |press: &PressEvent| {
-                                            if is_image.get_untracked()
-                                                && props.has_zoom.get_untracked()
-                                                && press.clicks >= 2
-                                            {
-                                                toggle_zoom();
-                                            }
-                                        })
                                         .on_key_down(move |ev: &KeyEvent| {
-                                            if is_image.get_untracked()
+                                            if !ev.repeat
+                                                && !ev.default_prevented
+                                                && is_image.get_untracked()
                                                 && props.has_zoom.get_untracked()
                                                 && interaction::is_activation_key(ev.key.as_ref())
                                             {
@@ -569,7 +578,7 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                                 if !media_entered.get_untracked() {
                                                     after_answer(move || media_entered.set(true));
                                                 }
-                                                view()
+                                                let img_box = view()
                                                     .w_full()
                                                     .h_full()
                                                     .items_center()
@@ -602,8 +611,19 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                                             .object_fit(ResizeMode::Contain)
                                                             .role(AccessibilityRole::Image)
                                                             .label(media.alt),
-                                                    )
-                                                    .into_element()
+                                                    );
+                                                interaction::non_button_pointer_activate(
+                                                    img_box,
+                                                    || false,
+                                                    move |press: &PressEvent| {
+                                                        if props.has_zoom.get_untracked()
+                                                            && press.clicks >= 2
+                                                        {
+                                                            toggle_zoom();
+                                                        }
+                                                    },
+                                                )
+                                                .into_element()
                                             }
                                         })),
                                 )
@@ -613,7 +633,14 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                         crate::icon_button(
                                             local("Next item", "下一项"),
                                             NodeContent::new(|| {
-                                                crate::icon("chevronRight").size(IconSize::Sm)
+                                                crate::icon(move || {
+                                                    if effective_rtl() {
+                                                        "chevronLeft"
+                                                    } else {
+                                                        "chevronRight"
+                                                    }
+                                                })
+                                                .size(IconSize::Sm)
                                             }),
                                         )
                                         .variant(ButtonVariant::Secondary)
