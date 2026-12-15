@@ -2,9 +2,9 @@
 use super::action_lifecycle::OptimisticAction;
 use super::calendar::{CalendarMode, CalendarValue};
 use super::date_time_core::{
-    DateConstraint, DateInputEntryError, DateInputFormat, DayOfWeek, date_error_message,
-    date_passes_constraints, format_date_display, format_iso_date, parse_flexible_date,
-    parse_iso_date,
+    ControlledValue, DateConstraint, DateInputEntryError, DateInputFormat, DayOfWeek,
+    date_error_message, date_passes_constraints, format_date_display, format_iso_date,
+    is_complete_date_text, parse_flexible_date, parse_iso_date,
 };
 use super::field::{
     FieldLabelIds, accent_muted, announce_busy, body_input_font_size, control_foreground,
@@ -31,7 +31,8 @@ pub enum DateInputEvent {
 
 field_props! {
     DateInputProps {
-        pub value: Prop<Option<SharedString>>,
+        #[prop(default)]
+        pub value: Prop<ControlledValue<SharedString>>,
         pub default_value: Prop<Option<SharedString>>,
         pub min: Prop<Option<SharedString>>,
         pub max: Prop<Option<SharedString>>,
@@ -94,9 +95,23 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
     };
 
     let internal_value = signal(props.default_value.get_untracked());
+    let was_controlled = signal(props.value.get_untracked().is_controlled());
+    let is_controlled_untracked = move || {
+        props.value.get_untracked().is_controlled() || was_controlled.get_untracked()
+    };
     let action = OptimisticAction::<Option<SharedString>>::new();
-    let effective_value =
-        move || action.value(|| props.value.get().or_else(|| internal_value.get()));
+    let effective_value = move || {
+        action.value(|| match props.value.get() {
+            ControlledValue::Controlled(v) => v,
+            ControlledValue::Uncontrolled => {
+                if was_controlled.get() {
+                    None
+                } else {
+                    internal_value.get()
+                }
+            }
+        })
+    };
 
     let open = signal(false);
     let draft = signal(Option::<SharedString>::None);
@@ -115,9 +130,82 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
         }
     };
 
+    let prop_sync_init = stored(false);
+    effect(move || {
+        let next = props.value.get();
+        let is_first = !prop_sync_init.replace(true);
+        match next {
+            ControlledValue::Controlled(_) => {
+                if !was_controlled.get_untracked() {
+                    was_controlled.set(true);
+                }
+                if internal_value.get_untracked().is_some() {
+                    internal_value.set(None);
+                }
+            }
+            ControlledValue::Uncontrolled => {
+                if was_controlled.get_untracked() && internal_value.get_untracked().is_some() {
+                    internal_value.set(None);
+                }
+            }
+        }
+        if !is_first {
+            validation_gen.with(|g| *g += 1);
+            draft.set(None);
+            set_entry_error(None);
+        }
+    });
+
+    effect(move || {
+        if frozen() {
+            validation_gen.with(|g| *g += 1);
+            if open.get_untracked() {
+                open.set(false);
+            }
+            draft.set(None);
+            set_entry_error(None);
+        }
+    });
+
+    effect(move || {
+        if !focused.get() || frozen() {
+            return;
+        }
+        if !open.get() {
+            on_key_with(
+                "down",
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    for_focus: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    if focused.get_untracked() && !frozen() {
+                        open.set(true);
+                    }
+                },
+            );
+        } else {
+            on_key_with(
+                "escape",
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    for_focus: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    open.set(false);
+                },
+            );
+        }
+    });
+
     let commit_value = move |next: Option<SharedString>| {
+        if frozen() {
+            return;
+        }
         validation_gen.with(|g| *g += 1);
-        if next.is_none() || props.value.get_untracked().is_none() {
+        if !is_controlled_untracked() {
             internal_value.set(next.clone());
         }
         draft.set(None);
@@ -133,6 +221,9 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
     };
 
     let validate_and_commit_text = move |raw: &str, final_commit: bool| {
+        if frozen() {
+            return;
+        }
         let token = validation_gen.with(|g| {
             *g += 1;
             *g
@@ -144,6 +235,9 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
             } else {
                 set_entry_error(None);
             }
+            return;
+        }
+        if !final_commit && !is_complete_date_text(trimmed) {
             return;
         }
         match parse_flexible_date(trimmed) {
@@ -184,7 +278,7 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                 let complete_mode = effective_error_behavior() == EntryErrorBehavior::Complete;
                 spawn(async move {
                     let allowed = date_passes_constraints(&constraints, date).await;
-                    if validation_gen.get() != token {
+                    if validation_gen.get() != token || frozen() {
                         return;
                     }
                     if !allowed {
@@ -373,6 +467,7 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                 .project_data("disabled", field.disabled)
                 .style_when(move || field.disabled.get(), |s| s.cursor(Cursor::Default))
                 .readonly(frozen)
+                .submit_behavior(nsh_core::SubmitBehavior::Submit)
                 .auto_focus(props.has_auto_focus)
                 .min_w(px(0.))
                 .flex_1()
@@ -396,7 +491,9 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                     draft.set(Some(next.to_owned().into()));
                     if next.trim().is_empty() {
                         set_entry_error(None);
-                    } else if effective_error_behavior() == EntryErrorBehavior::Complete {
+                    } else if effective_error_behavior() == EntryErrorBehavior::Complete
+                        || entry_error.get_untracked().is_some()
+                    {
                         validate_and_commit_text(next, false);
                     }
                 })
@@ -496,6 +593,9 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                         .has_outside_days(props.has_outside_days)
                         .has_week_numbers(props.has_week_numbers)
                         .on_change(move |val: &CalendarValue| {
+                            if frozen() {
+                                return;
+                            }
                             if let CalendarValue::Single(iso) = val {
                                 commit_value(Some(iso.clone()));
                                 open.set(false);
@@ -503,24 +603,23 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                         }),
                 ),
             )
-        })
-        .child(input_row);
+        });
 
     if in_group {
-        view()
-            .min_w(px(0.))
-            .w(move || field.width.get().map_or(Length::Auto, Length::from))
-            .style_when(move || field.width.get().is_none(), |s| s.flex_1())
-            .style_when(
-                move || field.width.get().is_some(),
-                |s| s.flex_shrink(1.0_f32),
+        input_row
+            .relative()
+            .child(
+                view()
+                    .absolute()
+                    .inset_0()
+                    .pointer_events(PointerEvents::None)
+                    .child(popover.child(view().w_full().h_full().pointer_events(PointerEvents::None))),
             )
-            .child(popover)
             .into_element()
     } else {
         field
             .wrap_sized(
-                popover,
+                popover.child(input_row),
                 focus_entry,
                 None,
                 FieldLabelIds::default(),

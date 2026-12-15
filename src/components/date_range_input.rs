@@ -2,8 +2,8 @@
 use super::action_lifecycle::OptimisticAction;
 use super::calendar::{CalendarMode, CalendarValue};
 use super::date_time_core::{
-    DateConstraint, DateRange, DayOfWeek, date_passes_constraints, format_range_display,
-    is_range_valid, parse_iso_date, today_date,
+    ControlledValue, DateConstraint, DateRange, DayOfWeek, date_passes_constraints,
+    format_range_display, is_range_valid, parse_iso_date, today_date,
 };
 use super::field::{
     FieldLabelIds, accent_muted, announce_busy, body_input_font_size, control_foreground,
@@ -96,7 +96,8 @@ pub enum DateRangeInputEvent {
 
 field_props! {
     DateRangeInputProps {
-        pub value: Prop<Option<DateRange>>,
+        #[prop(default)]
+        pub value: Prop<ControlledValue<DateRange>>,
         pub default_value: Prop<Option<DateRange>>,
         pub min: Prop<Option<SharedString>>,
         pub max: Prop<Option<SharedString>>,
@@ -142,9 +143,23 @@ pub fn DateRangeInput(
     let effective_size = computed(move || props.size.get());
 
     let internal_value = signal(props.default_value.get_untracked());
+    let was_controlled = signal(props.value.get_untracked().is_controlled());
+    let is_controlled_untracked = move || {
+        props.value.get_untracked().is_controlled() || was_controlled.get_untracked()
+    };
     let action = OptimisticAction::<Option<DateRange>>::new();
-    let effective_value =
-        move || action.value(|| props.value.get().or_else(|| internal_value.get()));
+    let effective_value = move || {
+        action.value(|| match props.value.get() {
+            ControlledValue::Controlled(v) => v,
+            ControlledValue::Uncontrolled => {
+                if was_controlled.get() {
+                    None
+                } else {
+                    internal_value.get()
+                }
+            }
+        })
+    };
 
     let open = signal(false);
     let focused = signal(false);
@@ -155,6 +170,28 @@ pub fn DateRangeInput(
     let busy = move || props.is_loading.get() || action.is_pending();
     let frozen = move || props.is_disabled.get() || busy();
     announce_busy(busy);
+
+    effect(move || match props.value.get() {
+        ControlledValue::Controlled(_) => {
+            if !was_controlled.get_untracked() {
+                was_controlled.set(true);
+            }
+            if internal_value.get_untracked().is_some() {
+                internal_value.set(None);
+            }
+        }
+        ControlledValue::Uncontrolled => {
+            if was_controlled.get_untracked() && internal_value.get_untracked().is_some() {
+                internal_value.set(None);
+            }
+        }
+    });
+
+    effect(move || {
+        if frozen() && open.get_untracked() {
+            open.set(false);
+        }
+    });
 
     // Evaluate `dateConstraints` for preset start/end dates.
     effect(move || {
@@ -194,7 +231,10 @@ pub fn DateRangeInput(
     });
 
     let commit_range = move |next: Option<DateRange>| {
-        if next.is_none() || props.value.get_untracked().is_none() {
+        if frozen() {
+            return;
+        }
+        if !is_controlled_untracked() {
             internal_value.set(next.clone());
         }
         cx.emit(DateRangeInputEvent::Change(next.clone()));
@@ -411,7 +451,13 @@ pub fn DateRangeInput(
                         .flex_shrink_0()
                         .gap(px(4.))
                         .p(px(12.))
-                        .border_r(px(1.))
+                        .style_with(move |s| {
+                            if effective_rtl() {
+                                s.border_l(px(1.))
+                            } else {
+                                s.border_r(px(1.))
+                            }
+                        })
                         .border_color(theme::border)
                 } else {
                     view()
@@ -427,7 +473,7 @@ pub fn DateRangeInput(
                         .border_color(theme::border)
                 }
                 .children(presets.into_iter().enumerate().map(move |(idx, preset)| {
-                    let valid = !props.is_disabled.get()
+                    let valid = !frozen()
                         && !blocked_by_constraints.contains(&idx)
                         && is_range_valid(&preset.range, min_d, max_d, min_span, max_span);
                     let preset_range = preset.range.clone();
@@ -440,9 +486,9 @@ pub fn DateRangeInput(
                             .label(preset.label.clone())
                             .accessibility_state(AccessibilityState {
                                 current: is_active.then_some(AccessibilityCurrent::True),
-                                selected: is_active,
                                 ..Default::default()
                             })
+                            .style_with(move |s| inline_row(s, effective_rtl()))
                             .max_w(relative(1.))
                             .min_w(px(0.))
                             .px(px(8.))
@@ -465,7 +511,7 @@ pub fn DateRangeInput(
                                 interaction::focus_ring_style(s, FocusRingTone::Accent)
                             })
                             .on_press(move || {
-                                if valid {
+                                if valid && !frozen() {
                                     commit_range(Some(preset_range.clone()));
                                     open.set(false);
                                 }
@@ -504,6 +550,9 @@ pub fn DateRangeInput(
                         .has_outside_days(props.has_outside_days)
                         .has_week_numbers(props.has_week_numbers)
                         .on_change(move |val: &CalendarValue| {
+                            if frozen() {
+                                return;
+                            }
                             if let CalendarValue::Range(range) = val {
                                 commit_range(Some(range.clone()));
                                 open.set(false);

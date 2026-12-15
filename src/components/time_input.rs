@@ -1,8 +1,8 @@
 //! Time input field with typed parsing, 12h/24h formatting, and arrow-key stepping.
 use super::action_lifecycle::OptimisticAction;
 use super::date_time_core::{
-    TimeHourFormat, TimeInputEntryError, adjust_time, format_display_time, format_iso_time,
-    is_complete_time_text, is_time_in_range, parse_flexible_time, parse_iso_time,
+    ControlledValue, TimeHourFormat, TimeInputEntryError, adjust_time, format_display_time,
+    format_iso_time, is_complete_time_text, is_time_in_range, parse_flexible_time, parse_iso_time,
     time_error_message,
 };
 use super::field::{
@@ -30,7 +30,8 @@ pub enum TimeInputEvent {
 
 field_props! {
     TimeInputProps {
-        pub value: Prop<Option<SharedString>>,
+        #[prop(default)]
+        pub value: Prop<ControlledValue<SharedString>>,
         pub default_value: Prop<Option<SharedString>>,
         pub min: Prop<Option<SharedString>>,
         pub max: Prop<Option<SharedString>>,
@@ -86,9 +87,23 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
     };
 
     let internal_value = signal(props.default_value.get_untracked());
+    let was_controlled = signal(props.value.get_untracked().is_controlled());
+    let is_controlled_untracked = move || {
+        props.value.get_untracked().is_controlled() || was_controlled.get_untracked()
+    };
     let action = OptimisticAction::<Option<SharedString>>::new();
-    let effective_value =
-        move || action.value(|| props.value.get().or_else(|| internal_value.get()));
+    let effective_value = move || {
+        action.value(|| match props.value.get() {
+            ControlledValue::Controlled(v) => v,
+            ControlledValue::Uncontrolled => {
+                if was_controlled.get() {
+                    None
+                } else {
+                    internal_value.get()
+                }
+            }
+        })
+    };
 
     let draft = signal(Option::<SharedString>::None);
     let entry_error = signal(Option::<TimeInputEntryError>::None);
@@ -105,8 +120,43 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
         }
     };
 
+    let prop_sync_init = stored(false);
+    effect(move || {
+        let next = props.value.get();
+        let is_first = !prop_sync_init.replace(true);
+        match next {
+            ControlledValue::Controlled(_) => {
+                if !was_controlled.get_untracked() {
+                    was_controlled.set(true);
+                }
+                if internal_value.get_untracked().is_some() {
+                    internal_value.set(None);
+                }
+            }
+            ControlledValue::Uncontrolled => {
+                if was_controlled.get_untracked() && internal_value.get_untracked().is_some() {
+                    internal_value.set(None);
+                }
+            }
+        }
+        if !is_first {
+            draft.set(None);
+            set_entry_error(None);
+        }
+    });
+
+    effect(move || {
+        if frozen() {
+            draft.set(None);
+            set_entry_error(None);
+        }
+    });
+
     let commit_value = move |next: Option<SharedString>| {
-        if next.is_none() || props.value.get_untracked().is_none() {
+        if frozen() {
+            return;
+        }
+        if !is_controlled_untracked() {
             internal_value.set(next.clone());
         }
         draft.set(None);
@@ -122,6 +172,9 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
     };
 
     let validate_and_commit_text = move |raw: &str, final_commit: bool| {
+        if frozen() {
+            return;
+        }
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             if final_commit {
@@ -198,28 +251,35 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
             .or(min_t)
             .unwrap_or_else(|| NaiveTime::from_hms_opt(0, 0, 0).unwrap());
         let next = adjust_time(base, direction * step, min_t, max_t);
-        commit_value(Some(format_iso_time(
-            next,
-            props.has_seconds.get_untracked(),
-        )));
+        if is_time_in_range(next, min_t, max_t) {
+            commit_value(Some(format_iso_time(
+                next,
+                props.has_seconds.get_untracked(),
+            )));
+        }
     };
 
-    for (stroke, dir) in [("up", 1), ("down", -1)] {
-        on_key_with(
-            stroke,
-            KeyOptions {
-                when: nsh_core::keymap::When::Always,
-                for_focus: true,
-                repeat: true,
-                ..Default::default()
-            },
-            move |_| {
-                if focused.get_untracked() {
-                    step_time(dir);
-                }
-            },
-        );
-    }
+    effect(move || {
+        if !focused.get() || frozen() {
+            return;
+        }
+        for (stroke, dir) in [("up", 1), ("down", -1)] {
+            on_key_with(
+                stroke,
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    for_focus: true,
+                    repeat: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    if focused.get_untracked() && !frozen() {
+                        step_time(dir);
+                    }
+                },
+            );
+        }
+    });
 
     let status_prop = props.status;
     field.status = Prop::bind(move || {
@@ -344,6 +404,7 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
                 .project_data("disabled", field.disabled)
                 .style_when(move || field.disabled.get(), |s| s.cursor(Cursor::Default))
                 .readonly(frozen)
+                .submit_behavior(nsh_core::SubmitBehavior::Submit)
                 .auto_focus(props.has_auto_focus)
                 .min_w(px(0.))
                 .flex_1()
@@ -367,7 +428,9 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
                     draft.set(Some(next.to_owned().into()));
                     if next.trim().is_empty() {
                         set_entry_error(None);
-                    } else if effective_error_behavior() == EntryErrorBehavior::Complete {
+                    } else if effective_error_behavior() == EntryErrorBehavior::Complete
+                        || entry_error.get_untracked().is_some()
+                    {
                         validate_and_commit_text(next, false);
                     }
                 })

@@ -2,10 +2,11 @@
 use super::action_lifecycle::OptimisticAction;
 use super::calendar::{CalendarMode, CalendarValue};
 use super::date_time_core::{
-    DateConstraint, DateInputEntryError, DateInputFormat, DayOfWeek, TimeHourFormat, adjust_time,
-    date_error_message, date_passes_constraints, format_date_display, format_display_time,
-    format_iso_date, format_iso_datetime, is_complete_time_text, is_time_in_range,
-    parse_flexible_date, parse_flexible_time, parse_iso_datetime, time_preset_options, today_date,
+    ControlledValue, DateConstraint, DateInputEntryError, DateInputFormat, DayOfWeek,
+    TimeHourFormat, adjust_time, date_error_message, date_passes_constraints, format_date_display,
+    format_display_time, format_iso_date, format_iso_datetime, is_complete_date_text,
+    is_complete_time_text, is_time_in_range, parse_flexible_date, parse_flexible_time,
+    parse_iso_datetime, time_error_message, time_preset_options, today_date,
 };
 use super::field::{
     FieldLabelIds, accent_muted, announce_busy, body_input_font_size, control_foreground,
@@ -33,7 +34,8 @@ pub enum DateTimeInputEvent {
 
 field_props! {
     DateTimeInputProps {
-        pub value: Prop<Option<SharedString>>,
+        #[prop(default)]
+        pub value: Prop<ControlledValue<SharedString>>,
         pub default_value: Prop<Option<SharedString>>,
         pub min: Prop<Option<SharedString>>,
         pub max: Prop<Option<SharedString>>,
@@ -92,9 +94,23 @@ pub fn DateTimeInput(
     };
 
     let internal_value = signal(props.default_value.get_untracked());
+    let was_controlled = signal(props.value.get_untracked().is_controlled());
+    let is_controlled_untracked = move || {
+        props.value.get_untracked().is_controlled() || was_controlled.get_untracked()
+    };
     let action = OptimisticAction::<Option<SharedString>>::new();
-    let effective_value =
-        move || action.value(|| props.value.get().or_else(|| internal_value.get()));
+    let effective_value = move || {
+        action.value(|| match props.value.get() {
+            ControlledValue::Controlled(v) => v,
+            ControlledValue::Uncontrolled => {
+                if was_controlled.get() {
+                    None
+                } else {
+                    internal_value.get()
+                }
+            }
+        })
+    };
 
     let parsed_value = move || effective_value().as_deref().and_then(parse_iso_datetime);
     let min_dt = move || props.min.get().as_deref().and_then(parse_iso_datetime);
@@ -103,34 +119,93 @@ pub fn DateTimeInput(
     let cal_open = signal(false);
     let time_open = signal(false);
     let active_time_index = signal(Option::<usize>::None);
+    let time_highlight_follows_typing = signal(false);
     let date_draft = signal(Option::<SharedString>::None);
     let time_draft = signal(Option::<SharedString>::None);
-    let entry_error = signal(Option::<DateInputEntryError>::None);
+    let date_error = signal(Option::<DateInputEntryError>::None);
+    let time_error = signal(Option::<SharedString>::None);
     let date_entry_ref = element_ref();
+    let time_entry_ref = element_ref();
+    let time_list_ref = element_ref();
+    let time_option_refs = stored(Vec::<ElementRef>::new());
     let date_focused = signal(false);
     let time_focused = signal(false);
+    let suppress_time_blur = stored(false);
     let validation_gen = stored(0u64);
 
     let busy = move || props.is_loading.get() || action.is_pending();
     let frozen = move || props.is_disabled.get() || busy();
     announce_busy(busy);
 
-    let set_entry_error = move |next: Option<DateInputEntryError>| {
-        if entry_error.get_untracked() != next {
-            entry_error.set(next.clone());
+    let set_date_error = move |next: Option<DateInputEntryError>| {
+        if date_error.get_untracked() != next {
+            date_error.set(next.clone());
             cx.emit(DateTimeInputEvent::EntryErrorChange(next));
         }
     };
+    let set_time_error = move |next: Option<SharedString>| {
+        if time_error.get_untracked() != next {
+            time_error.set(next);
+        }
+    };
+
+    let prop_sync_init = stored(false);
+    effect(move || {
+        let next = props.value.get();
+        let is_first = !prop_sync_init.replace(true);
+        match next {
+            ControlledValue::Controlled(_) => {
+                if !was_controlled.get_untracked() {
+                    was_controlled.set(true);
+                }
+                if internal_value.get_untracked().is_some() {
+                    internal_value.set(None);
+                }
+            }
+            ControlledValue::Uncontrolled => {
+                if was_controlled.get_untracked() && internal_value.get_untracked().is_some() {
+                    internal_value.set(None);
+                }
+            }
+        }
+        if !is_first {
+            validation_gen.with(|g| *g += 1);
+            date_draft.set(None);
+            time_draft.set(None);
+            set_date_error(None);
+            set_time_error(None);
+        }
+    });
+
+    effect(move || {
+        if frozen() {
+            validation_gen.with(|g| *g += 1);
+            if cal_open.get_untracked() {
+                cal_open.set(false);
+            }
+            if time_open.get_untracked() {
+                time_open.set(false);
+            }
+            date_draft.set(None);
+            time_draft.set(None);
+            set_date_error(None);
+            set_time_error(None);
+        }
+    });
 
     let commit_dt = move |next: Option<NaiveDateTime>| {
+        if frozen() {
+            return;
+        }
         validation_gen.with(|g| *g += 1);
         let formatted = next.map(|dt| format_iso_datetime(dt, props.has_seconds.get_untracked()));
-        if formatted.is_none() || props.value.get_untracked().is_none() {
+        if !is_controlled_untracked() {
             internal_value.set(formatted.clone());
         }
         date_draft.set(None);
         time_draft.set(None);
-        set_entry_error(None);
+        set_date_error(None);
+        set_time_error(None);
         cx.emit(DateTimeInputEvent::Change(formatted.clone()));
         if let Some(cb) = props.change_action.get_untracked() {
             action.begin_action(formatted.clone());
@@ -162,7 +237,26 @@ pub fn DateTimeInput(
         time_preset_options(interval, min_t, max_t)
     };
 
+    let closest_option_index = move |target: NaiveTime| -> Option<usize> {
+        let options = current_time_options();
+        if options.is_empty() {
+            return None;
+        }
+        let mut best = 0usize;
+        for (i, &opt) in options.iter().enumerate() {
+            if opt <= target {
+                best = i;
+            } else {
+                break;
+            }
+        }
+        Some(best)
+    };
+
     let apply_date = move |date: NaiveDate| {
+        if frozen() {
+            return;
+        }
         let (min_t, max_t) = time_bounds_for_date(date);
         let mut t = parsed_value()
             .map(|dt| dt.time())
@@ -181,23 +275,27 @@ pub fn DateTimeInput(
     };
 
     let apply_time = move |time: NaiveTime| {
-        let date = active_date();
+        if frozen() {
+            return;
+        }
+        // Match upstream DateTimeInput: never fabricate a date when none is chosen (avoids bypassing dateConstraints).
+        let Some(date) = parsed_value().map(|dt| dt.date()) else {
+            time_draft.set(None);
+            set_time_error(None);
+            return;
+        };
         let (min_t, max_t) = time_bounds_for_date(date);
         if !is_time_in_range(time, min_t, max_t) {
-            set_entry_error(Some(DateInputEntryError {
-                kind: "outOfRange".into(),
-                text: format_iso_datetime(
-                    NaiveDateTime::new(date, time),
-                    props.has_seconds.get_untracked(),
-                ),
-                date: Some(format_iso_date(date)),
-            }));
+            set_time_error(Some("outOfRange".into()));
             return;
         }
         commit_dt(Some(NaiveDateTime::new(date, time)));
     };
 
     let validate_and_commit_date_text = move |raw: &str, final_commit: bool| {
+        if frozen() {
+            return;
+        }
         let token = validation_gen.with(|g| {
             *g += 1;
             *g
@@ -207,8 +305,11 @@ pub fn DateTimeInput(
             if final_commit {
                 commit_dt(None);
             } else {
-                set_entry_error(None);
+                set_date_error(None);
             }
+            return;
+        }
+        if !final_commit && !is_complete_date_text(trimmed) {
             return;
         }
         match parse_flexible_date(trimmed) {
@@ -219,7 +320,7 @@ pub fn DateTimeInput(
                     min_d.is_some_and(|lo| date < lo) || max_d.is_some_and(|hi| date > hi);
                 if out_of_range {
                     if final_commit || effective_error_behavior() == EntryErrorBehavior::Complete {
-                        set_entry_error(Some(DateInputEntryError {
+                        set_date_error(Some(DateInputEntryError {
                             kind: "outOfRange".into(),
                             text: trimmed.to_owned().into(),
                             date: Some(format_iso_date(date)),
@@ -232,7 +333,7 @@ pub fn DateTimeInput(
                     if final_commit {
                         apply_date(date);
                     } else {
-                        set_entry_error(None);
+                        set_date_error(None);
                     }
                     return;
                 }
@@ -240,12 +341,12 @@ pub fn DateTimeInput(
                 let complete_mode = effective_error_behavior() == EntryErrorBehavior::Complete;
                 spawn(async move {
                     let allowed = date_passes_constraints(&constraints, date).await;
-                    if validation_gen.get() != token {
+                    if validation_gen.get() != token || frozen() {
                         return;
                     }
                     if !allowed {
                         if final_commit || complete_mode {
-                            set_entry_error(Some(DateInputEntryError {
+                            set_date_error(Some(DateInputEntryError {
                                 kind: "unavailable".into(),
                                 text: trimmed_owned,
                                 date: Some(format_iso_date(date)),
@@ -254,13 +355,13 @@ pub fn DateTimeInput(
                     } else if final_commit {
                         apply_date(date);
                     } else {
-                        set_entry_error(None);
+                        set_date_error(None);
                     }
                 });
             }
             None => {
                 if final_commit {
-                    set_entry_error(Some(DateInputEntryError {
+                    set_date_error(Some(DateInputEntryError {
                         kind: "unreadable".into(),
                         text: trimmed.to_owned().into(),
                         date: None,
@@ -271,11 +372,16 @@ pub fn DateTimeInput(
     };
 
     let validate_and_commit_time_text = move |raw: &str, final_commit: bool| {
+        if frozen() {
+            return;
+        }
         let trimmed = raw.trim();
         if trimmed.is_empty() {
-            if !final_commit {
-                set_entry_error(None);
+            if final_commit {
+                // An emptied time restores the committed time: a date-time is never half cleared.
+                time_draft.set(None);
             }
+            set_time_error(None);
             return;
         }
         match parse_flexible_time(trimmed) {
@@ -291,25 +397,17 @@ pub fn DateTimeInput(
                                 props.has_seconds.get_untracked(),
                             ))
                     {
-                        set_entry_error(Some(DateInputEntryError {
-                            kind: "outOfRange".into(),
-                            text: trimmed.to_owned().into(),
-                            date: Some(format_iso_date(date)),
-                        }));
+                        set_time_error(Some("outOfRange".into()));
                     }
                 } else if final_commit {
                     apply_time(t);
                 } else {
-                    set_entry_error(None);
+                    set_time_error(None);
                 }
             }
             None => {
                 if final_commit {
-                    set_entry_error(Some(DateInputEntryError {
-                        kind: "unreadable".into(),
-                        text: trimmed.to_owned().into(),
-                        date: None,
-                    }));
+                    set_time_error(Some("unreadable".into()));
                 }
             }
         }
@@ -324,15 +422,20 @@ pub fn DateTimeInput(
             .map(|dt| dt.time())
             .and_then(|cur| options.iter().position(|&t| t == cur))
             .or_else(|| (!options.is_empty()).then_some(0));
+        time_highlight_follows_typing.set(false);
         active_time_index.set(selected_idx);
         time_open.set(true);
+        time_entry_ref.focus();
+        after_answer(move || time_entry_ref.focus());
     };
 
     let step_time = move |direction: i32| {
         if frozen() {
             return;
         }
-        let date = active_date();
+        let Some(date) = parsed_value().map(|dt| dt.date()) else {
+            return;
+        };
         let (min_t, max_t) = time_bounds_for_date(date);
         let step = props.time_increment.get_untracked().max(1) as i32;
         let base = parsed_value()
@@ -340,7 +443,9 @@ pub fn DateTimeInput(
             .or(min_t)
             .unwrap_or_else(|| NaiveTime::from_hms_opt(0, 0, 0).unwrap());
         let next = adjust_time(base, direction * step, min_t, max_t);
-        commit_dt(Some(NaiveDateTime::new(date, next)));
+        if is_time_in_range(next, min_t, max_t) {
+            commit_dt(Some(NaiveDateTime::new(date, next)));
+        }
     };
 
     let move_time_option = move |delta: i32| {
@@ -349,6 +454,7 @@ pub fn DateTimeInput(
             active_time_index.set(None);
             return;
         }
+        time_highlight_follows_typing.set(false);
         let len = options.len() as i32;
         let next = match active_time_index.get_untracked() {
             Some(cur) => ((cur as i32 + delta).rem_euclid(len)) as usize,
@@ -363,32 +469,168 @@ pub fn DateTimeInput(
         active_time_index.set(Some(next));
     };
 
-    for (stroke, dir) in [("up", 1), ("down", -1)] {
-        on_key_with(
-            stroke,
-            KeyOptions {
-                when: nsh_core::keymap::When::Always,
-                for_focus: true,
-                repeat: true,
-                ..Default::default()
-            },
-            move |_| {
-                if !time_focused.get_untracked() || frozen() {
-                    return;
-                }
-                if time_open.get_untracked() && props.time_option_interval.get_untracked().is_some()
-                {
-                    move_time_option(-dir);
-                } else {
-                    step_time(dir);
-                }
-            },
-        );
-    }
+    effect(move || {
+        if !time_focused.get() || frozen() {
+            return;
+        }
+        let has_presets = props.time_option_interval.get().is_some();
+        let list_open = has_presets && time_open.get();
+        for (stroke, dir) in [("up", 1), ("down", -1)] {
+            on_key_with(
+                stroke,
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    for_focus: true,
+                    repeat: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    if !time_focused.get_untracked() || frozen() {
+                        return;
+                    }
+                    if time_open.get_untracked()
+                        && props.time_option_interval.get_untracked().is_some()
+                    {
+                        move_time_option(-dir);
+                    } else {
+                        step_time(dir);
+                    }
+                },
+            );
+        }
+        if has_presets {
+            on_key_with(
+                "alt+down",
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    for_focus: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    if time_focused.get_untracked() && !frozen() {
+                        open_time_listbox();
+                    }
+                },
+            );
+        }
+        if list_open {
+            on_key_with(
+                "home",
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    for_focus: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    let options = current_time_options();
+                    if !options.is_empty() {
+                        time_highlight_follows_typing.set(false);
+                        active_time_index.set(Some(0));
+                    }
+                },
+            );
+            on_key_with(
+                "end",
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    for_focus: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    let options = current_time_options();
+                    if !options.is_empty() {
+                        time_highlight_follows_typing.set(false);
+                        active_time_index.set(Some(options.len() - 1));
+                    }
+                },
+            );
+            on_key_with(
+                "escape",
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    for_focus: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    time_open.set(false);
+                },
+            );
+            on_key_with(
+                "tab",
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    for_focus: true,
+                    pass_through: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    time_open.set(false);
+                },
+            );
+        }
+    });
+    effect(move || {
+        if !date_focused.get() || frozen() {
+            return;
+        }
+        if !cal_open.get() {
+            on_key_with(
+                "down",
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    for_focus: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    if date_focused.get_untracked() && !frozen() {
+                        cal_open.set(true);
+                    }
+                },
+            );
+        } else {
+            on_key_with(
+                "escape",
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    for_focus: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    cal_open.set(false);
+                },
+            );
+        }
+    });
 
     let status_prop = props.status;
+    let date_segment_status = move || -> Option<InputStatus> {
+        if let Some(err) = date_error.get() {
+            return Some(InputStatus {
+                r#type: InputStatusType::Error,
+                message: Some(date_error_message(&err.kind)),
+            });
+        }
+        status_prop.get()
+    };
+    let time_segment_status = move || -> Option<InputStatus> {
+        if let Some(kind) = time_error.get() {
+            return Some(InputStatus {
+                r#type: InputStatusType::Error,
+                message: Some(time_error_message(&kind)),
+            });
+        }
+        status_prop.get()
+    };
+    let status_border_color = move |status: Option<InputStatus>| -> AdaptiveColor {
+        match status.map(|s| s.r#type) {
+            Some(InputStatusType::Error) => theme::danger(),
+            Some(InputStatusType::Warning) => theme::warning(),
+            Some(InputStatusType::Success) => theme::success(),
+            None => super::field::control_border(),
+        }
+    };
     field.status = Prop::bind(move || {
-        if let Some(err) = entry_error.get() {
+        if let Some(err) = date_error.get() {
             if let Some(s) = status_prop.get()
                 && s.r#type == InputStatusType::Error
                 && s.message.as_ref().is_some_and(|m| !m.is_empty())
@@ -398,6 +640,18 @@ pub fn DateTimeInput(
             return Some(InputStatus {
                 r#type: InputStatusType::Error,
                 message: Some(date_error_message(&err.kind)),
+            });
+        }
+        if let Some(kind) = time_error.get() {
+            if let Some(s) = status_prop.get()
+                && s.r#type == InputStatusType::Error
+                && s.message.as_ref().is_some_and(|m| !m.is_empty())
+            {
+                return Some(s);
+            }
+            return Some(InputStatus {
+                r#type: InputStatusType::Error,
+                message: Some(time_error_message(&kind)),
             });
         }
         status_prop.get()
@@ -426,13 +680,15 @@ pub fn DateTimeInput(
             .unwrap_or_default()
     };
 
-    let disabled_tip = tip(move || {
-        if props.is_disabled.get() {
-            props.disabled_message.get().unwrap_or_default()
-        } else {
-            SharedString::default()
-        }
-    });
+    let make_disabled_tip = move || {
+        tip(move || {
+            if props.is_disabled.get() {
+                props.disabled_message.get().unwrap_or_default()
+            } else {
+                SharedString::default()
+            }
+        })
+    };
 
     let calendar_toggle_btn = interaction::interactive_chrome(
         view()
@@ -483,7 +739,7 @@ pub fn DateTimeInput(
         .z_index(1)
         .rounded(theme::radius_element)
         .border(px(1.))
-        .border_color(move || field.status_color())
+        .border_color(move || status_border_color(date_segment_status()))
         .text_color(control_foreground)
         .bg(control_surface)
         .project_data("disabled", props.is_disabled)
@@ -500,15 +756,16 @@ pub fn DateTimeInput(
                 if date_focused.get() {
                     accent_muted()
                 } else {
-                    hover_inset_ring_color(field.status.get())
+                    hover_inset_ring_color(date_segment_status())
                 }
             })
         })
         .focus_within(move |s| {
             s.z_index(2)
                 .border_color(move || {
-                    if field.status.get().is_some() {
-                        field.status_color()
+                    let st = date_segment_status();
+                    if st.is_some() {
+                        status_border_color(st)
                     } else {
                         theme::accent()
                     }
@@ -518,7 +775,7 @@ pub fn DateTimeInput(
         })
         .opacity(move || if props.is_disabled.get() { 0.5_f32 } else { 1. })
         .style_when(move || props.is_disabled.get(), |s| s.cursor(Cursor::Default))
-        .tooltip(disabled_tip)
+        .tooltip(make_disabled_tip())
         .child(calendar_toggle_btn)
         .child(
             input()
@@ -526,7 +783,8 @@ pub fn DateTimeInput(
                 .role(AccessibilityRole::Combobox)
                 .label(move || format!("{} ({})", field.name(), local("Date", "日期")))
                 .accessibility_state(move || AccessibilityState {
-                    invalid: field.invalid(),
+                    invalid: date_segment_status()
+                        .is_some_and(|s| s.r#type == InputStatusType::Error),
                     busy: busy(),
                     expanded: Some(cal_open.get()),
                     has_popup: true,
@@ -539,13 +797,14 @@ pub fn DateTimeInput(
                 .project_data("disabled", props.is_disabled)
                 .style_when(move || props.is_disabled.get(), |s| s.cursor(Cursor::Default))
                 .readonly(frozen)
+                .submit_behavior(nsh_core::SubmitBehavior::Submit)
                 .min_w(px(0.))
                 .flex_1()
                 .h(move || px((props.size.get().height().0 - 2.0).max(16.0)))
                 .text_size(body_input_font_size)
                 .style_with(|s| s.placeholder_color(theme::secondary_foreground))
                 .text_color(move || {
-                    if entry_error.get().is_some() {
+                    if date_error.get().is_some() {
                         theme::secondary_foreground()
                     } else {
                         control_foreground()
@@ -566,8 +825,10 @@ pub fn DateTimeInput(
                     }
                     date_draft.set(Some(next.to_owned().into()));
                     if next.trim().is_empty() {
-                        set_entry_error(None);
-                    } else if effective_error_behavior() == EntryErrorBehavior::Complete {
+                        set_date_error(None);
+                    } else if effective_error_behavior() == EntryErrorBehavior::Complete
+                        || date_error.get_untracked().is_some()
+                    {
                         validate_and_commit_date_text(next, false);
                     }
                 })
@@ -638,6 +899,9 @@ pub fn DateTimeInput(
                         .has_outside_days(props.has_outside_days)
                         .has_week_numbers(props.has_week_numbers)
                         .on_change(move |val: &CalendarValue| {
+                            if frozen() {
+                                return;
+                            }
                             if let CalendarValue::Single(iso) = val
                                 && let Some(date) = parse_flexible_date(&iso)
                             {
@@ -661,7 +925,7 @@ pub fn DateTimeInput(
         .z_index(1)
         .rounded(theme::radius_element)
         .border(px(1.))
-        .border_color(move || field.status_color())
+        .border_color(move || status_border_color(time_segment_status()))
         .text_color(control_foreground)
         .bg(control_surface)
         .project_data("disabled", props.is_disabled)
@@ -678,15 +942,16 @@ pub fn DateTimeInput(
                 if time_focused.get() {
                     accent_muted()
                 } else {
-                    hover_inset_ring_color(field.status.get())
+                    hover_inset_ring_color(time_segment_status())
                 }
             })
         })
         .focus_within(move |s| {
             s.z_index(2)
                 .border_color(move || {
-                    if field.status.get().is_some() {
-                        field.status_color()
+                    let st = time_segment_status();
+                    if st.is_some() {
+                        status_border_color(st)
                     } else {
                         theme::accent()
                     }
@@ -696,6 +961,7 @@ pub fn DateTimeInput(
         })
         .opacity(move || if props.is_disabled.get() { 0.5_f32 } else { 1. })
         .style_when(move || props.is_disabled.get(), |s| s.cursor(Cursor::Default))
+        .tooltip(make_disabled_tip())
         .child(
             crate::icon("clock")
                 .size(IconSize::Sm)
@@ -703,6 +969,7 @@ pub fn DateTimeInput(
         )
         .child(
             input()
+                .element_ref(&time_entry_ref)
                 .role(move || {
                     if props.time_option_interval.get().is_some() {
                         AccessibilityRole::Combobox
@@ -711,8 +978,22 @@ pub fn DateTimeInput(
                     }
                 })
                 .label(move || format!("{} ({})", field.name(), local("Time", "时间")))
+                .accessibility_controls(move || {
+                    (time_open.get() && props.time_option_interval.get().is_some())
+                        .then_some(time_list_ref)
+                })
+                .accessibility_active_descendant(move || {
+                    if time_open.get() && props.time_option_interval.get().is_some() {
+                        active_time_index
+                            .get()
+                            .and_then(|i| time_option_refs.with(|r| r.get(i).copied()))
+                    } else {
+                        None
+                    }
+                })
                 .accessibility_state(move || AccessibilityState {
-                    invalid: field.invalid(),
+                    invalid: time_segment_status()
+                        .is_some_and(|s| s.r#type == InputStatusType::Error),
                     busy: busy(),
                     expanded: props.time_option_interval.get().map(|_| time_open.get()),
                     has_popup: props.time_option_interval.get().is_some(),
@@ -725,13 +1006,14 @@ pub fn DateTimeInput(
                 .project_data("disabled", props.is_disabled)
                 .style_when(move || props.is_disabled.get(), |s| s.cursor(Cursor::Default))
                 .readonly(frozen)
+                .submit_behavior(nsh_core::SubmitBehavior::Submit)
                 .min_w(px(0.))
                 .flex_1()
                 .h(move || px((props.size.get().height().0 - 2.0).max(16.0)))
                 .text_size(body_input_font_size)
                 .style_with(|s| s.placeholder_color(theme::secondary_foreground))
                 .text_color(move || {
-                    if entry_error.get().is_some() {
+                    if time_error.get().is_some() {
                         theme::secondary_foreground()
                     } else {
                         control_foreground()
@@ -745,15 +1027,32 @@ pub fn DateTimeInput(
                         .unwrap_or_else(|| local("Select a time", "选择时间").into())
                         .to_string()
                 })
+                .on_press_down(move || {
+                    if props.time_option_interval.get_untracked().is_some()
+                        && !frozen()
+                        && !time_open.get_untracked()
+                    {
+                        open_time_listbox();
+                    }
+                })
                 .on_focus(move || time_focused.set(true))
                 .on_change(move |next: &str| {
                     if frozen() {
                         return;
                     }
                     time_draft.set(Some(next.to_owned().into()));
+                    if time_open.get_untracked()
+                        && props.time_option_interval.get_untracked().is_some()
+                        && let Some(parsed) = parse_flexible_time(next)
+                    {
+                        time_highlight_follows_typing.set(true);
+                        active_time_index.set(closest_option_index(parsed));
+                    }
                     if next.trim().is_empty() {
-                        set_entry_error(None);
-                    } else if effective_error_behavior() == EntryErrorBehavior::Complete {
+                        set_time_error(None);
+                    } else if effective_error_behavior() == EntryErrorBehavior::Complete
+                        || time_error.get_untracked().is_some()
+                    {
                         validate_and_commit_time_text(next, false);
                     }
                 })
@@ -763,19 +1062,30 @@ pub fn DateTimeInput(
                     }
                     if time_open.get_untracked()
                         && props.time_option_interval.get_untracked().is_some()
-                        && let Some(idx) = active_time_index.get_untracked()
                     {
-                        let options = current_time_options();
-                        if let Some(&chosen) = options.get(idx) {
-                            apply_time(chosen);
+                        if time_highlight_follows_typing.get_untracked()
+                            && time_draft.get_untracked().is_some()
+                        {
+                            validate_and_commit_time_text(val, true);
                             time_open.set(false);
                             return;
+                        }
+                        if let Some(idx) = active_time_index.get_untracked() {
+                            let options = current_time_options();
+                            if let Some(&chosen) = options.get(idx) {
+                                apply_time(chosen);
+                                time_open.set(false);
+                                return;
+                            }
                         }
                     }
                     validate_and_commit_time_text(val, true);
                 })
                 .on_blur(move || {
                     time_focused.set(false);
+                    if suppress_time_blur.replace(false) {
+                        return;
+                    }
                     if let Some(raw) = time_draft.get_untracked()
                         && !frozen()
                     {
@@ -783,10 +1093,20 @@ pub fn DateTimeInput(
                     }
                 })
                 .on_key_down(move |key: &KeyEvent| {
-                    if frozen() || key.modifiers != Default::default() {
+                    if frozen() {
                         return;
                     }
                     let has_presets = props.time_option_interval.get_untracked().is_some();
+                    if has_presets
+                        && key.modifiers.alt
+                        && matches!(key.key.as_ref(), "ArrowDown" | "down")
+                    {
+                        open_time_listbox();
+                        return;
+                    }
+                    if key.modifiers != Default::default() {
+                        return;
+                    }
                     match key.key.as_ref() {
                         "ArrowDown" | "down" => {
                             if has_presets && time_open.get_untracked() {
@@ -805,14 +1125,19 @@ pub fn DateTimeInput(
                         "Home" | "home" if has_presets && time_open.get_untracked() => {
                             let options = current_time_options();
                             if !options.is_empty() {
+                                time_highlight_follows_typing.set(false);
                                 active_time_index.set(Some(0));
                             }
                         }
                         "End" | "end" if has_presets && time_open.get_untracked() => {
                             let options = current_time_options();
                             if !options.is_empty() {
+                                time_highlight_follows_typing.set(false);
                                 active_time_index.set(Some(options.len() - 1));
                             }
+                        }
+                        "Tab" | "tab" if time_open.get_untracked() => {
+                            time_open.set(false);
                         }
                         "Escape" | "escape" if time_open.get_untracked() => {
                             time_open.set(false);
@@ -841,10 +1166,16 @@ pub fn DateTimeInput(
                         .items_center()
                         .justify_center()
                         .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
+                        .on_press_down(move || {
+                            if !frozen() {
+                                suppress_time_blur.replace(true);
+                            }
+                        })
                         .on_press(move || {
                             if !frozen() {
                                 if time_open.get_untracked() {
                                     time_open.set(false);
+                                    time_entry_ref.focus();
                                 } else {
                                     open_time_listbox();
                                 }
@@ -878,6 +1209,10 @@ pub fn DateTimeInput(
 
     let time_popover = crate::popover()
         .is_enabled(false)
+        .is_modal(false)
+        .role(crate::PopoverRole::None)
+        .has_auto_focus(Some(false))
+        .has_close_button(false)
         .is_open(move || Some(time_open.get() && props.time_option_interval.get().is_some()))
         .padding(Some(crate::SpacingStep::from(0.)))
         .placement(LayerPlacement::Below)
@@ -895,11 +1230,15 @@ pub fn DateTimeInput(
                 FieldSize::Md => px(6.),
                 FieldSize::Lg => px(8.),
             };
+            let refs: Vec<ElementRef> = (0..options.len()).map(|_| element_ref()).collect();
+            time_option_refs.replace(refs.clone());
 
             NodeContent::element(
                 scroll()
+                    .element_ref(&time_list_ref)
                     .role(AccessibilityRole::Listbox)
                     .label(local("Time options", "时间选项"))
+                    .w_full()
                     .max_h(px(300.))
                     .min_w(px(140.))
                     .bg(theme::surface)
@@ -911,8 +1250,10 @@ pub fn DateTimeInput(
                             .children(options.into_iter().enumerate().map(move |(idx, t)| {
                                 let label = format_display_time(t, fmt, secs);
                                 let is_selected = current_time == Some(t);
+                                let opt_ref = refs[idx];
                                 interaction::non_focusable_option_press(
                                     view()
+                                        .element_ref(&opt_ref)
                                         .role(AccessibilityRole::Option)
                                         .label(label.clone())
                                         .accessibility_state(AccessibilityState {
@@ -936,6 +1277,11 @@ pub fn DateTimeInput(
                                         .hover(|s| {
                                             s.bg(|| theme::button_hover(AdaptiveColor::TRANSPARENT))
                                         })
+                                        .on_press_down(move || {
+                                            if !frozen() {
+                                                suppress_time_blur.replace(true);
+                                            }
+                                        })
                                         .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
                                             active_time_index.set(Some(idx));
                                         })
@@ -948,10 +1294,11 @@ pub fn DateTimeInput(
                                                     TextWeight::Normal
                                                 }),
                                         ),
-                                    || false,
+                                    frozen,
                                     move |_| {
                                         apply_time(t);
                                         time_open.set(false);
+                                        after_answer(move || time_entry_ref.focus());
                                     },
                                 )
                             })),

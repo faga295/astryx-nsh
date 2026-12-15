@@ -148,7 +148,9 @@ with sync_playwright() as pw:
     assert outside_info["cursor"] == "default", f"Outside day cursor must be default: {outside_info}"
     assert abs(outside_info["opacity"] - 0.5) < 0.05, f"Outside day opacity should be 0.5: {outside_info}"
     outside_day.click(force=True)
-    expect(day15).to_have_attribute("aria-selected", "true")
+    day15_cell = stage.locator('[role="cell"]:has([role="button"][aria-label="April 15, 2026"])').first
+    expect(day15_cell).to_have_attribute("aria-selected", "true")
+    assert day15.get_attribute("aria-selected") is None, "role=button must not carry invalid aria-selected"
 
     # ArrowRight moves roving focus to April 16 and Enter selects it
     day15.focus()
@@ -157,9 +159,8 @@ with sync_playwright() as pw:
     focused_label = page.evaluate("() => document.activeElement?.getAttribute('aria-label')")
     assert focused_label == "April 16, 2026", f"Expected ArrowRight to focus April 16, got {focused_label!r}"
     page.keyboard.press("Enter")
-    expect(stage.locator('[role="button"][aria-label="April 16, 2026"]').first).to_have_attribute(
-        "aria-selected", "true"
-    )
+    day16_cell = stage.locator('[role="cell"]:has([role="button"][aria-label="April 16, 2026"])').first
+    expect(day16_cell).to_have_attribute("aria-selected", "true")
 
     set_mode(page, "dark")
     check_no_dark_black_text(page, "calendar-dark")
@@ -254,11 +255,13 @@ with sync_playwright() as pw:
     assert "2026" not in trigger_text or today_year == "2026", (
         f"Expected dynamic relative preset, got {trigger_text!r}"
     )
-    # Reopen and verify active preset has neutral accent-muted highlight (rgb(212, 212, 212)), not blue
+    # Reopen and verify active preset has neutral accent-muted highlight (rgb(212, 212, 212)), not blue,
+    # and carries aria-current="true" without invalid aria-selected on role="button"
     dr_trigger.click()
-    active_bg = stage.locator('[role="button"][aria-label="Last 7 days"]').first.evaluate(
-        "el => getComputedStyle(el).backgroundColor"
-    )
+    active_preset = stage.locator('[role="button"][aria-label="Last 7 days"]').first
+    expect(active_preset).to_have_attribute("aria-current", "true")
+    assert active_preset.get_attribute("aria-selected") is None
+    active_bg = active_preset.evaluate("el => getComputedStyle(el).backgroundColor")
     assert active_bg == "rgb(212, 212, 212)", f"Expected Neutral accent-muted preset bg, got {active_bg}"
     page.keyboard.press("Escape")
 
@@ -335,18 +338,23 @@ with sync_playwright() as pw:
     set_mode(page, "light")
 
     # =========================================================================
-    # 6) Playground: DateTimeInput listbox/option, Calendar range band & disabled opacity
+    # 6a) Playground: DateTimeInput non-modal listbox, split errors, disabled opacity & InputGroup
     # =========================================================================
     page.goto(urljoin(site, "en/playground/"))
     source = page.locator("#source")
     expect(source).to_be_visible(timeout=30000)
     source.fill('''import { mount, signal, View } from "nsh";
-import { Calendar, DateInput, DateTimeInput, TimeInput } from "astryx-nsh";
+import {
+  DateInput,
+  DateTimeInput,
+  InputGroup,
+  InputGroupText,
+  TimeInput,
+} from "astryx-nsh";
 function App() {
   const dt = signal("2026-08-10T09:00");
-  const rng = signal({ start: "2026-04-12", end: "2026-04-16" });
   return (
-    <View class="p-4 gap-4">
+    <View class="p-4 gap-3">
       <DateTimeInput
         label="Preset DT"
         hourFormat="24h"
@@ -356,12 +364,11 @@ function App() {
       />
       <DateInput label="Locked Date" value="2026-04-10" isDisabled />
       <TimeInput label="Locked Time" value="09:00" isDisabled />
-      <Calendar
-        mode="range"
-        focusDate="2026-04-12"
-        value={rng()}
-        onChange={(v) => rng.set(v)}
-      />
+      <InputGroup label="Joined Row">
+        <InputGroupText>From</InputGroupText>
+        <DateInput label="Grouped Date" value="2026-04-10" />
+        <TimeInput label="Grouped Time" value="09:00" />
+      </InputGroup>
     </View>
   );
 }
@@ -379,10 +386,38 @@ mount(App);''')
         f"Disabled DateInput must keep surface bg, got {locked_wrap}"
     )
 
-    # Open DateTimeInput time presets -> WAI-ARIA listbox with non-focusable options (tabIndex < 0) + cursor:pointer
+    # B9: DateInput inside InputGroup gets 0px corners & -1px left overlap with InputGroupText
+    grp_date_input = stage.locator('input[aria-label="Grouped Date"]').first
+    grp_date_wrap = find_bordered_wrapper(grp_date_input)
+    assert grp_date_wrap["borderRadius"] == "0px", (
+        f"Middle DateInput in InputGroup expected 0px radius, got {grp_date_wrap}"
+    )
+    grp_overlap = stage.locator('[role="group"][aria-label="Joined Row"]').first.evaluate(
+        """grp => {
+            const kids = Array.from(grp.children);
+            if (kids.length < 3) return null;
+            const r0 = kids[0].getBoundingClientRect();
+            const r1 = kids[1].getBoundingClientRect();
+            const r2 = kids[2].getBoundingClientRect();
+            return { gap01: r1.x - r0.right, gap12: r2.x - r1.right };
+        }"""
+    )
+    assert grp_overlap is not None and grp_overlap["gap01"] < 0 and grp_overlap["gap12"] < 0, (
+        f"Expected -1px border overlap across InputGroup children, got {grp_overlap}"
+    )
+
+    # B3: Open DateTimeInput time presets -> non-modal listbox, focus stays on time input, ArrowDown+Enter works!
     preset_btn.click()
     listbox = stage.locator('[role="listbox"]').first
     expect(listbox).to_be_visible()
+    assert stage.locator('[role="dialog"]').count() == 0, "Time preset popover must not mount role=dialog"
+    assert stage.locator('[aria-label="Close popover"]').count() == 0, (
+        "Time preset popover must not render Close popover button"
+    )
+    active_after_open = page.evaluate("() => document.activeElement?.getAttribute('aria-label')")
+    assert active_after_open == "Preset DT (Time)", (
+        f"Focus must remain on Preset DT (Time) when listbox opens, got {active_after_open!r}"
+    )
     opt_check = listbox.locator('[role="option"]').evaluate_all(
         """els => ({
             count: els.length,
@@ -393,11 +428,70 @@ mount(App);''')
     assert opt_check["count"] > 0 and not opt_check["anyFocusable"] and opt_check["allPointer"], (
         f"DateTimeInput time presets failed listbox/option parity: {opt_check}"
     )
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(stage.locator('input[aria-label="Preset DT (Time)"]').first).to_have_value("09:30")
+
+    # Click option directly still works cleanly
+    preset_btn.click()
+    expect(listbox).to_be_visible()
     listbox.locator('[role="option"][aria-label="10:30"]').first.click()
     expect(stage.locator('input[aria-label="Preset DT (Time)"]').first).to_have_value("10:30")
 
-    # Calendar range band uses Neutral accent-muted (rgb(212, 212, 212)), not blue
-    range_band_bgs = stage.locator('[role="grid"] [role="cell"]').evaluate_all(
+    # B5: Invalid time reports time error (not date error) and does NOT mark date input aria-invalid
+    dt_time_in = stage.locator('input[aria-label="Preset DT (Time)"]').first
+    dt_date_in = stage.locator('input[aria-label="Preset DT (Date)"]').first
+    dt_time_in.fill("99:99")
+    dt_time_in.press("Enter")
+    expect(stage.get_by_text("Enter a valid time")).to_be_visible()
+    assert stage.get_by_text("Enter a valid date").count() == 0
+    assert dt_time_in.get_attribute("aria-invalid") == "true"
+    assert dt_date_in.get_attribute("aria-invalid") != "true"
+    expect(page.locator("#error")).to_be_hidden()
+
+    # =========================================================================
+    # 6b) Playground: Calendar reactive range/hover bands & RTL Calendar/DateRangeInput
+    # =========================================================================
+    source.fill('''import { mount, signal, View } from "nsh";
+import {
+  Calendar,
+  DateRangeInput,
+  InternationalizationProvider,
+} from "astryx-nsh";
+function App() {
+  const rng = signal({ start: "2026-04-12", end: "2026-04-16" });
+  const rtlRange = signal(null);
+  return (
+    <View class="p-4 flex-row gap-6 items-start">
+      <Calendar
+        mode="range"
+        focusDate="2026-04-12"
+        value={rng()}
+        onChange={(v) => rng.set(v)}
+      />
+      <InternationalizationProvider locale="ar-SA" dir="rtl">
+        <View class="gap-3">
+          <Calendar mode="single" focusDate="2026-04-15" value="2026-04-15" />
+          <DateRangeInput
+            label="RTL Range"
+            value={rtlRange()}
+            onChange={(v) => rtlRange.set(v)}
+            presets={[
+              { label: "Preset A", getRange: () => ({ start: "2026-04-10", end: "2026-04-15" }) },
+            ]}
+          />
+        </View>
+      </InternationalizationProvider>
+    </View>
+  );
+}
+mount(App);''')
+    page.locator("#run").click()
+    first_grid = stage.locator('[role="grid"]').nth(0)
+    expect(first_grid).to_be_visible(timeout=20000)
+
+    # B4: Calendar range band uses Neutral accent-muted (rgb(212, 212, 212)) and stays reactive during hover preview!
+    range_band_bgs = first_grid.locator('[role="cell"]').evaluate_all(
         """cells => {
             const bgs = [];
             for (const c of cells) {
@@ -414,6 +508,67 @@ mount(App);''')
     assert len(range_band_bgs) >= 5, f"Expected continuous range band across 5 days, got {range_band_bgs}"
     assert all(bg == "rgb(212, 212, 212)" for bg in range_band_bgs), (
         f"Expected Neutral accent-muted range band rgb(212, 212, 212), got {range_band_bgs}"
+    )
+
+    # Click April 13 (inside existing 12..16 range) -> single anchor pill must have left:2px right:2px (not protruding 0px)
+    first_grid.locator('[role="button"][aria-label="April 13, 2026"]').first.click()
+    apr13_band = first_grid.locator(
+        '[role="cell"]:has([role="button"][aria-label="April 13, 2026"])'
+    ).first.evaluate(
+        """cell => {
+            const band = Array.from(cell.children).find(ch => ch.getAttribute('role') !== 'button');
+            if (!band) return null;
+            const cs = getComputedStyle(band);
+            return { left: cs.left, right: cs.right, radius: cs.borderRadius };
+        }"""
+    )
+    assert apr13_band and apr13_band["left"] == "2px" and apr13_band["right"] == "2px", (
+        f"Single-anchor range band on Apr 13 must update reactively to pill insets, got {apr13_band}"
+    )
+
+    # Hover April 14 -> April 15 -> April 16: middle April 14 preview band must flatten to right:0px borderRadius:0px
+    first_grid.locator('[role="button"][aria-label="April 14, 2026"]').first.hover()
+    first_grid.locator('[role="button"][aria-label="April 15, 2026"]').first.hover()
+    first_grid.locator('[role="button"][aria-label="April 16, 2026"]').first.hover()
+    page.wait_for_timeout(60)
+    apr14_preview = first_grid.locator(
+        '[role="cell"]:has([role="button"][aria-label="April 14, 2026"])'
+    ).first.evaluate(
+        """cell => {
+            const band = Array.from(cell.children).find(ch => ch.getAttribute('role') !== 'button');
+            if (!band) return null;
+            const cs = getComputedStyle(band);
+            return { left: cs.left, right: cs.right, radius: cs.borderRadius };
+        }"""
+    )
+    assert apr14_preview and apr14_preview["right"] == "0px" and apr14_preview["radius"] == "0px", (
+        f"Continuous hover preview middle cell (Apr 14) must flatten right edge reactively, got {apr14_preview}"
+    )
+
+    # B10: RTL Calendar mirrors prev/next chevron icons and DateRangeInput sidebar divider sits on the LEFT
+    rtl_prev = stage.locator('[role="button"][aria-label="Previous month"]').nth(1)
+    rtl_next = stage.locator('[role="button"][aria-label="Next month"]').nth(1)
+    rtl_prev_src = (rtl_prev.locator("img").first.get_attribute("src") or "").lower()
+    rtl_next_src = (rtl_next.locator("img").first.get_attribute("src") or "").lower()
+    assert "9%2018" in rtl_prev_src or "9 18" in rtl_prev_src, (
+        f"RTL Previous month must render mirrored chevronRight, got {rtl_prev_src[:140]}"
+    )
+    assert "15%2018" in rtl_next_src or "15 18" in rtl_next_src, (
+        f"RTL Next month must render mirrored chevronLeft, got {rtl_next_src[:140]}"
+    )
+
+    stage.locator('[role="button"][aria-label="RTL Range"]').first.click()
+    rtl_sidebar = stage.locator('[role="group"][aria-label="Preset date ranges"]').first
+    expect(rtl_sidebar).to_be_visible()
+    rtl_divider = rtl_sidebar.evaluate(
+        """el => {
+            const b = el.querySelector(':scope > .nsh-border');
+            const cs = getComputedStyle(b || el);
+            return { left: cs.borderLeftWidth, right: cs.borderRightWidth };
+        }"""
+    )
+    assert rtl_divider["left"] == "1px" and rtl_divider["right"] == "0px", (
+        f"RTL DateRangeInput preset sidebar divider must sit on left edge, got {rtl_divider}"
     )
 
     expect(page.locator("#error")).to_be_hidden()

@@ -399,3 +399,302 @@ mount(() => {
     app.wait_for("range=2026-07-02..2026-07-08")?;
     Ok(())
 }
+
+#[test]
+fn stage1_b2_b6_controlled_reject_external_reset_and_frozen_close() -> Result<(), String> {
+    let mut app = app(
+        r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Button, DateInput, DateRangeInput, DateTimeInput, TimeInput} from 'astryx-nsh/native';
+
+mount(() => {
+  const rejectedDate = signal(null);
+  const controlledDate = signal(null);
+  const controlledRange = signal(null);
+  const controlledTime = signal(null);
+  const dtVal = signal('2026-08-10T09:00');
+  const locked = signal(false);
+
+  return View({style: {padding: 16, gap: 8}, children: [
+    DateInput({
+      label: 'Reject date',
+      get value() { return rejectedDate(); },
+      onChange: () => { /* intentionally reject */ },
+    }),
+    DateInput({
+      label: 'Resettable date',
+      get value() { return controlledDate(); },
+      get isDisabled() { return locked(); },
+      onChange: (next) => controlledDate.set(next),
+    }),
+    DateRangeInput({
+      label: 'Resettable range',
+      get value() { return controlledRange(); },
+      presets: [{label: 'Jul week', start: '2026-07-02', end: '2026-07-08'}],
+      onChange: (next) => controlledRange.set(next),
+    }),
+    TimeInput({
+      label: 'Resettable time',
+      hourFormat: '24h',
+      get value() { return controlledTime(); },
+      onChange: (next) => controlledTime.set(next),
+    }),
+    DateTimeInput({
+      label: 'Clearable time DT',
+      hourFormat: '24h',
+      get value() { return dtVal(); },
+      onChange: (next) => dtVal.set(next ?? ''),
+    }),
+    Button({label: 'Reset all', onClick: () => {
+      controlledDate.set(null);
+      controlledRange.set(null);
+      controlledTime.set(null);
+    }}),
+    Button({label: 'Set external date', onClick: () => controlledDate.set('2026-05-01')}),
+    Button({label: 'Lock date soon', onClick: () => { setTimeout(() => locked.set(true), 300); }}),
+    Text({get children() {
+      const r = controlledRange();
+      return `d=${controlledDate() || 'empty'} r=${r ? r.start : 'empty'} t=${controlledTime() || 'empty'} dt=${dtVal()}`;
+    }}),
+  ]});
+});
+"#,
+    )?;
+
+    app.wait_for("d=empty r=empty t=empty dt=2026-08-10T09:00")?;
+
+    // Controlled value={null} where parent rejects onChange must NOT display rejected value
+    app.type_text("Reject date", "2026-04-15")?;
+    app.press_key("enter")?;
+    app.wait(Duration::from_millis(40))?;
+    assert!(
+        !app.screen().shows("Apr 15, 2026"),
+        "Controlled DateInput starting null must not leak rejected value"
+    );
+
+    // Controlled value={null} -> accept -> external Reset to null must clear display without resurrection
+    app.type_text("Resettable date", "2026-04-15")?;
+    app.press_key("enter")?;
+    app.wait_for("d=2026-04-15 r=empty t=empty dt=2026-08-10T09:00")?;
+
+    app.press("role:button[Resettable range]")?;
+    app.wait_for("Jul week")?;
+    app.press("role:button[Jul week]")?;
+    app.wait_for("d=2026-04-15 r=2026-07-02 t=empty dt=2026-08-10T09:00")?;
+
+    app.type_text("Resettable time", "11:30")?;
+    app.press_key("enter")?;
+    app.wait_for("d=2026-04-15 r=2026-07-02 t=11:30 dt=2026-08-10T09:00")?;
+
+    app.press("role:button[Reset all]")?;
+    app.wait_for("d=empty r=empty t=empty dt=2026-08-10T09:00")?;
+    assert!(
+        !app.screen().shows("Apr 15, 2026"),
+        "External reset to null must clear DateInput display"
+    );
+    assert!(
+        !app.screen().shows("11:30"),
+        "External reset to null must clear TimeInput display"
+    );
+    assert!(
+        !app.screen().shows("Jul 2"),
+        "External reset to null must clear DateRangeInput trigger display"
+    );
+
+    // Stale invalid draft cleared when external props.value updates
+    app.type_text("Resettable date", "bad-date")?;
+    app.press_key("enter")?;
+    app.wait_for("Enter a valid date")?;
+    app.press("role:button[Set external date]")?;
+    app.wait_for("d=2026-05-01 r=empty t=empty dt=2026-08-10T09:00")?;
+    assert!(
+        !app.screen().shows("Enter a valid date"),
+        "External props.value update must clear stale entry error"
+    );
+    assert!(
+        !app.screen().shows("bad-date"),
+        "External props.value update must replace stale invalid draft"
+    );
+    app.wait_for("May 1, 2026")?;
+
+    // Opening popover then toggling isDisabled=true must auto-close the popover
+    app.press("role:button[Lock date soon]")?;
+    app.press("role:button[Open calendar] >> nth=1")?;
+    app.wait_for("May 2026")?;
+    app.wait(Duration::from_millis(400))?;
+    assert!(
+        !app.screen().shows("May 2026"),
+        "Disabling DateInput while open must auto-close its calendar popover"
+    );
+
+    // DateTimeInput: clearing time segment + blur restores committed time instead of staying blank
+    app.clear("Clearable time DT (Time)")?;
+    app.press("role:button[Reset all]")?;
+    app.wait(Duration::from_millis(40))?;
+    app.wait_for("09:00")?;
+    Ok(())
+}
+
+#[test]
+fn stage1_b3_b5_date_time_input_non_modal_listbox_and_split_errors() -> Result<(), String> {
+    let mut app = app(
+        r#"
+import {mount, View, Text, signal} from 'nsh';
+import {DateTimeInput} from 'astryx-nsh/native';
+
+mount(() => {
+  const val = signal('2026-08-10T09:00');
+  const emptyVal = signal(null);
+  const dateErrs = signal(0);
+
+  return View({style: {padding: 16, gap: 12}, children: [
+    DateTimeInput({
+      label: 'Release',
+      hourFormat: '24h',
+      timeOptionInterval: 30,
+      get value() { return val(); },
+      onChange: (next) => val.set(next ?? ''),
+      onEntryErrorChange: (err) => { if (err) dateErrs.set(dateErrs() + 1); },
+    }),
+    DateTimeInput({
+      label: 'Empty guarded',
+      hourFormat: '24h',
+      timeOptionInterval: 30,
+      dateConstraints: [() => false],
+      get value() { return emptyVal(); },
+      onChange: (next) => emptyVal.set(next),
+    }),
+    Text({get children() { return `val=${val()} dateErrs=${dateErrs()} empty=${emptyVal() || 'none'}`; }}),
+  ]});
+});
+"#,
+    )?;
+
+    app.wait_for("val=2026-08-10T09:00 dateErrs=0 empty=none")?;
+
+    // Open time preset listbox via chevron: must NOT mount modal dialog / Close popover button,
+    // and focus stays on time input so ArrowDown + Enter commits 09:30!
+    app.press("role:button[Choose preset time] >> nth=0")?;
+    app.wait_for("text:09:30")?;
+    assert!(
+        !app.screen().shows("Close popover"),
+        "Time preset popover must be non-modal without Close popover button"
+    );
+    app.press_key("down")?;
+    app.press_key("enter")?;
+    app.wait_for("val=2026-08-10T09:30 dateErrs=0 empty=none")?;
+
+    // Open listbox via Alt+ArrowDown, replace with custom time '14:07', press Enter -> typed text wins over highlighted preset!
+    app.press_key("alt+down")?;
+    app.wait_for("text:10:00")?;
+    app.clear("Release (Time)")?;
+    app.type_text("Release (Time)", "14:07")?;
+    app.press_key("enter")?;
+    app.wait_for("val=2026-08-10T14:07 dateErrs=0 empty=none")?;
+
+    // Invalid time '99:99' reports time error (NOT date error) and does NOT trigger date onEntryErrorChange
+    app.clear("Release (Time)")?;
+    app.type_text("Release (Time)", "99:99")?;
+    app.press_key("enter")?;
+    app.wait_for("Enter a valid time")?;
+    assert!(
+        !app.screen().shows("Enter a valid date"),
+        "Invalid time must NOT display date error message"
+    );
+    app.wait_for("val=2026-08-10T14:07 dateErrs=0 empty=none")?;
+
+    // Selecting a time on an empty DateTimeInput with dateConstraints must NOT fabricate a constrained date
+    app.type_text("Empty guarded (Time)", "10:00")?;
+    app.press_key("enter")?;
+    app.wait(Duration::from_millis(40))?;
+    app.wait_for("val=2026-08-10T14:07 dateErrs=0 empty=none")?;
+    Ok(())
+}
+
+#[test]
+fn stage1_b7_b8_calendar_bounds_home_end_controlled_focus_and_inverted_time_range()
+-> Result<(), String> {
+    let mut app = app(
+        r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Calendar, TimeInput} from 'astryx-nsh/native';
+
+mount(() => {
+  const picked = signal('none');
+  const twoMonthFocus = signal('2026-03-15');
+  const t = signal('12:00');
+  return View({style: {padding: 16, gap: 12}, children: [
+    Calendar({
+      mode: 'single',
+      focusDate: '2026-04-15',
+      min: '2026-04-01',
+      max: '2026-04-30',
+      onChange: (v) => picked.set(String(v)),
+      /* controlled focusDate intentionally NOT updated on onFocusDateChange */
+    }),
+    Calendar({
+      mode: 'single',
+      numberOfMonths: 2,
+      get focusDate() { return twoMonthFocus(); },
+      onFocusDateChange: (iso) => twoMonthFocus.set(iso),
+    }),
+    TimeInput({
+      label: 'Inverted range',
+      hourFormat: '24h',
+      min: '17:00',
+      max: '09:00',
+      get value() { return t(); },
+      onChange: (next) => t.set(next ?? ''),
+    }),
+    Text({get children() { return `picked=${picked()} two=${twoMonthFocus()} t=${t()}`; }}),
+  ]});
+});
+"#,
+    )?;
+
+    app.wait_for("April 2026")?;
+    app.wait_for("picked=none two=2026-03-15 t=12:00")?;
+
+    // Prev/Next month buttons are disabled when min/max constrain to April 2026
+    let prev = app
+        .screen()
+        .accessibility(Some("role:button[Previous month] >> nth=0"))?
+        .expect("Previous month a11y");
+    let next = app
+        .screen()
+        .accessibility(Some("role:button[Next month] >> nth=0"))?
+        .expect("Next month a11y");
+    assert!(prev.disabled, "Previous month must be disabled at min month");
+    assert!(next.disabled, "Next month must be disabled at max month");
+
+    // Home on April 1 (Wednesday) must stay in April; End on April 30 must stay in April;
+    // PageDown must NOT jump into May; ArrowRight on April 30 with controlled focusDate + Enter must NOT select May 1!
+    app.press("role:button[April 1, 2026] >> nth=0")?;
+    app.wait_for("picked=2026-04-01 two=2026-03-15 t=12:00")?;
+    app.press_key("home")?;
+    app.wait(Duration::from_millis(30))?;
+    app.press_key("enter")?;
+    app.wait_for("picked=2026-04-01 two=2026-03-15 t=12:00")?;
+
+    app.press("role:button[April 30, 2026] >> nth=0")?;
+    app.wait_for("picked=2026-04-30 two=2026-03-15 t=12:00")?;
+    app.press_key("end")?;
+    app.press_key("pagedown")?;
+    app.press_key("right")?;
+    app.press_key("enter")?;
+    app.wait(Duration::from_millis(40))?;
+    app.wait_for("picked=2026-04-30 two=2026-03-15 t=12:00")?;
+
+    // Two-month view (March–April): ArrowRight from April 30 shifts minimally to April–May (2026-04-01)
+    app.press("role:button[April 30, 2026] >> nth=1")?;
+    app.press_key("right")?;
+    app.wait_for("picked=2026-04-30 two=2026-04-01 t=12:00")?;
+    app.wait_for("May 2026")?;
+
+    // Inverted min/max on TimeInput + ArrowUp/ArrowDown must NOT panic
+    app.type_text("Inverted range", "12:00")?;
+    app.press_key("up")?;
+    app.press_key("down")?;
+    app.wait_for("picked=2026-04-30 two=2026-04-01 t=12:00")?;
+    Ok(())
+}
