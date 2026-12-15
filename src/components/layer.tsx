@@ -1,4 +1,5 @@
 import { cleanup, context, effect, signal, type JSX, type ViewRef } from "nsh";
+import { ToastViewport } from "astryx-nsh/Toast";
 import {
   LayerProvider as NativeLayerProvider,
   NativeLayerSurface,
@@ -50,6 +51,39 @@ export function useLayerContext(): LayerContextValue | null {
 
 const DEFAULT_TOAST_CONFIG: LayerToastConfig = {};
 
+function parseInsetLength(value: number | string | undefined): number | `${number}%` | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  const trimmed = value.trim().toLowerCase();
+  if (trimmed.endsWith("%")) {
+    const numeric = Number.parseFloat(trimmed);
+    return Number.isFinite(numeric) ? (`${numeric}%` as `${number}%`) : undefined;
+  }
+  const match = trimmed.match(/^(-?[\d.]+)\s*(px|rem|em|pt)?$/);
+  if (!match) return undefined;
+  const numeric = Number.parseFloat(match[1]);
+  if (!Number.isFinite(numeric)) return undefined;
+  const unit = match[2];
+  if (unit === "rem" || unit === "em") return numeric * 16;
+  return numeric;
+}
+
+function normalizeLayerInset(inset: LayerInset | undefined): NativeLayerInset | undefined {
+  if (!inset) return undefined;
+  const normalized: Record<string, number | string> = {};
+  const blockStart = parseInsetLength(inset.blockStart);
+  const blockEnd = parseInsetLength(inset.blockEnd);
+  const inlineStart = parseInsetLength(inset.inlineStart);
+  const inlineEnd = parseInsetLength(inset.inlineEnd);
+  if (blockStart !== undefined) normalized.blockStart = blockStart;
+  if (blockEnd !== undefined) normalized.blockEnd = blockEnd;
+  if (inlineStart !== undefined) normalized.inlineStart = inlineStart;
+  if (inlineEnd !== undefined) normalized.inlineEnd = inlineEnd;
+  return normalized as unknown as NativeLayerInset;
+}
+
 export function LayerProvider(props: LayerProviderProps): JSX.Element {
   const existing = useLayerContext();
 
@@ -68,7 +102,7 @@ export function LayerProvider(props: LayerProviderProps): JSX.Element {
     };
     return (
       <LayerContext.Provider value={nestedValue}>
-        <NativeLayerProvider inset={props.inset as NativeLayerInset}>
+        <NativeLayerProvider inset={normalizeLayerInset(props.inset)}>
           {props.children}
         </NativeLayerProvider>
       </LayerContext.Provider>
@@ -89,9 +123,9 @@ export function LayerProvider(props: LayerProviderProps): JSX.Element {
     <LayerContext.Provider value={rootValue}>
       <NativeLayerProvider
         toast={props.toast}
-        inset={props.inset as NativeLayerInset | undefined}
+        inset={normalizeLayerInset(props.inset)}
       >
-        {props.children}
+        <ToastViewport>{props.children}</ToastViewport>
       </NativeLayerProvider>
     </LayerContext.Provider>
   );
@@ -321,6 +355,7 @@ export function useLayer(
   options: ContextLayerOptions | FixedLayerOptions,
 ): ContextLayerReturn | FixedLayerReturn {
   const seq = ++nextLayerId;
+  const lazyMount = "lazyMount" in options ? (options as ContextLayerOptions).lazyMount ?? false : false;
   const id = `astryx-layer-${seq}`;
   const anchorId = `--astryx-anchor-${seq}`;
   const isOpen = signal(false);
@@ -353,6 +388,8 @@ export function useLayer(
         lightDismiss={options.lightDismiss ?? false}
         role={mapRole(renderProps.role)}
         label={renderProps["aria-label"]}
+        className={renderProps.className}
+        style={renderProps.style}
         onHide={hide}
       >
         <LayerDepthProvider>{children}</LayerDepthProvider>
@@ -386,9 +423,16 @@ export function useLayer(
       placement={renderProps?.placement ?? "below"}
       alignment={renderProps?.alignment ?? "start"}
       offset={parseOffset(renderProps?.offset)}
+      positioning={renderProps?.positioning}
+      lazyMount={lazyMount}
       lightDismiss={options.lightDismiss ?? false}
       role={mapRole(renderProps?.role)}
       label={renderProps?.["aria-label"]}
+      className={renderProps?.className}
+      style={renderProps?.style}
+      as={renderProps?.as}
+      onMouseEnter={renderProps?.onMouseEnter}
+      onMouseLeave={renderProps?.onMouseLeave}
       onHide={hide}
     >
       <LayerDepthProvider>{children}</LayerDepthProvider>
@@ -407,3 +451,16 @@ export function useLayer(
     render,
   };
 }
+
+
+/**
+ * Direction-aware layer entrance animation descriptors mirrored from upstream
+ * `layerAnimations.stylex.ts`. Native layers use the same duration/easing and
+ * directional travel through the Rust `layer_enter_style` primitive.
+ */
+export const layerAnimations = {
+  below: { placement: "below", duration: 165, easing: "standard", travel: 8, scale: 0.95 },
+  above: { placement: "above", duration: 165, easing: "standard", travel: 8, scale: 0.95 },
+  start: { placement: "start", duration: 165, easing: "standard", travel: 8, scale: 0.95 },
+  end: { placement: "end", duration: 165, easing: "standard", travel: 8, scale: 0.95 },
+} as const;

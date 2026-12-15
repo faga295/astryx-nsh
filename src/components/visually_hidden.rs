@@ -1,6 +1,7 @@
 use super::node_content::NodeContent;
+use crate::theme;
 use nsh_core::{
-    WebElement,
+    WebElement, ClipInset,
     element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
     prelude::*,
 };
@@ -83,6 +84,12 @@ pub struct VisuallyHiddenProps {
     pub role: Prop<AccessibilityRole>,
     /// Override the name derived from children.
     pub accessibility_label: Prop<Option<SharedString>>,
+    /// Supplementary description for assistive technology.
+    pub accessibility_description: Prop<Option<SharedString>>,
+    /// Hide the content and its subtree from assistive technologies.
+    pub accessibility_elements_hidden: Prop<Option<bool>>,
+    /// Heading/tree depth exposed to assistive technologies.
+    pub accessibility_level: Prop<Option<u32>>,
     /// Styling the clip is unsupported.
     #[prop(default, rename = "style")]
     pub reserved_style: Prop<ReservedHiddenStyle>,
@@ -112,14 +119,28 @@ pub fn VisuallyHidden(props: VisuallyHiddenProps, cx: Scope<NoEvent>) -> impl In
                     .get()
                     .or_else(|| spoken_text.get().map(Into::into))
             })
+            .optional_accessibility_description(props.accessibility_description)
+            .accessibility_elements_hidden(move || props.accessibility_elements_hidden.get().unwrap_or(false))
+            .accessibility_level(move || props.accessibility_level.get().unwrap_or(0))
             .accessibility_live_region(props.accessibility_live_region)
             .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .size(px(1.))
+            .top(px(1.))
+            .left(px(1.))
+            .w(px(1.))
+            .h(px(1.))
+            .min_w(px(1.))
+            .min_h(px(1.))
+            .max_w(px(1.))
+            .max_h(px(1.))
+            .m(px(-1.))
+            .p(px(0.))
+            .border(px(0.))
             .overflow_hidden()
+            .clip_path(ClipInset::new().inset(percentage(1.0)))
+            .whitespace_nowrap()
             .pointer_events(PointerEvents::None)
             .select_none()
+            .text_color(theme::foreground)
             .child(
                 view()
                     .absolute()

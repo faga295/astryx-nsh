@@ -1,6 +1,6 @@
 use super::chat::{ChatDensity, chat_children, slot, visible, words};
 use crate::{NodeContent, icon, theme};
-use nsh_core::{WebElement, element::StyleRefinement, prelude::*};
+use nsh_core::{LineHeight, WebElement, element::StyleRefinement, prelude::*};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, PropEnum)]
 pub enum ChatMessageSender {
@@ -90,12 +90,18 @@ pub fn ChatMessage(props: ChatMessageProps, cx: Scope<NoEvent>) -> impl IntoElem
                     return measured;
                 }
             }
-            match sender.get() {
-                ChatMessageSender::Assistant => words("Message from assistant", "助手消息"),
-                ChatMessageSender::User => words("Message from user", "用户消息"),
-                ChatMessageSender::System => words("Message from system", "系统消息"),
-            }
-            .to_owned()
+            let sender_name = match sender.get() {
+                ChatMessageSender::Assistant => "assistant",
+                ChatMessageSender::User => "user",
+                ChatMessageSender::System => "system",
+            };
+            super::i18n::translate_key_with(
+                "@astryx.chatMessage.messageFrom",
+                "Message from {sender}",
+                "来自 {sender} 的消息",
+                &[("sender", sender_name)],
+            )
+            .to_string()
         })
         .items_start()
         .min_w(px(0.))
@@ -134,6 +140,9 @@ pub fn ChatMessage(props: ChatMessageProps, cx: Scope<NoEvent>) -> impl IntoElem
                             .on_layout(move |_: &Bounds<Points>| read_name())
                             .mb(px(4.))
                             .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(12.))
+                            .line_height(LineHeight::Points(px(20.)))
+                            .text_color(theme::secondary_foreground())
                     })
                 }))
                 .child(
@@ -202,79 +211,118 @@ pub fn ChatMessageBubble(props: ChatMessageBubbleProps, cx: Scope<NoEvent>) -> i
         });
     }
     let inset = move || density().spacing(16., 16., 20.);
-    let outside = move |v: View| {
-        v.px(inset).style_with(move |s| {
-            if user() {
-                s.items_end()
-            } else {
-                s.items_start()
-            }
-        })
+    let bubble_radius = move || {
+        if density() == ChatDensity::Compact {
+            theme::radius_container()
+        } else {
+            theme::radius_chat()
+        }
     };
-    view()
-        .text_color(theme::foreground)
-        .max_w(move || {
-            let measured = context.map(|c| c.column_width.get()).unwrap_or(px(0.));
-            if props.width.get().is_some() || measured <= px(0.) {
-                DefiniteLength::from(relative(1.))
-            } else {
-                DefiniteLength::from(px((measured.0 * 0.8).max(280.).min(measured.0)))
-            }
-        })
+    let has_name = move || props.name.get().as_ref().is_some_and(visible);
+    let has_metadata = move || props.metadata.get().as_ref().is_some_and(visible);
+    let row_align = move |s: StyleRefinement| if user() { s.justify_end() } else { s.justify_start() };
+    let bubble_width = move || -> DefiniteLength {
+        if props.width.get().is_some() {
+            return DefiniteLength::from(relative(1.));
+        }
+        let measured = context.map(|c| c.column_width.get()).unwrap_or(px(0.));
+        if measured <= px(0.) {
+            DefiniteLength::from(relative(1.))
+        } else {
+            DefiniteLength::from(px((measured.0 * 0.8).max(280.).min(measured.0)))
+        }
+    };
+    let content = view()
+        .min_w(px(0.))
         .style_with(move |s| {
-            if let Some(w) = props.width.get() {
-                s.w(w)
+            let s = s.rounded(bubble_radius());
+            let s = if props.variant.get() == ChatMessageBubbleVariant::Filled {
+                s.bg(theme::neutral())
             } else {
+                s.bg(AdaptiveColor::TRANSPARENT)
+            };
+            let s = s.px(inset()).py(move || {
+                if props.variant.get() == ChatMessageBubbleVariant::Ghost {
+                    px(0.)
+                } else {
+                    density().spacing(12., 12., 16.)
+                }
+            });
+            let s = s.style_with(move |mut s| {
+                if let Some(group) = props.group.get() {
+                    if group != ChatBubbleGroup::First {
+                        s = if user() {
+                            s.rounded_se(theme::radius_inner())
+                        } else {
+                            s.rounded_ss(theme::radius_inner())
+                        };
+                    }
+                    if group != ChatBubbleGroup::Last {
+                        s = if user() {
+                            s.rounded_ee(theme::radius_inner())
+                        } else {
+                            s.rounded_es(theme::radius_inner())
+                        };
+                    }
+                }
                 s
-            }
+            });
+            let s = match props.width.get() {
+                Some(w) => s.w(w).max_w(DefiniteLength::from(relative(1.))),
+                None => s.max_w(bubble_width()),
+            };
+            let _ = row_align;
+            s
         })
-        .child(NodeContent::place(props.name, host, "name", outside))
+        .child(dynamic(move || {
+            props.children.get().render(host, "children")
+        }));
+    view()
+        .w_full()
+        .min_w(px(0.))
+        .text_color(theme::foreground)
+        .gap(px(0.))
+        .child(when(has_name, move || {
+            view()
+                .w_full()
+                .h(px(20.))
+                .flex_row()
+                .items_center()
+                .px(inset())
+                .mb(px(-6.))
+                .style_with(row_align)
+                .child(dynamic(move || {
+                    props
+                        .name
+                        .get()
+                        .filter(visible)
+                        .map(|name| name.render(host, "name"))
+                }))
+        }))
         .child(
             view()
+                .w_full()
                 .min_w(px(0.))
-                .px(inset)
-                .py(move || {
-                    if props.variant.get() == ChatMessageBubbleVariant::Ghost {
-                        px(0.)
-                    } else {
-                        density().spacing(12., 12., 16.)
-                    }
-                })
-                .style_with(move |mut s| {
-                    s = s.rounded(density().spacing(8., 16., 16.));
-                    if props.variant.get() == ChatMessageBubbleVariant::Filled {
-                        s = s.bg(theme::neutral());
-                    }
-                    if let Some(group) = props.group.get() {
-                        if group != ChatBubbleGroup::First {
-                            s = if user() {
-                                s.rounded_se(px(4.))
-                            } else {
-                                s.rounded_ss(px(4.))
-                            };
-                        }
-                        if group != ChatBubbleGroup::Last {
-                            s = if user() {
-                                s.rounded_ee(px(4.))
-                            } else {
-                                s.rounded_es(px(4.))
-                            };
-                        }
-                    }
-                    s
-                })
-                .child(dynamic(move || {
-                    props.children.get().render(host, "children")
-                })),
+                .flex_row()
+                .style_with(row_align)
+                .child(content),
         )
-        .child(NodeContent::place(
-            props.metadata,
-            host,
-            "metadata",
-            outside,
-        ))
+        .child(when(has_metadata, move || {
+            view()
+                .w_full()
+                .flex_row()
+                .px(inset())
+                .mt(px(-6.))
+                .style_with(row_align)
+                .child(dynamic(move || {
+                    props
+                        .metadata
+                        .get()
+                        .filter(visible)
+                        .map(|metadata| metadata.render(host, "metadata"))
+                }))
+        }))
 }
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq, PropEnum)]
 pub enum ChatMessageStatus {
     Sending,
@@ -322,7 +370,9 @@ pub fn ChatMessageMetadata(
                 .flex_wrap()
                 .items_center()
                 .gap(px(4.))
+                .mt(px(4.))
                 .text_size(px(12.))
+                .line_height(LineHeight::Points(px(20.)))
                 .text_color(theme::secondary_foreground)
                 .style_with(move |s| {
                     if context.is_some_and(|c| c.sender.get() == ChatMessageSender::User) {
@@ -348,11 +398,12 @@ pub fn ChatMessageMetadata(
                             .flex_row()
                             .items_center()
                             .gap(px(4.))
-                            .label(if nsh_core::element::locale().language() == "zh" {
-                                format!("消息{label}")
-                            } else {
-                                format!("Message {}", label.to_lowercase())
-                            })
+                            .label(super::i18n::translate_key_with(
+                                "@astryx.chat.messageAriaLabel",
+                                "Message {status}",
+                                "消息{status}",
+                                &[("status", &label.to_lowercase())],
+                            ))
                             .style_with(move |s| {
                                 if status == ChatMessageStatus::Sending && !reduce_motion() {
                                     s.animate_pulse()
@@ -397,35 +448,56 @@ pub struct ChatSystemMessageProps {
 #[component]
 pub fn ChatSystemMessage(props: ChatSystemMessageProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let host = cx.__host();
+    theme::enable_icon_foreground_inheritance();
     let divider = move || props.variant.get() == ChatSystemMessageVariant::Divider;
-    let line = move || {
-        when(divider, || {
+    dynamic(move || {
+        if divider() {
             view()
-                .flex_1()
-                .h(px(1.))
-                .bg(theme::border)
-                .accessibility_elements_hidden(true)
-        })
-    };
-    view()
-        .w_full()
-        .flex_row()
-        .justify_center()
-        .items_center()
-        .gap(px(8.))
-        .text_color(theme::secondary_foreground)
-        .text_size(px(12.))
-        .text_center()
-        .py(move || if divider() { px(0.) } else { px(4.) })
-        .child(line())
-        .child(when(
-            move || !divider(),
-            move || slot(props.icon, host, "icon"),
-        ))
-        .child(dynamic(move || {
-            props.children.get().render(host, "children")
-        }))
-        .child(line())
+                .w_full()
+                .child(
+                    crate::divider()
+                        .label(Some(props.children.get().with_host(host)))
+                        .into_element(),
+                )
+                .into_element()
+        } else {
+            view()
+                .w_full()
+                .flex_row()
+                .justify_center()
+                .items_center()
+                .py(px(4.))
+                .text_color(theme::secondary_foreground())
+                .text_size(px(12.))
+                .line_height(LineHeight::Points(px(20.)))
+                .text_center()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(when(
+                            move || props.icon.get().as_ref().is_some_and(visible),
+                            move || {
+                                view()
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .child(dynamic(move || {
+                                        props
+                                            .icon
+                                            .get()
+                                            .filter(visible)
+                                            .map(|c| c.render(host, "icon"))
+                                    }))
+                            },
+                        ))
+                        .child(dynamic(move || {
+                            props.children.get().render(host, "children")
+                        })),
+                )
+                .into_element()
+        }
+    })
 }
 chat_children!(
     ChatMessageElement,

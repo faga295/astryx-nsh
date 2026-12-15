@@ -20,7 +20,8 @@ pub fn scene() -> impl IntoElement {
                         .size(ButtonSize::Sm)
                         .on_change(move |next: &SharedString| locale.set(next.clone()))
                         .child(segmented_control_item().value("en").label("EN"))
-                        .child(segmented_control_item().value("zh-CN").label("中文")),
+                        .child(segmented_control_item().value("zh-CN").label("中文"))
+                        .child(segmented_control_item().value("fr").label("FR")),
                 )
                 .child(
                     selector("Billing region")

@@ -3,6 +3,13 @@ use super::field::local;
 use crate::SyncCallbackProp;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Weekday};
 use chrono_tz::Tz;
+use icu_calendar::cal::{Buddhist, Gregorian, Japanese, Roc};
+use icu_datetime::{
+    FixedCalendarDateTimeFormatter,
+    fieldsets::{E, MD, YM, YMD, YMDE},
+    input::Date as IcuDate,
+};
+use icu_locale_core::Locale;
 use nsh_core::{
     element::{JsHost, JsIn, JsKind, JsOwned, JsValue, PropError, TsTypes, locale_settings},
     prelude::*,
@@ -14,6 +21,92 @@ fn is_zh_locale() -> bool {
         .split(['-', '_'])
         .next()
         .is_some_and(|p| p.eq_ignore_ascii_case("zh"))
+}
+
+fn active_locale() -> Locale {
+    super::i18n::current_locale()
+        .replace('_', "-")
+        .parse::<Locale>()
+        .unwrap_or(Locale::UNKNOWN)
+}
+
+fn active_calendar() -> String {
+    super::i18n::current_calendar().to_ascii_lowercase()
+}
+
+macro_rules! format_icu_date {
+    ($ty:ty, $cal:expr, $date:expr, $locale:expr, $format:expr) => {{
+        let date: NaiveDate = $date;
+        let locale: &Locale = $locale;
+        let iso = IcuDate::try_new_iso(date.year(), date.month() as u8, date.day() as u8).ok()?;
+        let d = iso.to_calendar($cal);
+        let value = match $format {
+            DateInputFormat::Date | DateInputFormat::SystemDate => {
+                FixedCalendarDateTimeFormatter::<$ty, _>::try_new(locale.clone().into(), YMD::medium())
+                    .ok()?
+                    .format(&d)
+                    .to_string()
+            }
+            DateInputFormat::DateLong => {
+                FixedCalendarDateTimeFormatter::<$ty, _>::try_new(locale.clone().into(), YMD::long())
+                    .ok()?
+                    .format(&d)
+                    .to_string()
+            }
+            DateInputFormat::DateWeekday => {
+                FixedCalendarDateTimeFormatter::<$ty, _>::try_new(locale.clone().into(), YMDE::medium())
+                    .ok()?
+                    .format(&d)
+                    .to_string()
+            }
+        };
+        (!value.is_empty()).then_some(value)
+    }};
+}
+
+macro_rules! format_icu_date_field {
+    ($ty:ty, $cal:expr, $date:expr, $locale:expr, $fieldset:expr) => {{
+        let date: NaiveDate = $date;
+        let locale: &Locale = $locale;
+        let iso = IcuDate::try_new_iso(date.year(), date.month() as u8, date.day() as u8).ok()?;
+        let d = iso.to_calendar($cal);
+        let value = FixedCalendarDateTimeFormatter::<$ty, _>::try_new(locale.clone().into(), $fieldset)
+            .ok()?
+            .format(&d)
+            .to_string();
+        (!value.is_empty()).then_some(value)
+    }};
+}
+
+fn format_calendar_range_date(date: NaiveDate, with_year: bool) -> Option<String> {
+    let locale = active_locale();
+    let calendar = active_calendar();
+    macro_rules! month_day {
+        ($ty:ty, $cal:expr) => {
+            if with_year {
+                format_icu_date_field!($ty, $cal, date, &locale, YMD::medium())
+            } else {
+                format_icu_date_field!($ty, $cal, date, &locale, MD::medium())
+            }
+        };
+    }
+    match calendar.as_str() {
+        "buddhist" => month_day!(Buddhist, Buddhist),
+        "roc" => month_day!(Roc, Roc),
+        "japanese" => month_day!(Japanese, Japanese::new()),
+        _ => month_day!(Gregorian, Gregorian),
+    }
+}
+
+fn format_calendar_date(date: NaiveDate, format: DateInputFormat) -> Option<String> {
+    let locale = active_locale();
+    let calendar = active_calendar();
+    match calendar.as_str() {
+        "buddhist" => format_icu_date!(Buddhist, Buddhist, date, &locale, format),
+        "roc" => format_icu_date!(Roc, Roc, date, &locale, format),
+        "japanese" => format_icu_date!(Japanese, Japanese::new(), date, &locale, format),
+        _ => format_icu_date!(Gregorian, Gregorian, date, &locale, format),
+    }
 }
 
 /// Controlled vs uncontrolled prop wrapper. Preserves `T | null` in TypeScript
@@ -427,6 +520,9 @@ pub fn format_date_display(date: NaiveDate, format: DateInputFormat) -> SharedSt
     if format == DateInputFormat::SystemDate {
         return format_iso_date(date);
     }
+    if let Some(value) = format_calendar_date(date, format) {
+        return value.into();
+    }
     let is_zh = is_zh_locale();
     if is_zh {
         let wd = zh_weekday_short(date.weekday());
@@ -473,21 +569,30 @@ pub fn format_range_display(range: &DateRange, today: NaiveDate) -> SharedString
         return format!("{} - {}", range.start, range.end).into();
     };
     let same_this_year = start.year() == end.year() && start.year() == today.year();
-    let is_zh = is_zh_locale();
-    let fmt = |d: NaiveDate| {
-        if is_zh {
+    let format_part = |date: NaiveDate| -> String {
+        if let Some(value) = format_calendar_range_date(date, !same_this_year) {
+            return value;
+        }
+        if is_zh_locale() {
             if same_this_year {
-                format!("{}月{}日", d.month(), d.day())
+                format!("{}月{}日", date.month(), date.day())
             } else {
-                format!("{}年{}月{}日", d.year(), d.month(), d.day())
+                format!("{}年{}月{}日", date.year(), date.month(), date.day())
             }
         } else if same_this_year {
-            format!("{} {}", en_month_short(d.month()), d.day())
+            format!("{} {}", en_month_short(date.month()), date.day())
         } else {
-            format!("{} {}, {}", en_month_short(d.month()), d.day(), d.year())
+            format!("{} {}, {}", en_month_short(date.month()), date.day(), date.year())
         }
     };
-    format!("{} – {}", fmt(start), fmt(end)).into()
+    let start_text = format_part(start);
+    let end_text = format_part(end);
+    super::i18n::translate_key_with(
+        "@astryx.dateRangeInput.rangeValue",
+        "{start} – {end}",
+        "{start} – {end}",
+        &[("start", &start_text), ("end", &end_text)],
+    )
 }
 
 pub fn is_same_day(a: &str, b: &str) -> bool {
@@ -595,6 +700,42 @@ pub fn build_month_weeks(
 }
 
 pub fn month_title(year: i32, month: u32) -> SharedString {
+    let locale = active_locale();
+    let calendar = active_calendar();
+    let date = NaiveDate::from_ymd_opt(year, month, 1)
+        .unwrap_or_else(|| NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
+    let formatted = IcuDate::try_new_iso(date.year(), date.month() as u8, date.day() as u8)
+        .ok()
+        .and_then(|iso| match calendar.as_str() {
+            "buddhist" => FixedCalendarDateTimeFormatter::<Buddhist, _>::try_new(
+                locale.clone().into(),
+                YM::long(),
+            )
+            .ok()
+            .map(|f| f.format(&iso.to_calendar(Buddhist)).to_string()),
+            "roc" => FixedCalendarDateTimeFormatter::<Roc, _>::try_new(
+                locale.clone().into(),
+                YM::long(),
+            )
+            .ok()
+            .map(|f| f.format(&iso.to_calendar(Roc)).to_string()),
+            "japanese" => FixedCalendarDateTimeFormatter::<Japanese, _>::try_new(
+                locale.clone().into(),
+                YM::long(),
+            )
+            .ok()
+            .map(|f| f.format(&iso.to_calendar(Japanese::new())).to_string()),
+            _ => FixedCalendarDateTimeFormatter::<Gregorian, _>::try_new(
+                locale.clone().into(),
+                YM::long(),
+            )
+            .ok()
+            .map(|f| f.format(&iso.to_calendar(Gregorian)).to_string()),
+        })
+        .filter(|v| !v.is_empty());
+    if let Some(value) = formatted {
+        return value.into();
+    }
     if is_zh_locale() {
         format!("{year}年{month}月").into()
     } else {
@@ -624,9 +765,33 @@ pub fn weekday_headers(week_starts_on: u8) -> [(SharedString, SharedString); 7] 
         "星期六",
     ];
     let is_zh = is_zh_locale();
+    let locale = active_locale();
+    let short = FixedCalendarDateTimeFormatter::<Gregorian, _>::try_new(
+        locale.clone().into(),
+        E::short(),
+    )
+    .ok();
+    let long = FixedCalendarDateTimeFormatter::<Gregorian, _>::try_new(
+        locale.into(),
+        E::long(),
+    )
+    .ok();
+    // 2026-01-04 is a Sunday.
+    let sunday = NaiveDate::from_ymd_opt(2026, 1, 4).expect("fixed Sunday");
+    let localized = |idx: usize| -> Option<(String, String)> {
+        let date = sunday + Duration::days(idx as i64);
+        let iso = IcuDate::try_new_iso(date.year(), date.month() as u8, date.day() as u8).ok()?;
+        let sg = iso.to_calendar(Gregorian);
+        let s = short.as_ref()?.format(&sg).to_string();
+        let l = long.as_ref()?.format(&sg).to_string();
+        (!s.is_empty() && !l.is_empty()).then_some((s, l))
+    };
     let start = (week_starts_on % 7) as usize;
     std::array::from_fn(|i| {
         let idx = (start + i) % 7;
+        if let Some((s, l)) = localized(idx) {
+            return (s.into(), l.into());
+        }
         if is_zh {
             (ZH_SHORT[idx].into(), ZH_LONG[idx].into())
         } else {

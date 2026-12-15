@@ -1,4 +1,4 @@
-import { colorScheme, context, type JSX } from "nsh";
+import { colorScheme, context, effect, View, type JSX } from "nsh";
 import {
   SyntaxTheme as NativeSyntaxTheme,
   type SyntaxThemeDefinition as NativeSyntaxThemeDefinition,
@@ -191,6 +191,76 @@ export interface UseSyntaxThemeReturn {
   tokens: Record<SyntaxThemeTokenKey, string>;
 }
 
+const DIFF_TINTS: Record<"added" | "removed", Record<"light" | "dark", string>> = {
+  added: {
+    light: "rgba(188, 224, 187, 0.25)",
+    dark: "rgba(144, 202, 144, 0.0598)",
+  },
+  removed: {
+    light: "rgba(255, 196, 190, 0.25)",
+    dark: "rgba(255, 152, 144, 0.0598)",
+  },
+};
+
+function rgbaParts(value: string): [number, number, number, number] | null {
+  const trimmed = value.trim();
+  if (trimmed.startsWith("#")) {
+    const hex = trimmed.slice(1);
+    if (hex.length === 6 || hex.length === 8) {
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
+      if ([r, g, b, a].every(Number.isFinite)) return [r, g, b, a];
+    }
+    if (hex.length === 3) {
+      const r = parseInt(hex[0] + hex[0], 16);
+      const g = parseInt(hex[1] + hex[1], 16);
+      const b = parseInt(hex[2] + hex[2], 16);
+      if ([r, g, b].every(Number.isFinite)) return [r, g, b, 1];
+    }
+  }
+  const match = trimmed.match(
+    /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)$/i,
+  );
+  if (match) {
+    const r = Number(match[1]);
+    const g = Number(match[2]);
+    const b = Number(match[3]);
+    const a = match[4] === undefined ? 1 : Number(match[4]);
+    if ([r, g, b, a].every(Number.isFinite)) return [r, g, b, a];
+  }
+  return null;
+}
+
+function mixWithTransparent(color: string, amount: number): string {
+  const parsed = rgbaParts(color);
+  if (!parsed) return color;
+  const [r, g, b, a] = parsed;
+  const alpha = Math.round(a * amount * 255) / 255;
+  return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${Number(alpha.toFixed(4))})`;
+}
+
+function concreteDiffToken(
+  key: "added" | "removed",
+  raw: string,
+  mode: "light" | "dark",
+): string {
+  if (
+    !raw ||
+    raw.startsWith("color-mix(") ||
+    raw.includes("var(--color-success-muted)") ||
+    raw.includes("var(--color-error-muted)") ||
+    raw.startsWith("var(")
+  ) {
+    return DIFF_TINTS[key][mode];
+  }
+  const parsed = rgbaParts(raw);
+  if (!parsed) return raw;
+  if (parsed[3] >= 0.999) return mixWithTransparent(raw, 0.25);
+  return raw;
+}
+
 /** Read the active syntax theme's resolved tokens for the current appearance mode, or null. */
 export function useSyntaxTheme(): UseSyntaxThemeReturn | null {
   const ctx = SyntaxThemeContext();
@@ -215,6 +285,12 @@ export function useSyntaxTheme(): UseSyntaxThemeReturn | null {
     const fallback = theme.tokens[key] ?? "";
     if (key === "added-marker" || key === "removed-marker") {
       resolved[key] = resolved.punctuation ?? fallback;
+    } else if (key === "added" || key === "removed") {
+      const raw = resolveSyntaxTokenForMode(
+        theme.tokens[key] ?? syntaxTokenDefaults[toCSSProperty(key)],
+        effectiveMode,
+      );
+      resolved[key] = concreteDiffToken(key, raw, effectiveMode);
     } else {
       resolved[key] = resolveSyntaxTokenForMode(fallback, effectiveMode);
     }
@@ -263,6 +339,34 @@ export function resolveSyntaxTheme(
   return resolved;
 }
 
+let nextSyntaxThemeDomId = 0;
+
+function applySyntaxThemeToDom(id: string, theme: SyntaxThemeDefinition): void {
+  const root = globalThis as {
+    document?: {
+      querySelector?: (selector: string) => {
+        setAttribute?: (name: string, value: string) => void;
+        style?: { setProperty?: (name: string, value: string) => void };
+      } | null;
+    };
+    parent?: {
+      document?: {
+        querySelector?: (selector: string) => {
+          setAttribute?: (name: string, value: string) => void;
+          style?: { setProperty?: (name: string, value: string) => void };
+        } | null;
+      };
+    };
+  };
+  const doc = root.parent?.document ?? root.document;
+  const el = doc?.querySelector?.(`[data-testid="${id}"]`);
+  if (!el) return;
+  el.setAttribute?.("data-astryx-syntax-theme", theme.name);
+  for (const [key, value] of Object.entries(syntaxThemeStyle(theme))) {
+    el.style?.setProperty?.(key, value);
+  }
+}
+
 /** Apply a syntax theme to descendant CodeBlock and Markdown code surfaces. */
 export function SyntaxTheme(props: SyntaxThemeProps): JSX.Element {
   const value: SyntaxThemeContextValue = {
@@ -270,17 +374,31 @@ export function SyntaxTheme(props: SyntaxThemeProps): JSX.Element {
       return resolveSyntaxTheme(props.theme);
     },
   };
+  const domId = `astryx-syntax-theme-${++nextSyntaxThemeDomId}`;
+  const refresh = () => {
+    applySyntaxThemeToDom(domId, resolveSyntaxTheme(props.theme));
+  };
+  effect(() => {
+    const theme = resolveSyntaxTheme(props.theme);
+    applySyntaxThemeToDom(domId, theme);
+    const timer = setTimeout(() => applySyntaxThemeToDom(domId, theme), 0);
+    return () => clearTimeout(timer);
+  });
+  const nativeProps = {
+    get theme() {
+      return resolveSyntaxTheme(props.theme) as unknown as NativeSyntaxThemeDefinition;
+    },
+    get children() {
+      return (
+        <View testID={domId} onLayout={refresh}>
+          {props.children}
+        </View>
+      );
+    },
+  };
   return (
     <SyntaxThemeContext.Provider value={value}>
-      <NativeSyntaxTheme
-        theme={
-          resolveSyntaxTheme(
-            props.theme,
-          ) as unknown as NativeSyntaxThemeDefinition
-        }
-      >
-        {props.children}
-      </NativeSyntaxTheme>
+      {(NativeSyntaxTheme as unknown as (p: typeof nativeProps) => JSX.Element)(nativeProps)}
     </SyntaxThemeContext.Provider>
   );
 }

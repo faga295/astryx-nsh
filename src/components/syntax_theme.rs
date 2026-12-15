@@ -224,7 +224,11 @@ pub struct SyntaxThemeProps {
 #[component]
 pub fn SyntaxTheme(props: SyntaxThemeProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     provide_context(SyntaxThemeScope(props.theme));
-    Children::from(props.children)
+    view()
+        .min_w(px(0.))
+        .project_data("astryx-syntax-theme", || true)
+        .app_class("data-astryx-syntax-theme:min-w-0")
+        .child(Children::from(props.children))
 }
 
 /// Construct a `SyntaxThemeDefinition` from a name and token entries, filling in default diff
@@ -239,6 +243,38 @@ where
     let mut map = BTreeMap::new();
     for (k, v) in tokens {
         map.insert(k.into(), v.into());
+    }
+    // Mirror TSX `defineSyntaxTheme` defaults for keys omitted by the caller.
+    const DEFAULTS: &[(&str, &str)] = &[
+        ("keyword", "var(--color-text-accent)"),
+        ("string", "var(--color-text-green)"),
+        ("comment", "var(--color-text-secondary)"),
+        ("number", "var(--color-text-orange)"),
+        ("function", "var(--color-text-blue)"),
+        ("type", "var(--color-text-purple)"),
+        ("variable", "var(--color-text-primary)"),
+        ("operator", "var(--color-text-cyan)"),
+        ("constant", "var(--color-text-orange)"),
+        ("tag", "var(--color-text-red)"),
+        ("attribute", "var(--color-text-teal)"),
+        ("property", "var(--color-text-cyan)"),
+        ("punctuation", "var(--color-text-secondary)"),
+        ("background", "var(--color-background-muted)"),
+        (
+            "added",
+            "color-mix(in srgb, var(--color-success-muted) 25%, transparent)",
+        ),
+        (
+            "removed",
+            "color-mix(in srgb, var(--color-error-muted) 25%, transparent)",
+        ),
+        ("diff-header", "transparent"),
+        ("added-marker", "var(--color-syntax-punctuation)"),
+        ("removed-marker", "var(--color-syntax-punctuation)"),
+    ];
+    for (key, value) in DEFAULTS {
+        map.entry((*key).to_owned())
+            .or_insert_with(|| (*value).to_owned());
     }
     map.entry("added-marker".to_owned())
         .or_insert_with(|| "var(--color-syntax-punctuation)".to_owned());

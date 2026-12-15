@@ -1,5 +1,5 @@
 use crate::NodeContent;
-use nsh_core::{NodeId, element::locale, prelude::*};
+use nsh_core::{NodeId, prelude::*};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ChatDensity {
@@ -48,7 +48,7 @@ impl ChatDensity {
 }
 
 pub(crate) fn words(en: &'static str, zh: &'static str) -> &'static str {
-    if locale().language() == "zh" { zh } else { en }
+    super::i18n::translate_static(en, zh)
 }
 
 pub(crate) fn visible(content: &NodeContent) -> bool {

@@ -679,9 +679,9 @@ mount(() => {
             Color::rgba(0x52, 0x52, 0x52, 0xff)
         };
         let tool_secondary = if dark {
-            Color::rgba(0xc9, 0xc9, 0xc9, 0xff)
+            Color::rgba(0x90, 0xca, 0x90, 0xff)
         } else {
-            Color::rgba(0x52, 0x52, 0x52, 0xff)
+            Color::rgba(0x2f, 0x7d, 0x33, 0xff)
         };
 
         let cases: &[(&str, &str, usize, Color)] = &[
@@ -701,7 +701,7 @@ mount(() => {
             ("TableRowStatusMarker(star, #e11d48)", "id:row-status-custom", 0, rose),
             ("TableDetail expand chevron", "role:button[Expand RowAlpha]", 0, icon_secondary),
             ("ChatMessageMetadata(error)", "id:chat-meta-error", 0, danger),
-            ("ChatToolCalls chevron", "id:chat-tool-calls", 0, tool_secondary),
+            ("ChatToolCalls status icon", "id:chat-tool-calls", 0, tool_secondary),
             ("CodeBlock collapsible chevron", "id:code-block", 0, syntax_comment),
             ("ChatComposer(error) status icon", "id:chat-composer-error", 1, on_danger_muted),
             ("Breadcrumbs link startIcon", "id:breadcrumbs", 0, secondary_fg),
@@ -1273,7 +1273,11 @@ fn inlined_layer_tsx() -> Result<String, String> {
     let transpiled = transpile_tsx_file("src/components/layer.tsx", None)?;
     Ok(transpiled
         .replace("export function ", "function ")
-        .replace("export { LayerProvider };", ""))
+        .replace("export { LayerProvider };", "")
+        .replace(
+            "import { ToastViewport } from \"astryx-nsh/Toast\";",
+            "function ToastViewport(props) { return props.children; }",
+        ))
 }
 
 #[test]

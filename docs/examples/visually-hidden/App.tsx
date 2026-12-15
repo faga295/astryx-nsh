@@ -77,7 +77,7 @@ function VisuallyHiddenDemo() {
           </Card>
         </HStack>
 
-        <VisuallyHidden as="div" accessibilityLiveRegion="polite">
+        <VisuallyHidden>
           Actions available: Download, Share, Delete.
         </VisuallyHidden>
         {confirm.element}

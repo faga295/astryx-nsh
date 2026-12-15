@@ -93,7 +93,7 @@ pub fn ChatComposerTokenElement(
     dynamic(move || {
         let token = match props.token.get() {
             ChatComposerToken::Custom(t) => {
-                return t.render.render(cx.__host(), "token".into(), t.value);
+                return t.render.render_value(cx.__host(), "token".into(), t.value);
             }
             ChatComposerToken::Badge(badge) => badge,
         };

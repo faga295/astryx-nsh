@@ -1,7 +1,7 @@
 //! Voice dictation toggle button for chat composers with equalizer feedback.
 use super::field::local;
 use crate::{ButtonSize, ButtonVariant, IconSize, NodeContent, button, icon, theme};
-use nsh_core::{color::Rgba, prelude::*};
+use nsh_core::{TransformOrigin, color::Rgba, prelude::*};
 
 const BAR_COUNT: usize = 5;
 const BAR_MIN_SCALE: f32 = 0.08;
@@ -143,7 +143,8 @@ pub fn ChatDictationButton(
         move || {
             view()
                 .relative()
-                .self_start()
+                .flex_row()
+                .flex_shrink_0()
                 .items_center()
                 .justify_center()
                 .child(
@@ -178,15 +179,30 @@ pub fn ChatDictationButton(
                             view()
                                 .rounded_full()
                                 .w(move || px(props.size.get().bar_metrics().0))
-                                .h(move || {
-                                    let max_h = props.size.get().bar_metrics().2;
-                                    let band = props
-                                        .dictation
-                                        .get()
-                                        .and_then(|d| d.bands)
-                                        .and_then(|b| b.get(index).copied())
-                                        .unwrap_or(0.0);
-                                    px(max_h * bar_scale(band))
+                                .h(move || px(props.size.get().bar_metrics().2))
+                                .style_with(move |s| {
+                                    let s = s
+                                        .transform_origin(TransformOrigin {
+                                            x: relative(0.5),
+                                            y: relative(0.5),
+                                            z: px(0.),
+                                        })
+                                        .scale_y(move || {
+                                            let band = props
+                                                .dictation
+                                                .get()
+                                                .and_then(|d| d.bands)
+                                                .and_then(|b| b.get(index).copied())
+                                                .unwrap_or(0.0);
+                                            bar_scale(band)
+                                        });
+                                    if reduce_motion() {
+                                        s.transition_none()
+                                    } else {
+                                        s.transition()
+                                            .duration(60.)
+                                            .ease_bezier(0.0, 0.0, 0.58, 1.0)
+                                    }
                                 })
                                 .bg(move || bar_color(volume())),
                         );

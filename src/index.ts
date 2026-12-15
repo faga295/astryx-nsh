@@ -161,7 +161,6 @@ export {
   TopNavMenu,
   TreeList,
   VStack,
-  VisuallyHidden,
   createCodeLanguage,
   createSwipe,
   editorStateJsonToMarkdown,
@@ -651,7 +650,6 @@ export type {
   TreeListVariant,
   TreeListVariantMap,
   VStackProps,
-  VisuallyHiddenProps,
   WebElement,
 } from "astryx-nsh/native";
 
@@ -1098,3 +1096,9 @@ export {
   type SyntaxTokenValue,
   type UseSyntaxThemeReturn,
 } from "astryx-nsh/SyntaxTheme";
+
+
+export {
+  VisuallyHidden,
+  type VisuallyHiddenProps,
+} from "./components/visually-hidden";

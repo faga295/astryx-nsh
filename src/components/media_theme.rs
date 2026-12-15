@@ -95,21 +95,55 @@ pub struct MediaThemeProps {
 /// Applies high-contrast inverted surface tokens without remounting children on mode switches.
 #[component]
 pub fn MediaTheme(props: MediaThemeProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    let ancestor = current_media_scope();
     let resolved = computed(move || match props.mode.get() {
         MediaThemeMode::Dark => Some(ResolvedMediaSide::Dark),
         MediaThemeMode::Light => Some(ResolvedMediaSide::Light),
         MediaThemeMode::Off => None,
-        MediaThemeMode::Auto => Some(match props.fallback.get() {
-            MediaThemeFallback::Dark => ResolvedMediaSide::Dark,
-            MediaThemeFallback::Light => ResolvedMediaSide::Light,
-        }),
+        MediaThemeMode::Auto => {
+            // Prefer an enclosing media surface when one exists; otherwise use
+            // the declared fallback (the ambient page already has readable text).
+            if let Some(side) = ancestor.and_then(|scope| scope.0.get()) {
+                return Some(side);
+            }
+            Some(match props.fallback.get() {
+                MediaThemeFallback::Dark => ResolvedMediaSide::Dark,
+                MediaThemeFallback::Light => ResolvedMediaSide::Light,
+            })
+        }
     });
     provide_context(MediaThemeScope(resolved));
+    // Resolve icon foreground from this media scope rather than inheriting a
+    // portal's DOM text colour (e.g. a light `MediaTheme(off)` card on a dark
+    // Overlay scrim).
+    theme::restore_icon_foreground_inheritance(None);
     theme::bind_surface_foreground_boundary(move || resolved.get().is_none());
-    view()
-        .style_when(
-            move || resolved.get().is_some() || !theme::inherits_surface_foreground(),
-            |s| s.text_color(theme::foreground),
-        )
-        .child(Children::from(props.children))
+    let inherit_surface = theme::inherits_surface_foreground();
+    if inherit_surface {
+        let in_padded_container =
+            use_context::<super::scrollable_area::ContainerPadding>().is_some();
+        let stack = if in_padded_container {
+            None
+        } else {
+            use_context::<super::stack::StackProps>()
+        };
+        let container = view().style_with(move |mut s| {
+            if let Some(stack) = stack {
+                s = match stack.direction.get() {
+                    super::stack::StackDirection::Horizontal => s.flex_row(),
+                    super::stack::StackDirection::Vertical => s.flex_col(),
+                };
+                s = s.gap(stack.gap.get().points());
+            }
+            if resolved.get().is_some() {
+                s = s.text_color(theme::foreground);
+            }
+            s
+        });
+        container
+            .child(Children::from(props.children))
+            .into_element()
+    } else {
+        Children::from(props.children).into_element()
+    }
 }

@@ -2,10 +2,10 @@ use super::content_renderer::ContentRenderer;
 use super::node_content::{NodeContent, RetainedJsValue, retain_js_value};
 use std::{cell::Cell, fmt};
 
-use crate::theme;
+use crate::{BadgeVariant, IconSize, icon, theme};
 use nsh_core::{
-    JsonValue,
-    element::{JsHost, JsIn, JsOwned, PropError, TsTypes, View, locale},
+    JsonValue, LineHeight,
+    element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
     prelude::*,
 };
 
@@ -199,10 +199,11 @@ pub enum ChatToolCallsEvent {
 pub fn ChatToolCalls(props: ChatToolCallsProps, cx: Scope<ChatToolCallsEvent>) -> impl IntoElement {
     let internal = signal(props.default_is_expanded.get_untracked());
     let expanded = computed(move || props.is_expanded.get().unwrap_or_else(|| internal.get()));
-    let chinese = computed(move || {
-        props.language.with(|value| match value {
-            Some(tag) => tag.split(['-', '_']).next() == Some("zh"),
-            None => locale().language() == "zh",
+    let explicit_language = computed(move || {
+        props.language.with(|value| {
+            value
+                .as_ref()
+                .map(|tag| tag.split(['-', '_']).next() == Some("zh"))
         })
     });
     let count = computed(move || props.calls.with(Vec::len));
@@ -213,116 +214,257 @@ pub fn ChatToolCalls(props: ChatToolCallsProps, cx: Scope<ChatToolCallsEvent>) -
             let panel = element_ref();
             let next_render_id = Cell::new(0_u64);
             let show_rows = computed(move || count.get() == 1 || expanded.get());
-            view()
-                .min_w(px(0.))
-                .w_full()
-                .gap(px(4.))
-                .child(when(
-                    move || count.get() > 1,
-                    move || {
-                        let title = computed(move || {
-                            let count_label = group_count(count.get(), chinese.get());
-                            if expanded.get() {
-                                return props.label.get().unwrap_or(count_label);
-                            }
-                            props.calls.with(|calls| {
-                                calls.last().map_or(count_label.clone(), |call| {
-                                    format!("{count_label} · {}", call_title(call)).into()
-                                })
-                            })
-                        });
-                        let accessible_title = move || {
-                            if expanded.get() {
-                                return title.get();
-                            }
-                            props.calls.with(|calls| {
-                                calls.last().map_or_else(
-                                    || title.get(),
-                                    |call| {
-                                        format!(
-                                            "{} · {}",
-                                            title.get(),
-                                            call_status(call, chinese.get())
-                                        )
-                                        .into()
-                                    },
+            let rows = each(
+                move || {
+                    let calls = props.calls.get();
+                    let single = calls.len() == 1;
+                    calls
+                        .into_iter()
+                        .map(|call| (single, call))
+                        .collect::<Vec<_>>()
+                },
+                |(single, call)| {
+                    if *single && call.key.is_none() {
+                        SharedString::from("single")
+                    } else {
+                        row_key(call)
+                    }
+                },
+                move |item, _| {
+                    let open = signal(false);
+                    let render_id = next_render_id.get();
+                    next_render_id.set(render_id + 1);
+                    let render_key = SharedString::from(render_id.to_string());
+                    let call = computed(move || item.with(|(_, call)| call.clone()));
+                    call_row(
+                        call,
+                        open,
+                        explicit_language,
+                        show_rows,
+                        show_rows,
+                        render_key,
+                        props.render_stats,
+                        props.render_result_detail,
+                        cx.__host(),
+                    )
+                },
+            );
+            let group_title = computed(move || {
+                let count_label = group_count(count.get(), explicit_language.get());
+                if expanded.get() {
+                    return props.label.get().unwrap_or(count_label);
+                }
+                props.calls.with(|calls| {
+                    calls.last().map_or(count_label.clone(), |call| {
+                        format!("{count_label} · {}", call_title(call)).into()
+                    })
+                })
+            });
+            let accessible_title = move || {
+                if expanded.get() {
+                    return group_title.get();
+                }
+                props.calls.with(|calls| {
+                    calls.last().map_or_else(
+                        || group_title.get(),
+                        |call| {
+                            format!(
+                                "{} · {}",
+                                group_title.get(),
+                                call_status(call, explicit_language.get())
+                            )
+                            .into()
+                        },
+                    )
+                })
+            };
+            let latest_status = computed(move || {
+                props.calls.with(|calls| {
+                    calls
+                        .last()
+                        .map_or(ChatToolCallStatus::Complete, |call| call.status)
+                })
+            });
+            let latest_error = computed(move || {
+                props.calls.with(|calls| {
+                    calls.last().and_then(|call| error_text(call).cloned())
+                })
+            });
+            let header = when(move || count.get() > 1, move || {
+                view()
+                    .role(AccessibilityRole::Button)
+                    .focusable(true)
+                    .label(accessible_title)
+                    .accessibility_state(move || AccessibilityState {
+                        expanded: Some(expanded.get()),
+                        ..AccessibilityState::default()
+                    })
+                    .accessibility_controls(Some(panel))
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.))
+                    .min_h(px(24.))
+                    .py(px(2.))
+                    .select_none()
+                    .cursor_pointer()
+                    .rounded(theme::radius_inner())
+                    .hover(|s| s.bg(theme::button_hover(AdaptiveColor::TRANSPARENT)))
+                    .focus_visible(|s| {
+                        super::interaction::focus_ring_style(
+                            s,
+                            super::interaction::FocusRingTone::Accent,
+                        )
+                    })
+                    .on_press(move |_: &PressEvent| {
+                        let next = !expanded.get_untracked();
+                        if props.is_expanded.get_untracked().is_none() {
+                            internal.set(next);
+                        }
+                        cx.emit(ChatToolCallsEvent::ExpandedChange(next));
+                    })
+                    .child(dynamic(move || {
+                        if expanded.get() {
+                            view()
+                                .size(px(16.))
+                                .flex_shrink_0()
+                                .items_center()
+                                .justify_center()
+                                .text_color(secondary())
+                                .child(
+                                    icon("wrench")
+                                        .size(IconSize::Sm)
+                                        .color(crate::IconColor::Inherit),
                                 )
-                            })
-                        };
-                        disclosure(expanded)
-                            .label(accessible_title)
-                            .accessibility_controls(Some(panel))
-                            .on_press(move || {
-                                let next = !expanded.get_untracked();
-                                if props.is_expanded.get_untracked().is_none() {
-                                    internal.set(next);
-                                }
-                                cx.emit(ChatToolCallsEvent::ExpandedChange(next));
-                            })
-                            .child(summary_text(title))
-                            .child(when(
-                                move || !expanded.get(),
-                                move || {
-                                    status_text(
-                                        computed(move || {
-                                            props.calls.with(|calls| {
-                                                calls
-                                                    .last()
-                                                    .map_or(ChatToolCallStatus::Complete, |call| {
-                                                        call.status
-                                                    })
+                                .into_element()
+                        } else {
+                            props.calls.with(|calls| {
+                                let Some(call) = calls.last() else {
+                                    return view().into_element();
+                                };
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .min_w(px(0.))
+                                    .child(status_icon(
+                                        latest_status,
+                                        latest_error,
+                                        explicit_language.get(),
+                                        true,
+                                    ))
+                                    .child(call_name(call.name.clone()))
+                                    .child(dynamic({
+                                        let target = call.target.clone();
+                                        move || {
+                                            target.clone().map(|target| {
+                                                text(target)
+                                                    .text_size(px(12.))
+                                                    .line_height(LineHeight::Points(px(20.)))
+                                                    .text_color(secondary())
+                                                    .truncate()
+                                                    .min_w(px(0.))
+                                                    .flex_shrink(10.0_f32)
+                                                    .into_element()
                                             })
-                                        }),
-                                        chinese,
-                                        || None,
-                                    )
-                                },
-                            ))
-                            .child(chevron(expanded))
-                    },
-                ))
+                                        }
+                                    }))
+                                    .into_element()
+                            })
+                        }
+                    }))
+                    .child(dynamic(move || {
+                        if expanded.get() {
+                            text(group_title.get())
+                                .text_size(px(12.))
+                                .line_height(LineHeight::Points(px(20.)))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(secondary())
+                                .truncate()
+                                .into_element()
+                        } else {
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(2.))
+                                .flex_shrink_0()
+                                .text_size(px(12.))
+                                .line_height(LineHeight::Points(px(20.)))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(secondary())
+                                .child(
+                                    icon("wrench")
+                                        .size(IconSize::Xsm)
+                                        .color(crate::IconColor::Inherit),
+                                )
+                                .child(text(count.get().to_string()))
+                                .into_element()
+                        }
+                    }))
+                    .child(
+                        view()
+                            .size(px(14.))
+                            .flex_shrink_0()
+                            .items_center()
+                            .justify_center()
+                            .text_color(secondary())
+                            .style_with(move |s| theme::chevron_rotation(s, expanded.get()))
+                            .child(
+                                icon("chevronDown")
+                                    .size(IconSize::Xsm)
+                                    .color(crate::IconColor::Inherit),
+                            ),
+                    )
+                    .into_element()
+            });
+            view()
+                .app_class("w-fit")
+                .max_w(relative(1.))
+                .min_w(px(0.))
+                .flex_col()
+                .mt(px(8.))
+                .gap(px(2.))
+                .child(header)
                 .child(
                     view()
-                        .min_w(px(0.))
-                        .gap(px(4.))
+                        .grid()
+                        .grid_template_rows(move || {
+                            if show_rows.get() {
+                                SharedString::new_static("1fr")
+                            } else {
+                                SharedString::new_static("0fr")
+                            }
+                        })
+                        .style_with(move |s| {
+                            let s = s.transition_none();
+                            if reduce_motion() {
+                                s
+                            } else {
+                                let [x1, y1, x2, y2] = theme::EASE_STANDARD;
+                                s.transition_all()
+                                    .duration(theme::DURATION_MEDIUM)
+                                    .ease_bezier(x1, y1, x2, y2)
+                            }
+                        })
                         .element_ref(&panel)
                         .accessibility_elements_hidden(move || !show_rows.get())
-                        .child(each(
-                            move || {
-                                let calls = props.calls.get();
-                                let single = calls.len() == 1;
-                                calls
-                                    .into_iter()
-                                    .map(|call| (single, call))
-                                    .collect::<Vec<_>>()
-                            },
-                            |(single, call)| {
-                                if *single && call.key.is_none() {
-                                    SharedString::from("single")
-                                } else {
-                                    row_key(call)
-                                }
-                            },
-                            move |item, _| {
-                                let open = signal(false);
-                                let render_id = next_render_id.get();
-                                next_render_id.set(render_id + 1);
-                                let render_key = SharedString::from(render_id.to_string());
-                                let call = computed(move || item.with(|(_, call)| call.clone()));
-                                when(show_rows, move || {
-                                    call_row(
-                                        call,
-                                        open,
-                                        chinese,
-                                        render_key.clone(),
-                                        props.render_stats,
-                                        props.render_result_detail,
-                                        cx.__host(),
-                                    )
-                                })
-                            },
-                        )),
+                        .pointer_events(move || {
+                            if show_rows.get() {
+                                PointerEvents::Auto
+                            } else {
+                                PointerEvents::None
+                            }
+                        })
+                        .child(
+                            view()
+                                .min_h(px(0.))
+                                .overflow_hidden()
+                                .px(px(4.))
+                                .mx(px(-4.))
+                                .flex_col()
+                                .child(rows),
+                        ),
                 )
+                .into_element()
         },
     )
 }
@@ -347,10 +489,144 @@ fn row_key(call: &ChatToolCallItem) -> SharedString {
     }
 }
 
+fn mono_font() -> SharedString {
+    nsh_core::element::tokens()
+        .font("font-mono")
+        .map(|font| SharedString::from(font.to_string()))
+        .unwrap_or_else(|| SharedString::new_static("monospace"))
+}
+
+fn call_name(name: SharedString) -> Text {
+    text(name)
+        .text_size(px(12.))
+        .line_height(LineHeight::Points(px(20.)))
+        .font_family(mono_font())
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(secondary())
+        .truncate()
+        .flex_shrink(1.0_f32)
+        .min_w(px(32.))
+}
+
+fn summary_row(
+    call: Memo<ChatToolCallItem>,
+    open: Signal<bool>,
+    language: Memo<Option<bool>>,
+    stats: Prop<Option<ContentRenderer<ChatToolCallItem>>>,
+    host: nsh_core::NodeId,
+    render_key: SharedString,
+) -> View {
+    let has_detail = computed(move || call.with(|call| call.result_detail.is_some()));
+    let status = computed(move || call.with(|call| call.status));
+    let error = computed(move || call.with(|call| error_text(call).cloned()));
+    let stats_key = render_key.clone();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(6.))
+        .min_h(px(24.))
+        .py(px(2.))
+        .min_w(px(0.))
+        .child(status_icon(status, error, language.get(), false))
+        .child(dynamic(move || {
+            call_name(call.with(|call| call.name.clone()))
+        }))
+        .child(dynamic(move || {
+            call.with(|call| call.node.clone()).map(|node| {
+                crate::badge()
+                    .variant(BadgeVariant::Neutral)
+                    .label(NodeContent::from(node))
+                    .into_element()
+            })
+        }))
+        .child(dynamic(move || {
+            call.with(|call| call.target.clone()).map(|target| {
+                text(target)
+                    .text_size(px(12.))
+                    .line_height(LineHeight::Points(px(20.)))
+                    .text_color(secondary())
+                    .truncate()
+                    .min_w(px(0.))
+                    .flex_shrink(10.0_f32)
+                    .into_element()
+            })
+        }))
+        .child(when(
+            move || {
+                call.with(|call| {
+                    call.additions.is_some() || call.deletions.is_some() || call.stats.is_some()
+                }) || stats.get().is_some()
+            },
+            move || {
+                let key = stats_key.clone();
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(4.))
+                    .flex_shrink_0()
+                    .text_size(px(12.))
+                    .line_height(LineHeight::Points(px(20.)))
+                    .text_color(secondary())
+                    .child(dynamic(move || {
+                        call.with(|call| call.additions).map(|value| {
+                            text(format!("+{value}"))
+                                .text_color(added_color())
+                                .into_element()
+                        })
+                    }))
+                    .child(dynamic(move || {
+                        call.with(|call| call.deletions).map(|value| {
+                            text(format!("-{value}"))
+                                .text_color(theme::danger())
+                                .into_element()
+                        })
+                    }))
+                    .child(dynamic(move || {
+                        if let Some(render) = stats.get() {
+                            return render
+                                .render(host, key.to_string(), call.get())
+                                .into_element();
+                        }
+                        call.get()
+                            .stats
+                            .map(|content| content.render(host, format!("stats:{key}")))
+                            .unwrap_or_else(|| dynamic(|| ()).into_element())
+                    }))
+            },
+        ))
+        .child(when(
+            move || call.with(|call| call.duration.is_some() && call.status == ChatToolCallStatus::Complete),
+            move || {
+                text(move || call.with(|call| call.duration.clone().unwrap_or_default()))
+                    .text_size(px(12.))
+                    .line_height(LineHeight::Points(px(20.)))
+                    .text_color(secondary())
+                    .flex_shrink_0()
+            },
+        ))
+        .child(when(has_detail, move || {
+            view()
+                .size(px(14.))
+                .flex_shrink_0()
+                .ms(Length::Auto)
+                .items_center()
+                .justify_center()
+                .text_color(secondary())
+                .style_with(move |s| theme::chevron_rotation(s, open.get()))
+                .child(
+                    icon("chevronDown")
+                        .size(IconSize::Xsm)
+                        .color(crate::IconColor::Inherit),
+                )
+        }))
+}
+
 fn call_row(
     call: Memo<ChatToolCallItem>,
     open: Signal<bool>,
-    chinese: Memo<bool>,
+    language: Memo<Option<bool>>,
+    group_expanded: Memo<bool>,
+    group_visible: Memo<bool>,
     render_key: SharedString,
     stats: Prop<Option<ContentRenderer<ChatToolCallItem>>>,
     detail: Prop<Option<ContentRenderer<ChatToolCallItem>>>,
@@ -359,7 +635,7 @@ fn call_row(
     let has_detail = computed(move || call.with(|call| call.result_detail.is_some()));
     let accessible_name = move || -> SharedString {
         call.with(|call| {
-            let mut parts = vec![call_title(call), call_status(call, chinese.get())];
+            let mut parts = vec![call_title(call), call_status(call, language.get())];
             parts.extend(call.additions.map(|count| format!("+{count}").into()));
             parts.extend(call.deletions.map(|count| format!("-{count}").into()));
             let metadata = metadata(call, true);
@@ -370,42 +646,62 @@ fn call_row(
         })
     };
     let panel = element_ref();
-    let stats_key = render_key.clone();
-    let detail_key = render_key;
-
-    let static_stats_key = stats_key.clone();
+    let row_detail_key = render_key.clone();
+    let detail_key = render_key.clone();
+    let plain_key = render_key;
+    let row = when(
+        has_detail,
+        move || {
+            let detail_summary = summary_row(call, open, language, stats, host, row_detail_key.clone());
+            view()
+                .role(AccessibilityRole::Button)
+                .focusable(move || group_expanded.get())
+                .label(accessible_name)
+                .accessibility_state(move || AccessibilityState {
+                    expanded: Some(open.get()),
+                    ..AccessibilityState::default()
+                })
+                .accessibility_controls(move || open.get().then_some(panel))
+                .flex_row()
+                .items_center()
+                .min_h(px(24.))
+                .py(px(2.))
+                .px(px(4.))
+                .mx(px(-4.))
+                .rounded(theme::radius_element())
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::button_hover(AdaptiveColor::TRANSPARENT)))
+                .focus_visible(|s| {
+                    super::interaction::focus_ring_style(
+                        s,
+                        super::interaction::FocusRingTone::Accent,
+                    )
+                })
+                .on_press(move |_: &PressEvent| {
+                    if group_expanded.get_untracked() {
+                        open.update(|open| *open = !*open);
+                    }
+                })
+                .child(detail_summary)
+        },
+    )
+    .otherwise(move || {
+        let plain_summary = summary_row(call, open, language, stats, host, plain_key.clone());
+        view()
+            .flex_row()
+            .items_center()
+            .min_h(px(24.))
+            .py(px(2.))
+            .px(px(4.))
+            .mx(px(-4.))
+            .rounded(theme::radius_element())
+            .child(plain_summary)
+    });
+    let _ = group_visible;
     view()
         .min_w(px(0.))
-        .gap(px(4.))
-        .child(
-            when(has_detail, move || {
-                disclosure(computed(move || open.get()))
-                    .label(accessible_name)
-                    .accessibility_controls(move || open.get().then_some(panel))
-                    .on_press(move || open.update(|open| *open = !*open))
-                    .child(call_summary(call, chinese, stats_key.clone(), stats, host))
-                    .child(chevron(computed(move || open.get())))
-            })
-            .otherwise(move || {
-                row_layout().child(call_summary(
-                    call,
-                    chinese,
-                    static_stats_key.clone(),
-                    stats,
-                    host,
-                ))
-            }),
-        )
-        .child(when(
-            move || call.with(|call| error_text(call).is_some()),
-            move || {
-                text(move || call.with(|call| error_text(call).cloned().unwrap_or_default()))
-                    .text_color(theme::danger)
-                    .text_size(px(12.))
-                    .truncate()
-                    .px(px(8.))
-            },
-        ))
+        .gap(px(2.))
+        .child(row)
         .child(
             view()
                 .min_w(px(0.))
@@ -415,187 +711,74 @@ fn call_row(
                     move || has_detail.get() && open.get(),
                     move || {
                         let key = detail_key.clone();
+                        let renderer = detail.get();
+                        let call_value = call.get();
                         view()
                             .min_w(px(0.))
-                            .rounded(px(6.))
-                            .bg(theme::neutral)
-                            .p(px(8.))
-                            .child(dynamic(move || match detail.get() {
+                            .ps(px(22.))
+                            .pb(px(8.))
+                            .child(match renderer {
                                 Some(render) => render
-                                    .render(host, key.to_string(), call.get())
+                                    .render(host, key.to_string(), call_value)
                                     .into_element(),
                                 None => view()
-                                    .text_color(theme::foreground)
-                                    .text_size(px(13.))
-                                    .children(call.get().result_detail.map(|content| {
+                                    .min_w(px(0.))
+                                    .child(call_value.result_detail.map(|content| {
                                         content.render(host, format!("detail:{key}"))
                                     }))
                                     .into_element(),
-                            }))
+                            })
                     },
                 )),
         )
 }
 
-fn call_summary(
-    call: Memo<ChatToolCallItem>,
-    chinese: Memo<bool>,
-    stats_key: SharedString,
-    stats: Prop<Option<ContentRenderer<ChatToolCallItem>>>,
-    host: nsh_core::NodeId,
+fn status_icon(
+    status: Memo<ChatToolCallStatus>,
+    error: Memo<Option<SharedString>>,
+    language: Option<bool>,
+    compact: bool,
 ) -> impl IntoElement {
+    let color = move || match status.get() {
+        ChatToolCallStatus::Complete => added_color(),
+        ChatToolCallStatus::Error => theme::danger(),
+        _ => secondary(),
+    };
+    let announcement = move || {
+        call_status_from_status(status.get(), language, error.get().as_deref())
+    };
     view()
-        .flex_1()
-        .min_w(px(0.))
-        .gap(px(2.))
-        .child(summary_text(computed(move || call.with(call_title))))
-        .child(
-            view()
-                .min_w(px(0.))
-                .flex_row()
-                .gap(px(6.))
-                .child(status_text(
-                    computed(move || call.with(|call| call.status)),
-                    chinese,
-                    move || call.with(|call| error_text(call).cloned()),
-                ))
-                .child(when(
-                    move || call.with(|call| call.additions.is_some()),
-                    move || {
-                        text(move || {
-                            call.with(|call| format!("+{}", call.additions.unwrap_or_default()))
-                        })
-                        .text_color(added_color)
-                        .text_size(px(12.))
-                        .truncate()
-                    },
-                ))
-                .child(when(
-                    move || call.with(|call| call.deletions.is_some()),
-                    move || {
-                        text(move || {
-                            call.with(|call| format!("-{}", call.deletions.unwrap_or_default()))
-                        })
-                        .text_color(theme::danger)
-                        .text_size(px(12.))
-                        .truncate()
-                    },
-                ))
-                .child(
-                    text(move || call.with(|call| metadata(call, false)))
-                        .text_size(px(12.))
-                        .text_color(secondary)
-                        .min_w(px(0.))
-                        .truncate(),
-                )
-                .child(dynamic(move || {
-                    if let Some(render) = stats.get() {
-                        return render
-                            .render(host, stats_key.to_string(), call.get())
-                            .into_element();
-                    }
-                    call.get()
-                        .stats
-                        .map(|content| content.render(host, format!("stats:{stats_key}")))
-                        .unwrap_or_else(|| dynamic(|| ()).into_element())
-                })),
-        )
-}
-
-fn row_layout() -> View {
-    view()
-        .min_w(px(0.))
-        .min_h(px(36.))
+        .relative()
+        .size(px(16.))
+        .flex_shrink_0()
         .flex_row()
         .items_center()
-        .gap(px(8.))
-        .px(px(8.))
-        .py(px(4.))
-        .rounded(px(6.))
-        .text_color(theme::foreground)
-}
-
-fn disclosure(expanded: Memo<bool>) -> View {
-    row_layout()
-        .role(AccessibilityRole::Button)
-        .accessibility_state(move || AccessibilityState {
-            expanded: Some(expanded.get()),
-            ..AccessibilityState::default()
-        })
-        .focusable(true)
-        .cursor_pointer()
-        .hover(|s| s.bg(|| theme::button_hover(AdaptiveColor::TRANSPARENT)))
-        .focus_visible(|s| {
-            s.outline(px(2.))
-                .outline_offset(px(2.))
-                .outline_color(theme::focus)
-        })
-}
-
-fn chevron(expanded: Memo<bool>) -> impl IntoElement {
-    view().flex_shrink_0().text_color(secondary).child(
-        crate::icon(move || {
-            if expanded.get() {
-                "chevronDown"
-            } else if nsh_core::element::layout_rtl() {
-                "chevronLeft"
-            } else {
-                "chevronRight"
-            }
-        })
-        .size(crate::IconSize::Xsm)
-        .color(crate::IconColor::Inherit),
-    )
-}
-
-fn summary_text(value: Memo<SharedString>) -> Text {
-    text(value)
-        .flex_1()
-        .min_w(px(0.))
-        .truncate()
-        .text_size(px(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(theme::foreground)
-}
-
-fn secondary() -> AdaptiveColor {
-    AdaptiveColor::rgb(0x525252, 0xc9c9c9)
-}
-
-fn added_color() -> AdaptiveColor {
-    AdaptiveColor::rgb(0x146b43, 0x83d9a8)
-}
-
-fn status_text(
-    status: Memo<ChatToolCallStatus>,
-    chinese: Memo<bool>,
-    error: impl Fn() -> Option<SharedString> + Copy + 'static,
-) -> impl IntoElement {
-    view()
-        .flex_row()
-        .flex_shrink_0()
-        .gap(px(4.))
-        .text_size(px(12.))
-        .text_color(move || match status.get() {
-            ChatToolCallStatus::Complete => added_color(),
-            ChatToolCallStatus::Error => theme::danger(),
-            _ => secondary(),
-        })
-        .child(
-            text(move || match status.get() {
-                ChatToolCallStatus::Complete => "✓",
-                ChatToolCallStatus::Error => "×",
-                ChatToolCallStatus::Pending => "○",
-                ChatToolCallStatus::Running => "◔",
-            })
-            .accessibility_elements_hidden(true)
-            .tooltip(
-                nsh_base::tooltip()
-                    .disabled(move || error().is_none())
-                    .child(text(move || error().unwrap_or_default())),
-            ),
+        .justify_center()
+        .rounded_full()
+        .text_color(color)
+        .tooltip(
+            nsh_base::tooltip()
+                .disabled(move || !compact && error.get().is_none())
+                .child(text(move || error.get().unwrap_or_default())),
         )
-        .child(text(move || status_label(status.get(), chinese.get())))
+        .child(dynamic(move || match status.get() {
+            ChatToolCallStatus::Running | ChatToolCallStatus::Pending => {
+                super::spinner::spinner()
+                    .size(super::spinner::SpinnerSize::Sm)
+                    .shade(super::spinner::SpinnerShade::Subtle)
+                    .accessibility_elements_hidden(true)
+                    .into_element()
+            }
+            ChatToolCallStatus::Complete => icon("success")
+                .size(IconSize::Xsm)
+                .color(crate::IconColor::Inherit)
+                .into_element(),
+            ChatToolCallStatus::Error => icon("error")
+                .size(IconSize::Xsm)
+                .color(crate::IconColor::Inherit)
+                .into_element(),
+        }))
+        .child(crate::visually_hidden(move || announcement()))
 }
 
 fn call_title(call: &ChatToolCallItem) -> SharedString {
@@ -605,11 +788,16 @@ fn call_title(call: &ChatToolCallItem) -> SharedString {
     }
 }
 
-fn group_count(count: usize, chinese: bool) -> SharedString {
-    if chinese {
-        format!("{count} 次工具调用").into()
-    } else {
-        format!("{count} tool calls").into()
+fn group_count(count: usize, chinese: Option<bool>) -> SharedString {
+    match chinese {
+        Some(true) => format!("{count} 次工具调用").into(),
+        Some(false) => format!("{count} tool calls").into(),
+        None => super::i18n::translate_key_with(
+            "@astryx.chatToolCalls.groupLabel",
+            "{count} tool calls",
+            "{count} 次工具调用",
+            &[("count", &count.to_string())],
+        ),
     }
 }
 
@@ -619,7 +807,7 @@ fn error_text(call: &ChatToolCallItem) -> Option<&SharedString> {
         .filter(|_| call.status == ChatToolCallStatus::Error)
 }
 
-fn call_status(call: &ChatToolCallItem, chinese: bool) -> SharedString {
+fn call_status(call: &ChatToolCallItem, chinese: Option<bool>) -> SharedString {
     let status = status_label(call.status, chinese);
     match error_text(call) {
         Some(error) => format!("{status} · {error}").into(),
@@ -627,17 +815,40 @@ fn call_status(call: &ChatToolCallItem, chinese: bool) -> SharedString {
     }
 }
 
-fn status_label(status: ChatToolCallStatus, chinese: bool) -> &'static str {
+fn call_status_from_status(
+    status: ChatToolCallStatus,
+    chinese: Option<bool>,
+    error: Option<&str>,
+) -> SharedString {
+    if status == ChatToolCallStatus::Error
+        && let Some(error) = error
+    {
+        return match chinese {
+            Some(true) => format!("失败：{error}").into(),
+            Some(false) => format!("Failed: {error}").into(),
+            None => super::i18n::translate_key_with(
+                "@astryx.chatToolCalls.error",
+                "Failed: {message}",
+                "失败：{message}",
+                &[("message", error)],
+            ),
+        };
+    }
+    status_label(status, chinese).into()
+}
+
+fn status_label(status: ChatToolCallStatus, chinese: Option<bool>) -> SharedString {
     use ChatToolCallStatus::{Complete, Error, Pending, Running};
-    match (status, chinese) {
-        (Pending, false) => "Pending",
-        (Running, false) => "Running",
-        (Complete, false) => "Complete",
-        (Error, false) => "Failed",
-        (Pending, true) => "等待中",
-        (Running, true) => "运行中",
-        (Complete, true) => "已完成",
-        (Error, true) => "失败",
+    let (key, en, zh) = match status {
+        Pending => ("@astryx.chatToolCalls.status.pending", "Pending", "等待中"),
+        Running => ("@astryx.chatToolCalls.status.running", "Running", "运行中"),
+        Complete => ("@astryx.chatToolCalls.status.complete", "Complete", "已完成"),
+        Error => ("@astryx.chatToolCalls.status.error", "Failed", "失败"),
+    };
+    match chinese {
+        Some(true) => zh.into(),
+        Some(false) => en.into(),
+        None => super::i18n::translate_key(key, en, zh),
     }
 }
 
@@ -657,4 +868,15 @@ fn metadata(call: &ChatToolCallItem, include_stats: bool) -> SharedString {
         .collect::<Vec<_>>()
         .join(" · ")
         .into()
+}
+
+fn secondary() -> AdaptiveColor {
+    AdaptiveColor::rgb(0x525252, 0xc9c9c9)
+}
+
+fn added_color() -> AdaptiveColor {
+    theme::adaptive(
+        "astryx-icon-success",
+        AdaptiveColor::rgb(0x2f7d33, 0x90ca90),
+    )
 }

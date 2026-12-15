@@ -7,7 +7,7 @@ import {
   Stack,
 } from "astryx-nsh";
 
-type Locale = "en" | "zh-CN";
+type Locale = "en" | "zh-CN" | "fr";
 
 function App() {
   const locale = signal<Locale>("en");
@@ -24,6 +24,7 @@ function App() {
           >
             <SegmentedControlItem value="en" label="EN" />
             <SegmentedControlItem value="zh-CN" label="中文" />
+            <SegmentedControlItem value="fr" label="FR" />
           </SegmentedControl>
           <Selector
             width={300}
