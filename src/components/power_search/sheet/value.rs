@@ -200,9 +200,14 @@ fn available_panel(flow: Flow, props: &PowerSearchProps, host: NodeId) -> AnyEle
                 .clone()
         }) {
             let original = ed.original.as_ref().map(|(_, f)| f);
+            let target = ed
+                .original
+                .as_ref()
+                .map(|(index, _)| format!("edit:{index}"))
+                .unwrap_or_else(|| "create".to_owned());
             return render.render_observed(
                 host,
-                "sheet-override".into(),
+                format!("sheet-override:{}:{}:{target}", ed.field.key, ed.operator.key),
                 PowerSearchEditorProps {
                     config: config.get(),
                     filter: PowerSearchPartialFilter {

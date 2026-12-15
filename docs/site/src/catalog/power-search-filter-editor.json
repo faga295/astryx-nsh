@@ -1,0 +1,16 @@
+{
+  "id": "PowerSearchFilterEditor",
+  "slug": "power-search-filter-editor/",
+  "rustExample": "examples/power-search-filter-editor/rust/example.rs",
+  "tsxExample": "examples/power-search-filter-editor/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Default filter editor for PowerSearch: choose a field and operator, edit the value, then save, cancel, or delete an existing filter.",
+      "keyboard": "Tab moves between the field selector, operator selector, value editor, and action buttons. Press Enter in a text value to save."
+    },
+    "zh": {
+      "description": "PowerSearch 的默认筛选条件编辑器：选择字段和运算符、编辑值，并可以保存、取消或删除已有筛选条件。",
+      "keyboard": "按 Tab 可在字段选择器、运算符选择器、值编辑器和操作按钮间切换；在文本值中按 Enter 可保存。"
+    }
+  }
+}

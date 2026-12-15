@@ -154,6 +154,39 @@ impl MarkdownPlugin {
     pub(crate) fn has_outline_effect(&self) -> bool {
         !self.syntax.is_empty() || self.transform.is_some() || self.heading_links.is_some()
     }
+    pub(crate) fn renderer_for(&self, name: &str) -> Option<MarkdownRenderer<MarkdownExtensionProps>> {
+        self.renderers.get(name).cloned()
+    }
+    pub(crate) fn text_renderer_for(&self, name: &str) -> Option<CallbackProp<JsonValue, SharedString>> {
+        self.text_renderers.get(name).cloned()
+    }
+    pub(crate) fn renderer_identity(&self, name: &str) -> Option<u64> {
+        match self.renderers.get(name)? {
+            super::content_renderer::ContentRenderer::Script(script) => Some(script.identity()),
+            super::content_renderer::ContentRenderer::Native(_) => None,
+        }
+    }
+    /// Register a native renderer for a custom extension node name.
+    pub fn with_renderer(
+        mut self,
+        name: impl Into<SharedString>,
+        render: impl Fn(&MarkdownExtensionProps) -> AnyElement + 'static,
+    ) -> Self {
+        self.renderers.insert(name.into().to_string(), MarkdownRenderer::new(render));
+        self
+    }
+    /// Register a native plain-text projection for a custom extension node name.
+    pub fn with_text_renderer(
+        mut self,
+        name: impl Into<SharedString>,
+        to_text: impl Fn(&JsonValue) -> SharedString + 'static,
+    ) -> Self {
+        self.text_renderers.insert(
+            name.into().to_string(),
+            CallbackProp::sync(move |node: JsonValue| to_text(&node)),
+        );
+        self
+    }
 }
 #[derive(Clone, Debug, PartialEq)]
 struct MarkdownSyntax {

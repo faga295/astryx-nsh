@@ -7,7 +7,6 @@
   "upstreamNonHookCatalogGaps": [
     "ListInput",
     "Resizable",
-    "SnapPaging",
-    "TransferList"
+    "SnapPaging"
   ]
 }

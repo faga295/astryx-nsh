@@ -11,6 +11,8 @@ mod sheet;
 pub use overrides::*;
 mod suggestions;
 mod token_text;
+#[path = "power_search_components.rs"]
+mod components_impl;
 use super::{
     field::{effective_rtl, inline_row, local},
     token::{TokenNamingContext, with_token_context},
@@ -23,6 +25,11 @@ use crate::{
     TokenizerChangeType, theme,
 };
 pub use model::*;
+pub use components_impl::{
+    PowerSearchFilterEditor, PowerSearchFilterEditorElement, PowerSearchFilterEditorProps,
+    PowerSearchToken, PowerSearchTokenElement, PowerSearchTokenProps,
+    power_search_filter_editor, power_search_token,
+};
 use nsh_core::{LineHeight, element::input, prelude::*};
 use serde_json::{Value, json};
 use std::rc::Rc;
@@ -429,7 +436,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             return render.render_snapshot(
                 _cx.__host(),
                 format!("override-token:{i}"),
-                PowerSearchTokenProps {
+                PowerSearchTokenOverrideProps {
                     config,
                     filter,
                     field,
@@ -698,9 +705,18 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                     })
                 {
                     let original = ed.original.as_ref().map(|(_, f)| f);
-                    return render.render_value(
+                    let target = ed
+                        .original
+                        .as_ref()
+                        .map(|(index, _)| format!("edit:{index}"))
+                        .unwrap_or_else(|| "create".to_owned());
+                    let key = format!(
+                        "override-editor:{}:{}:{target}",
+                        ed.field.key, ed.operator.key
+                    );
+                    return render.render_snapshot(
                         editor_host,
-                        "override-editor".into(),
+                        key,
                         PowerSearchEditorProps {
                             config: props.config.get(),
                             filter: PowerSearchPartialFilter {
