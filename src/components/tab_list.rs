@@ -6,7 +6,7 @@ use super::{
     menu_surface::{MenuRow, MenuSurfaceContext},
 };
 use crate::{
-    ButtonClickEvent, ButtonClickHandler, IconColor, IconSize, LinkComponentType, LinkDestination,
+    ButtonClickEvent, ButtonClickHandler, IconColor, IconSize, LinkComponentType,
     NodeContent, SyncCallbackProp, theme,
 };
 use nsh_core::{
@@ -14,6 +14,7 @@ use nsh_core::{
     element::{JsHost, JsIn, JsOwned, PropEnum, PropError, TsTypes},
     prelude::*,
 };
+use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, PropEnum)]
 pub enum TabListSize {
@@ -531,16 +532,16 @@ pub fn Tab(props: TabProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let nav = move || ctx.pattern.get() == TabListPattern::Nav;
     let panel =
         super::tab_panel::panel_target(cx.__host(), props.panel_id, computed(move || !nav()));
-    let use_custom_link = computed(move || {
-        matches!(
-            crate::use_link_component(props.link_as.get()),
-            LinkComponentType::Custom(_)
-        ) && href.get().is_some()
-            && !props.is_disabled.get()
-    });
-    provide_context(super::breadcrumbs::BreadcrumbCurrent(computed(move || {
+    let current_memo = computed(move || {
         (nav() && selected.get()).then_some(AccessibilityCurrent::True)
-    })));
+    });
+    provide_context(super::breadcrumbs::BreadcrumbCurrent(current_memo));
+    let custom_renderer = computed(move || {
+        if props.is_disabled.get() || href.get().is_none() {
+            return None;
+        }
+        super::nav_menu::custom_link_renderer(props.link_as.get())
+    });
     let make_inner = move |base: View| {
         base.child(dynamic(move || {
             selected
@@ -562,46 +563,86 @@ pub fn Tab(props: TabProps, cx: Scope<NoEvent>) -> impl IntoElement {
         ))
     };
     dynamic(move || {
-        if use_custom_link.get() {
+        if let Some(renderer) = custom_renderer.get() {
             let select = ctx.change;
-            let focus_ctx = ctx.clone();
-            interaction::non_button_pointer_activate(
-                ctx.surface_view(view(), selected, move || props.is_disabled.get())
-                    .child(dynamic(move || {
-                        selected
-                            .get()
-                            .then(|| props.selected_icon.get())
-                            .flatten()
-                            .or_else(|| props.icon.get())
-                            .map(|icon| icon.render(cx.__host(), "tab-icon"))
-                    }))
-                    .child(
-                        crate::link(move || {
-                            if props.is_label_hidden.get() {
-                                NodeContent::Empty
-                            } else {
-                                NodeContent::Text(props.label.get())
+            let focus_in_ctx = ctx.clone();
+            let focus_out_ctx = ctx.clone();
+            let focus_stop_ctx = ctx.clone();
+            let focus_self_ctx = ctx.clone();
+            let focus_click_ctx = ctx.clone();
+            let delegating = signal(false);
+            let no_inner_focus = signal(false);
+            node.on_focus_in(move || {
+                focus_in_ctx.focus.take(node);
+                focus_in_ctx.focus.focused.set(Some(node));
+            });
+            node.on_focus_out(move || {
+                if delegating.get_untracked() {
+                    delegating.set(false);
+                    no_inner_focus.set(true);
+                    node.focus();
+                    return;
+                }
+                if focus_out_ctx.focus.focused.try_get() == Some(Some(node)) {
+                    focus_out_ctx.focus.focused.try_set(None);
+                }
+            });
+            let min_h = match ctx.size.get() {
+                TabListSize::Sm => 32.,
+                TabListSize::Md => 36.,
+                TabListSize::Lg => 40.,
+            };
+            let on_activate: Rc<dyn Fn()> = Rc::new(move || {
+                focus_click_ctx.focus_clicked(node);
+                let value = props.value.get_untracked();
+                select.get_untracked().notify(value);
+            });
+            make_inner(
+                ctx.surface_view(
+                    view()
+                        .element_ref(&node)
+                        .relative()
+                        .focusable(move || focus_stop_ctx.focus.tab_stop().get() == Some(node))
+                        .on_focus(move || {
+                            focus_self_ctx.focus.take(node);
+                            focus_self_ctx.focus.focused.set(Some(node));
+                            if !no_inner_focus.get_untracked() {
+                                delegating.set(true);
+                                node.focus_past(None, true);
                             }
                         })
-                        .href(move || href.get().map(LinkDestination::Path))
-                        .link_as(props.link_as)
-                        .click_handler(props.click_handler)
-                        .label(move || Some(props.label.get()))
-                        .has_underline(false),
-                    )
-                    .child(NodeContent::place(
-                        props.end_content,
-                        cx.__host(),
-                        "tab-end",
-                        |v| v,
-                    )),
-                move || props.is_disabled.get(),
-                move |_| {
-                    focus_ctx.focus_clicked(node);
-                    let value = props.value.get_untracked();
-                    select.get_untracked().notify(value);
-                },
+                        .on_blur(move || {
+                            if delegating.get_untracked() {
+                                after_answer(move || {
+                                    delegating.try_set(false);
+                                });
+                            }
+                        }),
+                    selected,
+                    move || props.is_disabled.get(),
+                ),
             )
+            .child(dynamic(move || {
+                let Some(url) = href.get() else {
+                    return view().into_element();
+                };
+                super::nav_menu::render_custom_link_overlay(super::nav_menu::CustomLinkOverlay {
+                    renderer: renderer.clone(),
+                    host: cx.__host(),
+                    key: format!("tab-link:{}", cx.__host()),
+                    href: url,
+                    label: Some(props.label.get()),
+                    target: None,
+                    rel: None,
+                    is_external_link: false,
+                    tooltip: None,
+                    min_height: min_h,
+                    click_handler: props.click_handler.get(),
+                    on_activate: Some(on_activate.clone()),
+                    current: Some(current_memo),
+                })
+                .into_element()
+            }))
             .into_element()
         } else {
             let tab_focus_ctx = ctx.clone();

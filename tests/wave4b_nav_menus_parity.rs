@@ -560,7 +560,15 @@ mount(() => {
 "#;
     let (mut app, _) = start_js(source, false, (640., 400.))?;
     // CustomLink mounts cleanly without infinite loop
-    app.wait_for("custom(/items?page=2):2")?;
+    app.wait_for("id:custom:/items?page=2")?;
+    assert!(
+        app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.starts_with("custom(/items?page=2):")),
+        "Pagination custom link must receive href=/items?page=2, got: {:?}",
+        app.screen().texts()
+    );
     // Dots variant keeps radio items mounted across continuous ArrowRight presses
     app.press("role:radio[Go to page 1]")?;
     app.press_key("right")?;
@@ -728,5 +736,488 @@ mount(() => {
     // Focus external TextInput while TopNavMenu is open and type 'a' (matches 'Alpha')
     app.type_text("role:textbox[Search box]", "a")?;
     app.wait_for("Query=a")?;
+    Ok(())
+}
+
+#[test]
+fn stage4_p0_1_custom_link_provider_no_native_prop_error() -> Result<(), String> {
+    let source = r#"
+import { mount, View, Text, signal } from 'nsh';
+import {
+  LinkProvider, Link, TopNav, TopNavHeading, TopNavMegaMenu,
+  TopNavMegaMenuItem, TopNavMegaMenuFeaturedCard, Breadcrumbs, BreadcrumbItem
+} from 'astryx-nsh/native';
+
+function RouterLink(props) {
+  return Link({
+    as: 'a',
+    href: props.href,
+    label: props.label,
+    onClick: props.onClick,
+    children: props.children
+  });
+}
+
+mount(() => {
+  return View({
+    style: { width: 900, height: 600, padding: 12, gap: 12 },
+    children: [
+      LinkProvider({
+        component: RouterLink,
+        children: [
+          TopNav({
+            heading: TopNavHeading({ heading: 'BrandHome', headingHref: '/home' }),
+            startContent: TopNavMegaMenu({
+              label: 'Products',
+              items: TopNavMegaMenuItem({
+                title: 'DeployService',
+                description: 'Ship fast',
+                href: '/deploy'
+              }),
+              featured: TopNavMegaMenuFeaturedCard({
+                title: 'New release',
+                description: 'Latest updates',
+                linkLabel: 'ExploreCTA',
+                linkHref: '/explore'
+              })
+            })
+          }),
+          Breadcrumbs({
+            children: [
+              BreadcrumbItem({ href: '/root', children: 'RootCrumb' }),
+              BreadcrumbItem({ children: 'LeafCrumb' })
+            ]
+          }),
+          Text({ children: 'ALIVE' })
+        ]
+      })
+    ]
+  });
+});
+"#;
+    let (mut app, _) = start_js(source, false, (920., 620.))?;
+    app.wait_for("ALIVE")?;
+    app.wait_for("BrandHome")?;
+    app.wait_for("RootCrumb")?;
+    app.press("role:button[Products]")?;
+    app.wait_for("DeployService")?;
+    app.wait_for("ExploreCTA")?;
+    Ok(())
+}
+
+#[test]
+fn stage4_p1_1_custom_link_provider_pagination_tab_sidenav_topnav() -> Result<(), String> {
+    let source = r#"
+import { mount, View, Text, signal } from 'nsh';
+import {
+  LinkProvider, Link, Pagination, TabList, Tab, SideNav, SideNavItem, TopNav, TopNavItem
+} from 'astryx-nsh/native';
+
+mount(() => {
+  const page = signal(1);
+  const tab = signal('docs');
+  const routed = signal('');
+  function RouterLink(props) {
+    return Link({
+      as: 'a',
+      href: props.href,
+      label: props.label,
+      onClick: (ev) => {
+        routed.set(String(props.href ?? ''));
+        if (props.onClick) props.onClick(ev);
+      },
+      children: props.children
+    });
+  }
+  return View({
+    style: { width: 820, height: 640, padding: 12, gap: 12 },
+    children: [
+      LinkProvider({
+        component: RouterLink,
+        children: [
+          Pagination({
+            variant: 'pages',
+            get page() { return page(); },
+            totalPages: 4,
+            getPageHref: (p) => `/items?page=${p}`,
+            onChange: (p) => page.set(p)
+          }),
+          TabList({
+            get value() { return tab(); },
+            onChange: (v) => tab.set(v),
+            children: [
+              Tab({ value: 'docs', label: 'Docs', href: '/docs' }),
+              Tab({ value: 'api', label: 'API', href: '/api' })
+            ]
+          }),
+          TopNav({
+            startContent: TopNavItem({
+              label: 'SettingsHidden',
+              icon: 'settings',
+              isIconOnly: true,
+              isSelected: true,
+              href: '/settings'
+            })
+          }),
+          SideNav({
+            collapsible: { isCollapsed: true },
+            children: SideNavItem({
+              label: 'Projects',
+              icon: 'box',
+              href: '/projects'
+            })
+          }),
+          Text({ get children() { return `Page=${page()} Tab=${tab()} Routed=${routed()}`; } })
+        ]
+      })
+    ]
+  });
+});
+"#;
+    let (mut app, _) = start_js(source, false, (840., 660.))?;
+    app.wait_for("Page=1 Tab=docs Routed=")?;
+    app.wait_for("role:link[Go to page 2]")?;
+    // 1) Pagination: clicking custom link fires BOTH router AND Pagination onChange
+    app.press("role:link[Go to page 2]")?;
+    app.wait_for("Page=2 Tab=docs Routed=/items?page=2")?;
+    // 2) TabList: clicking custom link fires BOTH router AND TabList onChange; ArrowLeft roves focus back to Docs
+    app.press("role:link[API]")?;
+    app.wait_for("Page=2 Tab=api Routed=/api")?;
+    app.press_key("left")?;
+    app.press_key("enter")?;
+    app.wait_for("Page=2 Tab=docs Routed=/docs")?;
+    // 3) TopNavItem isIconOnly must NOT render hidden label text visibly
+    let texts = app.screen().texts().join(" | ");
+    assert!(
+        !texts.contains("SettingsHidden"),
+        "isIconOnly TopNavItem under LinkProvider must not leak hidden label text, got: {texts}"
+    );
+    // 4) Collapsed 48px rail SideNavItem with standard <Link as="a"> router must NOT collapse to 0x0
+    let rail_link = app
+        .screen()
+        .layout("role:link[Projects]")?
+        .expect("standard Link router inside 48px rail SideNavItem must have non-zero bounds");
+    assert!(
+        rail_link.bounds.size.width.0 >= 24.0 && rail_link.bounds.size.height.0 >= 20.0,
+        "48px rail SideNavItem custom link must cover icon tile, got {:?}",
+        rail_link.bounds
+    );
+    Ok(())
+}
+
+#[test]
+fn stage4_p1_2_collapsed_side_nav_flyout_renders_no_icon_and_closes_on_select() -> Result<(), String> {
+    let source = r#"
+import { mount, View, Text, signal } from 'nsh';
+import { SideNav, SideNavItem } from 'astryx-nsh/native';
+
+mount(() => {
+  const picked = signal('none');
+  return View({
+    style: { width: 640, height: 420, padding: 12, gap: 12 },
+    children: [
+      SideNav({
+        collapsible: { isCollapsed: true },
+        children: SideNavItem({
+          label: 'Projects',
+          icon: 'box',
+          children: [
+            SideNavItem({ label: 'AlphaNoIcon', onClick: () => picked.set('AlphaNoIcon') }),
+            SideNavItem({ label: 'BetaWithIcon', icon: 'home', onClick: () => picked.set('BetaWithIcon') })
+          ]
+        })
+      }),
+      Text({ get children() { return `Picked=${picked()}`; } })
+    ]
+  });
+});
+"#;
+    let (mut app, _) = start_js(source, false, (680., 440.))?;
+    app.wait_for("Picked=none")?;
+    app.press("role:button[Projects]")?;
+    // Both no-icon and with-icon children must appear with full text labels inside the flyout
+    app.wait_for("AlphaNoIcon")?;
+    app.wait_for("BetaWithIcon")?;
+    // Clicking a child inside the flyout must fire onClick AND close the flyout
+    app.press("role:button[AlphaNoIcon]")?;
+    app.wait_for("Picked=AlphaNoIcon")?;
+    app.wait_for_gone("AlphaNoIcon", Duration::from_secs(2))?;
+    Ok(())
+}
+
+#[test]
+fn stage4_p1_3_app_shell_top_nav_with_side_nav_and_disabled_mobile_nav() -> Result<(), String> {
+    // (a) TopNav + SideNav at 375px: opening mobile drawer must keep TopNav heading & endContent in header
+    let top_plus_side = r#"
+import { mount, View, Text } from 'nsh';
+import { AppShell, TopNav, TopNavHeading, SideNav, SideNavItem, Button } from 'astryx-nsh/native';
+
+mount(() => AppShell({
+  topNav: TopNav({
+    heading: TopNavHeading({ heading: 'BrandLogo' }),
+    endContent: Button({ label: 'ProfileBtn' })
+  }),
+  sideNav: SideNav({
+    children: SideNavItem({ label: 'DrawerSideItem', icon: 'home' })
+  }),
+  children: Text({ children: 'MainBody' })
+}));
+"#;
+    let (mut app, _) = start_js(top_plus_side, false, (375., 680.))?;
+    app.wait_for("BrandLogo")?;
+    app.wait_for("ProfileBtn")?;
+    app.press("role:button[Navigation menu]")?;
+    app.wait_for("DrawerSideItem")?;
+    assert!(
+        app.screen().shows("BrandLogo") && app.screen().shows("ProfileBtn"),
+        "TopNav heading & endContent must stay visible in header when AppShell drawer shows SideNav"
+    );
+
+    // (b) AppShell mobileNav=false at 375px: TopNav startContent must stay visible (not hidden in MobileBar)
+    let mobile_disabled = r#"
+import { mount, Text } from 'nsh';
+import { AppShell, TopNav, TopNavItem } from 'astryx-nsh/native';
+
+mount(() => AppShell({
+  mobileNav: false,
+  topNav: TopNav({
+    startContent: TopNavItem({ label: 'StartNavItem' })
+  }),
+  children: Text({ children: 'MainBody' })
+}));
+"#;
+    let (mut app2, _) = start_js(mobile_disabled, false, (375., 680.))?;
+    app2.wait_for("MainBody")?;
+    assert!(
+        app2.screen().shows("StartNavItem"),
+        "TopNav startContent must stay visible when AppShell mobileNav is disabled"
+    );
+    Ok(())
+}
+
+#[test]
+fn stage4_p1_4_heading_keyboard_open_focus_escape_and_hover_confirm() -> Result<(), String> {
+    let source = r#"
+import { mount, View, Text, signal } from 'nsh';
+import { SideNav, SideNavHeading, NavHeadingMenu, NavHeadingMenuItem } from 'astryx-nsh/native';
+
+mount(() => {
+  const picked = signal('none');
+  return View({
+    style: { width: 640, height: 480, padding: 12, gap: 12 },
+    children: [
+      SideNav({
+        header: SideNavHeading({
+          heading: 'Acme Platform',
+          headingHref: '/acme',
+          menu: NavHeadingMenu({
+            children: [
+              NavHeadingMenuItem({ label: 'Switch org', onClick: () => picked.set('Org') }),
+              NavHeadingMenuItem({ label: 'Manage billing', onClick: () => picked.set('Billing') })
+            ]
+          })
+        }),
+        children: View({})
+      }),
+      View({ testID: 'outside-area', style: { width: 120, height: 60 }, children: [
+        Text({ get children() { return `Picked=${picked()}`; } })
+      ]})
+    ]
+  });
+});
+"#;
+    let (mut app, _) = start_js(source, false, (680., 500.))?;
+    app.wait_for("role:button[Acme Platform, Open menu]")?;
+
+    // 1) Keyboard open via Tab -> Enter -> first menu item receives focus -> Down + Enter picks 'Billing'
+    // First Tab lands on heading link '/acme', second Tab lands on 'Acme Platform, Open menu'
+    app.press_key("tab")?;
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    app.wait_for("Switch org")?;
+    app.wait(Duration::from_millis(40))?;
+    app.press_key("down")?;
+    app.press_key("enter")?;
+    app.wait_for("Picked=Billing")?;
+    app.wait_for_gone("Switch org", Duration::from_secs(2))?;
+
+    // 2) Click open -> Escape closes AND restores focus to Open menu trigger
+    app.press("role:button[Acme Platform, Open menu]")?;
+    app.wait_for("Switch org")?;
+    app.wait(Duration::from_millis(40))?;
+    app.press_key("escape")?;
+    app.wait_for_gone("Switch org", Duration::from_secs(2))?;
+    app.wait(Duration::from_millis(40))?;
+    // Pressing Enter immediately verifies focus was restored to the remounted trigger!
+    app.press_key("enter")?;
+    app.wait_for("Switch org")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("Switch org", Duration::from_secs(2))?;
+
+    // 3) Hover open -> click replica header promotes to click-pinned (stays open after mouse leave!)
+    app.wait(Duration::from_millis(100))?;
+    app.hover("id:outside-area")?;
+    app.hover("role:button[Acme Platform, Open menu]")?;
+    app.wait_for("Switch org")?;
+    app.press("role:button[Acme Platform, Close menu]")?;
+    app.hover("id:outside-area")?;
+    app.wait(Duration::from_millis(320))?;
+    assert!(
+        app.screen().shows("Switch org"),
+        "Clicking SideNavHeading replica after hover-open must promote to click-pinned and stay open"
+    );
+    // Second replica click dismisses it
+    app.press("role:button[Acme Platform, Close menu]")?;
+    app.wait_for_gone("Switch org", Duration::from_secs(2))?;
+    Ok(())
+}
+
+#[test]
+fn stage4_p1_5_top_nav_menu_drawer_tab_reachable_and_shrinking_items_tab_stop() -> Result<(), String> {
+    // (a) Drawer mode: all TopNavMenu items must be Tab-reachable
+    let drawer_src = r#"
+import { mount, View, Text, signal } from 'nsh';
+import { MobileNav, TopNav, TopNavMenu } from 'astryx-nsh/native';
+
+mount(() => {
+  const picked = signal('none');
+  return View({
+    style: { width: 420, height: 520 },
+    children: [
+      MobileNav({
+        isOpen: true,
+        children: TopNav({
+          startContent: TopNavMenu({
+            label: 'DrawerTools',
+            items: [
+              { title: 'ToolA', onClick: () => picked.set('ToolA') },
+              { title: 'ToolB', onClick: () => picked.set('ToolB') }
+            ]
+          })
+        })
+      }),
+      Text({ get children() { return `DrawerPicked=${picked()}`; } })
+    ]
+  });
+});
+"#;
+    let (mut app, _) = start_js(drawer_src, false, (420., 520.))?;
+    app.wait_for("role:button[DrawerTools]")?;
+    // MobileNav focuses its close button on open; Tab lands on DrawerTools, Enter expands it,
+    // then Tab -> ToolA -> Tab -> ToolB -> Enter activates ToolB!
+    app.press_key("tab")?; // DrawerTools
+    app.press_key("enter")?;
+    app.wait_for("ToolB")?;
+    app.press_key("tab")?; // ToolA
+    app.press_key("tab")?; // ToolB
+    app.press_key("enter")?;
+    app.wait_for("DrawerPicked=ToolB")?;
+
+    // (b) Desktop overlay mode: live-shrinking items below focused_idx while open must keep a valid Tab stop
+    let shrink_src = r#"
+import { mount, View, Text, signal } from 'nsh';
+import { TopNav, TopNavMenu } from 'astryx-nsh/native';
+
+mount(() => {
+  const shrunk = signal(false);
+  const picked = signal('none');
+  return View({
+    style: { width: 640, height: 400, padding: 12, gap: 12 },
+    children: [
+      TopNav({
+        startContent: TopNavMenu({
+          label: 'Tools',
+          onOpenChange: (open) => {
+            if (open && !shrunk()) {
+              setTimeout(() => shrunk.set(true), 200);
+            }
+          },
+          get items() {
+            const base = [
+              { title: 'One', onClick: () => picked.set('One') },
+              { title: 'Two', onClick: () => picked.set('Two') }
+            ];
+            return shrunk() ? base : [...base, { title: 'Three', onClick: () => picked.set('Three') }];
+          }
+        })
+      }),
+      Text({ get children() { return `Picked=${picked()} Shrunk=${shrunk()}`; } })
+    ]
+  });
+});
+"#;
+    let (mut app2, _) = start_js(shrink_src, false, (640., 400.))?;
+    app2.wait_for("role:button[Tools]")?;
+    app2.press_key("tab")?; // Tools
+    app2.press_key("enter")?; // keyboard open -> focuses 'One'
+    app2.wait_for("Three")?;
+    app2.press_key("end")?; // focused_idx = 2 ('Three')
+    app2.wait_for("Picked=none Shrunk=true")?;
+    // While menu stays open after live shrink from 3 -> 2 items, Tab must reach the clamped stop ('Two')
+    app2.press_key("tab")?; // Tools
+    app2.press_key("tab")?; // clamped stop inside open menu ('Two')
+    app2.press_key("enter")?;
+    app2.wait_for("Picked=Two Shrunk=true")?;
+    Ok(())
+}
+
+#[test]
+fn stage4_p2_1_pagination_pages_preserves_focus_and_dots_single_fire() -> Result<(), String> {
+    let source = r#"
+import { mount, View, Text, signal } from 'nsh';
+import { Button, Pagination } from 'astryx-nsh/native';
+
+mount(() => {
+  const topClicks = signal(0);
+  const pagesPage = signal(1);
+  const dotsPage = signal(1);
+  const dotsCalls = signal(0);
+  return View({
+    style: { width: 640, height: 400, padding: 12, gap: 12 },
+    children: [
+      Button({ label: 'TopBtn', onClick: () => topClicks.set(topClicks() + 1) }),
+      Pagination({
+        variant: 'pages',
+        get page() { return pagesPage(); },
+        totalPages: 5,
+        onChange: (p) => pagesPage.set(p)
+      }),
+      Pagination({
+        variant: 'dots',
+        get page() { return dotsPage(); },
+        totalPages: 5,
+        onChange: (p) => {
+          dotsCalls.set(dotsCalls() + 1);
+          setTimeout(() => dotsPage.set(p), 20);
+        }
+      }),
+      Text({ get children() { return `Pages=${pagesPage()} Top=${topClicks()} Dots=${dotsPage()} Calls=${dotsCalls()}`; } })
+    ]
+  });
+});
+"#;
+    let (mut app, _) = start_js(source, false, (640., 400.))?;
+    app.wait_for("Pages=1 Top=0 Dots=1 Calls=0")?;
+
+    // 1) Pages variant keeps focus on page 2 button after Enter -> Tab moves to page 3, NOT TopBtn
+    // Tab order: TopBtn -> Go to page 1 (Previous is disabled on page 1) -> Go to page 2
+    app.press_key("tab")?; // TopBtn
+    app.press_key("tab")?; // Go to page 1
+    app.press_key("tab")?; // Go to page 2
+    app.press_key("enter")?;
+    app.wait_for("Pages=2 Top=0 Dots=1 Calls=0")?;
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    app.wait_for("Pages=3 Top=0 Dots=1 Calls=0")?;
+
+    // 2) Dots variant with async controlled page fires onChange ONCE on single click
+    app.press("role:radio[Go to page 3]")?;
+    app.wait_for("Pages=3 Top=0 Dots=3 Calls=1")?;
+    app.wait(Duration::from_millis(80))?;
+    assert!(
+        app.screen().shows("Pages=3 Top=0 Dots=3 Calls=1"),
+        "Async controlled Dots click must fire onChange exactly once, got: {:?}",
+        app.screen().texts()
+    );
     Ok(())
 }

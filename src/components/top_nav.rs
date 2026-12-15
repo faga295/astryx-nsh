@@ -6,17 +6,106 @@ use super::{
 };
 use crate::{
     ButtonClickHandler, ButtonSize, GridColumns, IconColor, IconSize, LinkComponentType,
-    LinkDestination, LinkDownload, LinkReferrerPolicy, NodeContent, SpacingStep, SyncCallbackProp,
-    TextType, theme,
+    LinkDestination, LinkDownload, LinkReferrerPolicy, LinkTextType, NodeContent, SpacingStep,
+    SyncCallbackProp, TextColor, TextType, theme,
 };
 use nsh_core::{
     AccessibilityCurrent, AccessibilityState, LineHeight,
-    element::{ImageSrc, KeyOptions, after_render, open_url},
+    element::{EngineId, ImageSrc, KeyOptions, after_render, engine_id, open_url},
     keymap::When,
     prelude::*,
     time::{Instant, now},
 };
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
+
+#[derive(Default)]
+struct ShellSideNavEntry {
+    count: usize,
+    listeners: Vec<Signal<u64>>,
+}
+
+thread_local! {
+    static SHELL_SIDE_NAVS: RefCell<HashMap<(EngineId, SharedString), ShellSideNavEntry>> =
+        RefCell::new(HashMap::new());
+}
+
+fn notify_shell_side_nav_listeners(listeners: Vec<Signal<u64>>) {
+    for sig in listeners {
+        if let Some(v) = sig.try_get() {
+            let _ = sig.try_set(v.wrapping_add(1));
+        }
+    }
+}
+
+/// Registers an active `SideNav` or `MobileNav` belonging to an `AppShell` mobile drawer scope
+/// so `TopNav` knows the shell drawer renders its own navigation rather than projecting `TopNav`.
+pub(super) fn register_shell_side_nav(mobile_nav_id: SharedString) {
+    let Some(engine) = engine_id() else {
+        return;
+    };
+    let key = (engine, mobile_nav_id);
+    let listeners = SHELL_SIDE_NAVS.with(|map| {
+        let mut map = map.borrow_mut();
+        let entry = map.entry(key.clone()).or_default();
+        entry.count = entry.count.saturating_add(1);
+        entry.listeners.clone()
+    });
+    notify_shell_side_nav_listeners(listeners);
+    cleanup(move || {
+        let listeners = SHELL_SIDE_NAVS.with(|map| {
+            let mut map = map.borrow_mut();
+            if let Some(entry) = map.get_mut(&key) {
+                entry.count = entry.count.saturating_sub(1);
+                let out = entry.listeners.clone();
+                if entry.count == 0 && entry.listeners.is_empty() {
+                    map.remove(&key);
+                }
+                out
+            } else {
+                Vec::new()
+            }
+        });
+        notify_shell_side_nav_listeners(listeners);
+    });
+}
+
+fn subscribe_shell_side_nav(mobile_nav_id: SharedString) -> Signal<u64> {
+    let tick = signal(0u64);
+    let Some(engine) = engine_id() else {
+        return tick;
+    };
+    let key = (engine, mobile_nav_id);
+    SHELL_SIDE_NAVS.with(|map| {
+        map.borrow_mut()
+            .entry(key.clone())
+            .or_default()
+            .listeners
+            .push(tick);
+    });
+    cleanup(move || {
+        SHELL_SIDE_NAVS.with(|map| {
+            let mut map = map.borrow_mut();
+            if let Some(entry) = map.get_mut(&key) {
+                entry.listeners.retain(|sig| *sig != tick);
+                if entry.count == 0 && entry.listeners.is_empty() {
+                    map.remove(&key);
+                }
+            }
+        });
+    });
+    tick
+}
+
+fn has_shell_side_nav(mobile_nav_id: &SharedString) -> bool {
+    let Some(engine) = engine_id() else {
+        return false;
+    };
+    SHELL_SIDE_NAVS.with(|map| {
+        map.borrow()
+            .get(&(engine, mobile_nav_id.clone()))
+            .is_some_and(|entry| entry.count > 0)
+    })
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
 pub enum TopNavRenderMode {
@@ -62,12 +151,6 @@ impl TopNavActiveMenu {
     }
 }
 
-fn current_top_nav_render_mode() -> TopNavRenderMode {
-    use_context::<TopNavRenderContext>()
-        .map(|ctx| ctx.0.get())
-        .unwrap_or(TopNavRenderMode::Default)
-}
-
 #[derive(Clone)]
 struct TopNavMegaClose(std::rc::Rc<dyn Fn()>);
 
@@ -106,12 +189,23 @@ pub fn TopNav(props: TopNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let standalone = move || !shell_slot.is_some_and(|slot| slot.matches(host));
     let inherited_mode = use_context::<TopNavRenderContext>().map(|ctx| ctx.0);
     let shell_mobile = use_context::<super::app_shell::MobileShellScope>();
+    let shell_side_nav_tick =
+        shell_mobile.map(|s| subscribe_shell_side_nav(s.mobile_nav_id.get()));
     let render_mode = computed(move || {
         if let Some(mode) = inherited_mode {
             return mode.get();
         }
-        if !standalone() && shell_mobile.is_some_and(|s| s.is_mobile.get()) {
-            if shell_mobile.is_some_and(|s| s.is_mobile_nav_open.get()) {
+        if let Some(tick) = shell_side_nav_tick {
+            let _ = tick.get();
+        }
+        if !standalone()
+            && shell_mobile
+                .is_some_and(|s| s.is_mobile.get() && s.is_mobile_nav_enabled.get())
+        {
+            let in_app_shell_drawer = shell_mobile.is_some_and(|s| {
+                s.is_mobile_nav_open.get() && !has_shell_side_nav(&s.mobile_nav_id.get())
+            });
+            if in_app_shell_drawer {
                 TopNavRenderMode::Drawer
             } else {
                 TopNavRenderMode::MobileBar
@@ -266,44 +360,68 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
     let ctrl = NavHoverController::new(false);
     let trigger_anchor = element_ref();
     let chevron_trigger_ref = element_ref();
+    let replica_ref = element_ref();
     let anchor_size = signal((px(180.), px(32.)));
+    let want_focus_first = signal(false);
+    let menu_mounted = signal(false);
+    let close_and_restore: Rc<dyn Fn(bool)> = Rc::new(move |restore_focus: bool| {
+        let should_restore = restore_focus || ctrl.has_focus_untracked();
+        want_focus_first.set(false);
+        if restore_focus {
+            ctrl.dismiss_overlapping();
+        } else {
+            ctrl.dismiss();
+        }
+        if should_restore {
+            after_render(move || {
+                if !ctrl.open.get_untracked() {
+                    chevron_trigger_ref.focus();
+                }
+            });
+        }
+    });
     ctrl.track_trigger(chevron_trigger_ref);
     ctrl.bind_escape_overlapping(chevron_trigger_ref, || true, None);
     provide_context(super::nav_menu::NavHeadingCloseScope {
-        close: Rc::new(move || ctrl.dismiss()),
+        close: close_and_restore.clone(),
+        want_focus_first,
+        menu_mounted,
     });
 
-    let title_block = move || {
+    let title_block = move |interactive_links: bool| {
         let mut col = view().gap(px(1.));
         if let Some(sup) = props.superheading.get() {
-            col = col.child(if let Some(href) = props.superheading_href.get() {
-                crate::link(NodeContent::Text(sup))
-                    .href(Some(LinkDestination::Path(href)))
-                    .has_underline(false)
-                    .into_element()
-            } else {
-                text(sup)
-                    .text_size(px(12.))
-                    .line_height(LineHeight::Points(px(16.)))
-                    .text_color(theme::secondary_foreground)
-                    .into_element()
-            });
+            col = col.child(
+                if interactive_links
+                    && let Some(href) = props.superheading_href.get()
+                {
+                    crate::link(NodeContent::Text(sup))
+                        .href(Some(LinkDestination::Path(href)))
+                        .text_type(LinkTextType::Builtin(TextType::Supporting))
+                        .color(Some(TextColor::Secondary.into()))
+                        .has_underline(false)
+                        .into_element()
+                } else {
+                    text(sup)
+                        .text_size(px(12.))
+                        .line_height(LineHeight::Points(px(16.)))
+                        .text_color(theme::secondary_foreground)
+                        .into_element()
+                },
+            );
         }
         if let Some(h) = props.heading.get() {
             col = col.child(
-                if let Some(href) = props.heading_href.get()
+                if interactive_links
+                    && let Some(href) = props.heading_href.get()
                     && props.menu.get().is_none()
                 {
-                    crate::link(NodeContent::new(move || {
-                        text(h.clone())
-                            .text_size(px(17.))
-                            .line_height(LineHeight::Points(px(24.)))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::foreground)
-                    }))
-                    .href(Some(LinkDestination::Path(href)))
-                    .has_underline(false)
-                    .into_element()
+                    crate::link(NodeContent::Text(h))
+                        .href(Some(LinkDestination::Path(href)))
+                        .text_type(LinkTextType::Builtin(TextType::Large))
+                        .color(Some(TextColor::Primary.into()))
+                        .has_underline(false)
+                        .into_element()
                 } else {
                     text(h)
                         .text_size(px(17.))
@@ -315,23 +433,29 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
             );
         }
         if let Some(sub) = props.subheading.get() {
-            col = col.child(if let Some(href) = props.subheading_href.get() {
-                crate::link(NodeContent::Text(sub))
-                    .href(Some(LinkDestination::Path(href)))
-                    .has_underline(false)
-                    .into_element()
-            } else {
-                text(sub)
-                    .text_size(px(12.))
-                    .line_height(LineHeight::Points(px(16.)))
-                    .text_color(theme::secondary_foreground)
-                    .into_element()
-            });
+            col = col.child(
+                if interactive_links
+                    && let Some(href) = props.subheading_href.get()
+                {
+                    crate::link(NodeContent::Text(sub))
+                        .href(Some(LinkDestination::Path(href)))
+                        .text_type(LinkTextType::Builtin(TextType::Supporting))
+                        .color(Some(TextColor::Secondary.into()))
+                        .has_underline(false)
+                        .into_element()
+                } else {
+                    text(sub)
+                        .text_size(px(12.))
+                        .line_height(LineHeight::Points(px(16.)))
+                        .text_color(theme::secondary_foreground)
+                        .into_element()
+                },
+            );
         }
         col
     };
 
-    let make_row = move || {
+    let make_row = move |interactive_links: bool| {
         view()
             .style_with(|s| inline_row(s, effective_rtl()))
             .items_center()
@@ -339,13 +463,25 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
             .child(dynamic(move || {
                 props.logo.get().map(|logo| logo.render(host, "logo"))
             }))
-            .child(dynamic(title_block))
+            .child(dynamic(move || title_block(interactive_links)))
             .child(dynamic(move || {
                 props
                     .header_end_content
                     .get()
                     .map(|c| c.render(host, "headerEndContent"))
             }))
+    };
+
+    let focus_menu_or_replica = move || {
+        want_focus_first.set(true);
+        after_render(move || {
+            if !ctrl.open.get_untracked() {
+                return;
+            }
+            if !menu_mounted.get_untracked() && want_focus_first.get_untracked() {
+                replica_ref.focus();
+            }
+        });
     };
 
     let has_menu = computed(move || props.menu.get().is_some());
@@ -362,9 +498,12 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                 move || format!("{}, {}", resolved_label(), local("Open menu", "打开菜单"));
             let close_btn_label =
                 move || format!("{}, {}", resolved_label(), local("Close menu", "关闭菜单"));
-            let trigger_toggle = move || {
-                ctrl.toggle_from_click();
-            };
+            let focus_open = focus_menu_or_replica.clone();
+            let trigger_toggle: Rc<dyn Fn()> = Rc::new(move || {
+                if ctrl.toggle_from_click() {
+                    focus_open();
+                }
+            });
             let trigger_inline = super::media_theme::restore_media_theme_scope(outer_media, move || {
                 view()
                     .element_ref(&trigger_anchor)
@@ -412,7 +551,10 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                                 .style_with(|s| {
                                     theme::transition_colors(s, theme::MotionSpec::FAST)
                                 })
-                                .on_press(move || trigger_toggle())
+                                .on_press({
+                                    let toggle = trigger_toggle.clone();
+                                    move || toggle()
+                                })
                                 .child(
                                     view()
                                         .items_center()
@@ -434,11 +576,13 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                             .style_with(|s| inline_row(s, effective_rtl()))
                             .items_center()
                             .gap(px(4.))
-                            .child(make_row())
+                            .child(make_row(true))
                             .child(chevron_btn)
                             .into_element()
                     }))
             });
+            let close_for_overlay = close_and_restore.clone();
+            let focus_for_replica = focus_menu_or_replica;
             view()
                 .child(trigger_inline)
                 .child(when(
@@ -447,6 +591,9 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                         let entered = signal(false);
                         after_render(move || entered.set(true));
                         let (aw, ah) = anchor_size.get_untracked();
+                        let close_cancel = close_for_overlay.clone();
+                        let close_layer = close_for_overlay.clone();
+                        let focus_replica = focus_for_replica;
                         nsh_core::element::overlay()
                             .anchor(&trigger_anchor)
                             .placement(Placement::Bottom)
@@ -454,18 +601,23 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                             .offset(px(-(ah.0 + 4.0)))
                             .margin(px(8.))
                             .role(AccessibilityRole::None)
-                            .on_cancel(move || {
-                                ctrl.dismiss_overlapping();
-                                after_answer(move || chevron_trigger_ref.focus());
+                            .on_cancel(move || close_cancel(true))
+                            .on_press_outside(move |_: &Point<Points>| {
+                                want_focus_first.set(false);
+                                ctrl.dismiss();
                             })
-                            .on_press_outside(move |_: &Point<Points>| ctrl.dismiss())
                             .child(super::table::layer_content(move || {
                                 provide_context(super::nav_menu::NavHeadingCloseScope {
-                                    close: Rc::new(move || ctrl.dismiss()),
+                                    close: close_layer.clone(),
+                                    want_focus_first,
+                                    menu_mounted,
                                 });
                                 theme::enable_icon_foreground_inheritance();
+                                let close_btn = close_layer.clone();
+                                let focus_btn = focus_replica.clone();
                                 let replica = interaction::transparent_interactive_chrome(
                                     view()
+                                        .element_ref(&replica_ref)
                                         .role(AccessibilityRole::Button)
                                         .focusable(true)
                                         .label(close_btn_label)
@@ -480,10 +632,13 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                                         .justify_between()
                                         .gap(px(8.))
                                         .on_press(move || {
-                                            ctrl.dismiss_overlapping();
-                                            after_answer(move || chevron_trigger_ref.focus());
+                                            if ctrl.confirm_hover_open() {
+                                                focus_btn();
+                                            } else {
+                                                close_btn(true);
+                                            }
                                         })
-                                        .child(make_row())
+                                        .child(make_row(false))
                                         .child(
                                             view()
                                                 .size(px(28.))
@@ -531,7 +686,8 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                 ))
                 .into_element()
         } else {
-            super::media_theme::restore_media_theme_scope(outer_media, make_row).into_element()
+            super::media_theme::restore_media_theme_scope(outer_media, move || make_row(true))
+                .into_element()
         }
     })
 }
@@ -573,7 +729,8 @@ pub fn TopNavItem(props: TopNavItemProps, cx: Scope<NoEvent>) -> impl IntoElemen
             .or_else(|| props.is_icon_only.get().then(|| props.label.get()))
             .unwrap_or_default()
     };
-    let in_drawer = move || current_top_nav_render_mode() == TopNavRenderMode::Drawer;
+    let render_mode_ctx = use_context::<TopNavRenderContext>().map(|ctx| ctx.0);
+    let in_drawer = move || render_mode_ctx.is_some_and(|m| m.get() == TopNavRenderMode::Drawer);
     let enabled = move || !props.is_disabled.get();
     let item_height = move || {
         px(match props.size.get() {
@@ -658,24 +815,49 @@ pub fn TopNavItem(props: TopNavItemProps, cx: Scope<NoEvent>) -> impl IntoElemen
         )
     };
 
+    super::link::provide_link_render_host(host);
+    provide_context(BreadcrumbCurrent(current_page));
     dynamic(move || {
         if let Some(href) = props.href.get().filter(|s| super::valid_destination(s))
             && !props.is_disabled.get()
         {
-            super::link::provide_link_render_host(host);
-            provide_context(BreadcrumbCurrent(current_page));
-            let link_child = if matches!(
-                crate::use_link_component(props.link_as.get()),
-                LinkComponentType::Custom(_)
-            ) {
-                NodeContent::Text(props.label.get())
-            } else {
-                NodeContent::new(content)
-            };
+            if let Some(renderer) = super::nav_menu::custom_link_renderer(props.link_as.get()) {
+                let min_h = match props.size.get() {
+                    ButtonSize::Sm => 28.,
+                    ButtonSize::Md => 32.,
+                    ButtonSize::Lg => 36.,
+                };
+                return view()
+                    .relative()
+                    .style_when(in_drawer, |s| s.w_full())
+                    .tooltip(super::field::tip(tip))
+                    .child(content())
+                    .child(super::nav_menu::render_custom_link_overlay(
+                        super::nav_menu::CustomLinkOverlay {
+                            renderer,
+                            host,
+                            key: format!("top-nav-link:{host}"),
+                            href,
+                            label: Some(props.label.get()),
+                            target: props.target.get(),
+                            rel: props.rel.get(),
+                            is_external_link: false,
+                            tooltip: {
+                                let t = tip();
+                                (!t.is_empty()).then_some(t)
+                            },
+                            min_height: min_h,
+                            click_handler: props.click_handler.get(),
+                            on_activate: None,
+                            current: Some(current_page),
+                        },
+                    ))
+                    .into_element();
+            }
             return view()
                 .tooltip(super::field::tip(tip))
                 .child(
-                    crate::link(link_child)
+                    crate::link(NodeContent::new(content))
                         .href(Some(LinkDestination::Path(href)))
                         .target(props.target)
                         .rel(props.rel)
@@ -861,7 +1043,9 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
         });
     }
 
-    let is_overlay_mode = move || current_top_nav_render_mode() != TopNavRenderMode::Drawer;
+    let render_mode_ctx = use_context::<TopNavRenderContext>().map(|ctx| ctx.0);
+    let is_overlay_mode =
+        move || render_mode_ctx.is_none_or(|m| m.get() != TopNavRenderMode::Drawer);
     ctrl.bind_escape(trigger_ref, is_overlay_mode, None);
 
     // ArrowDown on focused closed trigger opens menu and focuses first item.
@@ -1024,6 +1208,14 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
         let item_refs = item_refs.clone();
         move || {
             let list = props.items.get();
+            let list_len = list.len();
+            if let Some(cur) = focused_idx.get_untracked() {
+                if list_len == 0 {
+                    focused_idx.set(None);
+                } else if cur >= list_len {
+                    focused_idx.set(Some(list_len - 1));
+                }
+            }
             item_refs.borrow_mut().clear();
             let mut col = view()
                 .role(AccessibilityRole::Menu)
@@ -1065,7 +1257,17 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
                         }
                     }
                 };
-                let is_stop = move || focused_idx.get().unwrap_or(0) == idx;
+                let is_stop = move || {
+                    if !is_overlay_mode() {
+                        true
+                    } else {
+                        focused_idx
+                            .get()
+                            .filter(|&i| i < list_len)
+                            .unwrap_or(0)
+                            == idx
+                    }
+                };
                 let row = interaction::interactive_chrome(
                     view()
                         .element_ref(&row_ref)
@@ -1156,7 +1358,7 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
 
     dynamic(move || {
         let trigger_toggle = trigger_toggle.clone();
-        if current_top_nav_render_mode() == TopNavRenderMode::Drawer {
+        if !is_overlay_mode() {
             let render_items = render_items_list.clone();
             return view()
                 .w_full()
@@ -1274,6 +1476,7 @@ pub fn TopNavMegaMenu(
     let outer_media = super::media_theme::current_media_scope();
     super::media_theme::reset_media_theme_scope();
     let ctrl = NavHoverController::new(false);
+    provide_context(TopNavMegaClose(Rc::new(move || ctrl.dismiss())));
     let active_mutex = use_context::<TopNavActiveMenu>();
     let menu_id = active_mutex.map(|m| m.alloc()).unwrap_or(0);
     let trigger_ref = element_ref();
@@ -1306,7 +1509,9 @@ pub fn TopNavMegaMenu(
     }
 
     // Issue #108: Escape closes an open mega menu even while focus remains on the trigger (overlay mode only).
-    let is_overlay_mode = move || current_top_nav_render_mode() != TopNavRenderMode::Drawer;
+    let render_mode_ctx = use_context::<TopNavRenderContext>().map(|ctx| ctx.0);
+    let is_overlay_mode =
+        move || render_mode_ctx.is_none_or(|m| m.get() != TopNavRenderMode::Drawer);
     ctrl.bind_escape(trigger_ref, is_overlay_mode, None);
 
     provide_context(TopNavMegaClose(Rc::new(move || ctrl.dismiss())));
@@ -1319,7 +1524,7 @@ pub fn TopNavMegaMenu(
         theme::MotionSpec::new(theme::DURATION_MEDIUM_MIN, theme::EASE_STANDARD);
 
     dynamic(move || {
-        if current_top_nav_render_mode() == TopNavRenderMode::Drawer {
+        if !is_overlay_mode() {
             return view()
                 .w_full()
                 .child(super::media_theme::restore_media_theme_scope(
@@ -1499,6 +1704,7 @@ pub fn TopNavMegaMenuItem(
     cx: Scope<NoEvent>,
 ) -> impl IntoElement {
     let host = cx.__host();
+    super::link::provide_link_render_host(host);
     let close_ctx = use_context::<TopNavMegaClose>();
     let activate_item = {
         let close_ctx = close_ctx.clone();
@@ -1589,9 +1795,34 @@ pub fn TopNavMegaMenuItem(
         )
     };
 
+    super::link::provide_link_render_host(host);
     dynamic(move || {
         if let Some(href) = props.href.get().filter(|s| super::valid_destination(s)) {
             let on_link_activate = activate_item.clone();
+            if let Some(renderer) = super::nav_menu::custom_link_renderer(props.link_as.get()) {
+                return view()
+                    .relative()
+                    .w_full()
+                    .child(body())
+                    .child(super::nav_menu::render_custom_link_overlay(
+                        super::nav_menu::CustomLinkOverlay {
+                            renderer,
+                            host,
+                            key: format!("mega-item-link:{host}"),
+                            href,
+                            label: Some(props.title.get()),
+                            target: None,
+                            rel: None,
+                            is_external_link: false,
+                            tooltip: None,
+                            min_height: 56.,
+                            click_handler: None,
+                            on_activate: Some(Rc::new(move || on_link_activate(None))),
+                            current: None,
+                        },
+                    ))
+                    .into_element();
+            }
             return crate::link(NodeContent::new(body))
                 .href(Some(LinkDestination::Path(href)))
                 .link_as(props.link_as)
@@ -1634,6 +1865,7 @@ pub fn TopNavMegaMenuFeaturedCard(
     cx: Scope<NoEvent>,
 ) -> impl IntoElement {
     let host = cx.__host();
+    super::link::provide_link_render_host(host);
     let close_ctx = use_context::<TopNavMegaClose>();
     view()
         .bg(AdaptiveColor::TRANSPARENT)
@@ -1683,7 +1915,7 @@ pub fn TopNavMegaMenuFeaturedCard(
                     },
                     move || {
                         let close_fn = close_ctx.clone();
-                        crate::link(NodeContent::new(move || {
+                        let cta_visual = move || {
                             view()
                                 .style_with(|s| inline_row(s, effective_rtl()))
                                 .items_center()
@@ -1703,21 +1935,57 @@ pub fn TopNavMegaMenuFeaturedCard(
                                         .text_color(theme::text_accent)
                                         .style_when(effective_rtl, |s| s.scale_x(-1.0)),
                                 )
-                        }))
-                        .label(move || Some(props.link_label.get().unwrap_or_default()))
-                        .href(move || {
-                            props
+                        };
+                        dynamic(move || {
+                            let Some(href) = props
                                 .link_href
                                 .get()
                                 .filter(|h| super::valid_destination(h))
-                                .map(LinkDestination::Path)
-                        })
-                        .text_type(crate::LinkTextType::Builtin(TextType::Supporting))
-                        .has_underline(false)
-                        .on_click(move |_| {
-                            if let Some(TopNavMegaClose(close)) = &close_fn {
-                                close();
+                            else {
+                                return view().into_element();
+                            };
+                            let close_for_link = close_fn.clone();
+                            if let Some(renderer) = super::nav_menu::custom_link_renderer(None) {
+                                return view()
+                                    .relative()
+                                    .self_start()
+                                    .child(cta_visual())
+                                    .child(super::nav_menu::render_custom_link_overlay(
+                                        super::nav_menu::CustomLinkOverlay {
+                                            renderer,
+                                            host,
+                                            key: format!("mega-card-link:{host}"),
+                                            href,
+                                            label: props.link_label.get(),
+                                            target: None,
+                                            rel: None,
+                                            is_external_link: false,
+                                            tooltip: None,
+                                            min_height: 20.,
+                                            click_handler: None,
+                                            on_activate: Some(Rc::new(move || {
+                                                if let Some(TopNavMegaClose(close)) =
+                                                    &close_for_link
+                                                {
+                                                    close();
+                                                }
+                                            })),
+                                            current: None,
+                                        },
+                                    ))
+                                    .into_element();
                             }
+                            crate::link(NodeContent::new(cta_visual))
+                                .label(move || Some(props.link_label.get().unwrap_or_default()))
+                                .href(Some(LinkDestination::Path(href)))
+                                .text_type(LinkTextType::Builtin(TextType::Supporting))
+                                .has_underline(false)
+                                .on_click(move |_| {
+                                    if let Some(TopNavMegaClose(close)) = &close_for_link {
+                                        close();
+                                    }
+                                })
+                                .into_element()
                         })
                     },
                 ))

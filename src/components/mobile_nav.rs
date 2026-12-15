@@ -193,6 +193,10 @@ pub enum MobileNavEvent {
 pub fn MobileNav(props: MobileNavProps, cx: Scope<MobileNavEvent>) -> impl IntoElement {
     let host = cx.__host();
     super::media_theme::reset_media_theme_scope();
+    super::top_nav::provide_drawer_top_nav_mode();
+    if let Some(scope) = use_context::<super::app_shell::MobileShellScope>() {
+        super::top_nav::register_shell_side_nav(scope.mobile_nav_id.get());
+    }
     let shell = use_app_shell_mobile();
     let drawer_ref = element_ref();
     let nav_id = shell.mobile_nav_id;

@@ -180,6 +180,7 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
         computed(move || config.is_some_and(|p| p.variant.get() == BreadcrumbsVariant::Supporting));
     let is_current = computed(move || current.get().is_some());
     let host = cx.__host();
+    super::link::provide_link_render_host(host);
     let content_inner = move || {
         view()
             .style_with(|s| inline_row(s, effective_rtl()))
@@ -323,6 +324,43 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
             if props.is_current.get() != Some(true)
                 && (props.href.get().is_some() || props.click_handler.get().is_some())
             {
+                if let Some(href) = props
+                    .href
+                    .get()
+                    .filter(|h| super::valid_destination(h))
+                    && let Some(renderer) =
+                        super::nav_menu::custom_link_renderer(props.link_as.get())
+                {
+                    let label: SharedString = props.children.get().plain_text().into();
+                    let min_h = if supporting.get() { 24. } else { 28. };
+                    return view()
+                        .relative()
+                        .self_start()
+                        .text_color(crate::theme::secondary_foreground)
+                        .text_size(move || px(if supporting.get() { 12. } else { 14. }))
+                        .line_height(move || {
+                            LineHeight::Points(px(if supporting.get() { 16. } else { 20. }))
+                        })
+                        .child(padded_content())
+                        .child(super::nav_menu::render_custom_link_overlay(
+                            super::nav_menu::CustomLinkOverlay {
+                                renderer,
+                                host,
+                                key: format!("breadcrumb-link:{host}"),
+                                href,
+                                label: (!label.is_empty()).then_some(label),
+                                target: None,
+                                rel: None,
+                                is_external_link: false,
+                                tooltip: None,
+                                min_height: min_h,
+                                click_handler: props.click_handler.get(),
+                                on_activate: None,
+                                current: Some(current),
+                            },
+                        ))
+                        .into_element();
+                }
                 return crate::link(NodeContent::new(padded_content))
                     .label(move || Some(props.children.get().plain_text().into()))
                     .href(move || props.href.get().map(LinkDestination::Path))

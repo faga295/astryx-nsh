@@ -7,7 +7,7 @@ use super::{
     theme_variant::theme_variant,
 };
 use crate::{
-    ButtonSize, ButtonVariant, CallbackProp, IconSize, LinkComponentType, LinkDestination,
+    ButtonSize, ButtonVariant, CallbackProp, IconSize, LinkComponentType,
     NodeContent, SelectorItem, SelectorOptionData, SyncCallbackProp, TextColor, TextSize, TextType,
     theme,
 };
@@ -16,6 +16,14 @@ use nsh_core::{
     element::{JsHost, JsIn, JsOwned, PropError, Settles, TsTypes, open_url},
     prelude::*,
 };
+use std::rc::Rc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum KeyedPageItem {
+    Page(u32),
+    EllipsisStart,
+    EllipsisEnd,
+}
 
 fn localized(en: String, zh: String) -> SharedString {
     if local("en", "zh") == "zh" {
@@ -288,9 +296,10 @@ fn PaginationPageButton(props: PaginationPageButtonProps) -> impl IntoElement {
         });
     });
 
-    provide_context(BreadcrumbCurrent(computed(move || {
+    let current_memo = computed(move || {
         props.active.get().then_some(AccessibilityCurrent::Page)
-    })));
+    });
+    provide_context(BreadcrumbCurrent(current_memo));
 
     let is_sm = move || props.size.get() == PaginationSize::Sm;
     let min_dim = move || px(if is_sm() { 28. } else { 32. });
@@ -306,43 +315,67 @@ fn PaginationPageButton(props: PaginationPageButtonProps) -> impl IntoElement {
         }
     };
     let enabled = move || !props.is_disabled.get();
-    let use_custom_link = computed(move || {
-        matches!(
-            crate::use_link_component(props.link_as.get()),
-            LinkComponentType::Custom(_)
-        ) && !props.is_disabled.get()
-            && resolved_href.get().is_some()
+    let custom_renderer = computed(move || {
+        if props.is_disabled.get() || resolved_href.get().is_none() {
+            return None;
+        }
+        super::nav_menu::custom_link_renderer(props.link_as.get())
     });
 
     dynamic(move || {
-        if use_custom_link.get() {
+        if let Some(renderer) = custom_renderer.get() {
+            let min_h = if is_sm() { 28. } else { 32. };
+            let on_activate: Rc<dyn Fn()> = Rc::new(move || {
+                let p = props.page.get_untracked();
+                if let Some(cb) = props.on_navigate.get_untracked() {
+                    let _ = cb.call(p);
+                }
+            });
             interaction::interactive_chrome(
-                interaction::non_button_pointer_activate(
-                    view()
-                        .min_w(min_dim)
-                        .h(min_dim)
-                        .px(px(8.))
-                        .rounded(theme::radius_element)
-                        .items_center()
-                        .justify_center()
-                        .bg(fill)
-                        .child(
-                            crate::link(move || {
-                                NodeContent::Text(props.page.get().to_string().into())
-                            })
-                            .label(move || Some(go_label()))
-                            .href(move || resolved_href.get().map(LinkDestination::Path))
-                            .link_as(props.link_as)
-                            .has_underline(false),
-                        ),
-                    move || props.is_disabled.get(),
-                    move |_| {
-                        let p = props.page.get_untracked();
-                        if let Some(cb) = props.on_navigate.get_untracked() {
-                            let _ = cb.call(p);
-                        }
-                    },
-                ),
+                view()
+                    .relative()
+                    .min_w(min_dim)
+                    .h(min_dim)
+                    .px(px(8.))
+                    .rounded(theme::radius_element)
+                    .items_center()
+                    .justify_center()
+                    .bg(fill)
+                    .child(
+                        text(move || props.page.get().to_string())
+                            .text_size(move || px(if is_sm() { 12. } else { 14. }))
+                            .text_color(theme::foreground)
+                            .style_with(move |s| {
+                                if props.active.get() {
+                                    s.font_weight(FontWeight::SEMIBOLD)
+                                } else {
+                                    s.font_weight(FontWeight::NORMAL)
+                                }
+                            }),
+                    )
+                    .child(dynamic(move || {
+                        let Some(url) = resolved_href.get() else {
+                            return view().into_element();
+                        };
+                        super::nav_menu::render_custom_link_overlay(
+                            super::nav_menu::CustomLinkOverlay {
+                                renderer: renderer.clone(),
+                                host: 0,
+                                key: format!("pagination-page-{}", props.page.get()),
+                                href: url,
+                                label: Some(go_label()),
+                                target: None,
+                                rel: None,
+                                is_external_link: false,
+                                tooltip: None,
+                                min_height: min_h,
+                                click_handler: None,
+                                on_activate: Some(on_activate.clone()),
+                                current: Some(current_memo),
+                            },
+                        )
+                        .into_element()
+                    })),
                 || true,
                 fill,
                 InteractiveChromeOptions::default(),
@@ -609,29 +642,48 @@ pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl In
                             let dots_focus = dots_focus.clone();
                             let on_navigate_pages = on_navigate_pages.clone();
                             match variant {
-                                PaginationVariant::Pages => dynamic(move || {
-                                    let Some(total) = total_pages.get() else {
-                                        return view().into_element();
-                                    };
-                                    let current = optimistic_page.get();
-                                    let is_sm = props.size.get() == PaginationSize::Sm;
-                                    let items = generate_page_range(
-                                        current,
-                                        total,
-                                        props.sibling_count.get(),
-                                    );
-                                    let mut row = view()
+                                PaginationVariant::Pages => {
+                                    let keyed_items = computed(move || {
+                                        let Some(total) = total_pages.get() else {
+                                            return Vec::new();
+                                        };
+                                        let current = optimistic_page.get();
+                                        let raw = generate_page_range(
+                                            current,
+                                            total,
+                                            props.sibling_count.get(),
+                                        );
+                                        let mut ellipsis_seen = false;
+                                        raw.into_iter()
+                                            .map(|item| match item {
+                                                PageRangeItem::Page(p) => KeyedPageItem::Page(p),
+                                                PageRangeItem::Ellipsis => {
+                                                    if !ellipsis_seen {
+                                                        ellipsis_seen = true;
+                                                        KeyedPageItem::EllipsisStart
+                                                    } else {
+                                                        KeyedPageItem::EllipsisEnd
+                                                    }
+                                                }
+                                            })
+                                            .collect::<Vec<_>>()
+                                    });
+                                    let is_sm = move || props.size.get() == PaginationSize::Sm;
+                                    view()
                                         .style_with(|s| inline_row(s, effective_rtl()))
                                         .items_center()
-                                        .gap(px(4.));
-                                    for item in items {
-                                        match item {
-                                            PageRangeItem::Ellipsis => {
-                                                let min_dim = if is_sm { 28. } else { 32. };
-                                                row = row.child(
+                                        .gap(px(4.))
+                                        .child(each(
+                                            move || keyed_items.get(),
+                                            |item| *item,
+                                            move |item_sig, _| match item_sig.get_untracked() {
+                                                KeyedPageItem::EllipsisStart
+                                                | KeyedPageItem::EllipsisEnd => {
+                                                    let min_dim =
+                                                        move || px(if is_sm() { 28. } else { 32. });
                                                     view()
-                                                        .min_w(px(min_dim))
-                                                        .min_h(px(min_dim))
+                                                        .min_w(min_dim)
+                                                        .min_h(min_dim)
                                                         .items_center()
                                                         .justify_center()
                                                         .accessibility_elements_hidden(true)
@@ -640,35 +692,33 @@ pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl In
                                                         })
                                                         .child(
                                                             text("…")
-                                                                .text_size(px(if is_sm {
-                                                                    12.
-                                                                } else {
-                                                                    14.
-                                                                }))
+                                                                .text_size(move || {
+                                                                    px(if is_sm() {
+                                                                        12.
+                                                                    } else {
+                                                                        14.
+                                                                    })
+                                                                })
                                                                 .text_color(
                                                                     theme::secondary_foreground,
                                                                 ),
-                                                        ),
-                                                );
-                                            }
-                                            PageRangeItem::Page(p) => {
-                                                row = row.child(
-                                                    pagination_page_button()
-                                                        .page(p)
-                                                        .active(move || optimistic_page.get() == p)
-                                                        .is_disabled(props.is_disabled)
-                                                        .size(props.size)
-                                                        .get_page_href(props.get_page_href)
-                                                        .href_page_size(href_page_size)
-                                                        .link_as(props.link_as)
-                                                        .on_navigate(Some(on_navigate_pages.clone())),
-                                                );
-                                            }
-                                        }
-                                    }
-                                    row.into_element()
-                                })
-                                .into_element(),
+                                                        )
+                                                        .into_element()
+                                                }
+                                                KeyedPageItem::Page(p) => pagination_page_button()
+                                                    .page(p)
+                                                    .active(move || optimistic_page.get() == p)
+                                                    .is_disabled(props.is_disabled)
+                                                    .size(props.size)
+                                                    .get_page_href(props.get_page_href)
+                                                    .href_page_size(href_page_size)
+                                                    .link_as(props.link_as)
+                                                    .on_navigate(Some(on_navigate_pages.clone()))
+                                                    .into_element(),
+                                            },
+                                        ))
+                                        .into_element()
+                                }
                                 PaginationVariant::Count => when(
                                     move || props.total_items.get().is_some(),
                                     move || {
@@ -719,6 +769,7 @@ pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl In
                                 .into_element(),
                                 PaginationVariant::Dots => {
                                     let dots_focus = dots_focus.clone();
+                                    let suppress_focus_navigate = stored(None::<u32>);
                                     view()
                                         .style_with(|s| inline_row(s, effective_rtl()))
                                         .items_center()
@@ -790,6 +841,13 @@ pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl In
                                                             format!("跳转到第 {p} 页"),
                                                         ))
                                                         .on_focus(move || {
+                                                            if suppress_focus_navigate.get()
+                                                                == Some(p)
+                                                            {
+                                                                suppress_focus_navigate
+                                                                    .replace(None);
+                                                                return;
+                                                            }
                                                             if !props.is_disabled.get_untracked()
                                                                 && optimistic_page.get_untracked()
                                                                     != p
@@ -800,6 +858,8 @@ pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl In
                                                         .on_press(move |_: &PressEvent| {
                                                             if !props.is_disabled.get_untracked() {
                                                                 dot_focus.take(node);
+                                                                suppress_focus_navigate
+                                                                    .replace(Some(p));
                                                                 after_answer(move || node.focus());
                                                                 navigate(p);
                                                             }
