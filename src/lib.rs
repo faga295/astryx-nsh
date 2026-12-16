@@ -133,6 +133,7 @@ pub use components::list::{
     List, ListDensity, ListEdge, ListEdgeCompensation, ListElement, ListItem, ListItemAlign,
     ListItemElement, ListItemEvent, ListItemProps, ListProps, ListStyle,
 };
+pub use components::list_input::*;
 pub use components::list_swipe::{
     CreateSwipeOptions, ItemSwipeAction, ItemSwipeActionVariant, ItemSwipeActions,
     ItemSwipeBehavior, ListItemKey, Swipe, SwipeAction, SwipeActivateEvent, create_swipe,
@@ -198,6 +199,7 @@ pub use components::selector::*;
 pub use components::side_nav::*;
 pub use components::skeleton::*;
 pub use components::slider::*;
+pub use components::snap_paging::*;
 pub use components::spinner::{
     Spinner, SpinnerElement, SpinnerProps, SpinnerShade, SpinnerSize, spinner,
 };
@@ -410,6 +412,7 @@ fn native(registry: &mut Registry) {
         .class::<components::code_block::tokenizer::AbortProbeBridge>()
         .class::<components::markdown_plugins::LanguageBridge>()
         .module::<components::list_swipe::SwipeFunctions>()
+        .register::<ListInput>()
         .module::<components::pan_gesture::PanGestureFunctions>()
         .class::<components::pan_gesture::PanGesture>()
         .module::<components::reorderable::ReorderableFunctions>()

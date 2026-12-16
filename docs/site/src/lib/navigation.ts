@@ -264,6 +264,7 @@ const componentGroups: ReadonlyArray<{
       "createPanGesture",
       "createReorderable",
       "createSwipe",
+      "SnapPaging",
     ],
     trailing: true,
   },

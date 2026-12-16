@@ -1,0 +1,26 @@
+{
+  "id": "ListInput",
+  "slug": "list-input/",
+  "rustExample": "examples/list-input/rust/example.rs",
+  "tsxExample": "examples/list-input/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Edits a compact, ordered collection of consistent simple records with built-in add and remove actions, optional reordering, focus management, and list, item, and field validation states.",
+      "keyboard": "Tab moves through each field, the row's move and remove buttons, and the Add action. Press Enter in a field to commit and move to the next field or row; Escape cancels that row's edits and restores its value. Enter or Space on Add creates a record unless the item limit has been reached. Each move up and move down button transfers keyboard focus with the record.",
+      "notes": [
+        "value is controlled: onChange receives the complete next array plus a change object ({type: 'add' | 'update' | 'remove', item, previousItem, index, columnKey}). Add uses createItem, defaulting to a blank record with a generated stable key.",
+        "Records carry a stable id and an ordered fields array matching columns. Focus restoration and reordering key off id, so records can be sorted or replaced by the owner without losing focus.",
+        "List status renders detached below the group, item status below each record, and field status through the input's accessible description. isDisabled locks fields and mutation controls; isLoading marks the group busy and prevents mutations; maxItems disables Add without removing it."
+      ]
+    },
+    "zh": {
+      "description": "编辑紧凑、有序的简单记录集合，内置添加与删除操作、可选排序、焦点管理，以及列表、记录与字段级校验状态。",
+      "keyboard": "按 Tab 依次经过每个字段、行的上移/下移与删除按钮以及添加操作。在字段中按 Enter 提交并移动到下一个字段或记录；按 Escape 取消该记录的编辑并恢复原值。在添加按钮上按 Enter 或空格会创建记录，除非已达到上限。上移和下移按钮会随记录一起保留键盘焦点。",
+      "notes": [
+        "value 为受控值：onChange 接收完整的新数组以及变更对象（{type: 'add' | 'update' | 'remove', item, previousItem, index, columnKey}）。添加操作调用 createItem；未提供时会创建带自动生成稳定键的空记录。",
+        "记录包含稳定的 id 与按列顺序排列的 fields 数组。焦点恢复与排序基于 id，因此应用侧重新排序或替换记录时焦点不会丢失。",
+        "列表状态显示在组下方，记录状态显示在对应记录下方，字段状态通过输入框的无障碍描述提供。isDisabled 锁定字段与变更控件；isLoading 标记组为忙碌并阻止变更；maxItems 只禁用而不移除添加按钮。"
+      ]
+    }
+  }
+}

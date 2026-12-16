@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Snap Paging",
+  "id": "dev.astryx.nsh.snap.paging",
+  "rust": "../../settings",
+  "root": "SnapPagingExample"
+}

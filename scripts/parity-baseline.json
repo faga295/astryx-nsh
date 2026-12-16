@@ -4,9 +4,5 @@
   "darkBlackText": [],
   "noPointer": [],
   "focusableOptions": [],
-  "upstreamNonHookCatalogGaps": [
-    "ListInput",
-    "Resizable",
-    "SnapPaging"
-  ]
+  "upstreamNonHookCatalogGaps": []
 }

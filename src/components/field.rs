@@ -322,7 +322,7 @@ pub(super) fn tip(message: impl Fn() -> SharedString + Copy + 'static) -> nsh_ba
         .child(text(message))
 }
 
-fn info_button(
+pub(super) fn info_button(
     label: impl Fn() -> String + Copy + 'static,
     message: impl Fn() -> SharedString + Copy + 'static,
     icon: &'static str,
