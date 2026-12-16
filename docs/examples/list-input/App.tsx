@@ -34,7 +34,7 @@ function App() {
             { key: "name", header: "Name" },
             { key: "email", header: "Email" },
           ]}
-          maxItems={4}
+          maxItems={3}
           status={
             value().some((guest) => guest.fields[0]?.trim() === "")
               ? { type: "error", message: "Every guest needs a name." }

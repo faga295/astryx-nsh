@@ -1184,6 +1184,7 @@ export type {
 } from "./components/drag-to-snap-points";
 export {
   PAGING_ADVANCE_SPEED,
+  PAGING_COMMIT_FRACTION,
   PAGING_MAX_PAGES_FROM_START,
   PAGING_VELOCITY_FLOOR,
   createSnapPaging,

@@ -85,6 +85,11 @@ function App() {
     paging.endPan(velocity);
   };
 
+  const onCancel = () => {
+    paging.cancelPan();
+    settled.set("Cancelled");
+  };
+
   const previous = () => {
     paging.prev();
     refresh();
@@ -117,6 +122,7 @@ function App() {
           onTouchStart={onStart}
           onTouchMove={onMove}
           onTouchEnd={onEnd}
+          onTouchCancel={onCancel}
         >
           <View
             class="flex-row gap-3"

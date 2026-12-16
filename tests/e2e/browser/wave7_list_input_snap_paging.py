@@ -59,26 +59,6 @@ def assert_clean_probe(page: Any, slug: str, mode: str) -> None:
     assert probe["statusState"] != "failed", f"{slug} {mode} failed stage"
 
 
-def touch_drag(page: Any, x1: float, y1: float, x2: float, y2: float, steps: int = 12, hold: float = 0.012) -> None:
-    client = page.context.new_cdp_session(page)
-    client.send(
-        "Input.dispatchTouchEvent",
-        {"type": "touchStart", "touchPoints": [{"x": x1, "y": y1, "id": 1}]},
-    )
-    for step in range(1, steps + 1):
-        time.sleep(hold)
-        t = step / steps
-        client.send(
-            "Input.dispatchTouchEvent",
-            {
-                "type": "touchMove",
-                "touchPoints": [{"x": x1 + (x2 - x1) * t, "y": y1 + (y2 - y1) * t, "id": 1}],
-            },
-        )
-    client.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-    client.detach()
-
-
 def main() -> int:
     if not DIST_DIR.is_dir():
         raise SystemExit(f"dist directory missing at {DIST_DIR}; run `./scripts/site` first.")
@@ -166,6 +146,10 @@ def main() -> int:
             expect(name1).to_have_value("Grace Hopper")
             expect(name2).to_have_value("Ada Lovelace")
             expect(stage).to_contain_text("Moved guest-2 to position 1")
+            page.wait_for_function(
+                "() => document.activeElement?.getAttribute('aria-label') === 'Move guest 1 down'",
+                timeout=4000,
+            )
 
             # Remove the second record and restore focus to the neighbor remove button.
             stage.get_by_role("button", name="Remove guest 2").click()
@@ -177,22 +161,16 @@ def main() -> int:
                 timeout=4000,
             )
 
-            # Add up to maxItems=4; once full Add is disabled and adds nothing.
+            # Add up to maxItems=3; once full Add is disabled and adds nothing.
             stage.get_by_role("button", name="Add guest").click()
             expect(stage).to_contain_text("Count: 3")
-            stage.get_by_role("button", name="Add guest").click()
-            expect(stage).to_contain_text("Count: 4")
             add_button = stage.get_by_role("button", name="Add guest")
             expect(add_button).to_be_disabled()
-            page.evaluate(
-                "() => document.querySelector('[role=button][aria-label=\"Add guest\"]')?.click()"
-            )
+            add_button.evaluate("el => el.click()")
             page.wait_for_timeout(150)
-            expect(stage).to_contain_text("Count: 4")
-
-            # Remove the two new records and then the originals to reach the empty state.
-            stage.get_by_role("button", name="Remove guest 4").click()
             expect(stage).to_contain_text("Count: 3")
+
+            # Remove the new record and then the originals to reach the empty state.
             stage.get_by_role("button", name="Remove guest 3").click()
             expect(stage).to_contain_text("Count: 2")
             stage.get_by_role("button", name="Remove guest 1").click()
@@ -268,7 +246,7 @@ def main() -> int:
             # Back to view paging and reset.
             stage.get_by_role("button", name="View paging").click()
             expect(stage).to_contain_text("Mode: view")
-            expect(stage).to_contain_text("Page 2 of 4")
+            expect(stage).to_contain_text("Page 1 of 3")
             stage.get_by_role("button", name="Reset", exact=True).click()
             expect(stage).to_contain_text("Page 1 of 3")
             page.wait_for_timeout(420)

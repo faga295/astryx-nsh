@@ -71,7 +71,9 @@ pub fn scene() -> impl IntoElement {
                 TouchPhase::End => {
                     paging.end_pan(velocity.get());
                 }
-                _ => {}
+                TouchPhase::Cancel => {
+                    paging.cancel_pan();
+                }
             }
         }
     };
@@ -86,7 +88,10 @@ pub fn scene() -> impl IntoElement {
     ]
     .into_iter()
     .map(|(title, body)| {
-        card().padding(Some(astryx_nsh::SpacingStep::from(3.0))).child(
+        card()
+            .width(Some(astryx_nsh::CodeBlockLength::Points(CARD_WIDTH)))
+            .padding(Some(astryx_nsh::SpacingStep::from(3.0)))
+            .child(
             stack()
                 .direction(StackDirection::Vertical)
                 .gap(1.0)
@@ -148,7 +153,6 @@ pub fn scene() -> impl IntoElement {
             settled.set("Item paging".into());
         }
     };
-    let _ = paging.clone();
 
     view().p(px(24.)).child(
         stack()

@@ -214,7 +214,13 @@ fn rust_snap_paging_math_matches_upstream() {
     assert_eq!(page_for_release(&pages, 100.0, 0.0, 0), 0);
     assert_eq!(page_for_release(&pages, 250.0, 0.0, 0), 1);
     assert_eq!(page_for_release(&pages, 20.0, 600.0, 0), 1);
-    assert_eq!(page_for_release(&pages, 650.0, -600.0, 1), 0);
+    assert_eq!(page_for_release(&pages, 650.0, -600.0, 1), 1);
+    assert_eq!(page_for_release(&pages, 481.6, -600.0, 1), 1);
+    assert_eq!(page_for_release(&pages, 584.8, -50.0, 1), 1);
+    assert_eq!(page_for_release(&pages, 103.2, 600.0, 1), 1);
+    assert_eq!(page_for_release(&pages, 103.2, 50.0, 1), 1);
+    assert_eq!(page_for_release(&pages, 584.8, 0.0, 1), 2);
+    assert_eq!(page_for_release(&pages, 560.0, 600.0, 1), 2);
     assert_eq!(page_for_release(&pages, 40.0, -600.0, 1), 0);
     assert_eq!(page_for_release(&pages, 690.0, 600.0, 2), 2);
 }
@@ -284,6 +290,17 @@ fn RustSnapPagingScene() -> impl IntoElement {
             );
         }
     };
+    let destroy_next = {
+        let paging = paging.clone();
+        let log = log;
+        move || {
+            paging.destroy();
+            paging.next(Some(false));
+            paging.scroll_to(0.0, Some(false));
+            let _ = paging.stops();
+            log.set(format!("after destroy page={}", paging.current_page()).into());
+        }
+    };
     view().p(px(24.)).gap(px(8.)).child(
         view()
             .flex_row()
@@ -292,7 +309,8 @@ fn RustSnapPagingScene() -> impl IntoElement {
             .child(button("Next page").on_click(next))
             .child(button("Item paging").on_click(mode))
             .child(button("Drag").on_click(drag))
-            .child(button("Flick").on_click(flick)),
+            .child(button("Flick").on_click(flick))
+            .child(button("Destroy next").on_click(destroy_next)),
     )
 }
 
@@ -314,6 +332,8 @@ fn rust_snap_paging_controller_stepps_pages_and_geometry() -> Result<(), String>
     app.wait_for("snap dragging pos=556")?;
     app.press("role:button[Flick]")?;
     app.wait_for("snap flick page=4 target=684")?;
+    app.press("role:button[Destroy next]")?;
+    app.wait_for("snap after destroy page=4")?;
     Ok(())
 }
 
@@ -353,6 +373,9 @@ mount(() => {
         events.set(`${change.type}:${change.item.id}:${change.index}:${change.columnKey ?? ''}`);
       },
       getItemStatus: guest => guest.fields[0].trim() === '' ? {type: 'error', message: 'Name is required.'} : null,
+      getFieldStatus: (guest, columnKey) => columnKey === 'email' && guest.fields[1] === 'bad'
+        ? {type: 'warning', message: 'Email looks incomplete.'}
+        : null,
       reorderable,
       get status() {
         return items().some(guest => guest.fields[0].trim() === '')
@@ -383,11 +406,37 @@ mount(() => {
     app.wait_for_gone("Every guest needs a name.", Duration::from_secs(1))?;
     app.press_key("return")?;
 
-    // Escape restores the field value before the edit.
+    // Field warning exposes a focusable details tooltip; Escape restores the
+    // entire row baseline across columns while keeping the committed name.
+    app.type_text("role:textbox[Email · guest 3]", "bad")?;
+    app.wait_for("Count=3 Names=Ada|Grace|Lin Events=update:g3:2:email")?;
+    app.wait_for("role:button[Warning details]")?;
+    let warning = app
+        .screen()
+        .accessibility_description("role:button[Warning details]")?
+        .unwrap_or_default();
+    assert!(warning.contains("Email looks incomplete."), "{warning}");
+    app.press_key("escape")?;
+    app.wait(Duration::from_millis(80))?;
+    assert_eq!(
+        app.screen().input_text("role:textbox[Email · guest 3]")?,
+        Some("")
+    );
+    assert_eq!(
+        app.screen().input_text("role:textbox[Name · guest 3]")?,
+        Some("Lin")
+    );
+
+    // Escape restores the field value before the edit, and a second Escape
+    // keeps working because the baseline is retained.
     app.type_text("role:textbox[Name · guest 3]", "Z")?;
     app.wait_for("Count=3 Names=Ada|Grace|LinZ Events=update:g3:2:name")?;
     app.press_key("escape")?;
-    app.wait_for("Count=3 Names=Ada|Grace|Lin Events=update:g3:2:")?;
+    app.wait_for("Count=3 Names=Ada|Grace|Lin Events=update:g3:2:name")?;
+    app.type_text("role:textbox[Name · guest 3]", "Q")?;
+    app.wait_for("Count=3 Names=Ada|Grace|LinQ Events=update:g3:2:name")?;
+    app.press_key("escape")?;
+    app.wait_for("Count=3 Names=Ada|Grace|Lin Events=update:g3:2:name")?;
 
     app.press("role:button[Move guest 2 up]")?;
     app.wait_for("Count=3 Names=Grace|Ada|Lin Events=reorder:b:0")?;

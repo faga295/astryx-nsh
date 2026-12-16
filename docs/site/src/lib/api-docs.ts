@@ -137,7 +137,19 @@ const rootHelperExports = new Map<string, string[]>([
   ["List", ["createSwipe"]],
   [
     "SnapPaging",
-    ["createSnapPaging", "nearestStop", "snapPages", "viewPages", "itemsSpan", "pageForRelease", "rowScale"],
+    [
+      "createSnapPaging",
+      "nearestStop",
+      "snapPages",
+      "viewPages",
+      "itemsSpan",
+      "pageForRelease",
+      "rowScale",
+      "PAGING_ADVANCE_SPEED",
+      "PAGING_VELOCITY_FLOOR",
+      "PAGING_COMMIT_FRACTION",
+      "PAGING_MAX_PAGES_FROM_START",
+    ],
   ],
   ["createAnimator", ["createAnimator"]],
   ["createDragToSnapPoints", ["createDragToSnapPoints", "DEFAULT_FLICK_THRESHOLD"]],
@@ -208,6 +220,7 @@ const relatedTypes = new Map<string, string[]>([
       "SnapPagingItem",
       "SnapPageMode",
       "SnapPages",
+      "AnimatedValue",
     ],
   ],
   [

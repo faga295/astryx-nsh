@@ -104,8 +104,8 @@ export interface SnapPaging {
   next(animated?: boolean | null): void;
   /** Moves to the previous page, clamped to the first page. */
   prev(animated?: boolean | null): void;
-  /** Moves the row to `offset` (clamped to the row's travel), settling on the
-   * nearest page. */
+  /** Moves the row to `offset` (clamped to the row's travel) and snaps the
+   * target page to the nearest page. */
   scrollTo(offset: number, animated?: boolean | null): void;
   /** Stops every motion and lets go of the row; the controller does nothing
    * after this. */
@@ -118,6 +118,9 @@ export const PAGING_ADVANCE_SPEED = 300;
 /** A settle velocity slower than this (points/s) is zeroed, so the settle
  * starts at rest. */
 export const PAGING_VELOCITY_FLOOR = 225;
+/** Slower releases settle on the page nearest the content position; past half
+ * a page, the next one. */
+export const PAGING_COMMIT_FRACTION = 0.5;
 /** A release travels at most this many pages from the page it started on. */
 export const PAGING_MAX_PAGES_FROM_START = 1;
 
@@ -254,15 +257,29 @@ export function pageForRelease(
   const reach = PAGING_MAX_PAGES_FROM_START;
   const first = Math.max(0, from - reach);
   const last = Math.min(pages.length - 1, from + reach);
+  const span = Math.abs(pages[pages.length - 1] - pages[0]);
+  const tolerance = Math.max(span * 1e-6, 1e-6);
   let target = nearestPageIn(pages, position, first, last);
   if (absolute >= PAGING_ADVANCE_SPEED) {
-    target = v > 0 ? Math.min(from + 1, last) : Math.max(from - 1, first);
-  } else if (absolute > 0) {
+    let next = -1;
+    if (v > 0) {
+      next = pages.findIndex((page) => page > position + tolerance);
+    } else {
+      for (let i = pages.length - 1; i >= 0; i -= 1) {
+        if (pages[i] < position - tolerance) {
+          next = i;
+          break;
+        }
+      }
+    }
+    if (next !== -1 && (v > 0 ? next > target : next < target)) {
+      target = next;
+    }
+  }
+  if (v !== 0) {
     const start = pages[from];
     if ((v > 0 && start > position) || (v < 0 && start < position)) {
       target = from;
-    } else if (absolute >= PAGING_VELOCITY_FLOOR) {
-      target = nearestPageIn(pages, position, first, last);
     }
   }
   return Math.min(Math.max(target, first), last);
@@ -336,8 +353,8 @@ function sampleSpring(
   return [to + x, v];
 }
 
-function sampleMotion(motion: SnapMotion, now: number): number {
-  if (motion.kind === "rest") return motion.value;
+function sampleMotion(motion: SnapMotion, now: number): [number, number] {
+  if (motion.kind === "rest") return [motion.value, 0];
   return sampleSpring(
     motion.from,
     motion.to,
@@ -346,7 +363,7 @@ function sampleMotion(motion: SnapMotion, now: number): number {
     SETTLE_SPRING.damping,
     SETTLE_SPRING.mass,
     (now - motion.start) / 1000,
-  )[0];
+  );
 }
 
 /**
@@ -367,6 +384,7 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
   let startIndex = 0;
   let startPosition = 0;
   let dragging = false;
+  let pendingMode: SnapPageMode | null = null;
   let motion: SnapMotion = { kind: "rest", value: 0 };
   let generation = 0;
   let destroyed = false;
@@ -374,6 +392,53 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
   const x = createAnimatedValue(0);
   const onPageChange = options.onPageChange ?? null;
   const onSettle = options.onSettle ?? null;
+
+  // Host frame keep-alive: promises from Animated.spring settle only while
+  // frames keep being dispatched on QuickJS/desktop hosts.
+  let keepValue: AnimatedValue | null = null;
+  let keepAnimation: { stop(): void } | null = null;
+  let keepPromise: Promise<unknown> | null = null;
+  let keepToken = 0;
+  const cancelKeep = () => {
+    keepToken += 1;
+    const animation = keepAnimation;
+    keepAnimation = null;
+    keepPromise = null;
+    if (animation != null) {
+      try {
+        animation.stop();
+      } catch {
+        // Already stopped.
+      }
+    }
+  };
+  const keepFrames = (durationMs: number) => {
+    cancelKeep();
+    try {
+      if (keepValue == null) {
+        keepValue = createAnimatedValue(0);
+      }
+      keepValue.set(0);
+      const animation = Animated.timing(keepValue, {
+        toValue: 1,
+        duration: Math.max(50, durationMs),
+      });
+      const token = keepToken;
+      keepAnimation = animation;
+      const promise = animation.start();
+      keepPromise = promise;
+      const release = () => {
+        if (keepToken === token) {
+          keepAnimation = null;
+          keepPromise = null;
+        }
+      };
+      promise.then(release, release);
+    } catch {
+      keepAnimation = null;
+      keepPromise = null;
+    }
+  };
 
   const layoutStops = () => snapPages(items, 0, travel, paddingStart).stops;
 
@@ -401,7 +466,7 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
 
   const positionNow = () => {
     if (destroyed) return position;
-    return sampleMotion(motion, nowMs());
+    return sampleMotion(motion, nowMs())[0];
   };
 
   const syncX = (next: number) => {
@@ -413,10 +478,27 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
     onSettle?.(index);
   };
 
+  const applyModeInPlace = (nextMode: SnapPageMode) => {
+    if (mode === nextMode) return;
+    const oldPages = currentPages();
+    const anchorPosition = oldPages[targetIndex] ?? position;
+    mode = nextMode;
+    const nextPages = currentPages();
+    if (nextPages.length > 0) {
+      targetIndex = nearestPageIn(nextPages, anchorPosition, 0, nextPages.length - 1);
+      targetPosition = nextPages[targetIndex];
+    } else {
+      targetIndex = 0;
+      targetPosition = 0;
+    }
+  };
+
   const settle = (to: number, index: number, velocity: number) => {
     if (destroyed) return;
     const now = nowMs();
-    const from = sampleMotion(motion, now);
+    const [from, currentVelocity] = sampleMotion(motion, now);
+    const inherited = motion.kind === "spring" ? currentVelocity : 0;
+    const effectiveVelocity = velocity !== 0 ? velocity : inherited;
     generation += 1;
     const token = generation;
     dragging = false;
@@ -424,17 +506,21 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
     targetIndex = index;
     const animated = !readReducedMotion() && Math.abs(to - from) > 0.01;
     if (!animated) {
+      cancelKeep();
+      x.stop();
       motion = { kind: "rest", value: to };
       position = to;
       syncX(to);
       notifySettle(index, token);
       return;
     }
-    motion = { kind: "spring", from, to, v0: velocity, start: now };
+    motion = { kind: "spring", from, to, v0: effectiveVelocity, start: now };
+    keepFrames(1200);
+    x.stop();
     Animated.spring(x, {
       toValue: -to,
       ...SETTLE_SPRING,
-      velocity: -velocity,
+      velocity: -effectiveVelocity,
     })
       .start()
       .then(
@@ -442,6 +528,7 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
           if (!finished || destroyed || generation !== token) return;
           position = to;
           motion = { kind: "rest", value: to };
+          keepFrames(300);
           notifySettle(index, token);
         },
         () => {},
@@ -449,12 +536,12 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
   };
 
   const moveToPage = (index: number, animated: boolean) => {
+    if (destroyed) return;
     const pages = currentPages();
     if (pages.length === 0) return;
     const nextIndex = Math.min(Math.max(index, 0), pages.length - 1);
     const nextPosition = pages[nextIndex];
     const previousTarget = targetIndex;
-    anchor = nearestStopIndex(layoutStops(), nextPosition);
     targetIndex = nextIndex;
     if (previousTarget !== nextIndex) onPageChange?.(nextIndex);
     if (animated) {
@@ -462,6 +549,8 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
     } else {
       generation += 1;
       dragging = false;
+      cancelKeep();
+      x.stop();
       motion = { kind: "rest", value: nextPosition };
       position = nextPosition;
       targetPosition = nextPosition;
@@ -487,32 +576,49 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
         cursor += w;
       });
       const contentWidth = nextItems.length === 0 ? 0 : nextItems[nextItems.length - 1].end + pe;
+      const now = nowMs();
+      const [from, currentVelocity] = sampleMotion(motion, now);
+      const wasDragging = dragging;
+      const wasSpring = !wasDragging && motion.kind === "spring";
       items = nextItems;
-      viewWidth = Math.max(1, vw);
+      viewWidth = Math.max(1, vw - ps - pe);
       travel = Math.max(0, contentWidth - vw);
       paddingStart = ps;
       const pages = currentPages();
-      const clamped = Math.min(Math.max(position, 0), travel);
-      position = clamped;
-      targetPosition = Math.min(Math.max(targetPosition, 0), travel);
-      motion = { kind: "rest", value: clamped };
-      if (pages.length > 0) {
+      if (wasSpring && pages.length > 0) {
         targetIndex = Math.min(targetIndex, pages.length - 1);
-        anchor = nearestStopIndex(layoutStops(), position);
+        targetPosition = pages[targetIndex];
+        settle(targetPosition, targetIndex, currentVelocity);
+        return;
       }
+      const clamped = Math.min(Math.max(from, 0), travel);
+      anchor = nearestStopIndex(layoutStops(), clamped);
+      const nextPages = currentPages();
+      const nextTarget = nextPages.length === 0
+        ? 0
+        : wasDragging
+          ? Math.min(targetIndex, nextPages.length - 1)
+          : nearestPageIn(nextPages, clamped, 0, nextPages.length - 1);
+      generation += 1;
+      cancelKeep();
+      x.stop();
+      dragging = wasDragging;
+      motion = { kind: "rest", value: clamped };
+      position = clamped;
+      if (wasDragging) startPosition = clamped;
+      targetIndex = nextTarget;
+      targetPosition = nextPages[nextTarget] ?? clamped;
       syncX(clamped);
     },
     setPages(nextMode) {
       if (destroyed) return;
-      const oldPages = currentPages();
-      const anchorPosition = oldPages[targetIndex] ?? position;
-      mode = nextMode === "item" ? "item" : "view";
-      const nextPages = currentPages();
-      if (nextPages.length > 0) {
-        targetIndex = nearestPageIn(nextPages, anchorPosition, 0, nextPages.length - 1);
-      } else {
-        targetIndex = 0;
+      const normalized = nextMode === "item" ? "item" : "view";
+      if (dragging) {
+        pendingMode = normalized;
+        return;
       }
+      pendingMode = null;
+      applyModeInPlace(normalized);
     },
     stops() {
       return layoutStops();
@@ -549,20 +655,27 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
       return x;
     },
     nearestPageAt(at) {
-      return nearestPageIn(currentPages(), at, 0, Math.max(0, currentPages().length - 1));
+      const pages = currentPages();
+      if (pages.length === 0) return 0;
+      return nearestPageIn(pages, at, 0, pages.length - 1);
     },
     beginPan() {
       if (destroyed) return;
-      const now = nowMs();
-      const at = sampleMotion(motion, now);
+      if (pendingMode != null) {
+        applyModeInPlace(pendingMode);
+        pendingMode = null;
+      }
+      const [at] = sampleMotion(motion, nowMs());
+      anchor = nearestStopIndex(layoutStops(), at);
       const pages = currentPages();
       generation += 1;
+      cancelKeep();
+      x.stop();
       dragging = true;
       motion = { kind: "rest", value: at };
       position = at;
       startPosition = at;
-      startIndex = nearestPageIn(pages, at, 0, Math.max(0, pages.length - 1));
-      anchor = nearestStopIndex(layoutStops(), at);
+      startIndex = pages.length === 0 ? 0 : nearestPageIn(pages, at, 0, pages.length - 1);
       syncX(at);
     },
     panTo(translation) {
@@ -573,7 +686,7 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
       syncX(next);
     },
     endPan(velocity) {
-      if (destroyed) return;
+      if (destroyed || !dragging) return;
       const pages = currentPages();
       if (pages.length === 0) return;
       const v = finite(velocity);
@@ -588,21 +701,28 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
       const pages = currentPages();
       if (pages.length === 0) return;
       const nextIndex = nearestPageIn(pages, position, 0, pages.length - 1);
+      if (targetIndex !== nextIndex) onPageChange?.(nextIndex);
       settle(pages[nextIndex], nextIndex, 0);
     },
     goToPage(index, animated) {
       moveToPage(index, animated ?? true);
     },
     next(animated) {
+      if (destroyed) return;
       const pages = currentPages();
       if (pages.length === 0) return;
       moveToPage(Math.min(targetIndex + 1, pages.length - 1), animated ?? true);
     },
     prev(animated) {
+      if (destroyed) return;
       moveToPage(Math.max(targetIndex - 1, 0), animated ?? true);
     },
     scrollTo(offset, animated) {
       if (destroyed) return;
+      if (!dragging) {
+        const [at] = sampleMotion(motion, nowMs());
+        anchor = nearestStopIndex(layoutStops(), at);
+      }
       const pages = currentPages();
       if (pages.length === 0) return;
       const to = Math.min(Math.max(finite(offset), 0), travel);
@@ -614,6 +734,8 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
       } else {
         generation += 1;
         dragging = false;
+        cancelKeep();
+        x.stop();
         motion = { kind: "rest", value: to };
         position = to;
         targetPosition = to;
@@ -624,10 +746,13 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
     },
     destroy() {
       if (destroyed) return;
-      const at = positionNow();
+      const at = sampleMotion(motion, nowMs())[0];
       destroyed = true;
       dragging = false;
+      pendingMode = null;
       generation += 1;
+      cancelKeep();
+      x.stop();
       position = at;
       motion = { kind: "rest", value: at };
       syncX(at);

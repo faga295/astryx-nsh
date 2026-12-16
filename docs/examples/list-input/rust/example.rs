@@ -75,6 +75,23 @@ pub fn scene() -> impl IntoElement {
         }
     }));
 
+    let get_item_status = SyncCallbackProp::new(
+        move |(guest, _index): (ListInputItem, u32)| {
+            if guest
+                .fields
+                .first()
+                .is_none_or(|name| name.trim().is_empty())
+            {
+                Some(InputStatus {
+                    r#type: astryx_nsh::InputStatusType::Error,
+                    message: Some("Name is required.".into()),
+                })
+            } else {
+                None
+            }
+        },
+    );
+
     let has_blank_name = move || {
         value
             .get()
@@ -104,6 +121,7 @@ pub fn scene() -> impl IntoElement {
                             message: Some("Every guest needs a name.".into()),
                         })
                     })
+                    .get_item_status(Some(get_item_status))
                     .on_change(Some(on_change))
                     .create_item(Some(create_item))
                     .reorderable(Some(reorderable)),

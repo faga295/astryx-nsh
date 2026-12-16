@@ -2,24 +2,24 @@
 //!
 //! `ListInput` owns list semantics, add/remove controls, reordering, focus
 //! restoration, and list/item/field validation placement. It composes the
-//! native `Field` group pattern, `EmptyState`, `TextInput`-equivalent native
-//! inputs, and button controls so dark-mode contrast and pointer cursors match
-//! the rest of the Neutral controls.
+//! native `Field` group pattern, `EmptyState`, native inputs and button
+//! controls so dark-mode contrast and pointer cursors match the rest of the
+//! Neutral controls.
 
 use super::{
     button::ButtonVariant,
+    checkbox_list::wrap_group_field,
     field::{
-        control_border, control_foreground, control_surface, field_props, local,
-        status_border_color, status_icon_color,
+        announce_busy, control_border, control_foreground, control_surface, effective_rtl,
+        field_props, info_button, inline_row, local, status_border_color, status_icon_color,
     },
-    interaction,
 };
 use crate::{
     ButtonSize, IconSize, InputStatus, InputStatusType, NodeContent, SyncCallbackProp, theme,
 };
 use nsh_core::{
-    AccessibilityState, Cursor, LineHeight, NodeId,
-    element::{JsObject, SubmitBehavior, input},
+    AccessibilityState, Cursor, LineHeight, NodeId, WebElement,
+    element::{JsObject, SubmitBehavior, announce_for_accessibility, input},
     prelude::*,
 };
 use std::collections::HashMap;
@@ -41,7 +41,10 @@ impl ListInputItem {
     ) -> Self {
         Self {
             id: id.to_string().into(),
-            fields: fields.into_iter().map(|field| field.to_string().into()).collect(),
+            fields: fields
+                .into_iter()
+                .map(|field| field.to_string().into())
+                .collect(),
         }
     }
 
@@ -180,8 +183,20 @@ field_props!(ListInputProps {
 
 #[derive(Clone, PartialEq, Eq)]
 enum PendingFocus {
-    FirstField { key: String, expected_len: usize },
-    Remove { key: Option<String>, expected_len: usize },
+    Add {
+        key: String,
+    },
+    Remove {
+        removed_key: String,
+        removed_index: usize,
+        preferred_key: Option<String>,
+    },
+    Move {
+        key: String,
+        from_index: usize,
+        target_index: usize,
+        prefer_up: bool,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -198,14 +213,45 @@ struct ListInputCtx {
     owner: Owner,
     field_refs: Signal<HashMap<String, Vec<ElementRef>>>,
     remove_refs: Signal<HashMap<String, ElementRef>>,
+    move_refs: Signal<HashMap<String, (ElementRef, ElementRef)>>,
     add_ref: ElementRef,
     pending_focus: Signal<Option<PendingFocus>>,
-    edit_base: Signal<HashMap<String, Vec<SharedString>>>,
     focused_field: Signal<Option<(String, usize)>>,
+    edit_base: Signal<HashMap<String, Vec<SharedString>>>,
     item_statuses: Signal<HashMap<String, Option<InputStatus>>>,
     field_statuses: Signal<HashMap<(String, usize), Option<InputStatus>>>,
     reorder_allowed: Signal<HashMap<String, bool>>,
     next_id: Stored<u64>,
+}
+
+fn label_with_position(
+    en_verb: &'static str,
+    zh_verb: &'static str,
+    name: &SharedString,
+    position: usize,
+) -> SharedString {
+    let verb = local(en_verb, zh_verb);
+    if verb.is_ascii() {
+        format!("{verb} {name} {position}").into()
+    } else {
+        format!("{verb}{name} {position}").into()
+    }
+}
+
+fn is_chinese_locale() -> bool {
+    local("No", "尚未添加") == "尚未添加"
+}
+
+fn move_label(up: bool, name: &SharedString, position: usize) -> SharedString {
+    if is_chinese_locale() {
+        format!("{} {name} {position}", if up { "上移" } else { "下移" }).into()
+    } else {
+        format!(
+            "Move {name} {position} {}",
+            if up { "up" } else { "down" }
+        )
+        .into()
+    }
 }
 
 impl ListInputCtx {
@@ -276,7 +322,13 @@ impl ListInputCtx {
         );
     }
 
-    fn update_field(self, key: &str, column_index: usize, column_key: &SharedString, text: SharedString) {
+    fn update_field(
+        self,
+        key: &str,
+        column_index: usize,
+        column_key: &SharedString,
+        text: SharedString,
+    ) {
         let current = self.value.get_untracked();
         let Some(index) = current.iter().position(|item| item.id.as_ref() == key) else {
             return;
@@ -344,7 +396,7 @@ impl ListInputCtx {
                         Ok(item) => item,
                         Err(error) => {
                             eprintln!("ListInput createItem: {error}");
-                            ListInputItem::default()
+                            return;
                         }
                     },
                     None => ListInputItem::default(),
@@ -363,10 +415,7 @@ impl ListInputCtx {
                 let key = item.id.to_string();
                 let mut next = current;
                 next.push(item.clone());
-                self.pending_focus.set(Some(PendingFocus::FirstField {
-                    key,
-                    expected_len: next.len(),
-                }));
+                self.pending_focus.set(Some(PendingFocus::Add { key }));
                 self.emit(
                     next,
                     ListInputChange {
@@ -396,14 +445,14 @@ impl ListInputCtx {
             .filter(|(i, _)| *i != index)
             .map(|(_, item)| item.clone())
             .collect();
-        let expected_len = next.len();
-        let pending = PendingFocus::Remove {
-            key: next
-                .get(index.min(next.len().saturating_sub(1)))
-                .map(|item| item.id.to_string()),
-            expected_len,
-        };
-        self.pending_focus.set(Some(pending));
+        let preferred_key = next
+            .get(index.min(next.len().saturating_sub(1)))
+            .map(|item| item.id.to_string());
+        self.pending_focus.set(Some(PendingFocus::Remove {
+            removed_key: removed.id.to_string(),
+            removed_index: index,
+            preferred_key,
+        }));
         self.edit_base
             .update(|map| { map.remove(&removed.id.to_string()); });
         self.emit(
@@ -448,19 +497,26 @@ impl ListInputCtx {
         if !self.allowed(key) || !self.allowed(current[target].id.as_ref()) {
             return;
         }
-        if let Some(callback) = reorderable.on_reorder {
-            let done = callback.call(ListInputReorder {
-                key: current[index].id.clone(),
-                to: target as u32,
+        let Some(callback) = reorderable.on_reorder else {
+            return;
+        };
+        self.pending_focus.set(Some(PendingFocus::Move {
+            key: current[index].id.to_string(),
+            from_index: index,
+            target_index: target,
+            prefer_up: delta < 0,
+        }));
+        let done = callback.call(ListInputReorder {
+            key: current[index].id.clone(),
+            to: target as u32,
+        });
+        self.owner.run(|| {
+            spawn(async move {
+                if let Err(error) = done.await {
+                    eprintln!("ListInput onReorder: {error}");
+                }
             });
-            self.owner.run(|| {
-                spawn(async move {
-                    if let Err(error) = done.await {
-                        eprintln!("ListInput onReorder: {error}");
-                    }
-                });
-            });
-        }
+        });
     }
 
     fn focus_key(self, key: &str) {
@@ -481,6 +537,26 @@ impl ListInputCtx {
             let target = self.remove_refs.with(|map| map.get(&key).copied());
             if let Some(reference) = target {
                 reference.focus();
+            }
+        });
+    }
+
+    fn focus_move(self, key: &str, direction: i8) {
+        let key = key.to_owned();
+        after_answer(move || {
+            let target = self.move_refs.with(|map| {
+                map.get(&key).map(|(up, down)| if direction < 0 { *up } else { *down })
+            });
+            match target {
+                Some(reference) => reference.focus(),
+                None => {
+                    let fallback = self
+                        .field_refs
+                        .with(|map| map.get(&key).and_then(|refs| refs.first()).copied());
+                    if let Some(reference) = fallback {
+                        reference.focus();
+                    }
+                }
             }
         });
     }
@@ -514,16 +590,35 @@ impl ListInputCtx {
         self.focus_add();
     }
 
-    fn cancel_edit(self, key: &str, column_count: usize) {
+    fn commit_edit(self, key: &str) {
+        let fields = self
+            .value
+            .get_untracked()
+            .into_iter()
+            .find(|item| item.id.as_ref() == key)
+            .map(|item| item.fields);
+        if let Some(fields) = fields {
+            self.edit_base.update(|map| {
+                map.insert(key.to_owned(), fields);
+            });
+        }
+    }
+
+    fn cancel_edit(self, key: &str, column_index: usize, column_count: usize) {
         let base = self.edit_base.with(|map| map.get(key).cloned());
         if let Some(fields) = base {
-            self.update_fields(key, fields, None);
+            let column_key = self
+                .columns()
+                .get(column_index)
+                .map(|column| column.key.clone());
+            self.update_fields(key, fields, column_key);
         }
-        self.edit_base.update(|map| { map.remove(key); });
         if column_count > 0 {
-            let target = self
-                .field_refs
-                .with(|map| map.get(key).and_then(|refs| refs.first()).copied());
+            let target = self.field_refs.with(|map| {
+                map.get(key)
+                    .and_then(|refs| refs.get(column_index).or_else(|| refs.first()))
+                    .copied()
+            });
             if let Some(reference) = target {
                 after_answer(move || reference.focus());
                 return;
@@ -535,7 +630,7 @@ impl ListInputCtx {
 
 fn render_field_input(
     ctx: ListInputCtx,
-    item: ReadSignal<ListInputItem>,
+    item: Memo<ListInputItem>,
     index: ReadSignal<usize>,
     column: ListInputColumn,
     column_index: usize,
@@ -545,15 +640,12 @@ fn render_field_input(
     let key_for_value = key.clone();
     let key_for_change = key.clone();
     let key_for_focus = key.clone();
-    let key_for_keydown = key.clone();
+    let key_for_blur = key.clone();
     let column_key_for_change = column.key.clone();
-    let column_index_for_change = column_index;
     let item_name = move || ctx.item_name();
     let label = {
         let header = column.header.clone();
-        let key_placeholder = key.clone();
         move || -> SharedString {
-            let _ = &key_placeholder;
             format!(
                 "{} · {} {}",
                 header,
@@ -566,13 +658,11 @@ fn render_field_input(
     let frozen = move || ctx.frozen();
     let field_status = move || {
         let id = item.get().id.to_string();
-        let key = (id, column_index);
         ctx.field_statuses
-            .with(|map| map.get(&key).cloned().flatten())
+            .with(|map| map.get(&(id, column_index)).cloned().flatten())
     };
     let invalid = move || {
-        field_status()
-            .is_some_and(|status| status.r#type == InputStatusType::Error)
+        field_status().is_some_and(|status| status.r#type == InputStatusType::Error)
     };
     let border_color = move || {
         if let Some(status) = field_status() {
@@ -590,14 +680,13 @@ fn render_field_input(
         .role(AccessibilityRole::Textbox)
         .label(label)
         .accessibility_state(move || AccessibilityState {
-            disabled: frozen(),
             invalid: invalid(),
             ..Default::default()
         })
         .optional_accessibility_description(move || {
             field_status().and_then(|status| status.message)
         })
-        .focusable(true)
+        .disabled(frozen)
         .readonly(frozen)
         .submit_behavior(SubmitBehavior::Submit)
         .min_w(px(0.))
@@ -625,55 +714,70 @@ fn render_field_input(
             let id = key_for_change.clone();
             ctx.update_field(
                 &id,
-                column_index_for_change,
+                column_index,
                 &column_key_for_change,
                 SharedString::from(text.to_owned()),
             );
         })
         .on_focus(move || {
-            let fields = ctx
-                .value
-                .get_untracked()
-                .into_iter()
-                .find(|item| item.id.as_ref() == key_for_focus)
-                .map(|item| item.fields);
-            if let Some(fields) = fields {
-                ctx.edit_base.update(|map| {
-                    map.insert(key_for_focus.clone(), fields);
-                });
-            }
             ctx.focused_field
                 .set(Some((key_for_focus.clone(), column_index)));
         })
-        .on_blur({
-            let key = key_for_keydown.clone();
-            move || {
-                let matches = ctx
-                    .focused_field
-                    .with(|focused| focused.as_ref().is_some_and(|(focused, _)| focused == &key));
-                if matches {
-                    ctx.focused_field.set(None);
-                }
+        .on_blur(move || {
+            let matches = ctx.focused_field.with(|focused| {
+                focused
+                    .as_ref()
+                    .is_some_and(|(focused_key, focused_column)| {
+                        focused_key == &key_for_blur && *focused_column == column_index
+                    })
+            });
+            if matches {
+                ctx.focused_field.set(None);
             }
         });
 
-    let error_icon = dynamic(move || {
-        field_status().and_then(|status| {
-            status.message.filter(|m| !m.trim().is_empty()).map(|_| {
-                let name = match status.r#type {
-                    InputStatusType::Error => "error",
-                    InputStatusType::Warning => "warning",
-                    InputStatusType::Success => "success",
-                };
+    let error_icon = dynamic(move || -> Option<AnyElement> {
+        let status = field_status()?;
+        let name = match status.r#type {
+            InputStatusType::Error => "error",
+            InputStatusType::Warning => "warning",
+            InputStatusType::Success => "success",
+        };
+        let message = status
+            .message
+            .filter(|message| !message.trim().is_empty());
+        if let Some(message) = message {
+            let status_type = status.r#type;
+            let message = stored(message);
+            Some(
+                info_button(
+                    move || {
+                        match status_type {
+                            InputStatusType::Error => local("Error details", "错误详情"),
+                            InputStatusType::Warning => local("Warning details", "警告详情"),
+                            InputStatusType::Success => local("Success details", "成功详情"),
+                        }
+                        .to_owned()
+                    },
+                    move || message.get(),
+                    name,
+                    IconSize::Sm,
+                    status_icon_color(status_type),
+                )
+                .into_element(),
+            )
+        } else {
+            Some(
                 crate::icon(name)
                     .size(IconSize::Sm)
                     .color(status_icon_color(status.r#type))
-            })
-        })
+                    .into_element(),
+            )
+        }
     });
 
     view()
-        .flex_row()
+        .style_with(move |s| inline_row(s, effective_rtl()))
         .items_center()
         .gap(px(6.))
         .min_w(px(0.))
@@ -684,16 +788,26 @@ fn render_field_input(
         .bg(control_surface)
         .border(px(1.))
         .border_color(border_color)
-        .focus_within(|s| s.border_color(theme::accent()).inset_ring(px(2.)).inset_ring_color(super::field::accent_muted()))
+        .focus_within(|s| {
+            s.border_color(theme::accent())
+                .inset_ring(px(2.))
+                .inset_ring_color(super::field::accent_muted())
+        })
         .opacity(move || if frozen() { 0.55_f32 } else { 1.0_f32 })
-        .style_when(frozen, |s| s.cursor(Cursor::Default))
+        .style_with(move |s| {
+            if frozen() {
+                s.cursor(Cursor::Default)
+            } else {
+                s.cursor(Cursor::Text)
+            }
+        })
         .child(editor)
         .child(error_icon)
 }
 
 fn render_row(
     ctx: ListInputCtx,
-    item: ReadSignal<ListInputItem>,
+    item: Memo<ListInputItem>,
     index: ReadSignal<usize>,
     _host: NodeId,
 ) -> View {
@@ -703,12 +817,17 @@ fn render_row(
     let column_count = columns.len().max(1);
     let input_refs: Vec<ElementRef> = (0..column_count).map(|_| element_ref()).collect();
     let remove_ref = element_ref();
+    let move_up_ref = element_ref();
+    let move_down_ref = element_ref();
 
     ctx.field_refs.update(|map| {
         map.insert(key.clone(), input_refs.clone());
     });
     ctx.remove_refs
         .update(|map| { map.insert(key.clone(), remove_ref); });
+    ctx.move_refs.update(|map| {
+        map.insert(key.clone(), (move_up_ref, move_down_ref));
+    });
     {
         let key = key.clone();
         let input_refs = input_refs.clone();
@@ -718,15 +837,31 @@ fn render_row(
                     map.remove(&key);
                 }
             });
-            ctx.remove_refs.update(|map| { map.remove(&key); });
+            ctx.remove_refs.update(|map| {
+                if map.get(&key) == Some(&remove_ref) {
+                    map.remove(&key);
+                }
+            });
+            ctx.move_refs.update(|map| {
+                if map.get(&key) == Some(&(move_up_ref, move_down_ref)) {
+                    map.remove(&key);
+                }
+            });
             ctx.edit_base.update(|map| { map.remove(&key); });
+            let matches = ctx.focused_field.with(|focused| {
+                focused
+                    .as_ref()
+                    .is_some_and(|(focused_key, _)| focused_key == &key)
+            });
+            if matches {
+                ctx.focused_field.set(None);
+            }
         });
     }
 
     let item_name = move || ctx.item_name();
     let position = move || index.get().saturating_add(1);
     let frozen = move || ctx.frozen();
-    let allowed = move |key: &str| ctx.allowed(key);
     let item_key = key.clone();
     let item_status = move || {
         let id = item.get().id.to_string();
@@ -735,7 +870,7 @@ fn render_row(
     };
 
     let mut fields = view()
-        .flex_row()
+        .style_with(move |s| inline_row(s, effective_rtl()))
         .items_center()
         .gap(px(8.))
         .min_w(px(0.))
@@ -751,19 +886,20 @@ fn render_row(
             input_refs[column_index],
         );
         let cell = if let Some(width) = width {
-            view().flex_shrink_0().w(px(width)).child(cell).into_element()
+            view().flex_shrink_0().w(px(width)).child(cell)
         } else {
-            cell.into_element()
+            cell
         };
         fields = fields.child(cell);
     }
 
     let remove_button = crate::icon_button(
-        move || format!("Remove {} {}", item_name(), position()),
+        move || label_with_position("Remove", "移除", &item_name(), position()),
         NodeContent::new(|| crate::icon("close").size(IconSize::Sm)),
     )
     .variant(ButtonVariant::Ghost)
     .size(Some(ButtonSize::Md))
+    .tooltip(move || Some(label_with_position("Remove", "移除", &item_name(), position())))
     .is_disabled(frozen)
     .element_ref(&remove_ref);
     let remove_key = item_key.clone();
@@ -771,50 +907,74 @@ fn render_row(
         ctx.request_remove(&remove_key);
     });
 
-    let mut actions = view().flex_row().items_center().gap(px(2.)).child(remove_button);
+    let mut actions = view()
+        .style_with(move |s| inline_row(s, effective_rtl()))
+        .items_center()
+        .gap(px(2.))
+        .child(remove_button);
 
     let reorder_key = item_key.clone();
     let can_move_up = {
         let key = reorder_key.clone();
         move || {
-            let position = index.get();
-            position > 0
-                && ctx.reorderable.get().is_some()
-                && allowed(&key)
-                && ctx.allowed(&key)
+            if frozen()
+                || ctx.reorderable.get().is_none()
+                || !ctx.allowed(&key)
+            {
+                return false;
+            }
+            let current = ctx.value.get();
+            let Some(index) = current.iter().position(|item| item.id.as_ref() == key) else {
+                return false;
+            };
+            index > 0 && ctx.allowed(current[index - 1].id.as_ref())
         }
     };
     let can_move_down = {
         let key = reorder_key.clone();
         move || {
-            let total = ctx.value.get().len();
-            index.get() + 1 < total
-                && ctx.reorderable.get().is_some()
-                && allowed(&key)
-                && ctx.allowed(&key)
+            if frozen()
+                || ctx.reorderable.get().is_none()
+                || !ctx.allowed(&key)
+            {
+                return false;
+            }
+            let current = ctx.value.get();
+            let Some(index) = current.iter().position(|item| item.id.as_ref() == key) else {
+                return false;
+            };
+            index + 1 < current.len() && ctx.allowed(current[index + 1].id.as_ref())
         }
     };
-    let has_reorderable = move || ctx.reorderable.get().is_some();
+    let reorder_visible = move || {
+        ctx.reorderable.get().is_some() && ctx.allowed(item.get().id.as_ref())
+    };
     let move_up = crate::icon_button(
-        move || format!("Move {} {} up", item_name(), position()),
+        move || move_label(true, &item_name(), position()),
         NodeContent::new(|| crate::icon("arrowUp").size(IconSize::Sm)),
     )
     .variant(ButtonVariant::Ghost)
     .size(Some(ButtonSize::Md))
-    .style_when(move || !has_reorderable(), |s| s.hidden())
-    .is_disabled(move || frozen() || !can_move_up())
+    .tooltip(move || Some(move_label(true, &item_name(), position())))
+    .style_when(move || !reorder_visible(), |s| s.hidden())
+    .is_disabled(move || !can_move_up())
+    .element_ref(&move_up_ref)
     .on_click({
         let key = reorder_key.clone();
         move || ctx.request_move(&key, -1)
     });
     let move_down = crate::icon_button(
-        move || format!("Move {} {} down", item_name(), position()),
-        NodeContent::new(|| crate::icon("arrowDown").size(IconSize::Sm)),
+        move || move_label(false, &item_name(), position()),
+        NodeContent::new(|| {
+            crate::icon("arrowDown").size(IconSize::Sm)
+        }),
     )
     .variant(ButtonVariant::Ghost)
     .size(Some(ButtonSize::Md))
-    .style_when(move || !has_reorderable(), |s| s.hidden())
-    .is_disabled(move || frozen() || !can_move_down())
+    .tooltip(move || Some(move_label(false, &item_name(), position())))
+    .style_when(move || !reorder_visible(), |s| s.hidden())
+    .is_disabled(move || !can_move_down())
+    .element_ref(&move_down_ref)
     .on_click({
         let key = reorder_key.clone();
         move || ctx.request_move(&key, 1)
@@ -843,25 +1003,19 @@ fn render_row(
             .map(|item| item.fields);
         if let Some(fields) = fields {
             ctx.edit_base.update(|map| {
-                map.entry(key).or_insert(fields);
+                map.insert(key, fields);
             });
         }
     });
     let row = view()
         .element_ref(&row_ref)
-        .role(AccessibilityRole::Group)
-        .label(move || format!("{} {}", item_name(), position()))
-        .accessibility_state(move || AccessibilityState {
-            disabled: frozen(),
-            invalid: item_status().is_some_and(|status| status.r#type == InputStatusType::Error),
-            ..Default::default()
-        })
-        .flex_row()
+        .style_with(move |s| inline_row(s, effective_rtl()))
         .items_start()
         .gap(px(8.))
         .p(px(8.))
         .rounded(theme::radius_element())
         .bg(control_surface)
+        .text_color(control_foreground)
         .border(px(1.))
         .border_color(move || {
             if item_status().is_some_and(|status| status.r#type == InputStatusType::Error) {
@@ -875,26 +1029,54 @@ fn render_row(
         .child(actions);
 
     view()
-        .role(AccessibilityRole::Group)
+        .web_element(WebElement::Li)
+        .optional_accessibility_description(move || {
+            item_status().and_then(|status| status.message)
+        })
+        .accessibility_state(move || AccessibilityState {
+            disabled: ctx.is_disabled.get(),
+            invalid: item_status().is_some_and(|status| status.r#type == InputStatusType::Error),
+            ..Default::default()
+        })
         .flex_col()
         .gap(px(4.))
         .min_w(px(0.))
         .child(row)
         .child(
             view()
-                .pl(px(2.))
+                .ps(px(2.))
                 .min_w(px(0.))
                 .child(status_node),
         )
 }
 
+fn columns_signature(columns: &[ListInputColumn]) -> String {
+    columns
+        .iter()
+        .map(|column| {
+            format!(
+                "{}:{}:{}",
+                column.key,
+                column.header,
+                column
+                    .width
+                    .map(|width| width.to_string())
+                    .unwrap_or_default()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
 /// A compact editor for short collections of consistent, simple records.
 #[component]
 pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    theme::bind_surface_foreground_boundary(|| false);
     let host = cx.__host();
     let owner = Owner::current();
     let field = props.field().with_detached_when(|| true);
     let add_ref = element_ref();
+    announce_busy(move || props.is_loading.get());
 
     let item_statuses = signal(HashMap::<String, Option<InputStatus>>::new());
     let field_statuses = signal(HashMap::<(String, usize), Option<InputStatus>>::new());
@@ -940,10 +1122,8 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
                             .call((item.clone(), column.key.clone(), index as u32))
                             .await
                         {
-                            next_field_statuses.insert(
-                                (item.id.to_string(), column_index),
-                                status,
-                            );
+                            next_field_statuses
+                                .insert((item.id.to_string(), column_index), status);
                         }
                     }
                 }
@@ -1005,10 +1185,11 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
         owner,
         field_refs: signal(HashMap::new()),
         remove_refs: signal(HashMap::new()),
+        move_refs: signal(HashMap::new()),
         add_ref,
         pending_focus: signal(None),
-        edit_base: signal(HashMap::new()),
         focused_field: signal(None),
+        edit_base: signal(HashMap::new()),
         item_statuses,
         field_statuses,
         reorder_allowed,
@@ -1033,6 +1214,7 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
             },
             move |_| {
                 if !ctx.frozen() {
+                    ctx.commit_edit(&enter_key);
                     ctx.focus_next_field(&enter_key, column_index, column_count);
                 }
             },
@@ -1047,37 +1229,106 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
             },
             move |_| {
                 if !ctx.frozen() {
-                    ctx.cancel_edit(&escape_key, column_count);
+                    ctx.cancel_edit(&escape_key, column_index, column_count);
                 }
             },
         );
     });
 
     effect(move || {
-        let _ = props.value.get();
+        let value = ctx.value.get();
         let pending = ctx.pending_focus.get();
         let Some(pending) = pending else {
             return;
         };
-        let value = ctx.value.get();
         match pending {
-            PendingFocus::FirstField { key, expected_len } => {
-                let exists = value.len() == expected_len
-                    && value.iter().any(|item| item.id.as_ref() == key);
-                if exists {
+            PendingFocus::Add { key } => {
+                if let Some(index) = value.iter().position(|item| item.id.as_ref() == key) {
                     ctx.pending_focus.set(None);
-                    ctx.focus_key(&key);
+                    let name = ctx.item_name();
+                    announce_for_accessibility(format!(
+                        "{} {} {}",
+                        local("Added", "已添加"),
+                        name,
+                        index + 1
+                    ));
+                    if ctx.focused_field.get_untracked().is_none() {
+                        ctx.focus_key(&key);
+                    }
                 }
             }
-            PendingFocus::Remove { key, expected_len } => {
-                if value.len() == expected_len {
+            PendingFocus::Remove {
+                removed_key,
+                removed_index,
+                preferred_key,
+            } => {
+                if !value.iter().any(|item| item.id.as_ref() == removed_key) {
                     ctx.pending_focus.set(None);
-                    if let Some(key) = key
-                        && value.iter().any(|item| item.id.as_ref() == key)
-                    {
-                        ctx.focus_remove(&key);
-                    } else {
-                        ctx.focus_add();
+                    let name = ctx.item_name();
+                    announce_for_accessibility(format!(
+                        "{} {} {}",
+                        local("Removed", "已移除"),
+                        name,
+                        removed_index + 1
+                    ));
+                    let neighbor = preferred_key
+                        .and_then(|key| {
+                            value
+                                .iter()
+                                .find(|item| item.id.as_ref() == key)
+                                .map(|item| item.id.to_string())
+                        })
+                        .or_else(|| {
+                            value
+                                .get(removed_index.min(value.len().saturating_sub(1)))
+                                .map(|item| item.id.to_string())
+                        });
+                    if ctx.focused_field.get_untracked().is_none() {
+                        if let Some(neighbor) = neighbor {
+                            ctx.focus_remove(&neighbor);
+                        } else {
+                            ctx.focus_add();
+                        }
+                    }
+                }
+            }
+            PendingFocus::Move {
+                key,
+                from_index,
+                target_index,
+                prefer_up,
+            } => {
+                let Some(current_index) =
+                    value.iter().position(|item| item.id.as_ref() == key)
+                else {
+                    ctx.pending_focus.set(None);
+                    return;
+                };
+                if current_index != from_index {
+                    ctx.pending_focus.set(None);
+                    let name = ctx.item_name();
+                    announce_for_accessibility(format!(
+                        "{} {} {}",
+                        local("Moved", "已移动"),
+                        name,
+                        target_index + 1
+                    ));
+                    if ctx.focused_field.get_untracked().is_none() {
+                        let can_up = current_index > 0
+                            && ctx.allowed(value[current_index - 1].id.as_ref());
+                        let can_down = current_index + 1 < value.len()
+                            && ctx.allowed(value[current_index + 1].id.as_ref());
+                        if prefer_up && can_up {
+                            ctx.focus_move(&key, -1);
+                        } else if !prefer_up && can_down {
+                            ctx.focus_move(&key, 1);
+                        } else if can_up {
+                            ctx.focus_move(&key, -1);
+                        } else if can_down {
+                            ctx.focus_move(&key, 1);
+                        } else {
+                            ctx.focus_key(&key);
+                        }
                     }
                 }
             }
@@ -1089,31 +1340,36 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
         let has_items = !props.value.get().is_empty();
         has_items.then(|| {
             let mut row = view()
-                .flex_row()
+                .style_with(move |s| inline_row(s, effective_rtl()))
                 .items_center()
                 .gap(px(8.))
                 .px(px(9.))
                 .mb(px(-2.))
                 .accessibility_elements_hidden(true);
             for column in columns {
+                let width = column.width;
                 let cell = view()
-                    .flex_1()
                     .min_w(px(0.))
                     .child(
                         text(column.header)
-                            .text_color(theme::foreground)
+                            .text_color(control_foreground)
                             .text_size(px(12.))
                             .line_height(LineHeight::Points(px(16.)))
                             .font_weight(FontWeight::MEDIUM),
                     );
+                let cell = if let Some(width) = width {
+                    cell.flex_shrink_0().w(px(width))
+                } else {
+                    cell.flex_1()
+                };
                 row = row.child(cell);
             }
             row.child(
                 view()
                     .w(px(if props.reorderable.get().is_some() {
-                        92.
+                        100.
                     } else {
-                        40.
+                        32.
                     }))
                     .flex_shrink_0(),
             )
@@ -1125,39 +1381,61 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
             return None;
         }
         let item_name = ctx.item_name();
+        let zh = is_chinese_locale();
+        let title = if zh {
+            format!("尚未添加{item_name}")
+        } else {
+            format!("No {item_name}")
+        };
+        let description = if zh {
+            format!("使用“添加{item_name}”添加第一项。")
+        } else {
+            format!("Use Add {item_name} to add the first one.")
+        };
         Some(
-            crate::empty_state(format!("{} {}", local("No", "尚未添加"), item_name))
-                .description(format!(
-                    "{} {} {}",
-                    local("Use Add", "使用“添加"),
-                    item_name,
-                    local("to add the first one.", "”添加第一项。")
-                ))
-                .is_compact(true),
+            view().web_element(WebElement::Li).child(
+                crate::empty_state(title)
+                    .description(description)
+                    .is_compact(true),
+            ),
         )
     });
 
     let rows = each(
-        move || props.value.get(),
-        |item| item.id.clone(),
-        move |item, index| render_row(ctx, item, index, host),
+        move || {
+            let columns = ctx.columns();
+            let signature = columns_signature(&columns);
+            ctx.value
+                .get()
+                .into_iter()
+                .map(|item| (item, signature.clone()))
+                .collect::<Vec<_>>()
+        },
+        |entry| format!("{}:{}", entry.0.id, entry.1),
+        move |entry, index| {
+            let item = computed(move || entry.with(|(item, _)| item.clone()));
+            render_row(ctx, item, index, host)
+        },
     );
 
     let item_name = props.item_name;
     let add_disabled = move || {
         ctx.is_disabled.get()
-            || ctx.is_loading.get()
             || ctx
                 .max_items
                 .get()
-                .is_some_and(|max| props.value.get().len() >= max as usize)
+                .is_some_and(|max| ctx.value.get().len() >= max as usize)
     };
     let add_label = move || -> SharedString {
         let name = item_name
             .get()
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| local("item", "项").into());
-        format!("{} {}", local("Add", "添加"), name).into()
+        if is_chinese_locale() {
+            format!("添加{name}").into()
+        } else {
+            format!("Add {name}").into()
+        }
     };
     let add_button = crate::button(add_label)
         .variant(ButtonVariant::Secondary)
@@ -1173,6 +1451,7 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
         .label(move || field.name())
         .optional_accessibility_description(move || field.description(None, false))
         .accessibility_state(move || AccessibilityState {
+            disabled: props.is_disabled.get(),
             busy: props.is_loading.get(),
             ..Default::default()
         })
@@ -1183,6 +1462,7 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
         .child(
             view()
                 .role(AccessibilityRole::List)
+                .web_element(WebElement::Ol)
                 .label(move || field.name())
                 .flex_col()
                 .gap(px(8.))
@@ -1192,21 +1472,5 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
         )
         .child(view().w(relative(1.0)).child(add_button));
 
-    let control = interaction::interactive_cursor(
-        view().w(relative(1.0)).min_w(px(0.)).child(group),
-        move || !props.is_disabled.get(),
-    );
-
-    let focus = move || ctx.focus_add();
-    field.wrap(
-        control,
-        focus,
-        None,
-        super::field::FieldLabelIds {
-            label: None,
-            description: None,
-            message: None,
-        },
-        host,
-    )
+    wrap_group_field(field, view().w(relative(1.0)).min_w(px(0.)).child(group), host)
 }

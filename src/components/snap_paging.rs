@@ -232,11 +232,25 @@ pub fn snap_pages(
     }
 }
 
+fn nearest_page_in(pages: &[f32], position: f32, first: usize, last: usize) -> usize {
+    let mut best = first;
+    let mut best_distance = f32::INFINITY;
+    for index in first..=last {
+        let distance = (pages[index] - position).abs();
+        if distance < best_distance {
+            best = index;
+            best_distance = distance;
+        }
+    }
+    best
+}
+
 /// The page a release settles on. Applies upstream UIKit's paging rule:
-/// - a release at `PAGING_ADVANCE_SPEED` or faster is a flick and moves one
-///   page in the direction of the velocity;
+/// - a release at `PAGING_ADVANCE_SPEED` or faster is a flick and goes at
+///   least to the next page beyond its position in its direction;
 /// - a slower release settles on the page nearest the content position;
-/// - a release whose velocity points back toward the start page returns there;
+/// - with `start_index` (where the drag began), a release moving back toward
+///   that start page cancels to it, whatever its travel or speed;
 /// - the target is never more than one page from the start page.
 pub fn page_for_release(
     pages: &[f32],
@@ -254,37 +268,30 @@ pub fn page_for_release(
     let first = from.saturating_sub(reach);
     let last = (from + reach).min(pages.len() - 1);
 
+    let span = (pages[pages.len() - 1] - pages[0]).abs();
+    let tolerance = (span * 1e-6).max(1e-6);
     let mut target = nearest_page_in(pages, position, first, last);
     if absolute_velocity >= PAGING_ADVANCE_SPEED {
-        target = if velocity > 0.0 {
-            (from + 1).min(last)
+        let next = if velocity > 0.0 {
+            pages.iter().position(|page| *page > position + tolerance)
         } else {
-            from.saturating_sub(1).max(first)
+            pages
+                .iter()
+                .rposition(|page| *page < position - tolerance)
         };
-    } else if absolute_velocity > 0.0 {
+        if let Some(next) = next {
+            if (velocity > 0.0 && next > target) || (velocity < 0.0 && next < target) {
+                target = next;
+            }
+        }
+    }
+    if velocity != 0.0 {
         let start = pages[from];
-        // A release moving back toward the page the drag started on settles
-        // there, at any travel.
         if (velocity > 0.0 && start > position) || (velocity < 0.0 && start < position) {
             target = from;
-        } else if absolute_velocity >= PAGING_VELOCITY_FLOOR {
-            target = nearest_page_in(pages, position, first, last);
         }
     }
     target.clamp(first, last)
-}
-
-fn nearest_page_in(pages: &[f32], position: f32, first: usize, last: usize) -> usize {
-    let mut best = first;
-    let mut best_distance = f32::INFINITY;
-    for index in first..=last {
-        let distance = (pages[index] - position).abs();
-        if distance < best_distance {
-            best = index;
-            best_distance = distance;
-        }
-    }
-    best
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -294,10 +301,10 @@ enum PagingMotion {
 }
 
 impl PagingMotion {
-    fn sample(&self, now: Instant) -> f32 {
+    fn sample(&self, now: Instant) -> (f32, f32) {
         match self {
-            Self::Rest(value) => *value,
-            Self::Spring(curve) => curve.sample(now).0,
+            Self::Rest(value) => (*value, 0.0),
+            Self::Spring(curve) => curve.sample(now),
         }
     }
 }
@@ -315,6 +322,7 @@ struct PagingState {
     start_index: usize,
     start_position: f32,
     dragging: bool,
+    pending_mode: Option<SnapPageMode>,
     motion: PagingMotion,
     generation: u64,
     destroyed: bool,
@@ -342,6 +350,32 @@ impl PagingState {
     fn pages(&self) -> Vec<f32> {
         let stops = self.layout_stops();
         self.pages_from_stops(&stops)
+    }
+
+    fn apply_mode_in_place(&mut self, mode: SnapPageMode) {
+        if self.mode == mode {
+            return;
+        }
+        let old_pages = self.pages();
+        let anchor_position = old_pages
+            .get(self.target_index)
+            .copied()
+            .unwrap_or(self.position);
+        self.mode = mode;
+        let next_pages = self.pages();
+        if !next_pages.is_empty() {
+            let index = nearest_page_in(
+                &next_pages,
+                anchor_position,
+                0,
+                next_pages.len() - 1,
+            );
+            self.target_index = index;
+            self.target_position = next_pages[index];
+        } else {
+            self.target_index = 0;
+            self.target_position = 0.0;
+        }
     }
 }
 
@@ -382,28 +416,31 @@ impl SnapPaging {
         if state.destroyed {
             return state.position;
         }
-        state.motion.sample(Instant::now())
+        state.motion.sample(Instant::now()).0
     }
 
     fn sync_x(&self, position: f32) {
         self.x.set(-position);
     }
 
-    fn nearest_page(&self, pages: &[f32], position: f32) -> usize {
-        if pages.is_empty() {
-            return 0;
-        }
-        nearest_page_in(pages, position, 0, pages.len() - 1)
-    }
-
     fn settle(&self, target_position: f32, target_index: usize, velocity: f32) {
         let now = Instant::now();
-        let (from, generation, animated) = {
+        let (effective_velocity, animated, generation) = {
             let mut state = self.state.borrow_mut();
             if state.destroyed {
                 return;
             }
-            let from = state.motion.sample(now);
+            let (from, current_velocity) = state.motion.sample(now);
+            let inherited = if matches!(state.motion, PagingMotion::Spring(_)) {
+                current_velocity
+            } else {
+                0.0
+            };
+            let effective_velocity = if velocity != 0.0 {
+                velocity
+            } else {
+                inherited
+            };
             state.generation = state.generation.wrapping_add(1);
             let generation = state.generation;
             state.dragging = false;
@@ -414,7 +451,7 @@ impl SnapPaging {
                 state.motion = PagingMotion::Spring(SpringCurve::new(
                     from,
                     target_position,
-                    velocity,
+                    effective_velocity,
                     now,
                     PAGING_STIFFNESS,
                     PAGING_DAMPING,
@@ -424,15 +461,16 @@ impl SnapPaging {
                 state.motion = PagingMotion::Rest(target_position);
                 state.position = target_position;
             }
-            (from, generation, animated)
+            (effective_velocity, animated, generation)
         };
-        let _ = from;
         if !animated {
+            self.x.stop();
             self.sync_x(target_position);
             notify(&self.on_settle, target_index, "createSnapPaging onSettle");
             return;
         }
-        let spring = paging_spring(velocity);
+        let spring = paging_spring(-effective_velocity);
+        self.x.stop();
         let end = self.x.spring(-target_position, spring);
         let this = self.clone();
         spawn(async move {
@@ -452,9 +490,12 @@ impl SnapPaging {
         });
     }
 
-    fn move_to_page(&self, index: usize, animated: bool, velocity: f32) {
+    fn move_to_page(&self, index: usize, animated: bool) {
         let (pages, previous_target) = {
             let state = self.state.borrow();
+            if state.destroyed {
+                return;
+            }
             (state.pages(), state.target_index)
         };
         if pages.is_empty() {
@@ -467,7 +508,6 @@ impl SnapPaging {
             if state.destroyed {
                 return;
             }
-            state.anchor = nearest_stop_index(&state.layout_stops(), target_position);
             state.target_index = target_index;
         }
         if previous_target != target_index {
@@ -478,10 +518,13 @@ impl SnapPaging {
             );
         }
         if animated {
-            self.settle(target_position, target_index, velocity);
+            self.settle(target_position, target_index, 0.0);
         } else {
             {
                 let mut state = self.state.borrow_mut();
+                if state.destroyed {
+                    return;
+                }
                 state.generation = state.generation.wrapping_add(1);
                 state.dragging = false;
                 state.motion = PagingMotion::Rest(target_position);
@@ -489,6 +532,7 @@ impl SnapPaging {
                 state.target_position = target_position;
                 state.target_index = target_index;
             }
+            self.x.stop();
             self.sync_x(target_position);
             notify(&self.on_settle, target_index, "createSnapPaging onSettle");
         }
@@ -527,33 +571,86 @@ impl SnapPaging {
         let content_width = if items.is_empty() {
             0.0
         } else {
-            items
-                .last()
-                .map(|item| item.end)
-                .unwrap_or(0.0)
-                + padding_end
+            items.last().map(|item| item.end).unwrap_or(0.0) + padding_end
         };
         let travel = (content_width - viewport_width).max(0.0);
-        let mut state = self.state.borrow_mut();
-        if state.destroyed {
-            return;
+        let view_width = (viewport_width - padding_start - padding_end).max(1.0);
+        let now = Instant::now();
+        let (
+            was_spring,
+            initial_position,
+            current_velocity,
+            target_position,
+            target_index,
+            pages_empty,
+        ) = {
+            let mut state = self.state.borrow_mut();
+            if state.destroyed {
+                return;
+            }
+            let (from, current_velocity) = state.motion.sample(now);
+            let was_dragging = state.dragging;
+            let was_spring = !was_dragging && matches!(state.motion, PagingMotion::Spring(_));
+            state.items = items;
+            state.view_width = view_width;
+            state.travel = travel;
+            state.padding_start = padding_start;
+            let pages = state.pages();
+            let pages_empty = pages.is_empty();
+            if was_spring && !pages_empty {
+                let target_index = state.target_index.min(pages.len() - 1);
+                let target_position = pages[target_index];
+                {
+                    let state = &mut *state;
+                    state.target_index = target_index;
+                    state.target_position = target_position;
+                }
+                (
+                    true,
+                    from,
+                    current_velocity,
+                    target_position,
+                    target_index,
+                    pages_empty,
+                )
+            } else {
+                let clamped = from.clamp(0.0, travel);
+                let stops = state.layout_stops();
+                state.anchor = nearest_stop_index(&stops, clamped);
+                let pages = state.pages();
+                let target_index = if pages.is_empty() {
+                    0
+                } else if was_dragging {
+                    state.target_index.min(pages.len() - 1)
+                } else {
+                    nearest_page_in(&pages, clamped, 0, pages.len() - 1)
+                };
+                let target_position = pages.get(target_index).copied().unwrap_or(clamped);
+                state.generation = state.generation.wrapping_add(1);
+                state.dragging = was_dragging;
+                state.motion = PagingMotion::Rest(clamped);
+                state.position = clamped;
+                if was_dragging {
+                    state.start_position = clamped;
+                }
+                state.target_index = target_index;
+                state.target_position = target_position;
+                (
+                    false,
+                    clamped,
+                    current_velocity,
+                    target_position,
+                    target_index,
+                    pages_empty,
+                )
+            }
+        };
+        if was_spring && !pages_empty {
+            self.settle(target_position, target_index, current_velocity);
+        } else {
+            self.x.stop();
+            self.sync_x(initial_position);
         }
-        state.items = items;
-        state.view_width = viewport_width.max(1.0);
-        state.travel = travel;
-        state.padding_start = padding_start;
-        let pages = state.pages();
-        let clamped_position = state.position.clamp(0.0, travel);
-        state.position = clamped_position;
-        state.target_position = state.target_position.clamp(0.0, travel);
-        state.motion = PagingMotion::Rest(clamped_position);
-        if !pages.is_empty() {
-            state.target_index = state.target_index.min(pages.len() - 1);
-            let stops = state.layout_stops();
-            state.anchor = nearest_stop_index(&stops, state.position);
-        }
-        drop(state);
-        self.x.set(-clamped_position);
     }
 
     /// Updates the page size used by a flick. A new value applies from the
@@ -563,23 +660,12 @@ impl SnapPaging {
         if state.destroyed {
             return;
         }
-        let old_pages = state.pages();
-        let anchor_position = old_pages
-            .get(state.target_index)
-            .copied()
-            .unwrap_or(state.position);
-        state.mode = pages;
-        let next_pages = state.pages();
-        if !next_pages.is_empty() {
-            state.target_index = nearest_page_in(
-                &next_pages,
-                anchor_position,
-                0,
-                next_pages.len() - 1,
-            );
-        } else {
-            state.target_index = 0;
+        if state.dragging {
+            state.pending_mode = Some(pages);
+            return;
         }
+        state.pending_mode = None;
+        state.apply_mode_in_place(pages);
     }
 
     /// The row's stops, one per page, ascending.
@@ -657,31 +743,42 @@ impl SnapPaging {
     /// The page whose rest is nearest `position`.
     pub fn nearest_page_at(&self, position: f32) -> i32 {
         let pages = self.state.borrow().pages();
-        self.nearest_page(&pages, position) as i32
+        if pages.is_empty() {
+            0
+        } else {
+            nearest_page_in(&pages, position, 0, pages.len() - 1) as i32
+        }
     }
 
     /// Starts holding the row where it is shown, stopping any settle.
     pub fn begin_pan(&self) {
         let now = Instant::now();
-        let (position, pages) = {
-            let state = self.state.borrow();
-            (state.motion.sample(now), state.pages())
-        };
-        let page = self.nearest_page(&pages, position);
-        {
+        let position = {
             let mut state = self.state.borrow_mut();
             if state.destroyed {
                 return;
             }
+            if let Some(mode) = state.pending_mode.take() {
+                state.apply_mode_in_place(mode);
+            }
+            let (position, _) = state.motion.sample(now);
+            let stops = state.layout_stops();
+            state.anchor = nearest_stop_index(&stops, position);
+            let pages = state.pages();
+            let page = if pages.is_empty() {
+                0
+            } else {
+                nearest_page_in(&pages, position, 0, pages.len() - 1)
+            };
             state.generation = state.generation.wrapping_add(1);
             state.dragging = true;
             state.motion = PagingMotion::Rest(position);
             state.position = position;
             state.start_position = position;
             state.start_index = page;
-            let stops = state.layout_stops();
-            state.anchor = nearest_stop_index(&stops, position);
-        }
+            position
+        };
+        self.x.stop();
         self.sync_x(position);
     }
 
@@ -706,18 +803,22 @@ impl SnapPaging {
     /// end, settling onto the page UIKit's paging rule picks.
     pub fn end_pan(&self, velocity: f32) {
         let velocity = if velocity.is_finite() { velocity } else { 0.0 };
-        let (position, pages, start_index) = {
+        let (position, pages, start_index, previous_target) = {
             let state = self.state.borrow();
-            if state.destroyed {
+            if state.destroyed || !state.dragging {
                 return;
             }
-            (state.position, state.pages(), state.start_index)
+            (
+                state.position,
+                state.pages(),
+                state.start_index,
+                state.target_index,
+            )
         };
         if pages.is_empty() {
             return;
         }
         let target_index = page_for_release(&pages, position, velocity, start_index);
-        let previous_target = self.state.borrow().target_index;
         if previous_target != target_index {
             notify(
                 &self.on_page_change,
@@ -736,59 +837,83 @@ impl SnapPaging {
 
     /// Cancels a held row and settles it on the nearest page.
     pub fn cancel_pan(&self) {
-        let (position, pages) = {
+        let (position, pages, previous_target) = {
             let state = self.state.borrow();
             if state.destroyed || !state.dragging {
                 return;
             }
-            (state.position, state.pages())
+            (state.position, state.pages(), state.target_index)
         };
         if pages.is_empty() {
             return;
         }
-        let target_index = self.nearest_page(&pages, position);
+        let target_index = nearest_page_in(&pages, position, 0, pages.len() - 1);
+        if previous_target != target_index {
+            notify(
+                &self.on_page_change,
+                target_index,
+                "createSnapPaging onPageChange",
+            );
+        }
         self.settle(pages[target_index], target_index, 0.0);
     }
 
     /// Moves to page `index`, clamped to the page count. Animated by default.
     pub fn go_to_page(&self, index: i32, animated: Option<bool>) {
         let index = index.max(0) as usize;
-        self.move_to_page(index, animated.unwrap_or(true), 0.0);
+        self.move_to_page(index, animated.unwrap_or(true));
     }
 
     /// Moves to the next page, clamped to the last page.
     pub fn next(&self, animated: Option<bool>) {
         let (pages, current) = {
             let state = self.state.borrow();
+            if state.destroyed {
+                return;
+            }
             (state.pages(), state.target_index)
         };
         if pages.is_empty() {
             return;
         }
         let next = (current + 1).min(pages.len() - 1);
-        self.move_to_page(next, animated.unwrap_or(true), 0.0);
+        self.move_to_page(next, animated.unwrap_or(true));
     }
 
     /// Moves to the previous page, clamped to the first page.
     pub fn prev(&self, animated: Option<bool>) {
-        let current = self.state.borrow().target_index;
-        self.move_to_page(current.saturating_sub(1), animated.unwrap_or(true), 0.0);
+        let (destroyed, current) = {
+            let state = self.state.borrow();
+            (state.destroyed, state.target_index)
+        };
+        if destroyed {
+            return;
+        }
+        self.move_to_page(current.saturating_sub(1), animated.unwrap_or(true));
     }
 
-    /// Moves the row to `offset` (clamped to the row's travel), settling on
-    /// the nearest page.
+    /// Moves the row to `offset` (clamped to the row's travel) and snaps the
+    /// target page to the nearest page.
     pub fn scroll_to(&self, offset: f32, animated: Option<bool>) {
         let offset = finite_f32(offset).unwrap_or(0.0);
-        let (pages, travel) = {
-            let state = self.state.borrow();
-            (state.pages(), state.travel)
+        let now = Instant::now();
+        let (pages, travel, previous_target) = {
+            let mut state = self.state.borrow_mut();
+            if state.destroyed {
+                return;
+            }
+            if !state.dragging {
+                let (position, _) = state.motion.sample(now);
+                let stops = state.layout_stops();
+                state.anchor = nearest_stop_index(&stops, position);
+            }
+            (state.pages(), state.travel, state.target_index)
         };
         if pages.is_empty() {
             return;
         }
         let to = offset.clamp(0.0, travel);
-        let target_index = self.nearest_page(&pages, to);
-        let previous_target = self.state.borrow().target_index;
+        let target_index = nearest_page_in(&pages, to, 0, pages.len() - 1);
         if previous_target != target_index {
             notify(
                 &self.on_page_change,
@@ -801,6 +926,9 @@ impl SnapPaging {
         } else {
             {
                 let mut state = self.state.borrow_mut();
+                if state.destroyed {
+                    return;
+                }
                 state.generation = state.generation.wrapping_add(1);
                 state.dragging = false;
                 state.motion = PagingMotion::Rest(to);
@@ -808,6 +936,7 @@ impl SnapPaging {
                 state.target_position = to;
                 state.target_index = target_index;
             }
+            self.x.stop();
             self.sync_x(to);
             notify(&self.on_settle, target_index, "createSnapPaging onSettle");
         }
@@ -824,10 +953,12 @@ impl SnapPaging {
             }
             state.destroyed = true;
             state.dragging = false;
+            state.pending_mode = None;
             state.generation = state.generation.wrapping_add(1);
             state.position = position;
             state.motion = PagingMotion::Rest(position);
         }
+        self.x.stop();
         self.sync_x(position);
     }
 }
@@ -850,6 +981,7 @@ pub fn create_snap_paging(options: SnapPagingOptions) -> SnapPaging {
         start_index: 0,
         start_position: 0.0,
         dragging: false,
+        pending_mode: None,
         motion: PagingMotion::Rest(0.0),
         generation: 0,
         destroyed: false,
