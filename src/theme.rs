@@ -165,7 +165,7 @@ pub(crate) struct InverseSurfaceForegroundProps {
 pub(crate) fn InverseSurfaceForeground(
     props: InverseSurfaceForegroundProps,
 ) -> impl IntoElement {
-    provide_foreground_override(computed(surface));
+    provide_foreground_override(computed(on_inverse_surface));
     match props.content.get_untracked() {
         Some(crate::NodeContent::Native(render)) => render(),
         _ => view().into_element(),
@@ -180,10 +180,17 @@ pub(crate) fn inverse_surface_scope<E: IntoElement>(
         .into_element()
 }
 
-/// Inverted pill/tooltip background that always contrasts with `surface()`,
-/// independent of any ancestor `ForegroundOverride` or `MediaTheme`.
+/// Inverted pill/tooltip/toast background (`--color-background-inverted`:
+/// `#1b1b1b` light / `#ffffff` dark), independent of ancestor `ForegroundOverride`
+/// or `MediaTheme`.
 pub(crate) fn inverse_surface() -> AdaptiveColor {
-    named("astryx-text", 0x000000, 0xffffff)
+    named("astryx-background-inverted", 0x1b1b1b, 0xffffff)
+}
+
+/// Foreground color on `inverse_surface()` (`--color-on-dark` `#ffffff` in light mode,
+/// `--color-on-light` `#111111` in dark mode).
+pub(crate) fn on_inverse_surface() -> AdaptiveColor {
+    named("astryx-on-inverted", 0xffffff, 0x111111)
 }
 
 /// Ambient foreground color on a standard `surface()`, respecting `MediaTheme`
@@ -203,10 +210,16 @@ pub(crate) fn portal_foreground() -> AdaptiveColor {
     named("astryx-text", 0x000000, 0xffffff)
 }
 
-/// Page-ambient border color on a floating portal `surface()`, ignoring any
-/// ancestor `MediaThemeScope`.
+/// Page-ambient translucent border color (`--color-border`: `#00000014` light / `#ffffff1a` dark)
+/// on a floating portal, ignoring any ancestor `MediaThemeScope`.
 pub(crate) fn portal_border() -> AdaptiveColor {
-    named("astryx-border", 0xd4d4d4, 0x525252)
+    color_or(
+        "astryx-border",
+        AdaptiveColor::new(
+            rgb(0).opacity(20. / 255.),
+            rgb(0xffffff).opacity(26. / 255.),
+        ),
+    )
 }
 
 pub fn foreground() -> AdaptiveColor {
@@ -226,6 +239,28 @@ pub(crate) fn secondary_foreground() -> AdaptiveColor {
         None => base,
     }
 }
+/// Neutral dark stop-80 (`#c6c6c6`) secondary text override for selected rows,
+/// segmented controls, dropzones, and numbered citations (`neutralTheme.ts:371-393,460-463`).
+pub(crate) fn secondary_foreground_elevated() -> AdaptiveColor {
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = named("astryx-text-secondary-elevated", 0x474747, 0xc6c6c6);
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
+/// Neutral dark stop-75 (`#b9b9b9`) secondary text override for colored Card
+/// variants (`neutralTheme.ts:504-535`).
+pub(crate) fn secondary_foreground_tinted() -> AdaptiveColor {
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = named("astryx-text-secondary-tinted", 0x474747, 0xb9b9b9);
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
 pub(crate) fn icon_secondary() -> AdaptiveColor {
     use crate::components::media_theme::ResolvedMediaSide;
     let base = named("astryx-icon-secondary", 0x6a6a6a, 0x9e9e9e);
@@ -238,7 +273,7 @@ pub(crate) fn icon_secondary() -> AdaptiveColor {
 pub(crate) fn toggle_pressed() -> AdaptiveColor {
     use crate::components::media_theme::ResolvedMediaSide;
     let base = token_color("astryx-overlay-pressed").unwrap_or_else(|| {
-        AdaptiveColor::new(rgb(0).opacity(0.1), rgb(0xffffff).opacity(26. / 255.))
+        AdaptiveColor::new(rgb(0).opacity(26. / 255.), rgb(0xffffff).opacity(26. / 255.))
     });
     match media_side() {
         Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
@@ -247,13 +282,7 @@ pub(crate) fn toggle_pressed() -> AdaptiveColor {
     }
 }
 pub(crate) fn button_group_secondary_divider() -> AdaptiveColor {
-    use crate::components::media_theme::ResolvedMediaSide;
-    let base = AdaptiveColor::new(rgb(0).opacity(0.08), rgb(0xffffff).opacity(26. / 255.));
-    match media_side() {
-        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
-        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
-        None => apply_forced_scheme(base),
-    }
+    border()
 }
 pub(crate) fn text_accent() -> AdaptiveColor {
     adaptive("astryx-text-accent", accent())
@@ -279,14 +308,66 @@ pub fn danger() -> AdaptiveColor {
 pub fn surface() -> AdaptiveColor {
     named("astryx-surface", 0xffffff, 0x262626)
 }
+/// Popover & floating menu background (`--color-background-popover`: `#ffffff` light / `#1b1b1b` dark).
+pub(crate) fn background_popover() -> AdaptiveColor {
+    named("astryx-background-popover", 0xffffff, 0x1b1b1b)
+}
+/// Muted surface background (`--color-background-muted`: `#f1f1f1` light / `#1b1b1b` dark).
+pub(crate) fn background_muted() -> AdaptiveColor {
+    named("astryx-background-muted", 0xf1f1f1, 0x1b1b1b)
+}
+/// Modal/drawer/sheet scrim color (`--color-overlay`: `#00000080` light / `#000000cc` dark).
+pub(crate) fn overlay_scrim() -> AdaptiveColor {
+    color_or(
+        "astryx-overlay",
+        AdaptiveColor::new(rgb(0).opacity(128. / 255.), rgb(0).opacity(204. / 255.)),
+    )
+}
 pub fn focus() -> AdaptiveColor {
     token_color("astryx-focus")
         .map(apply_forced_scheme)
         .unwrap_or_else(accent)
 }
+/// Neutral translucent divider/surface border (`--color-border`: `#00000014` light / `#ffffff1a` dark).
 pub fn border() -> AdaptiveColor {
     use crate::components::media_theme::ResolvedMediaSide;
-    let base = named("astryx-border", 0xd4d4d4, 0x525252);
+    let base = color_or(
+        "astryx-border",
+        AdaptiveColor::new(
+            rgb(0).opacity(20. / 255.),
+            rgb(0xffffff).opacity(26. / 255.),
+        ),
+    );
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
+/// Neutral emphasized opaque border (`--color-border-emphasized`: `#d4d4d4` light / `#525252` dark).
+pub(crate) fn border_emphasized() -> AdaptiveColor {
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = named("astryx-border-emphasized", 0xd4d4d4, 0x525252);
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
+/// Neutral control border for unchecked checkboxes/radios (`--color-border-control`: `#848484` light / `#777777` dark).
+pub(crate) fn border_control() -> AdaptiveColor {
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = named("astryx-border-control", 0x848484, 0x777777);
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
+/// Neutral slider rail / track color (`--color-track`: `#c6c6c6` light / `#5e5e5e` dark).
+pub(crate) fn track() -> AdaptiveColor {
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = named("astryx-track", 0xc6c6c6, 0x5e5e5e);
     match media_side() {
         Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
         Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
@@ -687,7 +768,8 @@ pub const fn layer_enter_offset(placement: LayerMotionPlacement, rtl: bool) -> (
 
 /// Applies opacity + directional translate + scale enter/exit styling for floating
 /// surfaces (popovers, menus, tooltips, dialogs). Drops travel and scale when
-/// `reduce_motion()` is active.
+/// `reduce_motion()` is active (instant on fine pointers, 200ms cross-fade on coarse
+/// pointers, matching upstream `layerAnimations.stylex.ts`).
 pub fn layer_enter_style(
     style: nsh_core::element::StyleRefinement,
     open: bool,
@@ -695,8 +777,16 @@ pub fn layer_enter_style(
     rtl: bool,
 ) -> nsh_core::element::StyleRefinement {
     if reduce_motion() {
-        return style
-            .transition_none()
+        let base = if is_desktop() {
+            style.transition_none()
+        } else {
+            let [x1, y1, x2, y2] = MotionSpec::REDUCED_FADE.curve;
+            style
+                .transition_opacity()
+                .duration(MotionSpec::REDUCED_FADE.duration_ms)
+                .ease_bezier(x1, y1, x2, y2)
+        };
+        return base
             .opacity(if open { 1.0 } else { 0.0 })
             .translate_x(px(0.0))
             .translate_y(px(0.0))
@@ -730,4 +820,119 @@ pub fn fade_enter_style(
         MotionSpec::EXIT
     };
     transition_opacity(style, spec).opacity(if open { 1.0 } else { 0.0 })
+}
+
+/// Schedules an enter-state transition after the browser has painted the initial
+/// un-entered frame.
+///
+/// On `wasm32` (Web), `after_render` and `after_answer` run inside the same
+/// render batch before DOM paint, which coalesces initial and final styles and
+/// skips CSS transitions. Awaiting two `next_frame()` ticks guarantees the
+/// browser paints the starting frame first. On non-`wasm32` targets (including
+/// headless Rust tests without a display link), falls back to `after_answer`.
+pub(crate) fn schedule_enter_frame(on_enter: impl FnOnce() + 'static) -> Option<Spawned<()>> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let owner = Owner::current();
+        Some(spawn(async move {
+            nsh_core::element::next_frame().await;
+            nsh_core::element::next_frame().await;
+            owner.run(on_enter);
+        }))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        after_answer(on_enter);
+        None
+    }
+}
+
+/// Reactive mount/enter/exit presence state for floating surfaces, drawers,
+/// dialogs, sheets, popovers, menus, and tooltips.
+///
+/// - `rendered` stays `true` while open AND during the exit transition window
+///   so CSS exit transitions play before unmount.
+/// - `entered` starts `false` on mount and flips to `true` after first browser
+///   paint (or immediately under desktop `reduce_motion()`), guaranteeing CSS
+///   enter transitions actually fire in Chromium/WebKit/Gecko.
+#[derive(Clone, Copy)]
+pub(crate) struct LayerPresence {
+    pub rendered: Signal<bool>,
+    pub entered: Signal<bool>,
+}
+
+impl LayerPresence {
+    /// Tracks `is_open` with a real first-paint enter transition and delayed
+    /// unmount (`exit_ms`) on Web (`wasm32`). Set `hold_exit_on_native = true`
+    /// for components (like `Drawer` / `BottomSheet`) whose native Rust tests
+    /// also expect timed unmount.
+    pub(crate) fn new(
+        is_open: impl Fn() -> bool + Copy + 'static,
+        exit_ms: f32,
+        hold_exit_on_native: bool,
+    ) -> Self {
+        let initial_open = untracked(is_open);
+        let rendered = signal(initial_open);
+        let entered = signal(initial_open && reduce_motion() && is_desktop());
+        let enter_task = stored(None::<Spawned<()>>);
+        let exit_timer = stored(None::<Spawned<()>>);
+
+        effect(move || {
+            let open = is_open();
+            if let Some(t) = enter_task.replace(None) {
+                t.cancel();
+            }
+            if let Some(t) = exit_timer.replace(None) {
+                t.cancel();
+            }
+            if open {
+                let was_rendered = rendered.get_untracked();
+                rendered.set(true);
+                if reduce_motion() && is_desktop() {
+                    entered.set(true);
+                } else {
+                    if !was_rendered {
+                        entered.set(false);
+                    }
+                    enter_task.replace(schedule_enter_frame(move || {
+                        if untracked(is_open) {
+                            entered.set(true);
+                        }
+                    }));
+                }
+            } else {
+                entered.set(false);
+                if rendered.get_untracked() {
+                    let hold_ms = if reduce_motion() {
+                        if is_desktop() {
+                            0.0
+                        } else {
+                            DURATION_REDUCED_FADE
+                        }
+                    } else {
+                        exit_ms
+                    };
+                    let should_hold = if cfg!(target_arch = "wasm32") {
+                        hold_ms > 0.0
+                    } else {
+                        hold_exit_on_native && hold_ms > 0.0
+                    };
+                    if !should_hold {
+                        rendered.set(false);
+                    } else {
+                        exit_timer.replace(Some(nsh_core::element::set_timeout(
+                            std::time::Duration::from_millis(hold_ms as u64),
+                            move || {
+                                if !untracked(is_open) {
+                                    rendered.set(false);
+                                }
+                            },
+                        )));
+                    }
+                }
+            }
+        });
+
+        Self { rendered, entered }
+    }
 }

@@ -146,7 +146,14 @@ fn parse_color(value: &str) -> Option<nsh_core::color::Hsla> {
 
 fn parse_number(value: &str) -> Option<f32> {
     let trimmed = value.trim();
-    if let Some(v) = trimmed
+    if let Some(v) = trimmed.strip_suffix("ms") {
+        v.trim().parse::<f32>().ok()
+    } else if let Some(v) = trimmed
+        .strip_suffix('s')
+        .filter(|rest| !rest.ends_with('m'))
+    {
+        v.trim().parse::<f32>().ok().map(|n| n * 1000.0)
+    } else if let Some(v) = trimmed
         .strip_suffix("px")
         .or_else(|| trimmed.strip_suffix("pt"))
     {
@@ -166,13 +173,21 @@ pub(crate) fn normalize_token_key(name: &str) -> String {
     match raw {
         "color-accent" => "astryx-accent".into(),
         "color-on-accent" => "astryx-on-accent".into(),
-        "color-background-surface" | "color-background-body" => "astryx-surface".into(),
+        "color-background-surface" => "astryx-surface".into(),
+        "color-background-body" => "astryx-background-body".into(),
         "color-background-card" => "astryx-background-card".into(),
+        "color-background-popover" => "astryx-background-popover".into(),
+        "color-background-muted" => "astryx-background-muted".into(),
+        "color-background-inverted" => "astryx-background-inverted".into(),
         "color-text-primary" | "color-foreground" => "astryx-text".into(),
         "color-text-secondary" => "astryx-text-secondary".into(),
         "color-text-accent" => "astryx-text-accent".into(),
         "color-text-disabled" => "astryx-text-disabled".into(),
         "color-border" => "astryx-border".into(),
+        "color-border-emphasized" => "astryx-border-emphasized".into(),
+        "color-border-control" => "astryx-border-control".into(),
+        "color-track" => "astryx-track".into(),
+        "color-overlay" => "astryx-overlay".into(),
         "color-neutral" => "astryx-neutral".into(),
         "color-focus" => "astryx-focus".into(),
         _ => {
@@ -209,8 +224,6 @@ impl JsValue for ThemeTokenOverrides {
                 } else if let Some(number) = parse_number(&text) {
                     tokens.set_number_raw(key_norm, number);
                 } else if key_norm.contains("font") {
-                    tokens.set_font_raw(key_norm, text);
-                } else {
                     tokens.set_font_raw(key_norm, text);
                 }
             } else if let Some(len) = field.array_len()? {
