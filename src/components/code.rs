@@ -83,7 +83,7 @@ pub fn Code(props: CodeProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 }
             })
             .px(px(4.))
-            .rounded(px(4.))
+            .rounded(theme::radius_inner())
             .style_when(move || props.size.get().is_none(), |s| s.text_size(px(14.)))
             .style_with(move |style| match props.color.get() {
                 CodeColor::Primary => {

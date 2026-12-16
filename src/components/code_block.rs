@@ -367,6 +367,7 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
     provide_context(super::media_theme::MediaThemeScope(media_side));
     let details = element_ref();
     let prev_collapsed = stored(collapsed.get_untracked());
+    let settled_hidden = signal(collapsed.get_untracked());
     effect(move || {
         let now = collapsed.get();
         if prev_collapsed.replace(now) != now && !reduce_motion() {
@@ -374,6 +375,21 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                 LayoutCurve::EaseInEaseOut,
                 theme::DURATION_MEDIUM,
             ));
+        }
+        if !now {
+            settled_hidden.set(false);
+        } else if reduce_motion() {
+            settled_hidden.set(true);
+        } else {
+            let task = nsh_core::element::set_timeout(
+                Duration::from_millis(theme::DURATION_MEDIUM as u64),
+                move || {
+                    if collapsed.get_untracked() {
+                        settled_hidden.set(true);
+                    }
+                },
+            );
+            cleanup(move || task.cancel());
         }
     });
     let comment_color = move || {
@@ -538,7 +554,7 @@ pub fn CodeBlock(props: CodeBlockProps, cx: Scope<CodeBlockEvent>) -> impl IntoE
                             let is_collapsed = collapsed.get();
                             let s = theme::transition_surface(s, theme::MotionSpec::MEDIUM)
                                 .opacity(if is_collapsed { 0.0_f32 } else { 1.0 });
-                            if is_collapsed { s.hidden() } else { s }
+                            if settled_hidden.get() { s.hidden() } else { s }
                         })
                         .accessibility_elements_hidden(collapsed)
                         .child({
@@ -631,20 +647,31 @@ fn controls(props: &CodeBlockProps, cx: Scope<CodeBlockEvent>, is_headerless: bo
             move || {
                 let state = signal(CopyState::Idle);
                 let generation = signal(0u64);
-                let resolved_label = move || {
-                    let st = state.get();
-                    if st == CopyState::Idle
-                        && let Some(custom) = copy_label_override.and_then(|o| o.0.get())
-                    {
+                let idle_label = move || {
+                    if let Some(custom) = copy_label_override.and_then(|o| o.0.get()) {
                         return custom;
                     }
+                    SharedString::from(copy_label(CopyState::Idle))
+                };
+                let resolved_label = move || {
+                    let st = state.get();
+                    if st == CopyState::Idle {
+                        return idle_label();
+                    }
                     SharedString::from(copy_label(st))
+                };
+                let tooltip_label = move || {
+                    if state.get() == CopyState::Failed {
+                        SharedString::from(copy_label(CopyState::Failed))
+                    } else {
+                        idle_label()
+                    }
                 };
                 copy_button_scope().syntax_theme(syntax_theme).child(
                     button(resolved_label)
                         .variant(ButtonVariant::Ghost)
                         .size(ButtonSize::Sm)
-                        .tooltip(move || Some(resolved_label()))
+                        .tooltip(move || Some(tooltip_label()))
                         .icon(NodeContent::element(
                             icon(move || match state.get() {
                                 CopyState::Idle => "copy",

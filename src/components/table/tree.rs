@@ -393,7 +393,14 @@ pub(super) fn chevron(
                 .size(size)
                 .color(IconColor::Secondary)
                 .style_with(move |s| {
-                    let s = theme::transition_transform(s, theme::MotionSpec::FAST);
+                    let s = if reduce_motion() {
+                        s.transition_none()
+                    } else {
+                        let [x1, y1, x2, y2] = theme::EASE_STANDARD;
+                        s.transition_transform()
+                            .duration(150.0)
+                            .ease_bezier(x1, y1, x2, y2)
+                    };
                     let is_open = open();
                     let rtl = effective_rtl();
                     let angle = if is_open {

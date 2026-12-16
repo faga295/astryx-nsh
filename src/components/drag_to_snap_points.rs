@@ -212,8 +212,8 @@ fn apply_bounds(points: &[f32], position: f32, resistance: bool) -> f32 {
 
 fn settle_spring(velocity: f32) -> Spring {
     Spring {
-        stiffness: 385.5,
-        damping: 33.8,
+        stiffness: 157.9,
+        damping: 25.13,
         mass: 1.0,
         velocity: Some(velocity),
         frame_rate: None,

@@ -6,7 +6,8 @@ use super::field::{
     hover_inset_ring_color, inline_row, local, muted_surface,
 };
 use super::interaction::{self, FocusRingTone};
-use super::markdown_plugins::{MarkdownCodeLanguages, MarkdownPlugins};
+use super::markdown_plugins::{MarkdownCodeLanguages, MarkdownExtensionProps, MarkdownPlugins};
+use super::scrollable_area::{ScrollableAreaAxis, overflow_viewport};
 use super::rich_text_core::{
     AutoLinkAttributes, AutoLinkMatcher, FORMAT_BOLD, FORMAT_CODE, FORMAT_ITALIC,
     FORMAT_STRIKETHROUGH, FORMAT_UNDERLINE, auto_link_markdown,
@@ -21,7 +22,7 @@ use crate::{
     divider, icon, icon_button, selector, theme, toggle_button, toolbar,
 };
 use nsh_core::{
-    AccessibilityState, Checked, LineHeight, PointerEvents, WebElement,
+    AccessibilityState, Checked, LineHeight, NodeId, PointerEvents, WebElement,
     element::{ImageSrc, KeyOptions, input},
     geometry::Axis,
     keymap::When,
@@ -607,7 +608,7 @@ fn unwrap_inline_wrapper(stripped: &str, kind: InlineFormatKind) -> String {
 // Direct lossless Lexical JSON renderer for RichTextView
 // =============================================================================
 
-fn render_lexical_inline(node: &Value) -> AnyElement {
+fn render_lexical_inline(node: &Value, plugins: &MarkdownPlugins, host: NodeId) -> AnyElement {
     let kind = node.get("type").and_then(Value::as_str).unwrap_or("");
     match kind {
         "text" | "code-highlight" => {
@@ -640,13 +641,29 @@ fn render_lexical_inline(node: &Value) -> AnyElement {
             text(content.to_owned()).into_element()
         }
         "linebreak" => text("\n").into_element(),
+        "astryx-markdown-extension" => {
+            if let Some(rendered) = render_lexical_extension(node, plugins, host) {
+                return rendered;
+            }
+            let source = node
+                .get("source")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            return text(source.to_owned())
+                .text_color(theme::foreground)
+                .into_element();
+        }
         "link" | "autolink" => {
             let raw_url = node.get("url").and_then(Value::as_str).unwrap_or("");
             let plain = serialize_plain_text(node);
             let children: Vec<AnyElement> = node
                 .get("children")
                 .and_then(Value::as_array)
-                .map(|arr| arr.iter().map(render_lexical_inline).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .map(|child| render_lexical_inline(child, plugins, host))
+                        .collect()
+                })
                 .unwrap_or_default();
             let Some(safe_str) = sanitize_link_target(raw_url) else {
                 return text("").children(children).into_element();
@@ -697,20 +714,28 @@ fn render_lexical_inline(node: &Value) -> AnyElement {
             let children: Vec<AnyElement> = node
                 .get("children")
                 .and_then(Value::as_array)
-                .map(|arr| arr.iter().map(render_lexical_inline).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .map(|child| render_lexical_inline(child, plugins, host))
+                        .collect()
+                })
                 .unwrap_or_default();
             text("").children(children).into_element()
         }
     }
 }
 
-fn render_lexical_inline_children(node: &Value) -> Vec<AnyElement> {
+fn render_lexical_inline_children(
+    node: &Value,
+    plugins: &MarkdownPlugins,
+    host: NodeId,
+) -> Vec<AnyElement> {
     node.get("children")
         .and_then(Value::as_array)
         .map(|arr| {
             arr.iter()
                 .filter(|ch| ch.get("type").and_then(Value::as_str) != Some("list"))
-                .map(render_lexical_inline)
+                .map(|child| render_lexical_inline(child, plugins, host))
                 .collect()
         })
         .unwrap_or_default()
@@ -720,6 +745,8 @@ fn render_lexical_list(
     node: &Value,
     depth: usize,
     code_languages: Option<&MarkdownCodeLanguages>,
+    plugins: &MarkdownPlugins,
+    host: NodeId,
 ) -> AnyElement {
     let list_type = node
         .get("listType")
@@ -756,7 +783,13 @@ fn render_lexical_list(
                     view()
                         .ps(px(20.))
                         .w_full()
-                        .child(render_lexical_list(nested, depth + 1, code_languages))
+                        .child(render_lexical_list(
+                            nested,
+                            depth + 1,
+                            code_languages,
+                            plugins,
+                            host,
+                        ))
                         .into_element(),
                 );
             }
@@ -839,14 +872,24 @@ fn render_lexical_list(
                 .text_size(px(14.))
                 .line_height(LineHeight::Points(px(20.)))
                 .text_color(theme::foreground)
-                .children(inline_nodes.iter().map(|n| render_lexical_inline(n))),
+                .children(
+                    inline_nodes
+                        .iter()
+                        .map(|n| render_lexical_inline(n, plugins, host)),
+                ),
         );
         for nested in nested_lists {
             body_col = body_col.child(
                 view()
                     .ps(px(4.))
                     .w_full()
-                    .child(render_lexical_list(nested, depth + 1, code_languages)),
+                    .child(render_lexical_list(
+                            nested,
+                            depth + 1,
+                            code_languages,
+                            plugins,
+                            host,
+                        )),
             );
         }
 
@@ -879,6 +922,8 @@ fn render_lexical_list(
 fn render_lexical_block(
     node: &Value,
     code_languages: Option<&MarkdownCodeLanguages>,
+    plugins: &MarkdownPlugins,
+    host: NodeId,
 ) -> AnyElement {
     let kind = node.get("type").and_then(Value::as_str).unwrap_or("");
     match kind {
@@ -904,7 +949,7 @@ fn render_lexical_block(
                         .line_height(LineHeight::Multiple(lh_mult))
                         .font_weight(weight)
                         .text_color(theme::foreground)
-                        .children(render_lexical_inline_children(node)),
+                        .children(render_lexical_inline_children(node, plugins, host)),
                 )
                 .into_element()
         }
@@ -930,7 +975,7 @@ fn render_lexical_block(
                 body = body.children(
                     children
                         .iter()
-                        .map(|ch| render_lexical_block(ch, code_languages)),
+                        .map(|ch| render_lexical_block(ch, code_languages, plugins, host)),
                 );
             } else {
                 body = body.child(
@@ -939,7 +984,7 @@ fn render_lexical_block(
                         .text_size(px(14.))
                         .line_height(LineHeight::Points(px(20.)))
                         .text_color(theme::secondary_foreground)
-                        .children(render_lexical_inline_children(node)),
+                        .children(render_lexical_inline_children(node, plugins, host)),
                 );
             }
             body.into_element()
@@ -954,7 +999,7 @@ fn render_lexical_block(
             let block = nsh_base::text_view::CodeBlock::new(lang, code);
             super::markdown::render_fenced_code_block(&block, code_languages)
         }
-        "list" => render_lexical_list(node, 0, code_languages),
+        "list" => render_lexical_list(node, 0, code_languages, plugins, host),
         "table" => {
             let rows = node
                 .get("children")
@@ -1022,7 +1067,7 @@ fn render_lexical_block(
                                                     .when(is_header, |t| {
                                                         t.font_weight(FontWeight::SEMIBOLD)
                                                     })
-                                                    .children(render_lexical_inline_children(blk)),
+                                                    .children(render_lexical_inline_children(blk, plugins, host)),
                                             );
                                         }
                                     }
@@ -1046,20 +1091,77 @@ fn render_lexical_block(
                 )
                 .into_element()
         }
+        "astryx-markdown-extension" => {
+            if let Some(rendered) = render_lexical_extension(node, plugins, host) {
+                rendered
+            } else {
+                let source = node
+                    .get("source")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                text(source.to_owned())
+                    .text_color(theme::foreground)
+                    .into_element()
+            }
+        }
         "horizontalrule" => divider().into_element(),
         _ => text("")
             .selectable(true)
             .text_size(px(14.))
             .line_height(LineHeight::Points(px(20.)))
             .text_color(theme::foreground)
-            .children(render_lexical_inline_children(node))
+            .children(render_lexical_inline_children(node, plugins, host))
             .into_element(),
     }
+}
+
+
+fn render_lexical_extension(
+    node: &Value,
+    plugins: &MarkdownPlugins,
+    host: NodeId,
+) -> Option<AnyElement> {
+    let plugin_name = node.get("plugin").and_then(Value::as_str)?;
+    let name = node.get("name").and_then(Value::as_str)?;
+    let plugin = plugins
+        .0
+        .iter()
+        .find(|plugin| plugin.name.as_ref() == plugin_name)?;
+    let renderer = plugin.renderer_for(name)?;
+    let extension = serde_json::json!({
+        "type": "extension",
+        "plugin": plugin_name,
+        "name": name,
+        "display": node.get("display").and_then(Value::as_str).unwrap_or("inline"),
+        "source": node.get("source").and_then(Value::as_str).unwrap_or(""),
+        "data": node.get("data").cloned().unwrap_or(Value::Null),
+    });
+    let identity = plugin.renderer_identity(name).unwrap_or(0);
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    serde_json::to_string(node).unwrap_or_default().hash(&mut hasher);
+    let key = format!(
+        "richtext-plugin-node:{plugin_name}:{name}:{identity}:{:x}",
+        hasher.finish()
+    );
+    Some(
+        renderer
+            .render_snapshot(
+                host,
+                key,
+                MarkdownExtensionProps {
+                    node: extension,
+                },
+            )
+            .into_element(),
+    )
 }
 
 fn render_lexical_document(
     root_doc: &Value,
     code_languages: Option<&MarkdownCodeLanguages>,
+    plugins: &MarkdownPlugins,
+    host: NodeId,
 ) -> AnyElement {
     let blocks = root_doc["root"]["children"]
         .as_array()
@@ -1074,7 +1176,7 @@ fn render_lexical_document(
         .children(
             blocks
                 .iter()
-                .map(|blk| render_lexical_block(blk, code_languages)),
+                .map(|blk| render_lexical_block(blk, code_languages, plugins, host)),
         )
         .into_element()
 }
@@ -1139,8 +1241,9 @@ pub fn RichTextView(props: RichTextViewProps, cx: Scope<RichTextViewEvent>) -> i
         .child(dynamic(move || {
             let langs = props.code_languages.get();
             let langs_opt = (!langs.0.is_empty()).then_some(&langs);
+            let plugins = props.markdown_extensions.get();
             match parsed.get() {
-                Ok(doc) => render_lexical_document(&doc, langs_opt),
+                Ok(doc) => render_lexical_document(&doc, langs_opt, &plugins, host),
                 Err(_) => match props.error_fallback.get() {
                     Some(fallback) => fallback.render(host, "fallback"),
                     None => view().into_element(),
@@ -1630,6 +1733,7 @@ pub fn RichTextEditor(
                     .child(
                         rich_text_view()
                             .code_languages(props.code_languages)
+                            .markdown_extensions(props.markdown_extensions)
                             .value(move || {
                                 let md = markdown.get();
                                 let _ver = link_attrs_version.get();
@@ -2026,11 +2130,9 @@ pub fn RichTextEditorToolbar(
         let can_redo_disabled = can_redo_disabled.clone();
         let current_block = current_block.clone();
 
-        view()
+        let actions_row = view()
             .flex_row()
-            .flex_wrap()
             .min_w(px(0.))
-            .max_w(relative(1.))
             .items_center()
             .gap(px(4.))
             .child(when(
@@ -2237,7 +2339,10 @@ pub fn RichTextEditorToolbar(
                             })
                             .child(end.with_host(host).render(host, "endContent"))
                     })
-            }))
+            }));
+        overflow_viewport(ScrollableAreaAxis::Inline, actions_row)
+            .style_with(|s| s.min_w(px(0.)).flex_1())
+            .into_element()
     });
 
     let ctx_popover = ctx.clone();

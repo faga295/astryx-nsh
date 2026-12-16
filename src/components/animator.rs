@@ -387,8 +387,11 @@ impl Animator {
                 .map_or(current_velocity, |(_, v)| *v);
             self.take_over(index);
             let spring = Spring {
+                stiffness: 130.5,
+                damping: 22.85,
+                mass: 1.0,
                 velocity: Some(velocity),
-                ..Default::default()
+                frame_rate: None,
             };
             self.start_spring(index, from, value, velocity, now, spring, Some(call.clone()));
         }
@@ -550,8 +553,11 @@ impl Animator {
                     }
                     let owner = self.state.borrow().owners[index].clone();
                     let spring = Spring {
+                        stiffness: 130.5,
+                        damping: 22.85,
+                        mass: 1.0,
                         velocity: Some(before_velocity),
-                        ..Default::default()
+                        frame_rate: None,
                     };
                     self.start_spring(
                         index,

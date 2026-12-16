@@ -6,6 +6,7 @@ use nsh_core::{
 };
 use nsh_engine::{Bundle, EngineConfig};
 use nsh_testing::{Headless, windowed_root};
+use std::time::Duration;
 
 mod example {
     use astryx_nsh::{CodeLanguageInput, NodeContent, button, code_block};
@@ -93,6 +94,7 @@ fn rust_example_preserves_focus_disclosure_and_exact_clipboard_text() -> Result<
         app.screen().accessibility(Some(header))?.unwrap().expanded,
         Some(false)
     );
+    app.wait(Duration::from_millis(350))?;
     assert!(!app.screen().shows("@@ -41 +41 @@"));
     app.press("Review")?;
     app.wait_for("Reviewed")?;

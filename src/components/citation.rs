@@ -107,7 +107,7 @@ pub fn Citation(props: CitationProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .rounded(theme::radius_full())
                         .bg(accent_muted())
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme::secondary_foreground());
+                        .text_color(theme::secondary_foreground_elevated());
                     if is_linked {
                         theme::transition_colors(s, theme::MotionSpec::FAST_MAX)
                     } else {
@@ -188,7 +188,7 @@ pub fn Citation(props: CitationProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     })
                     .text_color(move || {
                         if numbered() {
-                            theme::secondary_foreground()
+                            theme::secondary_foreground_elevated()
                         } else {
                             theme::foreground()
                         }

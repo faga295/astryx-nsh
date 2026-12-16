@@ -45,16 +45,8 @@ pub fn Divider(props: DividerProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 }
             })
             .bg(move || match props.variant.get() {
-                DividerVariant::Subtle => theme::adaptive(
-                    "astryx-border-subtle",
-                    AdaptiveColor::new(
-                        rgb(0).opacity(20. / 255.),
-                        rgb(0xffffff).opacity(26. / 255.),
-                    ),
-                ),
-                DividerVariant::Strong => {
-                    theme::adaptive("astryx-border-emphasized", theme::border())
-                }
+                DividerVariant::Subtle => theme::border(),
+                DividerVariant::Strong => theme::border_emphasized(),
                 DividerVariant::Custom(name) => {
                     theme::adaptive(&format!("astryx-divider-{name}"), theme::border())
                 }

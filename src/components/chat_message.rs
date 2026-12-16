@@ -235,7 +235,10 @@ pub fn ChatMessageBubble(props: ChatMessageBubbleProps, cx: Scope<NoEvent>) -> i
     let content = view()
         .min_w(px(0.))
         .style_with(move |s| {
-            let s = s.rounded(bubble_radius());
+            let s = s
+                .rounded(bubble_radius())
+                .text_size(px(14.))
+                .line_height(LineHeight::Points(px(20.)));
             let s = if props.variant.get() == ChatMessageBubbleVariant::Filled {
                 s.bg(theme::neutral())
             } else {
@@ -268,7 +271,7 @@ pub fn ChatMessageBubble(props: ChatMessageBubbleProps, cx: Scope<NoEvent>) -> i
                 s
             });
             let s = match props.width.get() {
-                Some(w) => s.w(w).max_w(DefiniteLength::from(relative(1.))),
+                Some(w) => s.w(w),
                 None => s.max_w(bubble_width()),
             };
             let _ = row_align;

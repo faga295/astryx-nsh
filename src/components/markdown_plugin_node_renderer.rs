@@ -150,10 +150,7 @@ pub fn MarkdownPluginNodeRenderer(
                     node: node.0.clone(),
                 },
             );
-            return view()
-                .text_color(theme::foreground())
-                .child(rendered)
-                .into_element();
+            return view().child(rendered).into_element();
         }
         let fallback = node
             .source()

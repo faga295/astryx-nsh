@@ -297,6 +297,27 @@ pub(super) fn card_surface(
     host_has_border: bool,
 ) -> (View, ContainerPadding) {
     theme::bind_surface_foreground_boundary(move || variant.get() == CardVariant::Transparent);
+    let outer_scope = use_context::<crate::theme::ThemeScope>();
+    let tinted_secondary = theme::secondary_foreground_tinted();
+    let scoped_tokens = computed(move || {
+        let base = outer_scope
+            .map(|scope| (*scope.tokens.get()).clone())
+            .unwrap_or_default();
+        let merged = if variant.get().is_chromatic() {
+            base.merge_over(
+                &crate::components::theme_provider::ThemeTokenOverrides::new()
+                    .color_value("astryx-text-secondary", tinted_secondary),
+            )
+        } else {
+            base
+        };
+        std::sync::Arc::new(merged)
+    });
+    let scoped_forced_dark = computed(move || outer_scope.and_then(|scope| scope.forced_dark.get()));
+    provide_context(crate::theme::ThemeScope {
+        forced_dark: scoped_forced_dark,
+        tokens: scoped_tokens,
+    });
     let pad = computed(move || {
         let inset = padding.get().map_or_else(
             || {

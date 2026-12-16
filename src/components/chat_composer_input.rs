@@ -598,7 +598,9 @@ pub fn ChatComposerInput(
         .min_w(px(0.))
         .w_full()
         .min_h(px(22.))
-        .max_h(px(176.))
+        .max_h(move || {
+            px(props.max_rows.get().unwrap_or(8) as f32 * 22.0)
+        })
         .p(px(0.))
         .style_with(|s| s.placeholder_color(theme::text_disabled()))
         .text_size(super::field::body_input_font_size())

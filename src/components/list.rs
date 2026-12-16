@@ -356,7 +356,12 @@ fn ListProjection(projection: ListProjectionProps, cx: Scope<NoEvent>) -> impl I
                     .child(dynamic(move || props.header.get().render(host, "header")))
             },
         ))
-        .child(
+        .child(dynamic(move || {
+            let list_web_element = if props.list_style.get() == ListStyle::Decimal {
+                WebElement::Ol
+            } else {
+                WebElement::Ul
+            };
             view()
                 .role(AccessibilityRole::List)
                 .optional_label(move || {
@@ -367,7 +372,7 @@ fn ListProjection(projection: ListProjectionProps, cx: Scope<NoEvent>) -> impl I
                         Some(plain.into())
                     }
                 })
-                .web_element(WebElement::Ul)
+                .web_element(list_web_element)
                 .ms(move || px(-spacing.outset(true)))
                 .me(move || px(-spacing.outset(false)))
                 .gap(move || px(if props.has_dividers.get() { 0. } else { 2. }))
@@ -408,8 +413,9 @@ fn ListProjection(projection: ListProjectionProps, cx: Scope<NoEvent>) -> impl I
                                 .child(render_list_marker(marker_info, index))
                         }))
                         .child(view().flex_1().min_w(px(0.)).child(child))
-                }),
-        )
+                })
+                .into_element()
+        }))
 }
 
 #[derive(Clone, Copy)]
@@ -624,10 +630,7 @@ pub fn ListItem(props: ListItemProps, cx: Scope<ListItemEvent>) -> impl IntoElem
     };
     let desc_color = move || {
         if selected() {
-            theme::adaptive(
-                "astryx-item-selected-text-secondary",
-                AdaptiveColor::rgb(0x474747, 0xc6c6c6),
-            )
+            theme::secondary_foreground_elevated()
         } else {
             theme::secondary_foreground()
         }

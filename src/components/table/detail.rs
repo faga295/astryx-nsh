@@ -267,7 +267,7 @@ impl DetailRow {
                         .py(px(16.))
                         .style_when(
                             move || self.state.with(|s| s.muted),
-                            |s| s.bg(theme::neutral),
+                            |s| s.bg(theme::background_muted()),
                         )
                         .style_when(
                             move || {

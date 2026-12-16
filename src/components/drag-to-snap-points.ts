@@ -72,7 +72,7 @@ export interface DragToSnapPoints {
   destroy(): void;
 }
 
-const SETTLE_SPRING = { stiffness: 385.5, damping: 33.8, mass: 1 } as const;
+const SETTLE_SPRING = { stiffness: 157.9, damping: 25.13, mass: 1 } as const;
 const SPRING_REST_DISPLACEMENT = 0.001;
 const SPRING_REST_VELOCITY = 0.001;
 

@@ -345,10 +345,7 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
     };
     let desc_color = move || {
         if selected() {
-            theme::adaptive(
-                "astryx-item-selected-text-secondary",
-                AdaptiveColor::rgb(0x474747, 0xc6c6c6),
-            )
+            theme::secondary_foreground_elevated()
         } else {
             theme::secondary_foreground()
         }

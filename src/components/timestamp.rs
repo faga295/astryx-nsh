@@ -444,7 +444,16 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
             })
             .app_class(Some("w-fit".into()))
             .max_w(relative(1.))
-            .label(move || spoken.get())
+            .optional_label(move || {
+                if matches!(
+                    effective.get(),
+                    TimestampFormat::Relative | TimestampFormat::RelativeShort
+                ) {
+                    Some(spoken.get())
+                } else {
+                    None
+                }
+            })
             .child(
                 crate::text(move || display.get())
                     .text_type(props.text_type)
@@ -503,7 +512,7 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
                     .into_iter()
                     .map(|entry| {
                         let zone = match entry.timezone_id.as_deref() {
-                            None | Some("local") => display_zone.get(),
+                            None | Some("local") => viewer.get(),
                             x => zone(x, viewer.get()),
                         };
                         let zone_date = i.with_timezone(&zone);

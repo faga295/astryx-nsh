@@ -58,7 +58,7 @@ pub fn Kbd(props: KbdProps) -> impl IntoElement {
                     .rounded(theme::radius_inner())
                     .bg(theme::neutral)
                     .border_b(px(2.))
-                    .border_b_color(theme::border)
+                    .border_b_color(theme::border_emphasized())
                     .text_size(px(12.))
                     .line_height(LineHeight::Points(px(20.)))
                     .font_weight(FontWeight::MEDIUM)

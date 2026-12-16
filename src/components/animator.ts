@@ -105,7 +105,7 @@ const REST: Readonly<Record<AnimatorChannel, number>> = {
   opacity: 1,
 };
 
-const SPRING = { stiffness: 170, damping: 26, mass: 1 } as const;
+const SPRING = { stiffness: 130.5, damping: 22.85, mass: 1 } as const;
 const DECAY_K = 0.002;
 const SPRING_REST_DISPLACEMENT = 0.001;
 const SPRING_REST_VELOCITY = 0.001;

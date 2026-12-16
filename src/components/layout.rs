@@ -865,16 +865,14 @@ pub fn LayoutPanel(props: LayoutPanelProps, cx: Scope<NoEvent>) -> impl IntoElem
                 s
             }
         })
-        .child(when(move || !is_zero_width.get(), move || {
-            region(
-                props.children,
-                props.is_scrollable,
-                props.label,
-                props.role,
-                rp,
-                fill,
-                move || is_zero_width.get(),
-                cx.__host(),
-            )
-        }))
+        .child(region(
+            props.children,
+            props.is_scrollable,
+            props.label,
+            props.role,
+            rp,
+            fill,
+            move || is_zero_width.get(),
+            cx.__host(),
+        ))
 }

@@ -507,10 +507,7 @@ fn row(
     };
     let desc_color = move || {
         if selected.get() {
-            theme::adaptive(
-                "astryx-item-selected-text-secondary",
-                AdaptiveColor::rgb(0x474747, 0xc6c6c6),
-            )
+            theme::secondary_foreground_elevated()
         } else {
             theme::secondary_foreground()
         }
@@ -658,8 +655,9 @@ fn guides(ancestors: &[Memo<bool>], last: Memo<bool>) -> View {
         "astryx-border-emphasized",
         AdaptiveColor::rgb(0xd4d4d4, 0x525252),
     );
-    for (level, ancestor) in ancestors.iter().copied().enumerate() {
+    for (level, _ancestor) in ancestors.iter().copied().enumerate() {
         let current = level + 1 == ancestors.len();
+        let next_ancestor = ancestors.get(level + 1).copied();
         let line = view()
             .absolute()
             .style_with(move |s| {
@@ -677,7 +675,7 @@ fn guides(ancestors: &[Memo<bool>], last: Memo<bool>) -> View {
         } else {
             guides = guides.child(
                 line.bottom(px(0.))
-                    .style_when(move || ancestor.get(), |s| s.hidden()),
+                    .style_when(move || next_ancestor.is_some_and(|next| next.get()), |s| s.hidden()),
             );
         }
     }

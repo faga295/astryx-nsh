@@ -231,7 +231,7 @@ pub fn ChatComposer(props: ChatComposerProps, cx: Scope<ChatComposerEvent>) -> i
         .p(move || props.density.get().spacing(8., 12., 12.))
         .gap(move || props.density.get().spacing(4., 8., 8.))
         .rounded(theme::radius_chat())
-        .bg(theme::surface())
+        .bg(theme::background_popover())
         .text_color(theme::foreground)
         .cursor(move || {
             if props.is_disabled.get() {
@@ -243,7 +243,7 @@ pub fn ChatComposer(props: ChatComposerProps, cx: Scope<ChatComposerEvent>) -> i
         .style_with(move |s| {
             let s = theme::transition_surface(s, theme::MotionSpec::FAST)
                 .rounded(theme::radius_chat())
-                .bg(theme::surface())
+                .bg(theme::background_popover())
                 .text_color(theme::foreground);
             if props.elevation.get() == ChatComposerElevation::Low {
                 s.shadow(shadow_layers(false))
@@ -624,8 +624,34 @@ pub fn ChatComposerDrawer(
             .unwrap_or_else(|| words("Items", "项目").into())
     };
     let region = element_ref();
+    let settled_hidden = signal(collapsed());
+    let prev_collapsed = stored(collapsed());
+    effect(move || {
+        let now = collapsed();
+        if prev_collapsed.replace(now) != now && !nsh_core::element::reduce_motion() {
+            region.animate_layout(nsh_core::element::LayoutTransition::new(
+                nsh_core::element::LayoutCurve::EaseInEaseOut,
+                theme::DURATION_MEDIUM,
+            ));
+        }
+        if !now {
+            settled_hidden.set(false);
+        } else if nsh_core::element::reduce_motion() {
+            settled_hidden.set(true);
+        } else {
+            let task = nsh_core::element::set_timeout(
+                std::time::Duration::from_millis(theme::DURATION_MEDIUM as u64),
+                move || {
+                    if collapsed() {
+                        settled_hidden.set(true);
+                    }
+                },
+            );
+            cleanup(move || task.cancel());
+        }
+    });
     view()
-        .rounded(px(8.))
+        .rounded_t(theme::radius_chat())
         .bg(theme::neutral)
         .text_color(theme::foreground)
         .child(when(
@@ -689,7 +715,12 @@ pub fn ChatComposerDrawer(
         .child(
             view()
                 .element_ref(&region)
-                .style_with(move |s| if collapsed() { s.hidden() } else { s.p(px(8.)) })
+                .style_with(move |s| {
+                    let s = theme::transition_surface(s, theme::MotionSpec::MEDIUM)
+                        .p(px(8.))
+                        .opacity(if collapsed() { 0.0_f32 } else { 1.0 });
+                    if settled_hidden.get() { s.hidden() } else { s }
+                })
                 .accessibility_elements_hidden(collapsed)
                 .child(dynamic(move || {
                     props.children.get().render(cx.__host(), "children")

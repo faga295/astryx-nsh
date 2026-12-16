@@ -14,10 +14,7 @@ use nsh_core::{
 };
 
 fn border_emphasized() -> AdaptiveColor {
-    theme::adaptive(
-        "astryx-border-emphasized",
-        AdaptiveColor::rgb(0xababab, 0x6a6a6a),
-    )
+    theme::border_emphasized()
 }
 
 const HIT_WIDTH: Points = px(16.);
@@ -717,7 +714,6 @@ pub fn ResizeHandle(props: ResizeHandleProps, cx: Scope<ResizeHandleEvent>) -> i
                 Cursor::RowResize
             }),
     })
-    .style_when(disabled, |s| s.opacity(0.45))
     .child(divider)
     .child(
         when(

@@ -740,9 +740,10 @@ fn status_icon(
     compact: bool,
 ) -> impl IntoElement {
     let color = move || match status.get() {
+        ChatToolCallStatus::Pending => theme::text_disabled(),
+        ChatToolCallStatus::Running => theme::accent(),
         ChatToolCallStatus::Complete => added_color(),
         ChatToolCallStatus::Error => theme::danger(),
-        _ => secondary(),
     };
     let announcement = move || {
         call_status_from_status(status.get(), language, error.get().as_deref())
@@ -871,7 +872,7 @@ fn metadata(call: &ChatToolCallItem, include_stats: bool) -> SharedString {
 }
 
 fn secondary() -> AdaptiveColor {
-    AdaptiveColor::rgb(0x525252, 0xc9c9c9)
+    theme::secondary_foreground()
 }
 
 fn added_color() -> AdaptiveColor {

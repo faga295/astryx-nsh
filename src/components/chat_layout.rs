@@ -368,7 +368,7 @@ pub fn ChatLayoutScrollButton(props: ChatLayoutScrollButtonProps) -> impl IntoEl
                 })
                 .overflow_hidden()
                 .rounded_full()
-                .bg(theme::surface())
+                .bg(theme::background_popover())
                 .shadow_md()
                 .pointer_events(move || {
                     if visible() {
@@ -469,7 +469,11 @@ pub fn ChatMessageList(props: ChatMessageListProps, cx: Scope<NoEvent>) -> impl 
         })
         .child(when(
             move || loading.get(),
-            || text(words("Loading", "加载中")),
+            || {
+                crate::spinner()
+                    .size(crate::SpinnerSize::Md)
+                    .accessibility_elements_hidden(true)
+            },
         ))
         .child(when(
             move || props.align.get() == ChatListAlign::Bottom,

@@ -87,7 +87,7 @@ impl TableGroupedRowsPlugin {
             .key(id.to_owned())
             .focusable(false)
             .cursor_pointer()
-            .bg(theme::neutral)
+            .bg(theme::background_muted())
             .border_b_1()
             .border_color(theme::border)
             .on_press(toggle)
