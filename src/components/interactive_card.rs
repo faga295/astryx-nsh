@@ -15,13 +15,6 @@ use nsh_core::{
 };
 use std::rc::Rc;
 
-fn border_emphasized() -> AdaptiveColor {
-    theme::adaptive(
-        "astryx-border-emphasized",
-        AdaptiveColor::rgb(0xababab, 0x6a6a6a),
-    )
-}
-
 fn overlay_hover() -> AdaptiveColor {
     theme::button_hover(interaction::transparent_fill())
 }
@@ -515,7 +508,7 @@ pub fn ClickableCard(props: ClickableCardProps, cx: Scope<NoEvent>) -> impl Into
     card.style_with(move |s| {
         let s = theme::transition_colors(s, theme::MotionSpec::FAST);
         if props.variant.get() == CardVariant::Default && hovered.get() && !disabled() {
-            s.border_color(border_emphasized())
+            s.border_color(theme::border_emphasized())
         } else {
             s
         }

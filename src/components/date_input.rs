@@ -291,6 +291,23 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
         status_prop.get()
     });
 
+    if let Some(group) = use_context::<super::input_group::InputGroupRejections>() {
+        let id = group.register(move || {
+            if frozen() {
+                return None;
+            }
+            let err = entry_error.get()?;
+            if let Some(s) = props.status.get()
+                && s.r#type == InputStatusType::Error
+                && s.message.as_ref().is_some_and(|m| !m.is_empty())
+            {
+                return None;
+            }
+            Some(date_error_message(&err.kind).into())
+        });
+        cleanup(move || group.release(id));
+    }
+
     let display_text = move || -> String {
         if let Some(d) = draft.get() {
             return d.to_string();
@@ -492,7 +509,16 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
             },
             move || {
                 input_clear_button(
-                    move || local("Clear date", "清除日期").to_owned(),
+                    move || {
+                        let label = props.label.get();
+                        super::i18n::translate_key_with(
+                            "@astryx.dateInput.clear",
+                            "Clear {label}",
+                            "清除 {label}",
+                            &[("label", label.as_str())],
+                        )
+                        .to_string()
+                    },
                     move || {
                         commit_value(None);
                         focus_entry();
@@ -522,8 +548,10 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
             props.has_week_numbers.get(),
         )
     });
+    let calendar_presence =
+        theme::LayerPresence::new(move || open.get(), theme::DURATION_EXIT, false);
     let calendar_overlay = when(
-        move || open.get(),
+        move || calendar_presence.rendered.get(),
         move || {
             overlay()
                 .element_ref(&cal_panel_ref)
@@ -534,7 +562,7 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                 .margin(px(8.))
                 .role(AccessibilityRole::Dialog)
                 .label(local("Choose date", "选择日期"))
-                .focusable(move || cal_auto_focus.get())
+                .focusable(move || open.get() && cal_auto_focus.get())
                 .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
                 .w(move || {
                     super::calendar::intrinsic_width(
@@ -550,6 +578,22 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                 .bg(theme::surface)
                 .text_color(theme::portal_foreground)
                 .shadow_lg()
+                .style_with(move |s| {
+                    theme::layer_enter_style(
+                        s,
+                        calendar_presence.entered.get(),
+                        theme::LayerMotionPlacement::Below,
+                        effective_rtl(),
+                    )
+                })
+                .pointer_events(move || {
+                    if open.get() {
+                        PointerEvents::Auto
+                    } else {
+                        PointerEvents::None
+                    }
+                })
+                .accessibility_elements_hidden(move || !open.get())
                 .on_press_outside(move |_: &Point<Points>| {
                     open.set(false);
                 })

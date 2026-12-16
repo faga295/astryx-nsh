@@ -13,6 +13,65 @@ pub(crate) struct InputGroupState {
     pub disabled: Memo<bool>,
 }
 
+/// Member validation rejections held by an enclosing [`InputGroup`].
+///
+/// Grouped Date/Time/Number inputs register their own entry-rejection message
+/// here; the group shows the first held message as its own error status unless
+/// the caller supplied an error status with a message.
+#[derive(Clone, Copy)]
+pub(crate) struct InputGroupRejections {
+    held: Signal<Vec<(u64, SharedString)>>,
+    next_id: Signal<u64>,
+}
+
+impl InputGroupRejections {
+    fn new() -> Self {
+        Self {
+            held: signal(Vec::<(u64, SharedString)>::new()),
+            next_id: signal(1_u64),
+        }
+    }
+
+    /// Registers one member's rejection-message source and returns its id.
+    pub(crate) fn register(
+        &self,
+        message: impl Fn() -> Option<SharedString> + Copy + 'static,
+    ) -> u64 {
+        let id = self.next_id.get_untracked();
+        self.next_id.set(id + 1);
+        let held = self.held;
+        effect(move || {
+            let next = message();
+            let mut entries = held.try_get().unwrap_or_default();
+            let before = entries.clone();
+            entries.retain(|(member, _)| *member != id);
+            if let Some(message) = next {
+                entries.push((id, message));
+                entries.sort_by_key(|(member, _)| *member);
+            }
+            if entries != before {
+                held.try_set(entries);
+            }
+        });
+        id
+    }
+
+    /// Releases a member's held rejection (on unmount).
+    pub(crate) fn release(&self, id: u64) {
+        if let Some(mut entries) = self.held.try_get() {
+            let before = entries.len();
+            entries.retain(|(member, _)| *member != id);
+            if entries.len() != before {
+                self.held.try_set(entries);
+            }
+        }
+    }
+
+    pub(crate) fn first_message(&self) -> Option<SharedString> {
+        self.held.with(|entries| entries.first().map(|(_, message)| message.clone()))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct InputGroupProps {
     /// Accessible name for the input group.
@@ -77,6 +136,26 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
         disabled: effective_disabled,
     };
     provide_context(state);
+    let rejections = InputGroupRejections::new();
+    provide_context(rejections.clone());
+    let caller_status = props.status;
+    let effective_status = move || -> Option<InputStatus> {
+        let caller = caller_status.get();
+        let caller_error_with_message = caller.as_ref().is_some_and(|s| {
+            s.r#type == crate::InputStatusType::Error
+                && s.message.as_ref().is_some_and(|m| !m.is_empty())
+        });
+        if caller_error_with_message {
+            return caller;
+        }
+        if let Some(message) = rejections.first_message() {
+            return Some(InputStatus {
+                r#type: crate::InputStatusType::Error,
+                message: Some(message),
+            });
+        }
+        caller
+    };
 
     let parts = FieldParts {
         form,
@@ -90,7 +169,7 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
         width: props.width,
         container_class: Prop::default(),
         container_style: Prop::default(),
-        status: props.status,
+        status: Prop::bind(effective_status),
         placement: Prop::new(crate::FieldStatusPlacement::Detached),
     };
 
@@ -205,7 +284,7 @@ pub fn InputGroup(props: InputGroupProps, cx: Scope<NoEvent>) -> impl IntoElemen
                 }))
                 .child(row)
                 .child(dynamic(move || {
-                    props.status.get().and_then(|status| {
+                    effective_status().and_then(|status| {
                         let message = status.message.filter(|m| !m.is_empty())?;
                         Some(
                             field_status()

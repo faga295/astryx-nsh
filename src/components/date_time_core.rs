@@ -409,6 +409,35 @@ pub enum TimeHourFormat {
     H24,
 }
 
+/// Resolve a field's hour format: an explicit choice wins, otherwise the
+/// active locale's hour cycle (matching upstream `resolveHourFormat`).
+pub(crate) fn resolve_hour_format(
+    locale: &str,
+    explicit: Option<TimeHourFormat>,
+) -> TimeHourFormat {
+    if let Some(format) = explicit {
+        return format;
+    }
+    let lower = locale.trim().to_ascii_lowercase().replace('_', "-");
+    if lower.contains("-u-hc-h23") || lower.contains("-u-hc-h24") {
+        return TimeHourFormat::H24;
+    }
+    if lower.contains("-u-hc-h11") || lower.contains("-u-hc-h12") {
+        return TimeHourFormat::H12;
+    }
+    let mut parts = lower.split('-');
+    let language = parts.next().unwrap_or("en");
+    let region = parts.next().unwrap_or("");
+    match language {
+        "en" => match region {
+            "gb" | "ie" | "za" | "sg" | "my" | "hk" | "in" => TimeHourFormat::H24,
+            _ => TimeHourFormat::H12,
+        },
+        "ko" | "ar" => TimeHourFormat::H12,
+        _ => TimeHourFormat::H24,
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, JsObject)]
 pub struct DateInputEntryError {
     pub kind: SharedString,

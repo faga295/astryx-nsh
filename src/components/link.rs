@@ -537,9 +537,7 @@ fn render_link(props: LinkProps, cx: Scope<NoEvent>, anchor_only: bool) -> impl 
             })
             .style_when(props.is_disabled, |s| s.opacity(0.5))
             .focus_visible(|s| {
-                s.outline(px(2.))
-                    .outline_offset(px(2.))
-                    .outline_color(theme::focus)
+                super::interaction::focus_ring_style(s, super::interaction::FocusRingTone::Accent)
             })
             .tooltip(
                 nsh_base::tooltip()

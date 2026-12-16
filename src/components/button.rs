@@ -402,6 +402,7 @@ pub(super) fn render_button_with_toggle(
         });
     }
 
+    let standalone = bar.is_none();
     let stop = bar.as_ref().map(|g| g.focus.tab_stop());
     let handle = bar
         .as_ref()
@@ -413,6 +414,12 @@ pub(super) fn render_button_with_toggle(
                 .as_ref()
                 .is_some_and(|g| g.disabled_fallback_stop() == Some(handle))
     });
+    // Disabled standalone buttons stay keyboard-focusable (`DisabledTabStop::Focusable`),
+    // while a disabled ButtonGroup member only keeps the group's single fallback Tab stop.
+    let focusable_disabled = computed(move || {
+        disabled.get() && (standalone || is_disabled_group_stop.get())
+    });
+    let native_disabled = computed(move || disabled.get() && !focusable_disabled.get());
     let member = bar.as_ref().map(|g| g.focus.clone());
     let connected = bar.as_ref().and_then(|g| g.connected);
     let button_expanded = use_context::<ButtonExpandedContext>();
@@ -722,7 +729,7 @@ pub(super) fn render_button_with_toggle(
         .optional_label(move || router.get().is_none().then(|| props.label.get()))
         .optional_accessibility_description(move || {
             let base = explicit_tooltip().filter(|tip| tip.trim() != props.label.get().trim());
-            if is_disabled_group_stop.get() {
+            if focusable_disabled.get() {
                 interaction::disabled_accessibility_description(true, None, base)
             } else {
                 base
@@ -756,12 +763,18 @@ pub(super) fn render_button_with_toggle(
         })
         .focusable(move || {
             router.get().is_none()
-                && (is_disabled_group_stop.get() || stop.is_none_or(|s| s.get() == Some(handle)))
+                && if standalone {
+                    true
+                } else if disabled.get() {
+                    focusable_disabled.get()
+                } else {
+                    stop.is_none_or(|s| s.get() == Some(handle))
+                }
         })
-        .disabled(move || disabled.get() && !is_disabled_group_stop.get())
-        .project_data("disabled", move || is_disabled_group_stop.get())
+        .disabled(move || native_disabled.get())
+        .project_data("disabled", move || focusable_disabled.get())
         .capture_keys(move || {
-            if is_disabled_group_stop.get() {
+            if focusable_disabled.get() {
                 interaction::disabled_activation_key_capture()
             } else {
                 KeyCapture::None
@@ -927,7 +940,7 @@ pub(super) fn render_button_with_toggle(
             )
         })
         .disabled_style(|s| s.opacity(0.5))
-        .style_when(move || is_disabled_group_stop.get(), |s| s.opacity(0.5))
+        .style_when(disabled, |s| s.opacity(0.5))
         .on_focus(move || {
             focused.set(true);
             super::search_handles::note_focused_opener(handle);
@@ -954,6 +967,9 @@ pub(super) fn render_button_with_toggle(
             })
         })
         .on_press(move |press: &PressEvent| {
+            if disabled.get_untracked() {
+                return;
+            }
             if router.get_untracked().is_none() {
                 activate(ButtonClickEvent::new(*press), true, None);
             }

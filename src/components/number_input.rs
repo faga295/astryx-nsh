@@ -368,6 +368,23 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
             caller
         }
     });
+
+    if let Some(group) = use_context::<super::input_group::InputGroupRejections>() {
+        let id = group.register(move || {
+            if frozen() {
+                return None;
+            }
+            let err = error.get()?;
+            if let Some(s) = props.status.get()
+                && s.r#type == InputStatusType::Error
+                && s.message.as_ref().is_some_and(|m| !m.is_empty())
+            {
+                return None;
+            }
+            Some(error_message(err.kind).into())
+        });
+        cleanup(move || group.release(id));
+    }
     let notify = move |handler: Option<TextEntryHandler>, event| {
         if let Some(handler) = handler {
             let job = handler.call(event);

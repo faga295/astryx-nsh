@@ -6,7 +6,8 @@ use super::date_time_core::{
     DayOfWeek, TimeHourFormat, adjust_time, date_error_message, date_passes_constraints,
     format_date_display, format_display_time, format_iso_date, format_iso_datetime,
     is_complete_date_text, is_complete_time_text, is_time_in_range, parse_flexible_date,
-    parse_flexible_time, parse_iso_datetime, time_error_message, time_preset_options,
+    parse_flexible_time, parse_iso_datetime, resolve_hour_format, time_error_message,
+    time_preset_options,
 };
 use super::field::{
     FieldLabelIds, accent_muted, announce_busy, body_input_font_size, control_foreground,
@@ -20,7 +21,7 @@ use crate::{
 };
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use nsh_core::{
-    element::{input, overlay, spawn},
+    element::{announce_for_accessibility, input, overlay, spawn},
     prelude::*,
 };
 
@@ -45,7 +46,7 @@ field_props! {
         #[prop(default)]
         pub has_seconds: Prop<bool>,
         #[prop(default)]
-        pub hour_format: Prop<TimeHourFormat>,
+        pub hour_format: Prop<Option<TimeHourFormat>>,
         #[prop(default = 1u32)]
         pub time_increment: Prop<u32>,
         pub time_option_interval: Prop<Option<u32>>,
@@ -53,6 +54,8 @@ field_props! {
         pub has_clear: Prop<bool>,
         pub placeholder: Prop<Option<SharedString>>,
         pub time_placeholder: Prop<Option<SharedString>>,
+        /// Accessible label for the time portion. Defaults to `"{label} (Time)"`.
+        pub time_label: Prop<Option<SharedString>>,
         #[prop(default)]
         pub size: Prop<FieldSize>,
         #[prop(default = 1u32)]
@@ -92,6 +95,19 @@ pub fn DateTimeInput(
             .get_untracked()
             .or_else(|| form_error_behavior.and_then(|p| p.get_untracked()))
             .unwrap_or_default()
+    };
+    let hour_format = computed(move || {
+        resolve_hour_format(
+            &super::i18n::current_locale(),
+            props.hour_format.get(),
+        )
+    });
+    let resolved_time_label = move || -> SharedString {
+        props
+            .time_label
+            .get()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("{} ({})", field.name(), local("Time", "时间")).into())
     };
 
     let cal_open = signal(false);
@@ -379,7 +395,7 @@ pub fn DateTimeInput(
                         || (effective_error_behavior() == EntryErrorBehavior::Complete
                             && is_complete_time_text(
                                 trimmed,
-                                props.hour_format.get_untracked(),
+                                hour_format.get_untracked(),
                                 props.has_seconds.get_untracked(),
                             ))
                     {
@@ -431,7 +447,12 @@ pub fn DateTimeInput(
             .unwrap_or_else(|| NaiveTime::from_hms_opt(0, 0, 0).unwrap());
         let next = adjust_time(base, direction * step, min_t, max_t);
         if is_time_in_range(next, min_t, max_t) {
+            let has_seconds = props.has_seconds.get_untracked();
             commit_dt(Some(NaiveDateTime::new(date, next)));
+            announce_for_accessibility(
+                format_display_time(next, hour_format.get_untracked(), has_seconds)
+                    .to_string(),
+            );
         }
     };
 
@@ -646,6 +667,28 @@ pub fn DateTimeInput(
         status_prop.get()
     });
 
+    if let Some(group) = use_context::<super::input_group::InputGroupRejections>() {
+        let id = group.register(move || {
+            if frozen() {
+                return None;
+            }
+            if let Some(s) = props.status.get()
+                && s.r#type == InputStatusType::Error
+                && s.message.as_ref().is_some_and(|m| !m.is_empty())
+            {
+                return None;
+            }
+            if let Some(err) = date_error.get() {
+                return Some(date_error_message(&err.kind).into());
+            }
+            if let Some(kind) = time_error.get() {
+                return Some(time_error_message(&kind).into());
+            }
+            None
+        });
+        cleanup(move || group.release(id));
+    }
+
     let focus_date = move || date_entry_ref.focus();
 
     let date_display = move || -> String {
@@ -663,7 +706,7 @@ pub fn DateTimeInput(
         }
         parsed_value()
             .map(|dt| {
-                format_display_time(dt.time(), props.hour_format.get(), props.has_seconds.get())
+                format_display_time(dt.time(), hour_format.get(), props.has_seconds.get())
                     .to_string()
             })
             .unwrap_or_default()
@@ -848,8 +891,10 @@ pub fn DateTimeInput(
             props.has_week_numbers.get(),
         )
     });
+    let cal_presence =
+        theme::LayerPresence::new(move || cal_open.get(), theme::DURATION_EXIT, false);
     let date_overlay = when(
-        move || cal_open.get(),
+        move || cal_presence.rendered.get(),
         move || {
             overlay()
                 .element_ref(&cal_panel_ref)
@@ -860,7 +905,7 @@ pub fn DateTimeInput(
                 .margin(px(8.))
                 .role(AccessibilityRole::Dialog)
                 .label(local("Choose date", "选择日期"))
-                .focusable(move || cal_auto_focus.get())
+                .focusable(move || cal_open.get() && cal_auto_focus.get())
                 .focus_visible(|s| s.outline(px(2.)).outline_color(theme::focus))
                 .w(move || {
                     super::calendar::intrinsic_width(
@@ -876,6 +921,22 @@ pub fn DateTimeInput(
                 .bg(theme::surface)
                 .text_color(theme::portal_foreground)
                 .shadow_lg()
+                .style_with(move |s| {
+                    theme::layer_enter_style(
+                        s,
+                        cal_presence.entered.get(),
+                        theme::LayerMotionPlacement::Below,
+                        effective_rtl(),
+                    )
+                })
+                .pointer_events(move || {
+                    if cal_open.get() {
+                        PointerEvents::Auto
+                    } else {
+                        PointerEvents::None
+                    }
+                })
+                .accessibility_elements_hidden(move || !cal_open.get())
                 .on_press_outside(move |_: &Point<Points>| {
                     cal_open.set(false);
                 })
@@ -985,7 +1046,7 @@ pub fn DateTimeInput(
                         AccessibilityRole::Textbox
                     }
                 })
-                .label(move || format!("{} ({})", field.name(), local("Time", "时间")))
+                .label(move || resolved_time_label())
                 .accessibility_controls(move || {
                     (time_open.get() && props.time_option_interval.get().is_some())
                         .then_some(time_list_ref)
@@ -1151,7 +1212,16 @@ pub fn DateTimeInput(
             move || props.has_clear.get() && effective_value().is_some() && !frozen(),
             move || {
                 input_clear_button(
-                    move || local("Clear date and time", "清除日期和时间").to_owned(),
+                    move || {
+                        let label = props.label.get();
+                        super::i18n::translate_key_with(
+                            "@astryx.dateInput.clear",
+                            "Clear {label}",
+                            "清除 {label}",
+                            &[("label", label.as_str())],
+                        )
+                        .to_string()
+                    },
                     move || {
                         commit_dt(None);
                         focus_date();
@@ -1162,8 +1232,11 @@ pub fn DateTimeInput(
         .child(when(busy, || crate::spinner().size(SpinnerSize::Sm)))
         .child(when(move || !busy(), move || field.indicator()));
 
+    let time_popup_open = move || time_open.get() && props.time_option_interval.get().is_some();
+    let time_presence =
+        theme::LayerPresence::new(time_popup_open, theme::DURATION_EXIT, false);
     let time_overlay = when(
-        move || time_open.get() && props.time_option_interval.get().is_some(),
+        move || time_presence.rendered.get(),
         move || {
             overlay()
                 .anchor(&time_box_ref)
@@ -1180,6 +1253,22 @@ pub fn DateTimeInput(
                 .bg(theme::surface)
                 .text_color(theme::portal_foreground)
                 .shadow_lg()
+                .style_with(move |s| {
+                    theme::layer_enter_style(
+                        s,
+                        time_presence.entered.get(),
+                        theme::LayerMotionPlacement::Below,
+                        effective_rtl(),
+                    )
+                })
+                .pointer_events(move || {
+                    if time_popup_open() {
+                        PointerEvents::Auto
+                    } else {
+                        PointerEvents::None
+                    }
+                })
+                .accessibility_elements_hidden(move || !time_popup_open())
                 .on_press_outside(move |_: &Point<Points>| {
                     time_open.set(false);
                 })
@@ -1192,7 +1281,7 @@ pub fn DateTimeInput(
                     let (min_t, max_t) = current_time_bounds();
                     let options = time_preset_options(interval, min_t, max_t);
                     let current_time = parsed_value().map(|dt| dt.time());
-                    let fmt = props.hour_format.get();
+                    let fmt = hour_format.get();
                     let secs = props.has_seconds.get();
                     let opt_py = match props.size.get() {
                         FieldSize::Sm => px(4.),
@@ -1206,7 +1295,15 @@ pub fn DateTimeInput(
                     scroll()
                         .element_ref(&time_list_ref)
                         .role(AccessibilityRole::Listbox)
-                        .label(local("Time options", "时间选项"))
+                        .label(move || {
+                            let label = resolved_time_label();
+                            super::i18n::translate_key_with(
+                                "@astryx.dateTimeInput.timeOptionsLabel",
+                                "{label} options",
+                                "{label}选项",
+                                &[("label", label.as_str())],
+                            )
+                        })
                         .w_full()
                         .max_h(px(300.))
                         .p(px(4.))

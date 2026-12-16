@@ -4,7 +4,7 @@ use super::{
     interaction::{self, FocusRingTone},
     node_content::NodeContent,
 };
-use crate::{ButtonElevation, ButtonSize, TabListLayout, theme};
+use crate::{ButtonSize, TabListLayout, theme};
 use nsh_core::{
     AccessibilityState, Checked, KeyCapture, KeyEvent, LineHeight,
     element::{OrderWatch, layout_rtl, watch_order},
@@ -286,7 +286,7 @@ pub fn SegmentedControl(
         .relative()
         .flex_row()
         .items_stretch()
-        .p(px(2.))
+        .p(px(4.))
         .gap(px(2.))
         .max_w(relative(1.))
         .rounded(theme::radius_element)
@@ -321,12 +321,11 @@ pub fn SegmentedControl(
                     .absolute()
                     .top(px(0.))
                     .left(px(0.))
-                    .rounded(px(8.))
+                    .rounded(px(6.))
                     .bg(theme::surface)
                     .pointer_events(PointerEvents::None)
                     .accessibility_elements_hidden(true)
                     .style_with(move |s| {
-                        let s = ButtonElevation::Low.style(s);
                         let s = theme::transition_surface(s, theme::MotionSpec::FAST);
                         if let Some(b) = lens.selected_bounds() {
                             s.w(b.size.width)
@@ -499,7 +498,7 @@ pub fn SegmentedControlItem(
             let s = if selected.get() {
                 let s = s.text_color(theme::foreground()).font_weight(FontWeight::SEMIBOLD);
                 if lens_ready_segments.selected_bounds().is_none() {
-                    ButtonElevation::Low.style(s.bg(theme::surface()))
+                    s.bg(theme::surface())
                 } else {
                     s.bg(AdaptiveColor::TRANSPARENT)
                 }
@@ -507,7 +506,7 @@ pub fn SegmentedControlItem(
                 let s = if disabled.get() {
                     s.text_color(theme::text_disabled())
                 } else if !theme::inherits_surface_foreground() {
-                    s.text_color(theme::secondary_foreground())
+                    s.text_color(theme::secondary_foreground_elevated())
                 } else {
                     s
                 };
@@ -524,17 +523,17 @@ pub fn SegmentedControlItem(
             };
             match group_size.get() {
                 ButtonSize::Sm => s
-                    .h(px(24.))
+                    .h(px(20.))
                     .px(px(8.))
                     .text_size(px(12.))
-                    .line_height(LineHeight::Points(px(16.))),
+                    .line_height(LineHeight::Points(px(20.))),
                 ButtonSize::Md => s
-                    .h(px(28.))
+                    .h(px(24.))
                     .px(px(12.))
                     .text_size(px(14.))
                     .line_height(LineHeight::Points(px(20.))),
                 ButtonSize::Lg => s
-                    .h(px(32.))
+                    .h(px(28.))
                     .px(px(12.))
                     .text_size(px(14.))
                     .line_height(LineHeight::Points(px(20.))),
@@ -548,7 +547,7 @@ pub fn SegmentedControlItem(
         .min_w(px(0.))
         .items_center()
         .justify_center()
-        .rounded(px(8.))
+        .rounded(px(6.))
         .style_when(
             move || props.is_disabled.get() && !group.is_disabled.get(),
             |s| s.opacity(0.5),

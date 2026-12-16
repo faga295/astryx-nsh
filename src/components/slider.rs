@@ -790,6 +790,10 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
             })
             .tooltip(
                 tip(tip_text)
+                    .placement(move || match props.orientation.get() {
+                        SliderOrientation::Vertical => Placement::Left,
+                        SliderOrientation::Horizontal => Placement::Top,
+                    })
                     .open(move || Some(tip_visible()))
                     .on_open_change(move |event: &nsh_base::TooltipEvent| {
                         if let nsh_base::TooltipEvent::OpenChange(open, _) = event {
@@ -831,7 +835,7 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                             .bg(if filled {
                                 theme::accent()
                             } else {
-                                theme::border()
+                                theme::track()
                             })
                             .style_with(move |s| {
                                 if horizontal {
@@ -1018,11 +1022,11 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                     .absolute()
                     .rounded_full()
                     .pointer_events(PointerEvents::None)
-                    .bg(theme::border)
+                    .bg(theme::track)
                     .style_with(move |s| {
                         if props.orientation.get() == SliderOrientation::Horizontal {
-                            s.left(px(THUMB_SIZE / 2.))
-                                .right(px(THUMB_SIZE / 2.))
+                            s.left(px(0.))
+                                .right(px(0.))
                                 .top(px((THUMB_SIZE - TRACK_SIZE) / 2.))
                                 .h(px(TRACK_SIZE))
                         } else {

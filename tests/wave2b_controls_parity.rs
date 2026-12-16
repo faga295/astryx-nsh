@@ -312,7 +312,7 @@ fn switch_checkbox_indicator_and_checkbox_list_issues_128_158() -> Result<(), St
     let dis_desc = dis_sw_a11y.description.as_deref().unwrap_or_default();
     assert!(dis_desc.contains("Disabled") && dis_desc.contains("Locked by policy"));
 
-    // CheckboxList: group label is NOT a button; selected row has square corners (0px)
+    // CheckboxList: group label is NOT a button; selected row uses Neutral radius-element (10px)
     // and Neutral accent-muted fill (#d4d4d4ff in light mode); row height ~56px; single Tab stop per item.
     assert!(
         app.screen()
@@ -322,7 +322,7 @@ fn switch_checkbox_indicator_and_checkbox_list_issues_128_158() -> Result<(), St
     );
     let email_row_id = app.screen().id("id:item-email")?;
     let email_row_style = styles.lock().unwrap().get(&email_row_id).cloned().unwrap();
-    assert_eq!(email_row_style.border_radius, px(0.0));
+    assert_eq!(email_row_style.border_radius, px(10.0));
     assert_eq!(email_row_style.background_color.0, 0xd4d4d4ff);
     let email_bounds = app.screen().layout("id:item-email")?.unwrap().bounds;
     assert!(
@@ -987,7 +987,7 @@ fn segmented_control_unmount_lens_toolbar_size_and_disabled_single_opacity() -> 
     });
     app.wait_for("role:radio[Beta]")?;
 
-    // Toolbar(size=Sm) cascades 24px height to descendant SegmentedControl.
+    // Toolbar(size=Sm) cascades 20px height to descendant SegmentedControl.
     let one_h = app
         .screen()
         .layout("role:radio[One]")?
@@ -997,8 +997,8 @@ fn segmented_control_unmount_lens_toolbar_size_and_disabled_single_opacity() -> 
         .height
         .0;
     assert!(
-        (one_h - 24.0).abs() <= 1.0,
-        "SegmentedControl inside Toolbar(size=Sm) should be 24px tall, got {one_h}"
+        (one_h - 20.0).abs() <= 1.0,
+        "SegmentedControl inside Toolbar(size=Sm) should be 20px tall, got {one_h}"
     );
 
     // Disabled RadioListItem does not compound opacity (row 0.5 * indicator 1.0 == 0.5).
@@ -1456,5 +1456,75 @@ fn switch_start_tooltip_alignment_checkbox_list_space_onclick_end_content_isolat
         tip_bounds.size.width.0 <= 2.0,
         "Tooltip status button leaked visible bounds when is_label_hidden=true: {tip_bounds:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn disabled_standalone_buttons_keep_tab_stop_and_disabled_description() -> Result<(), String> {
+    #[component]
+    fn Scene() -> impl IntoElement {
+        let clicks = signal(0_i32);
+        let pressed = signal(false);
+        view()
+            .w(px(420.))
+            .gap(px(8.))
+            .child(button("Enabled").on_click(move || clicks.update(|n| *n += 1)))
+            .child(
+                button("Locked")
+                    .is_disabled(true)
+                    .tooltip(Some("Needs admin".into()))
+                    .on_click(move || clicks.update(|n| *n += 1)),
+            )
+            .child(
+                astryx_nsh::icon_button("Icon Locked", NodeContent::from("Locked icon"))
+                    .is_disabled(true)
+                    .on_click(move || clicks.update(|n| *n += 1)),
+            )
+            .child(
+                toggle_button()
+                    .label("Toggle Locked")
+                    .is_pressed(pressed)
+                    .is_disabled(true)
+                    .on_pressed_change(Some(astryx_nsh::ToggleChangeHandler::new(
+                        move |(next, _)| pressed.set(next),
+                    ))),
+            )
+            .child(text(move || format!("clicks={} pressed={}", clicks.get(), pressed.get())))
+    }
+
+    let mut app = Headless::start(desktop_config::<Scene>()).map_err(|e| e.to_string())?;
+    app.wait_for("clicks=0 pressed=false")?;
+    app.press_key("tab")?; // Enabled
+    app.press_key("tab")?; // Locked
+    let locked = app
+        .screen()
+        .accessibility(Some("role:button[Locked]"))?
+        .expect("Locked button a11y");
+    let desc = locked.description.unwrap_or_default();
+    assert!(desc.contains("Disabled") && desc.contains("Needs admin"), "got {desc}");
+    app.press_key("enter")?;
+    app.press_key("space")?;
+    app.press("role:button[Locked]")?;
+    assert!(app.screen().shows("clicks=0 pressed=false"));
+
+    app.press_key("tab")?; // Icon Locked
+    assert!(
+        app.screen()
+            .accessibility(Some("role:button[Icon Locked]"))?
+            .is_some()
+    );
+    app.press_key("tab")?; // Toggle Locked
+    let toggle = app
+        .screen()
+        .accessibility(Some("role:button[Toggle Locked]"))?
+        .expect("Toggle Locked a11y");
+    assert!(toggle
+        .description
+        .as_deref()
+        .unwrap_or_default()
+        .contains("Disabled"));
+    app.press_key("enter")?;
+    app.press_key("space")?;
+    assert!(app.screen().shows("clicks=0 pressed=false"));
     Ok(())
 }

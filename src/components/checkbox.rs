@@ -768,7 +768,7 @@ pub(super) fn render_binary_input(
             },
             move || {
                 view()
-                    .mt(px(4.))
+                    .mt(if switch.is_some() { px(8.) } else { px(4.) })
                     .p(px(8.))
                     .rounded(px(10.))
                     .flex_row()

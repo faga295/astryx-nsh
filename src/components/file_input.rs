@@ -185,13 +185,12 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
     let display = move || lifecycle.value(|| props.value.get());
     let error = signal(None::<SharedString>);
     field.status = Prop::bind(move || {
-        error
-            .get()
-            .map(|message| InputStatus {
+        props.status.get().or_else(|| {
+            error.get().map(|message| InputStatus {
                 r#type: InputStatusType::Error,
                 message: Some(message),
             })
-            .or_else(|| props.status.get())
+        })
     });
     // Dropzone mode cannot use an attached flush box beneath a dashed dropzone:
     // resolve Attached -> Detached via the shared FieldParts helper while preserving Tooltip.
@@ -296,6 +295,7 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
         });
     };
     let drag_over = signal(false);
+    let drag_depth = signal(0_i32);
     let focused = signal(false);
     let is_dropzone = move || props.mode.get() == FileInputMode::Dropzone;
     let is_rtl = effective_rtl;
@@ -381,6 +381,8 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
                         .text_color(move || {
                             if has_files() {
                                 control_foreground()
+                            } else if is_dropzone() {
+                                theme::secondary_foreground_elevated()
                             } else {
                                 theme::secondary_foreground()
                             }
@@ -482,13 +484,19 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
                 }))
                 .on_file_drag_enter(move |_: &FileDragEvent| {
                     if is_dropzone() && !disabled() {
+                        drag_depth.set(drag_depth.get_untracked().saturating_add(1));
                         drag_over.set(true);
                     }
                 })
                 .on_file_drag_leave(move || {
-                    drag_over.set(false);
+                    let next = drag_depth.get_untracked().saturating_sub(1);
+                    drag_depth.set(next);
+                    if next == 0 {
+                        drag_over.set(false);
+                    }
                 })
                 .on_file_drop(move |e: &FileDropEvent| {
+                    drag_depth.set(0);
                     drag_over.set(false);
                     if props.mode.get_untracked() != FileInputMode::Dropzone || disabled() {
                         return;

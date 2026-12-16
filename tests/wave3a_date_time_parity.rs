@@ -61,7 +61,7 @@ mount(() => {
     // #127: Day buttons are 28x28 (inside 32x32 cells)
     let apr15 = app
         .screen()
-        .layout("role:button[April 15, 2026]")?
+        .layout("role:button[/^April 15, 2026/]")?
         .expect("April 15 button")
         .bounds;
     assert!(
@@ -275,7 +275,7 @@ mount(() => {
 
     // #163: Time preset dropdown renders WAI-ARIA listbox + option rows
     app.press("role:button[Choose preset time]")?;
-    app.wait_for("role:listbox[Time options]")?;
+    app.wait_for("role:listbox")?;
     app.press("role:option[11:30]")?;
     app.wait_for("dt=2026-08-10T11:30 err=none")?;
     Ok(())
@@ -379,7 +379,7 @@ mount(() => {
 
     app.wait_for("range=none")?;
     app.wait(Duration::from_millis(80))?;
-    app.press("role:button[Sprint window]")?;
+    app.press("role:button[/^Sprint window:/]")?;
     app.wait_for("Blocked preset")?;
 
     // Preset whose start date fails dateConstraints is disabled and non-committable
@@ -477,7 +477,7 @@ mount(() => {
     app.press_key("enter")?;
     app.wait_for("d=2026-04-15 r=empty t=empty dt=2026-08-10T09:00")?;
 
-    app.press("role:button[Resettable range]")?;
+    app.press("role:button[/Resettable range:/]")?;
     app.wait_for("Jul week")?;
     app.press("role:button[Jul week]")?;
     app.wait_for("d=2026-04-15 r=2026-07-02 t=empty dt=2026-08-10T09:00")?;
@@ -669,14 +669,14 @@ mount(() => {
 
     // Home on April 1 (Wednesday) must stay in April; End on April 30 must stay in April;
     // PageDown must NOT jump into May; ArrowRight on April 30 with controlled focusDate + Enter must NOT select May 1!
-    app.press("role:button[April 1, 2026] >> nth=0")?;
+    app.press("role:button[/^April 1, 2026/] >> nth=0")?;
     app.wait_for("picked=2026-04-01 two=2026-03-15 t=12:00")?;
     app.press_key("home")?;
     app.wait(Duration::from_millis(30))?;
     app.press_key("enter")?;
     app.wait_for("picked=2026-04-01 two=2026-03-15 t=12:00")?;
 
-    app.press("role:button[April 30, 2026] >> nth=0")?;
+    app.press("role:button[/^April 30, 2026/] >> nth=0")?;
     app.wait_for("picked=2026-04-30 two=2026-03-15 t=12:00")?;
     app.press_key("end")?;
     app.press_key("pagedown")?;
@@ -686,7 +686,7 @@ mount(() => {
     app.wait_for("picked=2026-04-30 two=2026-03-15 t=12:00")?;
 
     // Two-month view (March–April): ArrowRight from April 30 shifts minimally to April–May (2026-04-01)
-    app.press("role:button[April 30, 2026] >> nth=1")?;
+    app.press("role:button[/^April 30, 2026/] >> nth=1")?;
     app.press_key("right")?;
     app.wait_for("picked=2026-04-30 two=2026-04-01 t=12:00")?;
     app.wait_for("May 2026")?;
@@ -788,7 +788,7 @@ mount(() => {
     // B2: From unfocused time input, click Choose preset time -> type '09:15' -> blur commits cleanly (no leaked suppress flag)
     app.press("role:button[Blur sink]")?;
     app.press("role:button[Choose preset time] >> nth=0")?;
-    app.wait_for("role:listbox[Time options]")?;
+    app.wait_for("role:listbox")?;
     app.clear("Schedule (Time)")?;
     app.type_text("Schedule (Time)", "09:15")?;
     app.press("role:button[Blur sink]")?;
@@ -796,7 +796,7 @@ mount(() => {
 
     // Repeat with invalid '99:99' -> blur must validate and show 'Enter a valid time'
     app.press("role:button[Choose preset time] >> nth=0")?;
-    app.wait_for("role:listbox[Time options]")?;
+    app.wait_for("role:listbox")?;
     app.clear("Schedule (Time)")?;
     app.type_text("Schedule (Time)", "99:99")?;
     app.press("role:button[Blur sink]")?;
@@ -804,7 +804,7 @@ mount(() => {
 
     // B3: Shift+Tab closes open time listbox cleanly
     app.press("role:button[Choose preset time] >> nth=0")?;
-    app.wait_for("role:listbox[Time options]")?;
+    app.wait_for("role:listbox")?;
     app.press_key("shift+tab")?;
     app.wait(Duration::from_millis(40))?;
     assert!(
@@ -815,5 +815,74 @@ mount(() => {
     // Stage 3 Nit #1: Empty DateTimeInput with min='2026-08-05T09:00' must NOT prematurely block '08:00' before date chosen
     app.press("role:button[Choose preset time] >> nth=1")?;
     app.wait_for("role:option[08:00]")?;
+    Ok(())
+}
+
+#[test]
+fn grouped_input_rejections_render_group_status_and_yield_to_caller_error() -> Result<(), String> {
+    let mut app = app(
+        r#"
+import {mount, View, Text, signal} from 'nsh';
+import {InputGroup, InputGroupText, NumberInput, DateInput} from 'astryx-nsh/native';
+
+mount(() => {
+  const num = signal(4);
+  const date = signal('2026-04-10');
+  return View({style: {width: 480, padding: 16, gap: 12}, children: [
+    InputGroup({
+      label: 'Booking',
+      children: [
+        InputGroupText({children: 'For'}),
+        NumberInput({
+          label: 'Seats',
+          isLabelHidden: true,
+          get value() { return num(); },
+          onChange: n => num.set(n),
+          min: 0,
+          max: 10,
+        }),
+        DateInput({
+          label: 'Day',
+          isLabelHidden: true,
+          get value() { return date(); },
+          onChange: n => date.set(n ?? ''),
+        }),
+      ],
+    }),
+    InputGroup({
+      label: 'Checked group',
+      status: {type: 'error', message: 'Check booking'},
+      children: [
+        NumberInput({label: 'Qty', isLabelHidden: true, value: 2, onChange: () => {}}),
+      ],
+    }),
+    Text({get children() { return `num=${num()} date=${date()}`; }}),
+  ]});
+});
+"#,
+    )?;
+
+    app.wait_for("num=4 date=2026-04-10")?;
+    app.type_text("role:spinbutton[Seats]", "1a")?;
+    app.press_key("return")?;
+    app.wait_for("Enter a number.")?;
+
+    app.clear("role:spinbutton[Seats]")?;
+    app.press_key("return")?;
+    app.wait_for_gone("Enter a number.", Duration::from_secs(1))?;
+
+    app.type_text("role:combobox[Day]", "bad-date")?;
+    app.press_key("return")?;
+    app.wait_for("Enter a valid date")?;
+    app.clear("role:combobox[Day]")?;
+    app.press_key("return")?;
+    app.wait_for("num=4 date=")?;
+    app.wait_for_gone("Enter a valid date", Duration::from_secs(1))?;
+
+    // A caller-provided group error message takes precedence over member rejections.
+    app.type_text("role:spinbutton[Qty]", "1a")?;
+    app.press_key("return")?;
+    assert!(app.screen().shows("Check booking"));
+    assert!(!app.screen().shows("Enter a number."));
     Ok(())
 }

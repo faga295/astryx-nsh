@@ -241,7 +241,16 @@ pub fn DateRangeInput(
             view()
                 .element_ref(&trigger_ref)
                 .role(AccessibilityRole::Button)
-                .label(move || field.name())
+                .label(move || {
+                    let label = props.label.get();
+                    let value = display_label();
+                    super::i18n::translate_key_with(
+                        "@astryx.dateRangeInput.triggerLabel",
+                        "{label}: {value}",
+                        "{label}：{value}",
+                        &[("label", label.as_str()), ("value", value.as_str())],
+                    )
+                })
                 .accessibility_state(move || AccessibilityState {
                     expanded: Some(open.get()),
                     has_popup: true,
@@ -340,7 +349,16 @@ pub fn DateRangeInput(
             move || props.has_clear.get() && effective_value().is_some() && !frozen(),
             move || {
                 input_clear_button(
-                    move || local("Clear date range", "清除日期范围").to_owned(),
+                    move || {
+                        let label = props.label.get();
+                        super::i18n::translate_key_with(
+                            "@astryx.dateInput.clear",
+                            "Clear {label}",
+                            "清除 {label}",
+                            &[("label", label.as_str())],
+                        )
+                        .to_string()
+                    },
                     move || {
                         commit_range(None);
                         focus_trigger();

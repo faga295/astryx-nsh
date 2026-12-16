@@ -348,13 +348,7 @@ pub fn RadioListItem(props: RadioListItemProps, cx: Scope<NoEvent>) -> impl Into
             view()
                 .text_size(px(14.))
                 .line_height(LineHeight::Points(px(20.)))
-                .text_color(move || {
-                    if disabled.get() {
-                        theme::text_disabled()
-                    } else {
-                        theme::foreground()
-                    }
-                })
+                .text_color(theme::foreground)
                 .child(dynamic(move || {
                     props.label.get().render(cx.__host(), "label")
                 })),

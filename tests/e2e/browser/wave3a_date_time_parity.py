@@ -112,7 +112,7 @@ with sync_playwright() as pw:
     )
 
     # 28x28 circular day button with border-radius: 9999px and cursor: pointer
-    day15 = stage.locator('[role="button"][aria-label="April 15, 2026"]').first
+    day15 = stage.locator('[role="button"][aria-label^="April 15, 2026"]').first
     day15_style = day15.evaluate(
         """el => {
             const cs = getComputedStyle(el);
@@ -148,7 +148,7 @@ with sync_playwright() as pw:
     assert outside_info["cursor"] == "default", f"Outside day cursor must be default: {outside_info}"
     assert abs(outside_info["opacity"] - 0.5) < 0.05, f"Outside day opacity should be 0.5: {outside_info}"
     outside_day.click(force=True)
-    day15_cell = stage.locator('[role="cell"]:has([role="button"][aria-label="April 15, 2026"])').first
+    day15_cell = stage.locator('[role="cell"]:has([role="button"][aria-label^="April 15, 2026"])').first
     expect(day15_cell).to_have_attribute("aria-selected", "true")
     assert day15.get_attribute("aria-selected") is None, "role=button must not carry invalid aria-selected"
 
@@ -159,7 +159,7 @@ with sync_playwright() as pw:
     focused_label = page.evaluate("() => document.activeElement?.getAttribute('aria-label')")
     assert focused_label == "April 16, 2026", f"Expected ArrowRight to focus April 16, got {focused_label!r}"
     page.keyboard.press("Enter")
-    day16_cell = stage.locator('[role="cell"]:has([role="button"][aria-label="April 16, 2026"])').first
+    day16_cell = stage.locator('[role="cell"]:has([role="button"][aria-label^="April 16, 2026"])').first
     expect(day16_cell).to_have_attribute("aria-selected", "true")
 
     set_mode(page, "dark")
@@ -215,7 +215,7 @@ with sync_playwright() as pw:
     assert page.evaluate("() => document.activeElement?.tagName") == "INPUT", (
         "Selecting a date from DateInput calendar must restore focus to <input> (not BODY)"
     )
-    clear_btn = stage.locator('[role="button"][aria-label="Clear date"]').first
+    clear_btn = stage.locator('[role="button"][aria-label="Clear Start date"]').first
     expect(clear_btn).to_be_visible()
     assert clear_btn.evaluate("el => getComputedStyle(el).cursor") == "pointer"
     clear_btn.click()
@@ -230,7 +230,7 @@ with sync_playwright() as pw:
     # =========================================================================
     page.goto(urljoin(site, "en/date-range-input/"))
     wait_ready(page)
-    dr_trigger = stage.locator('[role="button"][aria-label="Date range"]').first
+    dr_trigger = stage.locator('[role="button"][aria-label^="Date range:"]').first
     expect(dr_trigger).to_be_visible()
     assert dr_trigger.evaluate("el => getComputedStyle(el).cursor") == "pointer"
     dr_wrapper = find_bordered_wrapper(dr_trigger)
@@ -568,9 +568,9 @@ mount(App);''')
     )
 
     # Click April 13 (inside existing 12..16 range) -> single anchor pill must have left:2px right:2px (not protruding 0px)
-    first_grid.locator('[role="button"][aria-label="April 13, 2026"]').first.click()
+    first_grid.locator('[role="button"][aria-label^="April 13, 2026"]').first.click()
     apr13_band = first_grid.locator(
-        '[role="cell"]:has([role="button"][aria-label="April 13, 2026"])'
+        '[role="cell"]:has([role="button"][aria-label^="April 13, 2026"])'
     ).first.evaluate(
         """cell => {
             const band = Array.from(cell.children).find(ch => ch.getAttribute('role') !== 'button');
@@ -584,12 +584,12 @@ mount(App);''')
     )
 
     # Hover April 14 -> April 15 -> April 16: middle April 14 preview band must flatten to right:0px borderRadius:0px
-    first_grid.locator('[role="button"][aria-label="April 14, 2026"]').first.hover()
-    first_grid.locator('[role="button"][aria-label="April 15, 2026"]').first.hover()
-    first_grid.locator('[role="button"][aria-label="April 16, 2026"]').first.hover()
+    first_grid.locator('[role="button"][aria-label^="April 14, 2026"]').first.hover()
+    first_grid.locator('[role="button"][aria-label^="April 15, 2026"]').first.hover()
+    first_grid.locator('[role="button"][aria-label^="April 16, 2026"]').first.hover()
     page.wait_for_timeout(60)
     apr14_preview = first_grid.locator(
-        '[role="cell"]:has([role="button"][aria-label="April 14, 2026"])'
+        '[role="cell"]:has([role="button"][aria-label^="April 14, 2026"])'
     ).first.evaluate(
         """cell => {
             const band = Array.from(cell.children).find(ch => ch.getAttribute('role') !== 'button');
@@ -614,7 +614,7 @@ mount(App);''')
         f"RTL Next month must render mirrored chevronLeft, got {rtl_next_src[:140]}"
     )
 
-    stage.locator('[role="button"][aria-label="RTL Range"]').first.click()
+    stage.locator('[role="button"][aria-label^="RTL Range"]').first.click()
     rtl_sidebar = stage.locator('[role="group"][aria-label="Preset date ranges"]').first
     expect(rtl_sidebar).to_be_visible()
     rtl_divider = rtl_sidebar.evaluate(

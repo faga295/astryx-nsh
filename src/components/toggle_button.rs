@@ -181,13 +181,7 @@ pub fn ToggleButton(props: ToggleButtonProps, cx: Scope<ButtonEvent>) -> impl In
                     .or_else(|| group.and_then(|g| g.props.size.get()))
             }),
             elevation: props.elevation,
-            variant: Prop::bind(move || {
-                if pressed.get() {
-                    ButtonVariant::Secondary
-                } else {
-                    ButtonVariant::Ghost
-                }
-            }),
+            variant: Prop::new(ButtonVariant::Ghost),
             is_disabled: Prop::bind(move || {
                 props.is_disabled.get() || group.is_some_and(|g| g.props.is_disabled.get())
             }),

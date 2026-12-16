@@ -97,7 +97,7 @@ pub(super) fn wrap_group_field(
         if field.disabled.get() {
             theme::text_disabled()
         } else {
-            theme::foreground()
+            theme::secondary_foreground()
         }
     };
     let label_block = view()
@@ -728,8 +728,13 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
         .gap(px(8.))
         .px(row_inline_padding)
         .py(row_block_padding)
-        .rounded(theme::radius_none)
-        .style_with(|s| theme::transition_colors(s, theme::MotionSpec::FAST))
+        .rounded(theme::radius_element())
+        .style_with(|s| {
+            theme::transition_colors(
+                s,
+                theme::MotionSpec::new(theme::DURATION_FAST_MIN, theme::EASE_STANDARD),
+            )
+        })
         .bg(row_bg)
         .text_color(theme::foreground)
         .style_when(effective_disabled, |s| s.opacity(0.5))
@@ -765,7 +770,13 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
                         .accessibility_elements_hidden(true)
                         .text_size(px(12.))
                         .line_height(LineHeight::Points(px(20.)))
-                        .text_color(theme::secondary_foreground)
+                        .text_color(move || {
+                            if is_checked_row() {
+                                theme::secondary_foreground_elevated()
+                            } else {
+                                theme::secondary_foreground()
+                            }
+                        })
                         .child(dynamic(move || {
                             props
                                 .description

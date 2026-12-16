@@ -200,13 +200,6 @@ fn muted_fill() -> AdaptiveColor {
     )
 }
 
-fn emphasized_border() -> AdaptiveColor {
-    theme::adaptive(
-        "astryx-border-emphasized",
-        AdaptiveColor::rgb(0xd4d4d4, 0x525252),
-    )
-}
-
 fn disabled_control_border() -> AdaptiveColor {
     theme::adaptive(
         "astryx-checkbox-disabled-border",
@@ -278,7 +271,7 @@ pub(crate) fn checkbox_indicator_interactive(
                     let border = if marked() {
                         theme::accent()
                     } else {
-                        emphasized_border()
+                        theme::border_control()
                     };
                     if hovered() {
                         theme::button_overlay(
@@ -400,7 +393,7 @@ pub(crate) fn radio_indicator_interactive(
                     let border = if checked() {
                         theme::accent()
                     } else {
-                        emphasized_border()
+                        theme::border_control()
                     };
                     if hovered() {
                         theme::button_overlay(
@@ -500,7 +493,7 @@ pub fn CheckboxIndicator(props: CheckboxIndicatorProps, cx: Scope<NoEvent>) -> i
             } else if marked() {
                 theme::accent()
             } else {
-                emphasized_border()
+                theme::border_control()
             }
         })
         .text_color(move || {
@@ -582,7 +575,7 @@ pub fn RadioIndicator(props: RadioIndicatorProps, cx: Scope<NoEvent>) -> impl In
             } else if checked() {
                 theme::accent()
             } else {
-                emphasized_border()
+                theme::border_control()
             }
         })
         .text_color(move || {

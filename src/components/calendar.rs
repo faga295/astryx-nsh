@@ -13,7 +13,7 @@ use crate::{IconSize, TextSize, TextWeight, theme};
 use chrono::{Datelike, Duration, NaiveDate};
 use nsh_core::{
     AccessibilityCurrent,
-    element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes, spawn},
+    element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes, announce_for_accessibility, spawn},
     keymap::Keystroke,
     prelude::*,
 };
@@ -160,6 +160,10 @@ fn grid_key_capture(capture_escape: bool) -> KeyCapture {
         "down",
         "home",
         "end",
+        "ctrl+home",
+        "ctrl+end",
+        "cmd+home",
+        "cmd+end",
         "pageup",
         "pagedown",
         "shift+pageup",
@@ -266,6 +270,27 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
             .and_then(parse_iso_date)
             .unwrap_or_else(|| visible_date.get())
     };
+
+    let announced_month = stored(None::<SharedString>);
+    effect(move || {
+        let base = effective_visible();
+        let count = props.number_of_months.get().clamp(1, 2);
+        let mut label = String::new();
+        for idx in 0..count {
+            let (year, month) = add_months(base.year(), base.month(), idx as i32);
+            if idx > 0 {
+                label.push_str(" – ");
+            }
+            label.push_str(&month_title(year, month));
+        }
+        let label: SharedString = label.into();
+        if let Some(previous) = announced_month.get()
+            && previous != label
+        {
+            announce_for_accessibility(label.to_string());
+        }
+        announced_month.replace(Some(label));
+    });
 
     let is_blocked_untracked = move |day: NaiveDate| -> bool {
         let anchor = if props.mode.get_untracked() == CalendarMode::Range {
@@ -390,6 +415,7 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                 if let Some(start) = pending_start.get_untracked() {
                     if day == start {
                         let min_span = props.min_range_span.get_untracked().unwrap_or(1);
+                        let date_label = format_date_display(day, DateInputFormat::DateLong);
                         if min_span <= 1 {
                             let iso = format_iso_date(day);
                             let next = CalendarValue::Range(DateRange {
@@ -400,9 +426,27 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                             hovered_day.set(None);
                             controlled.commit_internal(Some(next.clone()));
                             cx.emit(CalendarEvent::Change(next));
+                            announce_for_accessibility(
+                                super::i18n::translate_key_with(
+                                    "@astryx.calendar.rangeCompleteAnnounce",
+                                    "Selected range: {start} to {end}.",
+                                    "已选范围：{start} 至 {end}。",
+                                    &[("start", date_label.as_str()), ("end", date_label.as_str())],
+                                )
+                                .to_string(),
+                            );
                         } else {
                             pending_start.set(None);
                             hovered_day.set(None);
+                            announce_for_accessibility(
+                                super::i18n::translate_key_with(
+                                    "@astryx.calendar.rangeClearedAnnounce",
+                                    "Cleared start date {date}. Select a start date.",
+                                    "已清除开始日期 {date}。请选择开始日期。",
+                                    &[("date", date_label.as_str())],
+                                )
+                                .to_string(),
+                            );
                         }
                     } else {
                         let (lo, hi) = if start <= day {
@@ -418,9 +462,33 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                         hovered_day.set(None);
                         controlled.commit_internal(Some(next.clone()));
                         cx.emit(CalendarEvent::Change(next));
+                        let start_label = format_date_display(lo, DateInputFormat::DateLong);
+                        let end_label = format_date_display(hi, DateInputFormat::DateLong);
+                        announce_for_accessibility(
+                            super::i18n::translate_key_with(
+                                "@astryx.calendar.rangeCompleteAnnounce",
+                                "Selected range: {start} to {end}.",
+                                "已选范围：{start} 至 {end}。",
+                                &[
+                                    ("start", start_label.as_str()),
+                                    ("end", end_label.as_str()),
+                                ],
+                            )
+                            .to_string(),
+                        );
                     }
                 } else {
                     pending_start.set(Some(day));
+                    let date_label = format_date_display(day, DateInputFormat::DateLong);
+                    announce_for_accessibility(
+                        super::i18n::translate_key_with(
+                            "@astryx.calendar.rangeStartAnnounce",
+                            "Start date {date}. Select an end date.",
+                            "开始日期 {date}。请选择结束日期。",
+                            &[("date", date_label.as_str())],
+                        )
+                        .to_string(),
+                    );
                 }
             }
         }
@@ -763,7 +831,7 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                             let day = cell.date;
                             let in_month = cell.in_month;
                             let day_num = day.day().to_string();
-                            let day_label = format_date_display(day, DateInputFormat::DateLong);
+                            let date_label = format_date_display(day, DateInputFormat::DateLong);
                             let is_today = in_month && day == today;
 
                             let disabled = move || is_blocked(day);
@@ -826,6 +894,55 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                                 in_month
                                     && !disabled()
                                     && committed_range().is_some_and(|(s, e)| day >= s && day <= e)
+                            };
+                            let day_label = move || -> SharedString {
+                                if is_single_selected() {
+                                    super::i18n::translate_key_with(
+                                        "@astryx.calendar.daySelected",
+                                        "{date}, selected",
+                                        "{date}，已选择",
+                                        &[("date", date_label.as_str())],
+                                    )
+                                } else if is_range_start() && is_range_end() {
+                                    if pending_start.get().is_some() {
+                                        super::i18n::translate_key_with(
+                                            "@astryx.calendar.dayRangeStart",
+                                            "{date}, range start",
+                                            "{date}，范围开始",
+                                            &[("date", date_label.as_str())],
+                                        )
+                                    } else {
+                                        super::i18n::translate_key_with(
+                                            "@astryx.calendar.dayRangeStartAndEnd",
+                                            "{date}, range start and range end",
+                                            "{date}，范围开始及结束",
+                                            &[("date", date_label.as_str())],
+                                        )
+                                    }
+                                } else if is_range_start() {
+                                    super::i18n::translate_key_with(
+                                        "@astryx.calendar.dayRangeStart",
+                                        "{date}, range start",
+                                        "{date}，范围开始",
+                                        &[("date", date_label.as_str())],
+                                    )
+                                } else if is_range_end() {
+                                    super::i18n::translate_key_with(
+                                        "@astryx.calendar.dayRangeEnd",
+                                        "{date}, range end",
+                                        "{date}，范围结束",
+                                        &[("date", date_label.as_str())],
+                                    )
+                                } else if is_in_range() {
+                                    super::i18n::translate_key_with(
+                                        "@astryx.calendar.dayInRange",
+                                        "{date}, in range",
+                                        "{date}，范围内",
+                                        &[("date", date_label.as_str())],
+                                    )
+                                } else {
+                                    date_label.clone().into()
+                                }
                             };
                             let is_endpoint = move || {
                                 is_single_selected() || is_range_start() || is_range_end()
@@ -995,7 +1112,7 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                                             }
                                         });
                                     })
-                                    .label(day_label)
+                                    .label(move || day_label())
                                     .accessibility_state(move || AccessibilityState {
                                         current: is_today.then_some(AccessibilityCurrent::Date),
                                         ..Default::default()
@@ -1131,38 +1248,59 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                                     move_focus(cur + Duration::days(7), Some(7))
                                 }
                                 "Home" | "home" => {
-                                    let ws = props.week_starts_on.get_untracked().index() as i64;
-                                    let dow = cur.weekday().num_days_from_sunday() as i64;
-                                    let delta = (dow - ws).rem_euclid(7);
-                                    let week_start_day = cur - Duration::days(delta);
-                                    let month_first =
-                                        NaiveDate::from_ymd_opt(cur.year(), cur.month(), 1)
-                                            .unwrap_or(cur);
-                                    let mut target = week_start_day.max(month_first);
-                                    while target <= cur && is_blocked_untracked(target) {
-                                        target += Duration::days(1);
-                                    }
-                                    if !is_blocked_untracked(target) {
-                                        move_focus(target, Some(1));
+                                    if key.modifiers.ctrl || key.modifiers.cmd {
+                                        let count = days_in_month(year, month);
+                                        if let Some(target) = (1..=count)
+                                            .filter_map(|d| NaiveDate::from_ymd_opt(year, month, d))
+                                            .find(|&d| !is_blocked_untracked(d))
+                                        {
+                                            move_focus(target, None);
+                                        }
+                                    } else {
+                                        let ws = props.week_starts_on.get_untracked().index() as i64;
+                                        let dow = cur.weekday().num_days_from_sunday() as i64;
+                                        let delta = (dow - ws).rem_euclid(7);
+                                        let week_start_day = cur - Duration::days(delta);
+                                        let month_first =
+                                            NaiveDate::from_ymd_opt(cur.year(), cur.month(), 1)
+                                                .unwrap_or(cur);
+                                        let mut target = week_start_day.max(month_first);
+                                        while target <= cur && is_blocked_untracked(target) {
+                                            target += Duration::days(1);
+                                        }
+                                        if !is_blocked_untracked(target) {
+                                            move_focus(target, Some(1));
+                                        }
                                     }
                                 }
                                 "End" | "end" => {
-                                    let ws = props.week_starts_on.get_untracked().index() as i64;
-                                    let dow = cur.weekday().num_days_from_sunday() as i64;
-                                    let delta = 6 - (dow - ws).rem_euclid(7);
-                                    let week_end_day = cur + Duration::days(delta);
-                                    let month_last = NaiveDate::from_ymd_opt(
-                                        cur.year(),
-                                        cur.month(),
-                                        days_in_month(cur.year(), cur.month()),
-                                    )
-                                    .unwrap_or(cur);
-                                    let mut target = week_end_day.min(month_last);
-                                    while target >= cur && is_blocked_untracked(target) {
-                                        target -= Duration::days(1);
-                                    }
-                                    if !is_blocked_untracked(target) {
-                                        move_focus(target, Some(-1));
+                                    if key.modifiers.ctrl || key.modifiers.cmd {
+                                        let count = days_in_month(year, month);
+                                        if let Some(target) = (1..=count)
+                                            .rev()
+                                            .filter_map(|d| NaiveDate::from_ymd_opt(year, month, d))
+                                            .find(|&d| !is_blocked_untracked(d))
+                                        {
+                                            move_focus(target, None);
+                                        }
+                                    } else {
+                                        let ws = props.week_starts_on.get_untracked().index() as i64;
+                                        let dow = cur.weekday().num_days_from_sunday() as i64;
+                                        let delta = 6 - (dow - ws).rem_euclid(7);
+                                        let week_end_day = cur + Duration::days(delta);
+                                        let month_last = NaiveDate::from_ymd_opt(
+                                            cur.year(),
+                                            cur.month(),
+                                            days_in_month(cur.year(), cur.month()),
+                                        )
+                                        .unwrap_or(cur);
+                                        let mut target = week_end_day.min(month_last);
+                                        while target >= cur && is_blocked_untracked(target) {
+                                            target -= Duration::days(1);
+                                        }
+                                        if !is_blocked_untracked(target) {
+                                            move_focus(target, Some(-1));
+                                        }
                                     }
                                 }
                                 "PageUp" | "pageup" => {

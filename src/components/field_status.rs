@@ -1,6 +1,6 @@
 //! Status feedback box for form fields, with screen-reader announcements.
 use crate::{IconColor, IconSize, InputStatusType, theme};
-use nsh_core::{LineHeight, LiveRegion, PointerEvents, element::after_render, prelude::*};
+use nsh_core::{LineHeight, LiveRegion, PointerEvents, prelude::*};
 
 super::theme_variant::theme_variant!(
     FieldStatusVariant,
@@ -60,7 +60,7 @@ pub fn FieldStatus(props: FieldStatusProps) -> impl IntoElement {
     // `--ease-standard`, disabled under `reduce_motion()`.
     let entered = signal(reduce_motion());
     if !reduce_motion() {
-        after_render(move || entered.set(true));
+        theme::schedule_enter_frame(move || entered.set(true));
     }
 
     let is_attached = move || props.variant.get() == FieldStatusVariant::Attached;

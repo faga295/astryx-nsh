@@ -3,7 +3,7 @@ use super::action_lifecycle::OptimisticAction;
 use super::date_time_core::{
     ControlledState, ControlledValue, TimeHourFormat, TimeInputEntryError, adjust_time,
     format_display_time, format_iso_time, is_complete_time_text, is_time_in_range,
-    parse_flexible_time, parse_iso_time, time_error_message,
+    parse_flexible_time, parse_iso_time, resolve_hour_format, time_error_message,
 };
 use super::field::{
     FieldLabelIds, accent_muted, announce_busy, body_input_font_size, control_foreground,
@@ -16,7 +16,7 @@ use crate::{
 };
 use chrono::NaiveTime;
 use nsh_core::{
-    element::{input, spawn},
+    element::{announce_for_accessibility, input, spawn},
     prelude::*,
 };
 
@@ -42,7 +42,7 @@ field_props! {
         #[prop(default)]
         pub has_auto_focus: Prop<bool>,
         #[prop(default)]
-        pub hour_format: Prop<TimeHourFormat>,
+        pub hour_format: Prop<Option<TimeHourFormat>>,
         #[prop(default = 1u32)]
         pub increment: Prop<u32>,
         pub placeholder: Prop<Option<SharedString>>,
@@ -85,6 +85,12 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
             .or_else(|| form_error_behavior.and_then(|p| p.get_untracked()))
             .unwrap_or_default()
     };
+    let hour_format = computed(move || {
+        resolve_hour_format(
+            &super::i18n::current_locale(),
+            props.hour_format.get(),
+        )
+    });
 
     let draft = signal(Option::<SharedString>::None);
     let entry_error = signal(Option::<TimeInputEntryError>::None);
@@ -163,7 +169,7 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
                         || (effective_error_behavior() == EntryErrorBehavior::Complete
                             && is_complete_time_text(
                                 trimmed,
-                                props.hour_format.get_untracked(),
+                                hour_format.get_untracked(),
                                 props.has_seconds.get_untracked(),
                             ))
                     {
@@ -213,10 +219,12 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
             .unwrap_or_else(|| NaiveTime::from_hms_opt(0, 0, 0).unwrap());
         let next = adjust_time(base, direction * step, min_t, max_t);
         if is_time_in_range(next, min_t, max_t) {
-            commit_value(Some(format_iso_time(
-                next,
-                props.has_seconds.get_untracked(),
-            )));
+            let has_seconds = props.has_seconds.get_untracked();
+            commit_value(Some(format_iso_time(next, has_seconds)));
+            announce_for_accessibility(
+                format_display_time(next, hour_format.get_untracked(), has_seconds)
+                    .to_string(),
+            );
         }
     };
 
@@ -259,12 +267,29 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
         status_prop.get()
     });
 
+    if let Some(group) = use_context::<super::input_group::InputGroupRejections>() {
+        let id = group.register(move || {
+            if frozen() {
+                return None;
+            }
+            let err = entry_error.get()?;
+            if let Some(s) = props.status.get()
+                && s.r#type == InputStatusType::Error
+                && s.message.as_ref().is_some_and(|m| !m.is_empty())
+            {
+                return None;
+            }
+            Some(time_error_message(&err.kind).into())
+        });
+        cleanup(move || group.release(id));
+    }
+
     let display_text = move || -> String {
         if let Some(d) = draft.get() {
             return d.to_string();
         }
         match effective_value().as_deref().and_then(parse_iso_time) {
-            Some(t) => format_display_time(t, props.hour_format.get(), props.has_seconds.get())
+            Some(t) => format_display_time(t, hour_format.get(), props.has_seconds.get())
                 .to_string(),
             None => String::new(),
         }
@@ -418,7 +443,16 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
             },
             move || {
                 input_clear_button(
-                    move || local("Clear time", "清除时间").to_owned(),
+                    move || {
+                        let label = props.label.get();
+                        super::i18n::translate_key_with(
+                            "@astryx.timeInput.clearLabel",
+                            "Clear {label}",
+                            "清除 {label}",
+                            &[("label", label.as_str())],
+                        )
+                        .to_string()
+                    },
                     move || {
                         commit_value(None);
                         focus_entry();
