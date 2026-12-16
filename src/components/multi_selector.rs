@@ -1158,6 +1158,7 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                     };
                     let panel_render = panel_for_overlay.clone();
                     overlay()
+                        .closing(closing)
                         .anchor(&trigger_box)
                         .align(Align::Start)
                         .placement(Placement::Bottom)

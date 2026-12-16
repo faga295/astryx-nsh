@@ -610,6 +610,7 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                         let close_layer = close_for_overlay.clone();
                         let focus_replica = focus_for_replica;
                         nsh_core::element::overlay()
+                            .closing(closing)
                             .anchor(&trigger_anchor)
                             .placement(Placement::Bottom)
                             .align(Align::Start)
@@ -1478,6 +1479,7 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
                     let closing = move || menu_presence.rendered.get() && !ctrl.open.get();
                     let render_items = render_items.clone();
                     nsh_core::element::overlay()
+                        .closing(closing)
                         .anchor(&trigger_ref)
                         .placement(Placement::Bottom)
                         .align(Align::Start)
@@ -1674,6 +1676,7 @@ pub fn TopNavMegaMenu(
                 move || {
                     let closing = move || mega_presence.rendered.get() && !ctrl.open.get();
                     nsh_core::element::overlay()
+                        .closing(closing)
                         .anchor(&trigger_ref)
                         .placement(Placement::Bottom)
                         .align(Align::Start)

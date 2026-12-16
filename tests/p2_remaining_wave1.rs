@@ -344,7 +344,18 @@ mount(() => {
     app.press("role:button[Apply]")?;
     app.wait_for("Clicks=1 Blocked=0 Amount=42")?;
 
-    assert!(app.screen().accessibility_state("role:button[Blocked action]")?.disabled);
+    let blocked_a11y = app
+        .screen()
+        .accessibility(Some("role:button[Blocked action]"))?
+        .expect("Blocked action accessibility");
+    assert!(
+        blocked_a11y
+            .description
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Disabled"),
+        "disabled standalone Button must announce Disabled in description: {blocked_a11y:?}"
+    );
     let domain_a11y = app.screen().accessibility(Some("role:textbox[Domain]"))?.unwrap();
     assert!(
         domain_a11y
@@ -355,7 +366,7 @@ mount(() => {
         "disabled InputGroup TextInput must announce Disabled in description: {domain_a11y:?}"
     );
     let _ = app.type_text("role:textbox[Domain]", "mutated");
-    let _ = app.press("role:button[Blocked action]");
+    app.press("role:button[Blocked action]")?;
     assert!(app.screen().shows("Clicks=1 Blocked=0 Amount=42"));
     Ok(())
 }

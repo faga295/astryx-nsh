@@ -897,6 +897,7 @@ pub fn DateTimeInput(
         move || cal_presence.rendered.get(),
         move || {
             overlay()
+                .closing(move || cal_presence.rendered.get() && !cal_open.get())
                 .element_ref(&cal_panel_ref)
                 .anchor(&date_box_ref)
                 .placement(Placement::Bottom)
@@ -1239,6 +1240,7 @@ pub fn DateTimeInput(
         move || time_presence.rendered.get(),
         move || {
             overlay()
+                .closing(move || time_presence.rendered.get() && !time_popup_open())
                 .anchor(&time_box_ref)
                 .placement(Placement::Bottom)
                 .align(Align::Start)

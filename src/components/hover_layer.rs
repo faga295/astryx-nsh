@@ -321,7 +321,9 @@ fn render_preview(
                 over_panel.try_set(false);
                 focus_on_panel.try_set(false);
             });
+            let closing = move || presence.rendered.get() && !shown.get();
             let layer = nsh_core::prelude::overlay()
+                .closing(closing)
                 .anchor_to(move || {
                     external
                         .and_then(|a| a.get())

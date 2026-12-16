@@ -145,14 +145,15 @@ with sync_playwright() as pw:
     page.mouse.click(sel_row_rect["x"] + 4, sel_row_rect["y"] + sel_row_rect["height"] / 2)
     apple_opt = stage.get_by_role("option", name="Apple", exact=True)
     expect(apple_opt).to_be_visible()
+    page.wait_for_timeout(240)
     assert apple_opt.evaluate("el => el.tabIndex") < 0
     assert apple_opt.evaluate("el => getComputedStyle(el).cursor") == "pointer"
     assert apple_opt.evaluate("el => getComputedStyle(el).borderTopLeftRadius") == "10px"
     popup_x = stage.get_by_role("listbox").evaluate(
         """lb => {
             let p = lb.parentElement;
-            while (p && !p.querySelector(':scope > .nsh-border')) p = p.parentElement;
-            return (p || lb).getBoundingClientRect().x;
+            while (p && p.id !== 'stage' && getComputedStyle(p).boxShadow === 'none') p = p.parentElement;
+            return (p && p.id !== 'stage' ? p : lb).getBoundingClientRect().x;
         }"""
     )
     assert abs(popup_x - sel_row_rect["x"]) <= 2, (
@@ -173,7 +174,7 @@ with sync_playwright() as pw:
     page.keyboard.press("ArrowDown")
     page.keyboard.press("Enter")
     expect(stage.get_by_role("listbox")).to_be_hidden()
-    expect(stage.get_by_text("Banana")).to_be_visible()
+    expect(sel_trigger.get_by_text("Banana")).to_be_visible()
 
     # 4) #129 & #165 + Stage 1 F1/W3B-P1-3: MultiSelector 300px width, 10px radius, white bg,
     # clicking trailing chevron opens listbox, 10px option radius, real Checkbox indicator.
@@ -689,10 +690,10 @@ mount(App);''',
     rtl_metrics = page.evaluate(
         """() => {
             const selBox = document.querySelector('[role="combobox"][aria-label="RTLSel"]').parentElement;
-            const selClear = selBox.querySelector('[role="button"][aria-label*="Clear"]');
+            const selClear = selBox.querySelector('[role="button"][aria-label*="RTLSel"]');
             const selText = Array.from(selBox.querySelectorAll('span')).find(s => s.textContent === 'One');
 
-            const taClear = document.querySelector('[role="button"][aria-label="Clear RTLTa"]');
+            const taClear = document.querySelector('[role="button"][aria-label$="RTLTa"]');
             const taToken = document.querySelector('[role="button"][aria-label="Banana"]');
 
             const remTag = document.querySelector('[role="button"][aria-label="Remove RTLTag"]');

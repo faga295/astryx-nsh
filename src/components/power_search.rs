@@ -867,6 +867,7 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
             };
             let max_inline = move || px((window().width.0 - 16.0).max(200.0));
             overlay()
+                .closing(closing)
                 .anchor(&bar_anchor)
                 .placement(Placement::Bottom)
                 .align(Align::Start)

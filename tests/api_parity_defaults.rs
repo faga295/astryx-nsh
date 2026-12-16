@@ -771,7 +771,7 @@ fn ToastViewportMaxVisibleZeroScene() -> impl IntoElement {
 }
 
 #[test]
-fn toast_viewport_max_visible_zero_hides_all_toasts() -> Result<(), String> {
+fn toast_viewport_max_visible_zero_disables_visible_cap() -> Result<(), String> {
     let mut config = EngineConfig::new(windowed_root::<ToastViewportMaxVisibleZeroScene>());
     config.environment.os = Os::MacOs;
     config.environment.idiom = Idiom::Desktop;
@@ -779,11 +779,7 @@ fn toast_viewport_max_visible_zero_hides_all_toasts() -> Result<(), String> {
 
     app.wait_for("Push")?;
     app.press("Push")?;
-    std::thread::sleep(Duration::from_millis(80));
-    assert!(
-        !app.screen().matches("Hidden Toast")?,
-        "max_visible=0 must render 0 toasts"
-    );
+    app.wait_for("Hidden Toast")?;
     Ok(())
 }
 

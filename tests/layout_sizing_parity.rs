@@ -303,7 +303,7 @@ mount(() => View({
         .into_iter()
         .filter(|n| {
             n.kind == ViewKind::Scroll
-                && n.bounds.size.width.0 <= 280.0
+                && n.bounds.size.width.0 <= 320.0
                 && n.bounds.origin.y.0 >= top_close.origin.y.0 + top_close.size.height.0 - 2.0
         })
         .collect();
@@ -508,7 +508,7 @@ mount(() => View({
         .bounds;
     let clear_btn = app
         .screen()
-        .layout("role:button[Clear date and time]")?
+        .layout("role:button[Clear Meeting time]")?
         .expect("clear button layout")
         .bounds;
 

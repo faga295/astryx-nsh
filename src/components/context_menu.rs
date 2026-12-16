@@ -201,6 +201,9 @@ pub fn ContextMenu(props: ContextMenuProps, cx: Scope<ContextMenuEvent>) -> impl
     let ctx_menu_open = context.clone();
     let long_press_open = context.clone();
     let surface_context = context;
+    let menu_open_memo = computed(move || open.get());
+    let menu_presence =
+        theme::LayerPresence::new(move || menu_open_memo.get(), theme::DURATION_EXIT, false);
 
     view()
         .element_ref(&trigger_ref)
@@ -253,8 +256,12 @@ pub fn ContextMenu(props: ContextMenuProps, cx: Scope<ContextMenuEvent>) -> impl
                 .accessibility_elements_hidden(true),
         )
         .child(when(
-            move || open.get(),
+            move || menu_presence.rendered.get(),
             move || {
+                provide_context(super::menu_surface::MenuSurfacePresence {
+                    presence: menu_presence,
+                    is_open: menu_open_memo,
+                });
                 let surface_context = surface_context.clone();
                 dynamic(move || {
                     let sheet = sheet_mode.get();

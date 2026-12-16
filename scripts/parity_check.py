@@ -473,6 +473,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Per-page navigation/ready timeout in milliseconds (default: 15000).",
     )
     parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="Also run live interactive behavior, Neutral style, and real animation parity checks.",
+    )
+    parser.add_argument(
         "--json-out",
         type=Path,
         default=None,
@@ -636,6 +641,18 @@ def main(argv: list[str]) -> int:
         for line in failures:
             print(f"  - {line}", file=sys.stderr)
         return 1
+
+    if args.interactive:
+        from interactive_parity_check import run_interactive_suite
+
+        print(f"==> parity-check: running live interactive behavior, style & animation checks on {args.dist}")
+        report = run_interactive_suite(args.dist, timeout_ms=max(args.timeout_ms, 20000))
+        print(f"Interactive Summary: passed={len(report.passed)} failed={len(report.failed)}")
+        if report.failed:
+            print("FAILED (interactive):", file=sys.stderr)
+            for name, detail in report.failed:
+                print(f"  - [{name}] {detail}", file=sys.stderr)
+            return 1
 
     print("PASSED: parity check clean against policy.")
     return 0

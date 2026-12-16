@@ -1037,6 +1037,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                 dynamic(move || {
                     let is_dialog_role = props.role.get() == PopoverRole::Dialog;
                     let layer = overlay()
+                        .closing(closing)
                         .pointer_events(move || {
                             if closing() {
                                 PointerEvents::None

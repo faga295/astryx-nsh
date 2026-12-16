@@ -554,6 +554,7 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
         move || calendar_presence.rendered.get(),
         move || {
             overlay()
+                .closing(move || calendar_presence.rendered.get() && !open.get())
                 .element_ref(&cal_panel_ref)
                 .anchor(&anchor_ref)
                 .placement(Placement::Bottom)

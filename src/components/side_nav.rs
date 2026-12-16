@@ -947,6 +947,7 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                                 && !(rail() && flyout.open.get() && has_children())
                         };
                         nsh_core::element::overlay()
+                            .closing(closing)
                             .anchor(&anchor)
                             .placement(if effective_rtl() {
                                 Placement::Left
@@ -1385,6 +1386,7 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
                         let close_layer = close_for_overlay.clone();
                         let focus_replica = focus_for_replica;
                         nsh_core::element::overlay()
+                            .closing(closing)
                             .anchor(&trigger_anchor)
                             .placement(if is_rail {
                                 if effective_rtl() {

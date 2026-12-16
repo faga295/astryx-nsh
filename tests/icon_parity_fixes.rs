@@ -166,7 +166,6 @@ mount(() => View({ style: { width: 480, padding: 16, gap: 12 }, children: [
     let white = Color::rgba(255, 255, 255, 255);
     let black = Color::rgba(0, 0, 0, 255);
     let dark_on_accent = Color::rgba(0x11, 0x11, 0x11, 255);
-    let dark_surface = Color::rgba(0x26, 0x26, 0x26, 255);
 
     // Dark mode checks
     let (mut dark_app, dark_paints) = start_js(source, true)?;
@@ -224,12 +223,12 @@ mount(() => View({ style: { width: 480, padding: 16, gap: 12 }, children: [
         nav_dark[0].3
     );
 
-    // Toast must stay inverse (dark_surface on white inverse_surface) in dark mode
+    // Toast must stay inverse (dark_on_accent #111111 on white inverse_surface) in dark mode
     let toast_dark = descendant_canvases(&dark_app, &dark_paints, "id:toast-icon")?;
     assert_eq!(toast_dark.len(), 1, "expected Toast body icon SVG");
     assert_eq!(
         toast_dark[0].3,
-        vec![dark_surface],
+        vec![dark_on_accent],
         "Toast <Icon /> in dark mode must inherit inverse toast foreground, got {:?}",
         toast_dark[0].3
     );
@@ -996,7 +995,7 @@ mount(() => ComponentIconProvider({
             Color::rgba(0xff, 0xff, 0xff, 0xff)
         };
         let toast_fg = if dark {
-            Color::rgba(0x26, 0x26, 0x26, 0xff)
+            Color::rgba(0x11, 0x11, 0x11, 0xff)
         } else {
             Color::rgba(0xff, 0xff, 0xff, 0xff)
         };

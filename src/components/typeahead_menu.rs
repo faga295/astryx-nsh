@@ -217,6 +217,7 @@ pub(super) fn menu_surface<E: IntoElement>(
     view().child(when(move || presence.rendered.get(), move || {
     let closing = move || presence.rendered.get() && !open();
     nsh_core::element::overlay()
+        .closing(closing)
         .pointer_events(move || {
             if closing() {
                 nsh_core::PointerEvents::None

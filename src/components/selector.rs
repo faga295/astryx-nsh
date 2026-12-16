@@ -1260,6 +1260,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     SelectorPlacement::End => theme::LayerMotionPlacement::End,
                 };
                 overlay()
+                    .closing(closing)
                     .anchor(&row_anchor)
                     .align(Align::Start)
                     .placement(move || {

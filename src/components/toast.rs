@@ -385,12 +385,15 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
     });
     let height = signal(0_f32);
     let entered = signal(reduce_motion() || props.has_entry_started.get_untracked());
-    let enter_task = stored(None::<Spawned<()>>);
+    let enter_task = std::rc::Rc::new(std::cell::RefCell::new(None::<Spawned<()>>));
     if !entered.get_untracked() {
-        enter_task.replace(theme::schedule_enter_frame(move || entered.set(true)));
+        *enter_task.borrow_mut() = theme::schedule_enter_frame(move || {
+            entered.try_set(true);
+        });
     }
+    let enter_task_cleanup = enter_task.clone();
     cleanup(move || {
-        if let Some(task) = enter_task.replace(None) {
+        if let Some(task) = enter_task_cleanup.borrow_mut().take() {
             task.cancel();
         }
     });

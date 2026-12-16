@@ -1200,8 +1200,9 @@ mount(() => {
     app.wait_for("Pages=1 Top=0 Dots=1 Calls=0")?;
 
     // 1) Pages variant keeps focus on page 2 button after Enter -> Tab moves to page 3, NOT TopBtn
-    // Tab order: TopBtn -> Go to page 1 (Previous is disabled on page 1) -> Go to page 2
+    // Tab order: TopBtn -> Previous (disabled, focusable) -> Go to page 1 -> Go to page 2
     app.press_key("tab")?; // TopBtn
+    app.press_key("tab")?; // Previous (disabled, focusable)
     app.press_key("tab")?; // Go to page 1
     app.press_key("tab")?; // Go to page 2
     app.press_key("enter")?;

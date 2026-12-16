@@ -183,6 +183,7 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 // instead of a raw global Escape key listener, so pressing Escape closes
                 // only this topmost InfoTip without dismissing an enclosing Dialog or Drawer.
                 nsh_core::prelude::overlay()
+                    .closing(move || presence.rendered.get() && !shown.get())
                     .anchor_to(move || {
                         trigger_ref
                             .node()

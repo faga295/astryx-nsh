@@ -858,6 +858,12 @@ pub(crate) struct MenuSurfaceOptions {
     pub label: Option<SharedString>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct MenuSurfacePresence {
+    pub(crate) presence: theme::LayerPresence,
+    pub(crate) is_open: Memo<bool>,
+}
+
 pub(crate) fn render_menu_surface(
     context: MenuSurfaceContext,
     options: MenuSurfaceOptions,
@@ -985,18 +991,26 @@ pub(crate) fn render_menu_surface(
     let entered = options.on_hover.clone();
     let left = options.on_hover.clone();
     let popup_up = context.clone();
-    let popup_entered = signal(reduce_motion() && is_desktop());
-    let popup_enter_task = stored(None::<Spawned<()>>);
-    if !popup_entered.get_untracked() {
-        popup_enter_task.replace(theme::schedule_enter_frame(move || {
-            popup_entered.set(true);
-        }));
-    }
-    cleanup(move || {
-        if let Some(task) = popup_enter_task.replace(None) {
-            task.cancel();
-        }
-    });
+    let external_presence = use_context::<MenuSurfacePresence>();
+    let popup_entered = external_presence
+        .map(|p| p.presence.entered)
+        .unwrap_or_else(|| {
+            let sig = signal(reduce_motion() && is_desktop());
+            let popup_enter_task = std::rc::Rc::new(std::cell::RefCell::new(None::<Spawned<()>>));
+            if !sig.get_untracked() {
+                *popup_enter_task.borrow_mut() = theme::schedule_enter_frame(move || {
+                    sig.try_set(true);
+                });
+            }
+            let popup_enter_cleanup = popup_enter_task.clone();
+            cleanup(move || {
+                if let Some(task) = popup_enter_cleanup.borrow_mut().take() {
+                    task.cancel();
+                }
+            });
+            sig
+        });
+    let closing = move || external_presence.is_some_and(|p| !p.is_open.get());
     let motion_placement = match options.placement {
         Placement::Top => theme::LayerMotionPlacement::Above,
         Placement::Bottom => theme::LayerMotionPlacement::Below,
@@ -1016,9 +1030,18 @@ pub(crate) fn render_menu_surface(
         }
     };
     let mut popup = overlay()
+        .closing(closing)
         .element_ref(&panel)
         .native_id(&panel_id)
         .flex_col()
+        .pointer_events(move || {
+            if closing() {
+                PointerEvents::None
+            } else {
+                PointerEvents::Auto
+            }
+        })
+        .accessibility_elements_hidden(closing)
         .role(if options.has_regions || options.sheet {
             AccessibilityRole::Dialog
         } else {

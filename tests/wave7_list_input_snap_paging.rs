@@ -144,8 +144,21 @@ fn rust_list_input_adds_renames_reorders_removes_and_limits() -> Result<(), Stri
     app.wait_for("role:textbox[Name · guest 2]")?;
     app.wait_for("Every guest needs a name.")?;
 
-    // Add is disabled at maxItems=2.
-    assert!(app.press("role:button[Add guest]").is_err());
+    // Add is disabled at maxItems=2: focusable, announces Disabled, absorbs press.
+    let add_a11y = app
+        .screen()
+        .accessibility(Some("role:button[Add guest]"))?
+        .expect("Add guest accessibility");
+    assert!(
+        add_a11y
+            .description
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Disabled"),
+        "disabled standalone Add guest Button must announce Disabled: {add_a11y:?}"
+    );
+    app.press("role:button[Add guest]")?;
+    app.wait_for("Count=2 Changes=1 Events=add:g2:1")?;
 
     // Editing publishes an update change.
     app.type_text("role:textbox[Name · guest 2]", "G")?;
@@ -490,8 +503,21 @@ mount(() => {
     app.wait_for("Every guest needs a name.")?;
     app.wait_for("Name is required.")?;
 
-    // Limit reached: Add remains but does nothing.
-    assert!(app.press("role:button[Add guest]").is_err());
+    // Limit reached: Add remains focusable, announces Disabled, and does nothing.
+    let add_a11y = app
+        .screen()
+        .accessibility(Some("role:button[Add guest]"))?
+        .expect("Add guest accessibility");
+    assert!(
+        add_a11y
+            .description
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Disabled"),
+        "disabled standalone Add guest Button must announce Disabled: {add_a11y:?}"
+    );
+    app.press("role:button[Add guest]")?;
+    app.wait_for("Count=3 Names=Ada|Grace| Events=add:g3:2:")?;
 
     app.type_text("role:textbox[Name · guest 3]", "Lin")?;
     app.wait_for("Count=3 Names=Ada|Grace|Lin Events=update:g3:2:name")?;

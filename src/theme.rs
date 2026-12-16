@@ -837,7 +837,9 @@ pub(crate) fn schedule_enter_frame(on_enter: impl FnOnce() + 'static) -> Option<
         Some(spawn(async move {
             nsh_core::element::next_frame().await;
             nsh_core::element::next_frame().await;
-            owner.run(on_enter);
+            if owner.is_live() {
+                owner.run(on_enter);
+            }
         }))
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -896,7 +898,7 @@ impl LayerPresence {
                     }
                     enter_task.replace(schedule_enter_frame(move || {
                         if untracked(is_open) {
-                            entered.set(true);
+                            entered.try_set(true);
                         }
                     }));
                 }
@@ -924,7 +926,7 @@ impl LayerPresence {
                             std::time::Duration::from_millis(hold_ms as u64),
                             move || {
                                 if !untracked(is_open) {
-                                    rendered.set(false);
+                                    rendered.try_set(false);
                                 }
                             },
                         )));

@@ -146,12 +146,9 @@ mount(() => {
     app.wait_for("Open=true Actions=1 Changes= ImpOpen=false ImpActions=0")?;
     assert!(app.screen().matches("role:alertdialog[Delete project?]")?);
 
-    // Issue #107: Escape key must NOT dismiss modal AlertDialog; requires explicit Cancel or Action.
+    // Upstream AlertDialog uses purpose="form": Escape dismisses via onOpenChange,
+    // while the backdrop click above must not dismiss.
     app.press_key("escape")?;
-    assert!(app.screen().matches("role:alertdialog[Delete project?]")?);
-    app.wait_for("Open=true Actions=1 Changes= ImpOpen=false ImpActions=0")?;
-
-    app.press("role:button[Cancel]")?;
     app.wait_for_gone("role:alertdialog[Delete project?]", Duration::from_secs(2))?;
     app.wait_for("Open=false Actions=1 Changes=false ImpOpen=false ImpActions=0")?;
 

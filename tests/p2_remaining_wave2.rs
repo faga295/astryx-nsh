@@ -242,12 +242,19 @@ mount(() => {
     assert!(!app.screen().matches("role:button[Hidden mic]")?);
 
     app.wait_for("role:button[Disabled mic]")?;
+    let disabled_mic = app
+        .screen()
+        .accessibility(Some("role:button[Disabled mic]"))?
+        .expect("Disabled mic accessibility");
     assert!(
-        app.screen()
-            .accessibility_state("role:button[Disabled mic]")?
-            .disabled
+        disabled_mic
+            .description
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Disabled"),
+        "disabled standalone Button must announce Disabled in description: {disabled_mic:?}"
     );
-    let _ = app.press("role:button[Disabled mic]");
+    app.press("role:button[Disabled mic]")?;
     app.wait_for("Toggles=0 Listening=false BrowserSpeech=false")?;
 
     app.wait_for("role:button[Start dictation]")?;

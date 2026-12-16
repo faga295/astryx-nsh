@@ -595,14 +595,20 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                                     .into_element()
                                             } else {
                                                 let media_entered = signal(reduce_motion());
-                                                let media_task = stored(None::<Spawned<()>>);
+                                                let media_task = std::rc::Rc::new(
+                                                    std::cell::RefCell::new(None::<Spawned<()>>),
+                                                );
                                                 if !media_entered.get_untracked() {
-                                                    media_task.replace(theme::schedule_enter_frame(move || {
-                                                        media_entered.set(true);
-                                                    }));
+                                                    *media_task.borrow_mut() =
+                                                        theme::schedule_enter_frame(move || {
+                                                            media_entered.try_set(true);
+                                                        });
                                                 }
+                                                let media_task_cleanup = media_task.clone();
                                                 cleanup(move || {
-                                                    if let Some(task) = media_task.replace(None) {
+                                                    if let Some(task) =
+                                                        media_task_cleanup.borrow_mut().take()
+                                                    {
                                                         task.cancel();
                                                     }
                                                 });

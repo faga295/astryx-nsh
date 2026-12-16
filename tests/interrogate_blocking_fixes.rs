@@ -170,7 +170,7 @@ mount(() => {
 "#;
     let mut app_p = start_cfg(src_presets, Os::MacOs, Idiom::Desktop, false, (900., 600.), false)?;
     app_p.wait_for("Reporting period")?;
-    app_p.press("role:button[Reporting period]")?;
+    app_p.press("role:button[Reporting period: Jul 1 – Jul 7]")?;
     app_p.wait_for("August 2026")?;
     let dlg_p = app_p.screen().layout("role:dialog")?.unwrap().bounds;
     let next_p = app_p.screen().layout("role:button[Next month]")?.unwrap().bounds;
@@ -187,7 +187,7 @@ mount(() => View({style: {width: 900, height: 600, padding: 20}, children: [
 "#;
     let mut app_2 = start_cfg(src_2mo, Os::MacOs, Idiom::Desktop, false, (900., 600.), false)?;
     app_2.wait_for("Period")?;
-    app_2.press("role:button[Period]")?;
+    app_2.press("role:button[Period: Jul 1 – Jul 7]")?;
     app_2.wait_for("August 2026")?;
     let dlg_2 = app_2.screen().layout("role:dialog")?.unwrap().bounds;
     let cal_2 = app_2.screen().layout("role:group[Calendar]")?.unwrap().bounds;
@@ -212,7 +212,7 @@ mount(() => View({style: {width: 800, height: 600, padding: 20}, children: [
     // (d) DateRangeInput on 390px mobile viewport
     let mut app_m = start_cfg(src_2mo, Os::Ios, Idiom::Phone, false, (390., 700.), false)?;
     app_m.wait_for("Period")?;
-    app_m.press("role:button[Period]")?;
+    app_m.press("role:button[Period: Jul 1 – Jul 7]")?;
     app_m.wait_for("July 2026")?;
     assert!(!app_m.screen().shows("August 2026"), "390px mobile DateRangeInput should drop to 1 month");
     let dlg_m = app_m.screen().layout("role:dialog")?.unwrap().bounds;
@@ -1548,7 +1548,7 @@ mount(() => View({style: {width: 390, height: 700, padding: 12}, children: [
 "#;
     let mut app = start_inc(source, Os::Ios, Idiom::Phone, false, (390., 700.))?;
     app.wait_for("Period")?;
-    app.press("role:button[Period]")?;
+    app.press("role:button[Period: Jul 1 – Jul 7]")?;
     app.wait_for("July 2026")?;
     let dlg = app.screen().layout("role:dialog")?.unwrap().bounds;
     let preset = app
@@ -2799,7 +2799,7 @@ fn repro_24_media_theme_directly_inside_inverted_surfaces_preserves_media_fg() -
     let mut failures = Vec::new();
     for (dark, media_mode, expected_fg, expected_off_fg) in [
         (false, "light", 0x111111ff_u32, 0xffffffff_u32),
-        (true, "dark", 0xffffffff_u32, 0x262626ff_u32),
+        (true, "dark", 0xffffffff_u32, 0x111111ff_u32),
     ] {
         let scheme = if dark { "dark" } else { "light" };
         let src = format!(

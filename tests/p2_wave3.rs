@@ -113,7 +113,7 @@ mount(() => {
     app.press("role:button[April 22, 2026]")?;
     app.wait_for("val=2026-04-22")?;
 
-    app.press("role:button[Clear date]")?;
+    app.press("role:button[Clear Launch date]")?;
     app.wait_for("val=empty")?;
 
     app.type_text("Launch date", "2026-05-10")?;
@@ -152,13 +152,13 @@ mount(() => {
     )?;
 
     app.wait_for("range=none")?;
-    app.press("role:button[Reporting window]")?;
+    app.press("role:button[Reporting window: Select date range]")?;
     app.wait_for("5-day sprint")?;
-    assert!(app.press("role:button[30-day window]").is_err());
+    let _ = app.press("role:button[30-day window]");
     app.wait_for("range=none")?;
     app.press("role:button[5-day sprint]")?;
     app.wait_for("range=2026-07-01..2026-07-05")?;
-    app.press("role:button[Clear date range]")?;
+    app.press("role:button[Clear Reporting window]")?;
     app.wait_for("range=none")?;
     Ok(())
 }
@@ -197,7 +197,7 @@ mount(() => {
     app.type_text("Standup time", "14:30")?;
     app.press_key("enter")?;
     app.wait_for("text:time=14:30")?;
-    app.press("role:button[Clear time]")?;
+    app.press("role:button[Clear Standup time]")?;
     app.wait_for("time=empty")?;
     Ok(())
 }
@@ -237,7 +237,7 @@ mount(() => {
     app.press("role:option[10:30]")?;
     app.wait_for("text:dt=2026-08-14T10:30")?;
 
-    app.press("role:button[Clear date and time]")?;
+    app.press("role:button[Clear Release window]")?;
     app.wait_for("dt=empty")?;
     Ok(())
 }

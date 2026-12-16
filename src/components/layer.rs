@@ -312,6 +312,7 @@ pub fn NativeLayerSurface(
             let make_layer = std::rc::Rc::new(move || match props.mode.get() {
                 LayerSurfaceMode::Fixed => {
                     let overlay = nsh_core::prelude::overlay()
+                        .closing(move || presence.rendered.get() && !open())
                         .anchor_to(|| OverlayAnchor::None)
                         .left(move || px(props.x.get().unwrap_or(0.)))
                         .top(move || px(props.y.get().unwrap_or(0.)))
@@ -337,6 +338,7 @@ pub fn NativeLayerSurface(
                             .is_some_and(|mode| mode == "custom")
                     };
                     let overlay = nsh_core::prelude::overlay()
+                        .closing(move || presence.rendered.get() && !open())
                         .anchor_to(move || {
                             if custom() {
                                 OverlayAnchor::None

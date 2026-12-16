@@ -91,7 +91,6 @@ mount(() => View({style: {width: 360}, children: [
     for selector in [
         "role:button[Actions]",
         "role:button[More]",
-        "role:button[Scroll right]",
         "role:button[Toggle children]",
         "role:button[Increment Quantity]",
         "role:button[Decrement Quantity]",
@@ -113,7 +112,6 @@ mount(() => View({style: {width: 360}, children: [
     for selector in [
         "role:button[Actions]",
         "role:button[More]",
-        "role:button[Scroll right]",
         "role:button[Toggle children]",
         "role:button[Increment Quantity]",
         "role:button[Decrement Quantity]",

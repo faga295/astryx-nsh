@@ -427,6 +427,7 @@ mount(App);''')
     stage.locator('[role="group"][aria-label="Joined Row"] [role="button"][aria-label="Open calendar"]').first.click()
     grp_cal_dialog = stage.locator('[role="dialog"][aria-label="Choose date"]').first
     expect(grp_cal_dialog).to_be_visible()
+    page.wait_for_timeout(240)
     grp_dialog_box = grp_cal_dialog.bounding_box()
     assert grp_dialog_box and grp_dialog_box["y"] >= grp_overlap["bottom1"] - 1.0, (
         f"Grouped DateInput calendar must open below input row (bottom={grp_overlap['bottom1']}), got {grp_dialog_box}"

@@ -356,12 +356,7 @@ fn ListProjection(projection: ListProjectionProps, cx: Scope<NoEvent>) -> impl I
                     .child(dynamic(move || props.header.get().render(host, "header")))
             },
         ))
-        .child(dynamic(move || {
-            let list_web_element = if props.list_style.get() == ListStyle::Decimal {
-                WebElement::Ol
-            } else {
-                WebElement::Ul
-            };
+        .child(
             view()
                 .role(AccessibilityRole::List)
                 .optional_label(move || {
@@ -372,7 +367,11 @@ fn ListProjection(projection: ListProjectionProps, cx: Scope<NoEvent>) -> impl I
                         Some(plain.into())
                     }
                 })
-                .web_element(list_web_element)
+                .web_element(if props.list_style.get_untracked() == ListStyle::Decimal {
+                    WebElement::Ol
+                } else {
+                    WebElement::Ul
+                })
                 .ms(move || px(-spacing.outset(true)))
                 .me(move || px(-spacing.outset(false)))
                 .gap(move || px(if props.has_dividers.get() { 0. } else { 2. }))
@@ -413,9 +412,8 @@ fn ListProjection(projection: ListProjectionProps, cx: Scope<NoEvent>) -> impl I
                                 .child(render_list_marker(marker_info, index))
                         }))
                         .child(view().flex_1().min_w(px(0.)).child(child))
-                })
-                .into_element()
-        }))
+                }),
+        )
 }
 
 #[derive(Clone, Copy)]

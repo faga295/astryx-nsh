@@ -165,7 +165,8 @@ def main() -> int:
             stage.get_by_role("button", name="Add guest").click()
             expect(stage).to_contain_text("Count: 3")
             add_button = stage.get_by_role("button", name="Add guest")
-            expect(add_button).to_be_disabled()
+            assert (add_button.get_attribute("aria-description") or "").startswith("Disabled")
+            assert add_button.evaluate("el => getComputedStyle(el).cursor") == "default"
             add_button.evaluate("el => el.click()")
             page.wait_for_timeout(150)
             expect(stage).to_contain_text("Count: 3")
