@@ -204,8 +204,19 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
     let banner_ref = element_ref();
     let inner_ref = element_ref();
     let banner_focused = stored(false);
+    let focus_origin = stored(None::<ElementRef>);
+    effect(move || {
+        if let Some(opener) = super::search_handles::focused_opener() {
+            focus_origin.replace(Some(opener));
+        }
+    });
     banner_ref.on_focus_in(move || {
         banner_focused.replace(true);
+        if focus_origin.get().is_none()
+            && let Some(opener) = super::search_handles::focused_opener()
+        {
+            focus_origin.replace(Some(opener));
+        }
     });
     banner_ref.on_focus_out(move || {
         banner_focused.replace(false);
@@ -417,7 +428,14 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                                 .child(named_icon("close").size(IconSize::Sm))
                                 .on_press(move || {
                                     if banner_focused.get() {
-                                        banner_ref.focus_past(Some(inner_ref), true);
+                                        if let Some(origin) = focus_origin
+                                            .get()
+                                            .filter(|origin| origin.node().is_some())
+                                        {
+                                            origin.focus_back(banner_ref);
+                                        } else {
+                                            banner_ref.focus_past(Some(inner_ref), true);
+                                        }
                                     }
                                     cx.emit(BannerEvent::Dismiss);
                                     after_answer(move || {
@@ -485,7 +503,13 @@ pub fn Banner(props: BannerProps, cx: Scope<BannerEvent>) -> impl IntoElement {
                 .child(when(show_details, move || {
                     view()
                         .element_ref(&details)
-                        .rounded_b(move || px(if card() { 12.0 } else { 0.0 }))
+                        .rounded_b(move || {
+                            if card() {
+                                theme::radius_container()
+                            } else {
+                                px(0.)
+                            }
+                        })
                         .border_x(px(1.0))
                         .border_b(px(1.0))
                         .border_color(theme::border)

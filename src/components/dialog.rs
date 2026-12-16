@@ -134,6 +134,13 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
     };
     let desc_target = use_context::<DialogDescriptionTarget>();
     let touch_motion = use_context::<DialogTouchMotion>();
+    let is_open = move || props.is_open.get().unwrap_or_else(|| props.open.get());
+    let presence = theme::LayerPresence::new(
+        move || is_open() && !props.is_inline.get(),
+        theme::DURATION_EXIT,
+        false,
+    );
+    let closing = move || !is_open() && presence.rendered.get();
     let inline_padding = move |start: bool| {
         let padding = props
             .padding
@@ -202,11 +209,15 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
         cx.emit(DialogEvent::Dismiss);
     };
     when(
-        move || props.is_open.get().unwrap_or_else(|| props.open.get()),
+        move || {
+            if props.is_inline.get() {
+                is_open()
+            } else {
+                presence.rendered.get()
+            }
+        },
         move || {
             let desktop = is_desktop();
-            let instant_reduced = reduce_motion() && desktop;
-            let entered = signal(instant_reduced || props.is_inline.get_untracked());
             let dir_offset = signal((0.0_f32, 16.0_f32));
             if !props.is_inline.get_untracked() {
                 if let Some(opener) = super::search_handles::focused_opener() {
@@ -225,24 +236,20 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                         }
                     });
                 }
-                if !entered.get_untracked() {
-                    after_answer(move || entered.set(true));
-                }
             }
             let is_exiting_touch = move || touch_motion.is_some_and(|m| !m.is_open.get());
-            let is_visible_phase = move || {
-                entered.get() && !is_exiting_touch()
-            };
+            let is_visible_phase = move || presence.entered.get() && !is_exiting_touch();
             let card = move || {
                 view()
                     .on_press(|| {})
                     .pointer_events(move || {
-                        if is_exiting_touch() {
+                        if is_exiting_touch() || closing() {
                             PointerEvents::None
                         } else {
                             PointerEvents::Auto
                         }
                     })
+                    .accessibility_elements_hidden(move || is_exiting_touch() || closing())
                     .role(move || {
                         if props.is_inline.get() {
                             props.role.get().unwrap_or(AccessibilityRole::Group)
@@ -448,13 +455,13 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                     })
                     .accessibility_described_by(move || desc_target.map(|d| d.0))
                     .pointer_events(move || {
-                        if is_exiting_touch() {
+                        if is_exiting_touch() || closing() {
                             PointerEvents::None
                         } else {
                             PointerEvents::Auto
                         }
                     })
-                    .accessibility_elements_hidden(is_exiting_touch)
+                    .accessibility_elements_hidden(move || is_exiting_touch() || closing())
                     .on_cancel(move || {
                         if props.purpose.get_untracked() != DialogPurpose::Required {
                             dismiss();
@@ -477,7 +484,7 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                                 .inset_0()
                                 .accessibility_elements_hidden(true)
                                 .pointer_events(move || {
-                                    if is_exiting_touch() {
+                                    if is_exiting_touch() || closing() {
                                         PointerEvents::None
                                     } else {
                                         PointerEvents::Auto

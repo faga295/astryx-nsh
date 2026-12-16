@@ -220,21 +220,13 @@ pub fn NativeLayerSurface(
     crate::theme::restore_icon_foreground_inheritance(None);
     super::media_theme::reset_media_theme_scope();
     super::selectable_card::reset_selectable_card_group();
-    let entered = signal(false);
-    effect(move || {
-        if props.is_open.get() {
-            if reduce_motion() {
-                entered.set(true);
-            } else {
-                entered.set(false);
-                after_answer(move || entered.set(true));
-            }
-        } else {
-            entered.set(false);
-        }
-    });
+    let presence = crate::theme::LayerPresence::new(
+        move || props.is_open.get(),
+        crate::theme::DURATION_EXIT,
+        false,
+    );
     when(
-        move || props.is_open.get() || !props.lazy_mount.get(),
+        move || props.is_open.get() || presence.rendered.get() || !props.lazy_mount.get(),
         move || {
             let open = move || props.is_open.get();
             let dismiss = move || {
@@ -303,18 +295,13 @@ pub fn NativeLayerSurface(
                         }
                     })
                     .style_with(move |s| {
-                        let s = if open() {
+                        if open() || presence.rendered.get() {
                             crate::theme::layer_enter_style(
                                 s,
-                                entered.get(),
+                                presence.entered.get(),
                                 motion_placement(mode),
                                 layout_rtl(),
                             )
-                        } else {
-                            s
-                        };
-                        if open() {
-                            s
                         } else {
                             s.invisible().w(px(0.)).h(px(0.)).overflow_hidden()
                         }

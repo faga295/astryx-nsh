@@ -603,6 +603,11 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
     };
     let sheet_mode = latched_sheet_open(open, move || props.presentation.get());
     let sheet = move || sheet_mode.get();
+    let presence = theme::LayerPresence::new(
+        move || shown() && !sheet(),
+        theme::DURATION_EXIT,
+        false,
+    );
     let trigger_width = signal(px(0.));
     let trigger_text = signal(None::<SharedString>);
     let anchor = element_ref();
@@ -1026,15 +1031,20 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
             },
         ))
         .child(when(
-            move || shown() && !sheet(),
+            move || presence.rendered.get(),
             move || {
-                let entered = signal(reduce_motion());
-                if !entered.get_untracked() {
-                    after_answer(move || entered.set(true));
-                }
+                let closing = move || !shown() && presence.rendered.get();
                 dynamic(move || {
                     let is_dialog_role = props.role.get() == PopoverRole::Dialog;
                     let layer = overlay()
+                        .pointer_events(move || {
+                            if closing() {
+                                PointerEvents::None
+                            } else {
+                                PointerEvents::Auto
+                            }
+                        })
+                        .accessibility_elements_hidden(closing)
                         .when(is_dialog_role, |layer| layer.on_press(|| {}))
                         .anchor_to(move || {
                             resolved_anchor_node()
@@ -1081,7 +1091,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                             let rtl = effective_rtl();
                             theme::layer_enter_style(
                                 style,
-                                entered.get(),
+                                presence.entered.get(),
                                 props.placement.get().motion(rtl),
                                 rtl,
                             )
@@ -1096,12 +1106,7 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                         .max_w(relative(1.0))
                         .max_h(relative(1.0))
                         .rounded(theme::radius_container)
-                        .bg(|| {
-                            theme::adaptive(
-                                "astryx-background-popover",
-                                AdaptiveColor::rgb(0xffffff, 0x1b1b1b),
-                            )
-                        })
+                        .bg(theme::background_popover)
                         .text_color(theme::portal_foreground)
                         .child(super::table::layer_content(body));
                     if !modal_panel() {
@@ -1115,6 +1120,14 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                         .close_on_escape(false)
                         .close_on_backdrop_press(false)
                         .close_on_swipe(false)
+                        .pointer_events(move || {
+                            if closing() {
+                                PointerEvents::None
+                            } else {
+                                PointerEvents::Auto
+                            }
+                        })
+                        .accessibility_elements_hidden(closing)
                         .on_cancel(move || {
                             if untracked(escape_dismiss) {
                                 request(false, PopoverReason::Cancel);
@@ -1158,10 +1171,10 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                             .bg(theme::surface)
                             .text_color(theme::portal_foreground)
                             .rounded_t(theme::radius_container())
-                            .max_h(relative(0.85)),
+                            .max_h(relative(0.92)),
                     )
                 })
-                .backdrop_style(|style| style.bg(AdaptiveColor::rgb(0, 0).opacity(0.45)))
+                .backdrop_style(|style| style.bg(theme::overlay_scrim()))
                 .on_open_change(move |event: &nsh_base::SheetEvent| {
                     if let nsh_base::SheetEvent::OpenChange(next, _) = event {
                         request(*next, PopoverReason::Cancel);

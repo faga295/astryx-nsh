@@ -32,7 +32,13 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
     theme::enable_surface_foreground_inheritance();
     let trigger_ref = element_ref();
     let tip = element_ref();
+    let hidden_desc = element_ref();
     let shown = signal(false);
+    let presence = theme::LayerPresence::new(
+        move || shown.get(),
+        theme::DURATION_EXIT,
+        false,
+    );
     let pinned = signal(false);
     let over_trigger = signal(false);
     let over_tip = signal(false);
@@ -84,7 +90,13 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
             ..Default::default()
         })
         .accessibility_controls(move || shown.get().then_some(tip))
-        .accessibility_described_by(move || shown.get().then_some(tip))
+        .accessibility_described_by(move || {
+            if presence.rendered.get() {
+                Some(tip)
+            } else {
+                Some(hidden_desc)
+            }
+        })
         .accessibility_description(move || {
             super::text::scalar_text(&props.content.get()).unwrap_or_default()
         })
@@ -152,15 +164,21 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
         })
         .child(icon("info").size(move || Some(props.size.get())))
         .child(when(
-            move || shown.get(),
+            move || !presence.rendered.get(),
+            move || {
+                view()
+                    .element_ref(&hidden_desc)
+                    .hidden()
+                    .accessibility_elements_hidden(true)
+                    .child(dynamic(move || props.content.get().render(host, "hidden-description")))
+            },
+        ))
+        .child(when(
+            move || presence.rendered.get(),
             move || {
                 cleanup(move || {
                     over_tip.try_set(false);
                 });
-                let entered = signal(reduce_motion() && is_desktop());
-                if !entered.get_untracked() {
-                    after_answer(move || entered.set(true));
-                }
                 // Uses the shared overlay dismissal stack (on_cancel / on_press_outside)
                 // instead of a raw global Escape key listener, so pressing Escape closes
                 // only this topmost InfoTip without dismissing an enclosing Dialog or Drawer.
@@ -180,6 +198,13 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         theme::inverse_surface_scope(move || {
                             view()
                                 .element_ref(&tip)
+                                .pointer_events(move || {
+                                    if shown.get() {
+                                        PointerEvents::Auto
+                                    } else {
+                                        PointerEvents::None
+                                    }
+                                })
                                 .rounded(theme::radius_container)
                                 .max_w(px(300.))
                                 .px(px(8.))
@@ -197,12 +222,12 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                                 s,
                                                 theme::MotionSpec::REDUCED_FADE,
                                             )
-                                            .opacity(if entered.get() { 1.0 } else { 0.0 })
+                                            .opacity(if presence.entered.get() { 1.0 } else { 0.0 })
                                         }
                                     } else {
                                         theme::layer_enter_style(
                                             s,
-                                            entered.get(),
+                                            presence.entered.get(),
                                             theme::LayerMotionPlacement::Above,
                                             effective_rtl(),
                                         )

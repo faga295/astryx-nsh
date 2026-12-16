@@ -159,9 +159,7 @@ pub fn Overlay(props: OverlayProps, cx: Scope<NoEvent>) -> impl IntoElement {
             })
             .bg(move || match props.scrim.get() {
                 OverlayScrim::None => AdaptiveColor::TRANSPARENT,
-                OverlayScrim::Dark => {
-                    theme::adaptive("astryx-overlay", AdaptiveColor::rgb(0, 0).opacity(0.55))
-                }
+                OverlayScrim::Dark => theme::overlay_scrim(),
                 OverlayScrim::Light => AdaptiveColor::rgb(0xffffff, 0xffffff).opacity(0.6),
             })
             .child(dynamic(move || {

@@ -385,14 +385,20 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
     });
     let height = signal(0_f32);
     let entered = signal(reduce_motion() || props.has_entry_started.get_untracked());
+    let enter_task = stored(None::<Spawned<()>>);
     if !entered.get_untracked() {
-        after_answer(move || entered.set(true));
+        enter_task.replace(theme::schedule_enter_frame(move || entered.set(true)));
     }
+    cleanup(move || {
+        if let Some(task) = enter_task.replace(None) {
+            task.cancel();
+        }
+    });
     let fg_memo = computed(move || {
         if props.kind.get() == ToastType::Error {
             theme::adaptive("astryx-on-dark", AdaptiveColor::rgb(0xffffff, 0xffffff))
         } else {
-            theme::surface()
+            theme::on_inverse_surface()
         }
     });
     let bg_memo = computed(move || {
@@ -753,9 +759,6 @@ pub fn ToastViewport(props: ToastViewportProps, cx: Scope<ToastViewportEvent>) -
     let align_left = computed(move || is_start.get() ^ is_rtl.get());
     let visible_items = computed(move || {
         let cap = max_visible.get();
-        if cap == 0 {
-            return Vec::new();
-        }
         let mut combined = Vec::new();
         entries.with(|rust_all| {
             combined.extend(rust_all.iter().map(|entry| ViewportToastItem {
@@ -785,7 +788,7 @@ pub fn ToastViewport(props: ToastViewportProps, cx: Scope<ToastViewportEvent>) -
                 render_content: entry.render_content.clone(),
             }));
         });
-        if combined.len() <= cap {
+        if cap == 0 || combined.len() <= cap {
             combined
         } else {
             combined.split_off(combined.len() - cap)

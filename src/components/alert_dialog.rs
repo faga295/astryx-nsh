@@ -100,7 +100,7 @@ pub fn AlertDialog(props: AlertDialogProps, cx: Scope<AlertDialogEvent>) -> impl
     dialog()
         .is_open(move || Some(presented.get()))
         .is_inline(props.is_inline)
-        .purpose(DialogPurpose::Required)
+        .purpose(DialogPurpose::Form)
         .role(move || {
             Some(if props.is_inline.get() {
                 AccessibilityRole::Group

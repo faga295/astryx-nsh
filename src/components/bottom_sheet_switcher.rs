@@ -177,15 +177,26 @@ pub fn BottomSheetSwitcher(
                     })
                     .style_with(move |s| {
                         let shown = active_id.get().is_some();
-                        let spec = if reduce_motion() {
-                            theme::MotionSpec::REDUCED_FADE
-                        } else if shown {
-                            theme::MotionSpec::MEDIUM
+                        let opacity = if shown { 1.0_f32 } else { 0.0_f32 };
+                        if reduce_motion() {
+                            if is_desktop() {
+                                s.transition_none().opacity(opacity)
+                            } else {
+                                let spec = theme::MotionSpec::REDUCED_FADE;
+                                let [x1, y1, x2, y2] = spec.curve;
+                                s.transition_opacity()
+                                    .duration(spec.duration_ms)
+                                    .ease_bezier(x1, y1, x2, y2)
+                                    .opacity(opacity)
+                            }
                         } else {
-                            theme::MotionSpec::EXIT
-                        };
-                        theme::transition_opacity(s, spec)
-                            .opacity(if shown { 1.0_f32 } else { 0.0_f32 })
+                            let spec = if shown {
+                                theme::MotionSpec::MEDIUM
+                            } else {
+                                theme::MotionSpec::EXIT
+                            };
+                            theme::transition_opacity(s, spec).opacity(opacity)
+                        }
                     }),
                 move || active_id.get().is_none(),
                 move |_: &PressEvent| light(),
@@ -203,15 +214,22 @@ pub fn BottomSheetSwitcher(
         .label(label_prop)
         .on_cancel(move || cancel_for_root())
         .style_with(move |s| {
-            theme::transition_opacity(
-                s,
-                if reduce_motion() {
-                    theme::MotionSpec::REDUCED_FADE
+            let visible = visible.get();
+            let opacity = if visible { 1.0_f32 } else { 0.0_f32 };
+            if reduce_motion() {
+                if is_desktop() {
+                    s.transition_none().opacity(opacity)
                 } else {
-                    theme::MotionSpec::MEDIUM
-                },
-            )
-            .opacity(if visible.get() { 1.0_f32 } else { 0.0_f32 })
+                    let spec = theme::MotionSpec::REDUCED_FADE;
+                    let [x1, y1, x2, y2] = spec.curve;
+                    s.transition_opacity()
+                        .duration(spec.duration_ms)
+                        .ease_bezier(x1, y1, x2, y2)
+                        .opacity(opacity)
+                }
+            } else {
+                theme::transition_opacity(s, theme::MotionSpec::MEDIUM).opacity(opacity)
+            }
         })
         .child(scrim)
         .child(props.children)

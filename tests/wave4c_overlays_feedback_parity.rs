@@ -137,13 +137,14 @@ mount(() => {
 }
 
 #[test]
-fn alert_dialog_escape_blocked_and_aria_describedby_linked() -> Result<(), String> {
+fn alert_dialog_escape_dismisses_without_action_and_backdrop_blocked_aria_describedby_linked() -> Result<(), String> {
     let source = r#"
 import { mount, signal, View } from 'nsh';
-import { AlertDialog, Button } from 'astryx-nsh/native';
+import { AlertDialog, Button, Text } from 'astryx-nsh/native';
 
 mount(() => {
   const open = signal(false);
+  const actions = signal(0);
   return View({
     style: { width: 800, height: 600, padding: 20 },
     children: [
@@ -154,8 +155,9 @@ mount(() => {
         description: 'All projects will be permanently erased.',
         actionLabel: 'Delete permanently',
         onOpenChange: (v) => open.set(v),
-        onAction: () => open.set(false),
+        onAction: () => actions.set(actions() + 1),
       }),
+      Text({ get children() { return `Actions=${actions()}`; } }),
     ],
   });
 });
@@ -178,17 +180,26 @@ mount(() => {
         "AlertDialog must associate description via aria-describedby: {a11y:?}"
     );
 
-    // Issue #107: Escape key does NOT dismiss modal AlertDialog
-    app.press_key("escape")?;
-    app.wait(Duration::from_millis(80))?;
+    // Backdrop click must NOT dismiss an AlertDialog (purpose=form).
+    let _ = app.press_at("role:alertdialog[Delete workspace?]", point(px(4.0), px(4.0)));
+    app.wait(Duration::from_millis(60))?;
     assert!(
         app.screen().matches("role:alertdialog[Delete workspace?]")?,
-        "Escape must not dismiss modal AlertDialog"
+        "Backdrop press must not dismiss modal AlertDialog"
     );
+    app.wait_for("Actions=0")?;
 
-    // Explicit Cancel dismisses it
+    // Escape DOES dismiss an AlertDialog via onOpenChange(false) and must NOT fire onAction.
+    app.press_key("escape")?;
+    app.wait_for_gone("role:alertdialog[Delete workspace?]", Duration::from_secs(2))?;
+    app.wait_for("Actions=0")?;
+
+    // Reopen and verify explicit Cancel still dismisses without firing onAction.
+    app.press("role:button[Trigger delete]")?;
+    app.wait_for("role:alertdialog[Delete workspace?]")?;
     app.press("role:button[Cancel]")?;
     app.wait_for_gone("role:alertdialog[Delete workspace?]", Duration::from_secs(2))?;
+    app.wait_for("Actions=0")?;
     Ok(())
 }
 

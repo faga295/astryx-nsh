@@ -360,6 +360,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
     let is_rendered = signal(props.is_open.get_untracked());
     let presented = signal(false);
     let exit_timer = stored(None::<Spawned<()>>);
+    let enter_task = stored(None::<Spawned<()>>);
     let was_open = stored(props.is_open.get_untracked());
 
     effect(move || {
@@ -368,17 +369,20 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
         if let Some(t) = exit_timer.replace(None) {
             t.cancel();
         }
+        if let Some(t) = enter_task.replace(None) {
+            t.cancel();
+        }
         if open {
             is_rendered.set(true);
             if coordinated.get_untracked() || (reduce_motion() && is_desktop()) {
                 presented.set(true);
             } else {
                 presented.set(false);
-                after_answer(move || {
+                enter_task.replace(theme::schedule_enter_frame(move || {
                     if props.is_open.get_untracked() {
                         presented.set(true);
                     }
-                });
+                }));
             }
         } else {
             presented.set(false);

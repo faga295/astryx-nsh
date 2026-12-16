@@ -65,8 +65,9 @@ with sync_playwright() as pw:
     assert dlg_chrome["radius"] == 12.0, f"Dialog radius must be 12px: {dlg_chrome}"
 
     # -------------------------------------------------------------------------
-    # 2) AlertDialog (#107, #177): Escape must NOT dismiss modal AlertDialog,
-    #    aria-describedby wired, Cancel closes
+    # 2) AlertDialog (#177): backdrop click must NOT dismiss, Escape DOES dismiss
+    #    via onOpenChange(false) without firing onAction, aria-describedby wired,
+    #    and Cancel closes
     # -------------------------------------------------------------------------
     page.goto(urljoin(site, "en/alert-dialog/"))
     wait_ready(page)
@@ -75,11 +76,19 @@ with sync_playwright() as pw:
     expect(alert).to_be_visible()
     described_by = alert.get_attribute("aria-describedby") or ""
     assert described_by.strip() != "", f"AlertDialog must set aria-describedby, got {described_by!r}"
-    # Press Escape: modal AlertDialog MUST stay open (#107)
-    page.keyboard.press("Escape")
+    # Click the backdrop outside the centered card: AlertDialog must stay open.
+    page.mouse.click(8, 8)
     page.wait_for_timeout(150)
     expect(alert).to_be_visible()
-    # Explicit Cancel closes modal AlertDialog
+    # Escape dismisses the modal AlertDialog (purpose=form) without firing onAction.
+    page.keyboard.press("Escape")
+    expect(alert).to_be_hidden()
+    page.wait_for_timeout(150)
+    expect(alert).to_be_hidden()
+    # Reopen and close with explicit Cancel.
+    stage.get_by_role("button", name="Delete").click()
+    alert = stage.get_by_role("alertdialog", name="Delete item?")
+    expect(alert).to_be_visible()
     alert.get_by_role("button", name="Cancel").click()
     expect(alert).to_be_hidden()
 

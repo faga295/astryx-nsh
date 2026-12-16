@@ -276,7 +276,11 @@ fn ring(diameter: f32, stroke: f32, fraction: f32, shade: Prop<SpinnerShade>) ->
     };
     let angle = animated_value(0.);
     effect(move || {
-        let period = if reduce_motion() { 3000. } else { 730. };
+        let period = if reduce_motion() {
+            3000.
+        } else {
+            theme::DURATION_SLOW_MIN
+        };
         let phase = (nsh_core::time::unix_ms() % f64::from(period)) as f32 * 360. / period;
         angle.set(phase);
         let turn = Animation::timing(&angle, phase + 360., Timing::new(period, Easing::Linear))

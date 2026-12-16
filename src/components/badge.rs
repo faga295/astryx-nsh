@@ -182,11 +182,18 @@ pub fn Badge(props: BadgeProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .font_weight(FontWeight::MEDIUM)
         .bg(move || colors.get().0)
         .text_color(move || colors.get().1)
-        .tooltip(tip(move || {
-            super::text::scalar_text(&props.label.get())
-                .unwrap_or_default()
-                .into()
-        }))
+        .when(
+            super::text::scalar_text(&props.label.get_untracked())
+                .is_some_and(|text| !text.is_empty()),
+            |badge| {
+                badge.tooltip(tip(move || {
+                    super::text::scalar_text(&props.label.get())
+                        .filter(|text| !text.is_empty())
+                        .unwrap_or_default()
+                        .into()
+                }))
+            },
+        )
         .child(slot(props.icon, cx.__host(), "icon"))
         .child(dynamic(move || {
             let label = props.label.get();

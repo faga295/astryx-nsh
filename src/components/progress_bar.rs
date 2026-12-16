@@ -111,9 +111,10 @@ pub fn ProgressBar(props: ProgressBarProps) -> impl IntoElement {
         moving.set(0.);
         opacity.set(1.);
         let motion = if reduce_motion() {
-            let t = Timing::new(680., Easing::Linear);
+            let [x1, y1, x2, y2] = theme::EASE_MOVE;
+            let t = Timing::new(2000., Easing::Bezier(x1, y1, x2, y2));
             Animation::sequence([
-                Animation::timing(&opacity, 0.45, t),
+                Animation::timing(&opacity, 0.84, t),
                 Animation::timing(&opacity, 1., t),
             ])
             .looped(None)

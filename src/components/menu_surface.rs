@@ -881,6 +881,15 @@ pub(crate) fn render_menu_surface(
     } else {
         "Back"
     };
+    let popup_style = options.popup_style.then(&Style::from(
+        super::button::ButtonElevation::Low.style(
+            nsh_core::element::StyleRefinement::default()
+                .bg(theme::background_popover())
+                .border(px(0.))
+                .rounded(theme::radius_container())
+                .text_color(theme::portal_foreground()),
+        ),
+    ));
     let initial_room = options
         .max_height
         .min(px((window().height.0 - 16.).max(120.)));
@@ -907,6 +916,7 @@ pub(crate) fn render_menu_surface(
             .scrollbar(false)
             .min_h(px(0.))
             .flex_shrink(1.)
+            .gap(px(2.))
             .keyboard_taps(KeyboardTaps::Handled)
             .child(items());
         let back = menu_context.clone();
@@ -931,7 +941,7 @@ pub(crate) fn render_menu_surface(
         let dismissed = context.clone();
         let entered = options.on_hover.clone();
         let left = options.on_hover.clone();
-        let popup_style = options.popup_style;
+        let popup_style = popup_style.clone();
         let max_height = options.max_height;
         let sheet = nsh_base::sheet()
             .open(move || Some(visible.0.open.get()))
@@ -975,8 +985,18 @@ pub(crate) fn render_menu_surface(
     let entered = options.on_hover.clone();
     let left = options.on_hover.clone();
     let popup_up = context.clone();
-    let popup_entered = signal(false);
-    nsh_core::element::after_render(move || popup_entered.set(true));
+    let popup_entered = signal(reduce_motion() && is_desktop());
+    let popup_enter_task = stored(None::<Spawned<()>>);
+    if !popup_entered.get_untracked() {
+        popup_enter_task.replace(theme::schedule_enter_frame(move || {
+            popup_entered.set(true);
+        }));
+    }
+    cleanup(move || {
+        if let Some(task) = popup_enter_task.replace(None) {
+            task.cancel();
+        }
+    });
     let motion_placement = match options.placement {
         Placement::Top => theme::LayerMotionPlacement::Above,
         Placement::Bottom => theme::LayerMotionPlacement::Below,
@@ -1020,7 +1040,7 @@ pub(crate) fn render_menu_surface(
                 popup_up.clear_pointer_drag();
             }
         })
-        .inline_style(options.popup_style)
+        .inline_style(popup_style)
         .style_with(move |s| {
             theme::layer_enter_style(s, popup_entered.get(), motion_placement, effective_rtl())
         })

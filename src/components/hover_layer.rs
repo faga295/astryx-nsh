@@ -127,12 +127,18 @@ fn render_preview(
 ) -> impl IntoElement {
     let anchor = element_ref();
     let panel = element_ref();
+    let hidden_desc = element_ref();
     let focus_on_anchor = signal(false);
     let focus_on_panel = signal(false);
     let over_anchor = signal(false);
     let over_panel = signal(false);
     let own = signal(p.default_open.get_untracked());
     let shown = computed(move || p.enabled.get() && p.open.get().unwrap_or_else(|| own.get()));
+    let presence = theme::LayerPresence::new(
+        move || shown.get(),
+        theme::DURATION_EXIT,
+        false,
+    );
     let change = move |value| {
         if shown.get_untracked() == value || !p.enabled.get_untracked() {
             return;
@@ -232,6 +238,7 @@ fn render_preview(
             .and_then(|l| l.get())
             .is_some_and(|s| !s.trim().is_empty())
     });
+    let host = cx.__host();
     let trigger = view()
         .element_ref(&anchor)
         .pointer_events(move || {
@@ -266,7 +273,13 @@ fn render_preview(
         })
         .accessibility_controls(move || (shown.get() && is_named_dialog.get()).then_some(panel))
         .accessibility_described_by(move || {
-            (shown.get() && !is_named_dialog.get()).then_some(panel)
+            if is_named_dialog.get() {
+                None
+            } else if presence.rendered.get() {
+                Some(panel)
+            } else {
+                Some(hidden_desc)
+            }
         })
         .on_mouse_enter(move |_: &MouseEvent| {
             if !touch {
@@ -290,16 +303,24 @@ fn render_preview(
         trigger
     };
     trigger.child(when(
-        move || shown.get(),
+        move || !presence.rendered.get() && !is_named_dialog.get(),
+        move || {
+            view()
+                .element_ref(&hidden_desc)
+                .hidden()
+                .accessibility_elements_hidden(true)
+                .child(dynamic(move || {
+                    p.content.get().render(host, "hidden-description")
+                }))
+        },
+    ))
+    .child(when(
+        move || presence.rendered.get(),
         move || {
             cleanup(move || {
                 over_panel.try_set(false);
                 focus_on_panel.try_set(false);
             });
-            let entered = signal(reduce_motion() && is_desktop());
-            if !entered.get_untracked() {
-                after_answer(move || entered.set(true));
-            }
             let layer = nsh_core::prelude::overlay()
                 .anchor_to(move || {
                     external
@@ -319,10 +340,16 @@ fn render_preview(
                     cancel();
                     change(false);
                 });
-            let host = cx.__host();
             let make_content = move || {
                 view()
                     .element_ref(&panel)
+                    .pointer_events(move || {
+                        if shown.get() {
+                            PointerEvents::Auto
+                        } else {
+                            PointerEvents::None
+                        }
+                    })
                     .rounded(theme::radius_container)
                     .style_with(move |s| {
                         let rtl = effective_rtl();
@@ -331,12 +358,12 @@ fn render_preview(
                                 s.transition_none().opacity(1.0)
                             } else {
                                 theme::transition_opacity(s, theme::MotionSpec::REDUCED_FADE)
-                                    .opacity(if entered.get() { 1.0 } else { 0.0 })
+                                    .opacity(if presence.entered.get() { 1.0 } else { 0.0 })
                             }
                         } else {
                             theme::layer_enter_style(
                                 s,
-                                entered.get(),
+                                presence.entered.get(),
                                 p.placement.get().motion(rtl),
                                 rtl,
                             )

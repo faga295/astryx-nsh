@@ -141,6 +141,11 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
         let raw = props.index.get().unwrap_or_else(|| internal_index.get()) as usize;
         raw.min(len - 1)
     });
+    let presence = theme::LayerPresence::new(
+        move || props.is_open.get() && count.get() > 0,
+        theme::DURATION_EXIT,
+        false,
+    );
 
     let clamp_pan = move |x: f32, y: f32, z: f32| -> (f32, f32) {
         if z <= 1.0 {
@@ -230,15 +235,12 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
     let host = cx.__host();
 
     when(
-        move || props.is_open.get() && count.get() > 0,
+        move || presence.rendered.get(),
         move || {
             provide_context(super::media_theme::MediaThemeScope(computed(|| {
                 Some(super::media_theme::ResolvedMediaSide::Dark)
             })));
-            let entered = signal(reduce_motion() && is_desktop());
-            if !entered.get_untracked() {
-                after_answer(move || entered.set(true));
-            }
+            let closing = move || !props.is_open.get() && presence.rendered.get();
             collection_focus::bind("left", move || {
                 if zoom.get_untracked() > 1.01 {
                     pan_by(60.0, 0.0);
@@ -299,6 +301,14 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                 .close_on_escape(false)
                 .close_on_backdrop_press(false)
                 .close_on_swipe(false)
+                .pointer_events(move || {
+                    if closing() {
+                        PointerEvents::None
+                    } else {
+                        PointerEvents::Auto
+                    }
+                })
+                .accessibility_elements_hidden(closing)
                 .on_cancel(close)
                 .flex_1()
                 .child(interaction::non_button_pointer_activate(
@@ -314,7 +324,7 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                             )
                         })
                         .style_with(move |s| {
-                            let target = if entered.get() { dismiss_fade() } else { 0.0_f32 };
+                            let target = if presence.entered.get() { dismiss_fade() } else { 0.0_f32 };
                             if dragging.get() {
                                 s.transition_none().opacity(target)
                             } else {
@@ -333,7 +343,7 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                         .justify_between()
                         .pointer_events(PointerEvents::BoxNone)
                         .style_with(move |s| {
-                            let target = if entered.get() { dismiss_fade() } else { 0.0_f32 };
+                            let target = if presence.entered.get() { dismiss_fade() } else { 0.0_f32 };
                             if dragging.get() {
                                 s.transition_none().opacity(target)
                             } else {
@@ -585,9 +595,17 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                                     .into_element()
                                             } else {
                                                 let media_entered = signal(reduce_motion());
+                                                let media_task = stored(None::<Spawned<()>>);
                                                 if !media_entered.get_untracked() {
-                                                    after_answer(move || media_entered.set(true));
+                                                    media_task.replace(theme::schedule_enter_frame(move || {
+                                                        media_entered.set(true);
+                                                    }));
                                                 }
+                                                cleanup(move || {
+                                                    if let Some(task) = media_task.replace(None) {
+                                                        task.cancel();
+                                                    }
+                                                });
                                                 let img_box = view()
                                                     .w_full()
                                                     .h_full()

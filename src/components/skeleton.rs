@@ -113,6 +113,6 @@ pub fn Skeleton(props: SkeletonProps) -> impl IntoElement {
             SkeletonRadius::Container | SkeletonRadius::Four => theme::radius_container(),
             SkeletonRadius::Rounded => theme::radius_full(),
         })
-        .bg(|| theme::adaptive("astryx-skeleton", theme::border()))
+        .bg(|| theme::adaptive("astryx-skeleton", theme::border_emphasized()))
         .bind_opacity(&opacity)
 }

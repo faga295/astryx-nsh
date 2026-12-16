@@ -100,9 +100,13 @@ pub fn Drawer(props: DrawerProps, cx: Scope<DrawerEvent>) -> impl IntoElement {
     let is_rendered = signal(props.is_open.get_untracked());
     let presented = signal(false);
     let exit_timer = stored(None::<Spawned<()>>);
+    let enter_task = stored(None::<Spawned<()>>);
     effect(move || {
         let open = props.is_open.get();
         if let Some(t) = exit_timer.replace(None) {
+            t.cancel();
+        }
+        if let Some(t) = enter_task.replace(None) {
             t.cancel();
         }
         if open {
@@ -112,11 +116,11 @@ pub fn Drawer(props: DrawerProps, cx: Scope<DrawerEvent>) -> impl IntoElement {
                 presented.set(true);
             } else {
                 presented.set(false);
-                after_answer(move || {
+                enter_task.replace(theme::schedule_enter_frame(move || {
                     if props.is_open.get_untracked() {
                         presented.set(true);
                     }
-                });
+                }));
             }
         } else {
             presented.set(false);
@@ -198,12 +202,7 @@ pub fn Drawer(props: DrawerProps, cx: Scope<DrawerEvent>) -> impl IntoElement {
                             .opacity(if is_shown { 1.0_f32 } else { 0.0_f32 })
                     }
                 } else {
-                    let spec = if is_shown {
-                        theme::MotionSpec::MEDIUM
-                    } else {
-                        theme::MotionSpec::new(theme::DURATION_MEDIUM, theme::EASE_EXIT)
-                    };
-                    theme::transition_transform(s, spec)
+                    theme::transition_transform(s, theme::MotionSpec::MEDIUM)
                         .translate_x(relative(if is_shown { 0.0 } else { hidden_x }))
                 }
             })
@@ -297,12 +296,7 @@ pub fn Drawer(props: DrawerProps, cx: Scope<DrawerEvent>) -> impl IntoElement {
                                 })
                                 .style_with(move |s| {
                                     let is_shown = presented.get();
-                                    let spec = if is_shown {
-                                        theme::MotionSpec::MEDIUM
-                                    } else {
-                                        theme::MotionSpec::EXIT
-                                    };
-                                    theme::transition_opacity(s, spec)
+                                    theme::transition_opacity(s, theme::MotionSpec::MEDIUM)
                                         .opacity(if is_shown { 1.0_f32 } else { 0.0_f32 })
                                 }),
                             || false,
