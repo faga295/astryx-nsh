@@ -168,6 +168,20 @@ impl TokenizerApi {
 #[component(methods = TokenizerApi)]
 pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoElement {
     let owner = Owner::current();
+    let input_group = use_context::<super::input_group::InputGroupState>();
+    let in_group = input_group.is_some();
+    let mut props = props;
+    let requested_size = props.size;
+    let requested_disabled = props.is_disabled;
+    let effective_size = computed(move || {
+        input_group.map_or_else(|| requested_size.get(), |group| group.size.get())
+    });
+    let effective_disabled = computed(move || {
+        requested_disabled.get()
+            || input_group.is_some_and(|group| group.disabled.get())
+    });
+    props.size = Prop::bind(move || effective_size.get());
+    props.is_disabled = Prop::bind(move || effective_disabled.get());
     let search = SearchField::new();
     let suppress_focus_open = stored(false);
     let anchor = element_ref();
@@ -737,6 +751,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
     };
     let frame = move || {
         view()
+            .app_class(move || in_group.then(super::field::input_group_item_class))
             .style_with(move |s| inline_row(s, effective_rtl()))
             .items_center()
             .gap(px(4.))
@@ -952,42 +967,39 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
             })
             .child(token_track)
             .child(end_lane)
-            .child(when(
-                move || open.get(),
+            .child(super::typeahead_menu::menu_surface(
+                props.menu,
+                dialog,
+                list.state,
+                search.query,
+                anchor,
+                None,
+                Prop::bind(move || anchor_width.get()),
+                props.menu_width,
+                dialog_ref,
+                opener,
+                move || search.input,
+                cx.__host(),
                 move || {
-                    super::typeahead_menu::menu_surface(
-                        props.menu,
-                        dialog,
-                        list.state,
-                        search.query,
-                        anchor,
-                        None,
-                        Prop::bind(move || anchor_width.get()),
-                        props.menu_width,
-                        dialog_ref,
-                        opener,
-                        move || search.input,
+                    list.content(
+                        props.label,
+                        Prop::new(None),
+                        props.size,
+                        props.render_item,
+                        props.empty_search_text,
                         cx.__host(),
-                        move || {
-                            list.content(
-                                props.label,
-                                Prop::new(None),
-                                props.size,
-                                props.render_item,
-                                props.empty_search_text,
-                                cx.__host(),
-                                choose,
-                            )
-                        },
-                        close,
+                        choose,
                     )
                 },
+                close,
+                move || open.get(),
             ))
     };
     let size_prop = props.size;
     let content = view()
         .element_ref(&wrapper)
         .min_w(px(0.))
+        .style_when(move || in_group, |s| s.flex_1())
         .on_layout(move |b: &nsh_core::geometry::Bounds<Points>| {
             width.set(b.size.width);
             if !layer_open.get_untracked() {
@@ -1072,18 +1084,24 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
             }
         }));
     let effective_size = computed(move || size_prop.get());
-    field.wrap_sized(
-        content,
-        move || {
-            if sheet_mode.get_untracked() || (layer_mode() && !layer_open.get_untracked()) {
-                placeholder.focus()
-            } else {
-                search.input.focus()
-            }
-        },
-        None,
-        FieldLabelIds::default(),
-        cx.__host(),
-        effective_size,
-    )
+    if in_group {
+        content.into_element()
+    } else {
+        field
+            .wrap_sized(
+                content,
+                move || {
+                    if sheet_mode.get_untracked() || (layer_mode() && !layer_open.get_untracked()) {
+                        placeholder.focus()
+                    } else {
+                        search.input.focus()
+                    }
+                },
+                None,
+                FieldLabelIds::default(),
+                cx.__host(),
+                effective_size,
+            )
+            .into_element()
+    }
 }

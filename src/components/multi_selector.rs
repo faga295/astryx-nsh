@@ -19,7 +19,7 @@ use crate::{
     CallbackProp, ContentRenderer, FieldSize, NodeContent, PopoverChildren, PopoverPresentation,
     PopoverRole, SelectorItem, SelectorOptionData, SelectorVariant, SyncCallbackProp, theme,
 };
-use nsh_core::{AccessibilityState, element::Settles, keymap::When, prelude::*};
+use nsh_core::{AccessibilityState, PointerEvents, element::Settles, keymap::When, prelude::*};
 pub use trigger::*;
 
 #[derive(Clone, Debug, PartialEq, Props)]
@@ -170,6 +170,11 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
     let sheet = super::popover::latched_sheet_open(
         move || open.get(),
         move || props.presentation.get(),
+    );
+    let overlay_presence = theme::LayerPresence::new(
+        move || open.get() && !sheet.get(),
+        theme::DURATION_EXIT,
+        false,
     );
     let query = signal(String::new());
     let focused = signal(false);
@@ -1146,10 +1151,11 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
         let panel_for_sheet = panel.clone();
         trigger_row
             .child(when(
-                move || open.get() && !sheet.get(),
+                move || overlay_presence.rendered.get(),
                 move || {
-                    let entered = signal(reduce_motion());
-                    after_answer(move || entered.set(true));
+                    let closing = move || {
+                        overlay_presence.rendered.get() && !(open.get() && !sheet.get())
+                    };
                     let panel_render = panel_for_overlay.clone();
                     overlay()
                         .anchor(&trigger_box)
@@ -1160,6 +1166,14 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                         .max_h(move || room.get())
                         .margin(px(8.))
                         .offset(px(4.))
+                        .pointer_events(move || {
+                            if closing() {
+                                PointerEvents::None
+                            } else {
+                                PointerEvents::Auto
+                            }
+                        })
+                        .accessibility_elements_hidden(closing)
                         .on_position(move |p: &OverlayPosition| {
                             room.set(p.available.height.min(px(360.)))
                         })
@@ -1173,7 +1187,7 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                         .style_with(move |s| {
                             theme::layer_enter_style(
                                 s,
-                                entered.get(),
+                                overlay_presence.entered.get(),
                                 theme::LayerMotionPlacement::Below,
                                 effective_rtl(),
                             )

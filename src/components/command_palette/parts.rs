@@ -210,6 +210,7 @@ pub(super) fn empty_surface() -> View {
         .text_size(px(12.))
         .line_height(LineHeight::Multiple(20. / 12.))
         .text_color(theme::secondary_foreground)
+        .text_center()
 }
 
 #[derive(Clone, Debug, PartialEq, Props)]

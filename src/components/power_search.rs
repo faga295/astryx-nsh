@@ -425,6 +425,21 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                 && let Some((i, filter, _, field, op)) = details()
                 && filter.is_read_only != Some(true)
             {
+                let has_empty_editor = props.components.with(|all| {
+                    all.as_ref().is_some_and(|all| {
+                        all.0
+                            .get("empty")
+                            .is_some_and(|override_| override_.editor.is_some())
+                    })
+                });
+                if op.value.r#type.as_str() == "empty" && !has_empty_editor {
+                    let mut next = props.filters.get_untracked();
+                    if let Some(slot) = next.get_mut(i) {
+                        slot.value = PowerSearchFilterValue::empty();
+                    }
+                    emit(next, PowerSearchChangeType::Edit, i);
+                    return;
+                }
                 start(field, op, Some((i, filter)));
             }
         };
@@ -661,12 +676,19 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
     let bar_anchor = element_ref();
     let bar_width = signal(px(0.));
     let edit_panel = element_ref();
-    let edit = when(
+    let edit_presence = theme::LayerPresence::new(
         move || !sheet_mode.get() && editor.get().is_some() && !frozen(),
+        theme::DURATION_EXIT,
+        false,
+    );
+    let edit = when(
+        move || edit_presence.rendered.get(),
         move || {
-            let entered = signal(reduce_motion());
+            let closing = move || {
+                edit_presence.rendered.get()
+                    && !(!sheet_mode.get() && editor.get().is_some() && !frozen())
+            };
             after_answer(move || {
-                entered.set(true);
                 let has_auto_focus_input = editor.with_untracked(|ed| {
                     ed.as_ref().is_some_and(|ed| {
                         !matches!(
@@ -683,7 +705,11 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                             && ed.operator.value.search_source.is_some())
                     })
                 });
-                if !has_auto_focus_input {
+                if !has_auto_focus_input
+                    && editor.get_untracked().is_some()
+                    && !sheet_mode.get_untracked()
+                    && !frozen()
+                {
                     edit_panel.focus();
                 }
             });
@@ -847,21 +873,28 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                 .offset(px(4.))
                 .margin(px(8.))
                 .w(move || {
-                    let min_w = px(520.0).min(max_inline());
+                    let min_w = px(400.0).min(max_inline());
                     bar_width.get().max(min_w).min(max_inline())
                 })
                 .max_w(relative(1.))
+                .pointer_events(move || {
+                    if closing() {
+                        PointerEvents::None
+                    } else {
+                        PointerEvents::Auto
+                    }
+                })
+                .accessibility_elements_hidden(closing)
                 .rounded(theme::radius_container)
                 .p(px(12.))
-                .border_1()
-                .border_color(theme::portal_border)
-                .bg(theme::surface)
+                .border(px(0.))
+                .bg(theme::background_popover())
                 .text_color(theme::portal_foreground)
-                .shadow_lg()
                 .style_with(move |s| {
+                    let s = crate::ButtonElevation::Low.style(s);
                     theme::layer_enter_style(
                         s,
-                        entered.get(),
+                        edit_presence.entered.get(),
                         theme::LayerMotionPlacement::Below,
                         effective_rtl(),
                     )

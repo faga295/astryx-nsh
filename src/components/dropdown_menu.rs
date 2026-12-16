@@ -552,7 +552,7 @@ fn render_dropdown_menu(
                             popup_style: menu_surface_style(),
                             backdrop_style: Style::from(
                                 StyleRefinement::default()
-                                    .bg(AdaptiveColor::rgb(0, 0).opacity(0.45)),
+                                    .bg(theme::overlay_scrim()),
                             ),
                         },
                         Rc::new(move || menu_content(props.header, cx.__host(), "header")),
@@ -641,16 +641,13 @@ fn menu_description_view(description_content: impl IntoElement) -> View {
 }
 
 pub(crate) fn menu_surface_style() -> Style {
-    Style::from(
-        StyleRefinement::default()
-            .p(px(4.))
-            .rounded(px(12.))
-            .border(px(1.))
-            .border_color(theme::portal_border())
-            .bg(theme::surface())
-            .text_color(theme::portal_foreground())
-            .shadow_lg(),
-    )
+    let base = StyleRefinement::default()
+        .p(px(4.))
+        .rounded(px(12.))
+        .border(px(0.))
+        .bg(theme::background_popover())
+        .text_color(theme::portal_foreground());
+    Style::from(ButtonElevation::Low.style(base))
 }
 
 #[derive(Clone, Copy)]
@@ -730,7 +727,7 @@ fn row_style(style: StyleRefinement, size: FieldSize) -> StyleRefinement {
         .items_center()
         .w_full()
         .gap(px(8.0))
-        .rounded(theme::radius_inner());
+        .rounded(px(8.));
     match size {
         FieldSize::Sm => base
             .min_h(px(28.0))
@@ -928,7 +925,8 @@ impl DropdownMenuItemElement {
 #[component]
 pub fn DropdownMenuDivider() -> impl IntoElement {
     menu_row_visibility(view(), use_context::<MenuSurfaceContext>())
-        .accessibility_elements_hidden(true)
+        .accessible(true)
+        .accessibility_orientation(Some(nsh_core::geometry::Axis::Horizontal))
         .h(px(1.0))
         .my(px(4.0))
         .mx(px(4.0))

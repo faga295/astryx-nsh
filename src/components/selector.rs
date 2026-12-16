@@ -11,8 +11,8 @@ use super::{
     },
 };
 use crate::{
-    CallbackProp, ContentRenderer, FieldSize, LayerPlacement, NodeContent, PopoverPresentation,
-    SyncCallbackProp, theme,
+    ButtonElevation, CallbackProp, ContentRenderer, FieldSize, LayerPlacement, NodeContent,
+    PopoverPresentation, SyncCallbackProp, theme,
 };
 use nsh_core::{
     element::{JsHost, JsIn, JsOwned, JsValue, PropError, Settles, TsTypes},
@@ -397,7 +397,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let search = element_ref();
     cx.methods(SelectorApi { trigger: anchor });
     let width = signal(px(0.));
-    let room = signal(px(320.));
+    let room = signal(px(300.));
     let lifecycle = super::action_lifecycle::OptimisticAction::<Option<SharedString>>::new();
     let selected = computed(move || lifecycle.value(|| props.value.get()));
     let frozen = computed(move || effective_disabled.get() || props.is_read_only.get());
@@ -436,6 +436,11 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let sheet_mode =
         super::popover::latched_sheet_open(move || open.get(), move || props.presentation.get());
     let sheet = move || sheet_mode.get();
+    let overlay_presence = theme::LayerPresence::new(
+        move || open.get() && !sheet(),
+        theme::DURATION_EXIT,
+        false,
+    );
     let close = move |restore: bool| {
         if restore && open.get_untracked() {
             anchor.focus_back(panel);
@@ -1243,10 +1248,11 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
     };
     let control_tree = select_row
         .child(when(
-            move || open.get() && !sheet(),
+            move || overlay_presence.rendered.get(),
             move || {
-                let entered = signal(reduce_motion());
-                after_answer(move || entered.set(true));
+                let closing = move || {
+                    overlay_presence.rendered.get() && !(open.get() && !sheet())
+                };
                 let motion_placement = move || match props.placement.get().unwrap_or_default() {
                     SelectorPlacement::Above => theme::LayerMotionPlacement::Above,
                     SelectorPlacement::Below => theme::LayerMotionPlacement::Below,
@@ -1270,20 +1276,27 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     .max_h(move || room.get())
                     .margin(px(8.))
                     .offset(px(4.))
+                    .pointer_events(move || {
+                        if closing() {
+                            PointerEvents::None
+                        } else {
+                            PointerEvents::Auto
+                        }
+                    })
+                    .accessibility_elements_hidden(closing)
                     .on_position(move |p: &OverlayPosition| {
-                        room.set(p.available.height.min(px(360.)))
+                        room.set(p.available.height.min(px(300.)))
                     })
                     .rounded(theme::radius_container)
                     .p(px(4.))
-                    .border(px(1.))
-                    .border_color(theme::portal_border)
-                    .bg(theme::surface)
+                    .border(px(0.))
+                    .bg(theme::background_popover())
                     .text_color(theme::portal_foreground)
-                    .shadow_lg()
                     .style_with(move |s| {
+                        let s = ButtonElevation::Low.style(s);
                         theme::layer_enter_style(
                             s,
-                            entered.get(),
+                            overlay_presence.entered.get(),
                             motion_placement(),
                             effective_rtl(),
                         )

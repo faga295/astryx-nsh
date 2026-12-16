@@ -63,7 +63,7 @@ theme_variant!(
 impl TokenColor {
     fn colors(self) -> (AdaptiveColor, AdaptiveColor) {
         match self {
-            Self::Default => BadgeVariant::Neutral,
+            Self::Default => return (theme::neutral(), theme::foreground()),
             Self::Red => BadgeVariant::Red,
             Self::Orange => BadgeVariant::Orange,
             Self::Yellow => BadgeVariant::Yellow,

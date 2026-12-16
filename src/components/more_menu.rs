@@ -1,7 +1,7 @@
 use super::chat::words;
 use crate::{
     ButtonSize, ButtonVariant, DropdownMenuButtonProps, DropdownMenuOption,
-    DropdownMenuPresentation, LayerPlacement, NodeContent, dropdown_menu, icon,
+    DropdownMenuPresentation, FieldSize, LayerPlacement, NodeContent, dropdown_menu, icon,
 };
 use nsh_core::prelude::*;
 
@@ -13,8 +13,7 @@ pub struct MoreMenuProps {
     pub label: Prop<Option<SharedString>>,
     #[prop(default = ButtonVariant::Ghost)]
     pub variant: Prop<ButtonVariant>,
-    #[prop(default)]
-    pub size: Prop<ButtonSize>,
+    pub size: Prop<Option<ButtonSize>>,
     pub icon: Prop<Option<NodeContent>>,
     #[prop(default)]
     pub is_disabled: Prop<bool>,
@@ -36,6 +35,16 @@ pub enum MoreMenuEvent {
 #[component]
 pub fn MoreMenu(props: MoreMenuProps, cx: Scope<MoreMenuEvent>) -> impl IntoElement {
     let host = cx.__host();
+    let inherited_size = use_context::<super::action_group::ElementSizeContext>();
+    let resolved_size = move || {
+        props.size.get().or_else(|| {
+            inherited_size.map(|ctx| match ctx.0.get() {
+                FieldSize::Sm => ButtonSize::Sm,
+                FieldSize::Md => ButtonSize::Md,
+                FieldSize::Lg => ButtonSize::Lg,
+            })
+        }).unwrap_or(ButtonSize::Md)
+    };
     let fallback = NodeContent::new(|| icon("moreHorizontal"));
     dropdown_menu()
         .button(move || {
@@ -47,7 +56,7 @@ pub fn MoreMenu(props: MoreMenuProps, cx: Scope<MoreMenuEvent>) -> impl IntoElem
                 tooltip: Some(label.clone()),
                 label,
                 variant: props.variant.get(),
-                size: props.size.get(),
+                size: resolved_size(),
                 is_disabled: props.is_disabled.get(),
                 is_icon_only: true,
                 icon: Some(

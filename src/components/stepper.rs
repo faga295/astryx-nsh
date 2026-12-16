@@ -341,6 +341,7 @@ pub fn Stepper(props: StepperProps) -> impl IntoElement {
                     view()
                         .flex_1()
                         .items_center()
+                        .accessibility_elements_hidden(true)
                         .child(dynamic(move || {
                             if let Some((lbl, desc)) = active_info.get() {
                                 let has_desc = desc.is_some();
@@ -519,8 +520,11 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .child(content.render(cx.__host(), "indicator"))
                 .into_element(),
             StepIndicator::Number => {
+                let reached = prog != ProgressState::NotStarted;
                 let (bg, fg) = if disabled {
                     (theme::neutral(), theme::text_disabled())
+                } else if !reached {
+                    (theme::neutral(), theme::secondary_foreground())
                 } else if let Some(st) = status {
                     match st {
                         StepStatus::Accent => (theme::accent(), theme::on_accent()),
@@ -568,12 +572,13 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .into_element()
                 } else if let Some(st) = status
                     && !disabled
+                    && st != StepStatus::Accent
                 {
                     let (icon_name, color) = match st {
                         StepStatus::Success => ("success", IconColor::Success),
                         StepStatus::Warning => ("warning", IconColor::Warning),
                         StepStatus::Error => ("error", IconColor::Error),
-                        StepStatus::Accent => ("check", IconColor::Accent),
+                        StepStatus::Accent => unreachable!(),
                     };
                     view()
                         .size(px(16.))
@@ -849,14 +854,18 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
 
     let step_content = move || {
         when(
-            move || props.children.get().is_some() && !is_compact.get(),
+            move || props.children.get().is_some(),
             move || {
-                view().pt(px(8.)).ps(px(24.)).child(dynamic(move || {
-                    props
-                        .children
-                        .get()
-                        .map(|c| c.render(host, "children"))
-                }))
+                view()
+                    .pt(px(8.))
+                    .ps(px(24.))
+                    .style_when(is_compact, |s| s.hidden())
+                    .child(dynamic(move || {
+                        props
+                            .children
+                            .get()
+                            .map(|c| c.render(host, "children"))
+                    }))
             },
         )
     };

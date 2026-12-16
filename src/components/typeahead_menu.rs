@@ -190,6 +190,7 @@ pub(super) fn menu_surface<E: IntoElement>(
     host: nsh_core::NodeId,
     list: impl Fn() -> E + Copy + 'static,
     close: impl Fn() + Copy + 'static,
+    open: impl Fn() -> bool + Copy + 'static,
 ) -> impl IntoElement {
     let target_for_return = move || {
         opener
@@ -212,9 +213,18 @@ pub(super) fn menu_surface<E: IntoElement>(
         let insets = safe_area();
         px((window().width.0 - gutter.max(insets.left).0 - gutter.max(insets.right).0).max(0.))
     };
-    let entered = signal(reduce_motion());
-    after_answer(move || entered.set(true));
+    let presence = crate::theme::LayerPresence::new(open, crate::theme::DURATION_EXIT, false);
+    view().child(when(move || presence.rendered.get(), move || {
+    let closing = move || presence.rendered.get() && !open();
     nsh_core::element::overlay()
+        .pointer_events(move || {
+            if closing() {
+                nsh_core::PointerEvents::None
+            } else {
+                nsh_core::PointerEvents::Auto
+            }
+        })
+        .accessibility_elements_hidden(closing)
         .anchor_to(move || {
             external_anchor
                 .and_then(|a| a.get())
@@ -235,7 +245,7 @@ pub(super) fn menu_surface<E: IntoElement>(
         .style_with(move |s| {
             crate::theme::layer_enter_style(
                 s,
-                entered.get(),
+                presence.entered.get(),
                 crate::theme::LayerMotionPlacement::Below,
                 super::field::effective_rtl(),
             )
@@ -333,4 +343,5 @@ pub(super) fn menu_surface<E: IntoElement>(
                 })
             })
         }))
+    }))
 }

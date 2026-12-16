@@ -15,7 +15,7 @@ use nsh_core::{
     element::{JsHost, JsIn, JsOwned, PropError, TsTypes, after_render, open_url},
     prelude::*,
 };
-use std::{rc::Rc, time::Duration};
+use std::rc::Rc;
 
 #[derive(Clone)]
 struct SideNavSubtreeScope {
@@ -268,17 +268,41 @@ pub fn SideNav(props: SideNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             .child(slot(props.header, cx.__host(), "header"))
                     },
                 ))
-                .child(when(expanded, move || {
-                    slot(props.top_content, cx.__host(), "topContent")
-                }))
+                .child(when(
+                    move || {
+                        props
+                            .top_content
+                            .get()
+                            .as_ref()
+                            .is_some_and(super::chat::visible)
+                    },
+                    move || {
+                        view()
+                            .w_full()
+                            .style_when(move || !expanded(), |s| s.items_center())
+                            .child(slot(props.top_content, cx.__host(), "topContent"))
+                    },
+                ))
                 .child(scroll().flex_auto().min_h(px(0.)).child(
                     view().gap(px(2.)).child(dynamic(move || {
                         props.children.get().render(cx.__host(), "children")
                     })),
                 ))
-                .child(when(expanded, move || {
-                    slot(props.footer, cx.__host(), "footer")
-                }))
+                .child(when(
+                    move || {
+                        props
+                            .footer
+                            .get()
+                            .as_ref()
+                            .is_some_and(super::chat::visible)
+                    },
+                    move || {
+                        view()
+                            .w_full()
+                            .style_when(move || !expanded(), |s| s.items_center())
+                            .child(slot(props.footer, cx.__host(), "footer"))
+                    },
+                ))
                 .child(slot(props.footer_icons, cx.__host(), "footerIcons"))
                 .child(when(
                     move || {
@@ -439,6 +463,15 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
     super::link::provide_link_render_host(cx.__host());
     let parent = use_context::<Collapse>();
     let parent_subtree = use_context::<SideNavSubtreeScope>();
+    let mobile_shell = use_context::<super::app_shell::MobileShellScope>();
+    let close_mobile = move || {
+        if let Some(shell) = mobile_shell
+            && shell.is_mobile.get_untracked()
+            && shell.is_mobile_nav_open.get_untracked()
+        {
+            shell.close_mobile_nav();
+        }
+    };
     let parent_in_flyout = parent_subtree.as_ref().map(|scope| scope.in_flyout);
     let parent_depth = parent_subtree.as_ref().map(|scope| scope.depth);
     let in_flyout = computed(move || parent_in_flyout.is_some_and(|flag| flag.get()));
@@ -476,6 +509,11 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
     });
     let anchor = element_ref();
     flyout.track_trigger(anchor);
+    let flyout_presence = theme::LayerPresence::new(
+        move || rail() && flyout.open.get() && has_children(),
+        theme::DURATION_EXIT,
+        false,
+    );
     flyout.bind_escape(anchor, move || rail() && has_children(), None);
     let primary = move || props.href.get().is_some() || props.click_handler.get().is_some();
     let is_collapsible_parent = move || has_children() && group.enabled.get();
@@ -491,38 +529,32 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
     let outer_media = super::media_theme::current_media_scope();
     theme::enable_icon_foreground_inheritance();
 
-    // Smooth expand/collapse animation state for nested children
-    let children_mounted = signal(is_expanded_group());
+    // Smooth expand/collapse animation state for nested children. The group
+    // always stays mounted (state/focus survive) and is hidden by collapsed
+    // height rather than removed after a timer.
     let children_open_visual = signal(is_expanded_group());
     let children_measured_h = signal(None::<f32>);
     let anim_gen = stored(0u64);
+    let children_enter_task = stored(None::<nsh_core::element::Spawned<()>>);
     effect(move || {
         let want_open = !rail() && has_children() && is_expanded_group();
         let ticket = anim_gen.get().wrapping_add(1);
         anim_gen.replace(ticket);
+        if let Some(task) = children_enter_task.replace(None) {
+            task.cancel();
+        }
         if want_open {
-            children_mounted.set(true);
             if reduce_motion() {
                 children_open_visual.set(true);
             } else {
-                after_render(move || {
+                children_enter_task.replace(theme::schedule_enter_frame(move || {
                     if anim_gen.get() == ticket {
                         children_open_visual.set(true);
                     }
-                });
+                }));
             }
         } else {
             children_open_visual.set(false);
-            if reduce_motion() {
-                children_mounted.set(false);
-            } else {
-                spawn(async move {
-                    timer(Duration::from_millis(theme::DURATION_MEDIUM as u64)).await;
-                    if anim_gen.get() == ticket {
-                        children_mounted.set(false);
-                    }
-                });
-            }
         }
     });
 
@@ -719,7 +751,15 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                             tooltip: None,
                             min_height: min_h,
                             click_handler: props.click_handler.get(),
-                            on_activate: close_flyout.clone(),
+                            on_activate: Some({
+                                let close_flyout = close_flyout.clone();
+                                Rc::new(move || {
+                                    if let Some(close) = close_flyout.clone() {
+                                        close();
+                                    }
+                                    close_mobile();
+                                })
+                            }),
                             current: Some(current_memo),
                         },
                     )
@@ -783,6 +823,7 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                                         drop(open_url(url.to_string()));
                                     }
                                     close();
+                                    close_mobile();
                                 });
                             } else {
                                 activate(
@@ -790,6 +831,7 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                                     props.click_handler.get(),
                                     valid_href.get_untracked(),
                                 );
+                                close_mobile();
                             }
                         }
                     }),
@@ -847,11 +889,13 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                         )),
                 )
                 .child(when(
-                    move || !rail() && has_children() && children_mounted.get(),
+                    move || !rail() && has_children(),
                     move || {
                         view()
                             .w_full()
-                            .overflow_hidden()
+                            .style_when(move || !children_open_visual.get(), |s| {
+                                s.overflow_hidden()
+                            })
                             .accessibility_elements_hidden(move || !children_open_visual.get())
                             .pointer_events(move || {
                                 if children_open_visual.get() {
@@ -895,11 +939,13 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                     },
                 ))
                 .child(when(
-                    move || rail() && flyout.open.get() && has_children(),
+                    move || flyout_presence.rendered.get(),
                     move || {
                         let _ = outer_media;
-                        let flyout_entered = signal(false);
-                        after_render(move || flyout_entered.set(true));
+                        let closing = move || {
+                            flyout_presence.rendered.get()
+                                && !(rail() && flyout.open.get() && has_children())
+                        };
                         nsh_core::element::overlay()
                             .anchor(&anchor)
                             .placement(if effective_rtl() {
@@ -909,6 +955,14 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                             })
                             .align(Align::Start)
                             .offset(px(6.))
+                            .pointer_events(move || {
+                                if closing() {
+                                    PointerEvents::None
+                                } else {
+                                    PointerEvents::Auto
+                                }
+                            })
+                            .accessibility_elements_hidden(closing)
                             .on_cancel(move || flyout.dismiss())
                             .on_press_outside(move |_: &nsh_core::geometry::Point<Points>| {
                                 flyout.dismiss()
@@ -930,7 +984,7 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                                     .style_with(move |s| {
                                         theme::layer_enter_style(
                                             s,
-                                            flyout_entered.get(),
+                                            flyout_presence.entered.get(),
                                             theme::LayerMotionPlacement::End,
                                             effective_rtl(),
                                         )
@@ -1041,6 +1095,11 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
     super::link::provide_link_render_host(host);
     let nav = use_context::<Collapse>();
     let ctrl = NavHoverController::new(false);
+    let menu_presence = theme::LayerPresence::new(
+        move || ctrl.open.get(),
+        theme::DURATION_EXIT,
+        false,
+    );
     let trigger_anchor = element_ref();
     let chevron_trigger_ref = element_ref();
     let replica_ref = element_ref();
@@ -1315,10 +1374,11 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
                 .w_full()
                 .child(trigger_inline)
                 .child(when(
-                    move || ctrl.open.get(),
+                    move || menu_presence.rendered.get(),
                     move || {
-                        let entered = signal(false);
-                        after_render(move || entered.set(true));
+                        let closing = move || {
+                            menu_presence.rendered.get() && !ctrl.open.get()
+                        };
                         let is_rail = collapsed();
                         let (aw, ah) = anchor_size.get_untracked();
                         let close_cancel = close_for_overlay.clone();
@@ -1342,6 +1402,14 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
                                 px(-(ah.0 + 4.0))
                             })
                             .margin(px(8.))
+                            .pointer_events(move || {
+                                if closing() {
+                                    PointerEvents::None
+                                } else {
+                                    PointerEvents::Auto
+                                }
+                            })
+                            .accessibility_elements_hidden(closing)
                             .role(AccessibilityRole::None)
                             .on_cancel(move || close_cancel(true))
                             .on_press_outside(move |_: &Point<Points>| {
@@ -1425,7 +1493,7 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
                                     .style_with(move |s| {
                                         theme::layer_enter_style(
                                             s,
-                                            entered.get(),
+                                            menu_presence.entered.get(),
                                             if is_rail {
                                                 theme::LayerMotionPlacement::End
                                             } else {

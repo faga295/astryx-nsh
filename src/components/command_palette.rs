@@ -429,7 +429,7 @@ pub fn CommandPalette(
                             .absolute()
                             .inset_0()
                             .accessibility_elements_hidden(true)
-                            .bg(AdaptiveColor::rgb(0, 0).opacity(0.45))
+                            .bg(theme::overlay_scrim())
                             .on_press(move || palette.close())
                             .focusable(false),
                     )

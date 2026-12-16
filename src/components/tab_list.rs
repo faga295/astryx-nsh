@@ -202,7 +202,7 @@ impl TabListContextValue {
                         .absolute()
                         .left(px(12.))
                         .right(px(12.))
-                        .bottom(move || px(if has_divider.get() { -4. } else { -1. }))
+                        .bottom(move || px(if has_divider.get() { -5. } else { -1. }))
                         .h(px(2.))
                         .rounded_full()
                         .pointer_events(PointerEvents::None)
@@ -323,9 +323,9 @@ pub fn TabList(props: TabListProps) -> impl IntoElement {
     };
     let edge_margin = move |start: bool| match resolved_edge.get() {
         TabListEdge::Bleed => -bleed(start),
-        TabListEdge::Outset => px(-12.),
-        TabListEdge::OutsetStart if start => px(-12.),
-        TabListEdge::OutsetEnd if !start => px(-12.),
+        TabListEdge::Outset if props.layout.get() != TabListLayout::Fill => px(-12.),
+        TabListEdge::OutsetStart if start && props.layout.get() != TabListLayout::Fill => px(-12.),
+        TabListEdge::OutsetEnd if !start && props.layout.get() != TabListLayout::Fill => px(-12.),
         _ => px(0.),
     };
     let viewport = element_ref();
@@ -392,6 +392,7 @@ pub fn TabList(props: TabListProps) -> impl IntoElement {
                             .text_color(theme::foreground)
                             .role(AccessibilityRole::Button)
                             .focusable(false)
+                            .accessibility_elements_hidden(true)
                             .label(if is_right {
                                 local("Scroll right", "向右滚动")
                             } else {

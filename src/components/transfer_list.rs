@@ -7,8 +7,14 @@ use super::{
 use crate::{
     ContentRenderer, NodeContent, SyncCallbackProp, text, theme,
 };
-use nsh_core::{AccessibilityState, LineHeight, WebElement, prelude::*};
-use std::collections::{HashMap, HashSet};
+use nsh_core::{
+    AccessibilityState, LineHeight, WebElement, element::announce_for_accessibility, prelude::*,
+};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 use std::future::Future;
 
 fn owner_call<F>(owner: Owner, done: F, label: &'static str)
@@ -195,6 +201,58 @@ fn reordered_values(
         .collect()
 }
 
+#[derive(Clone)]
+enum TransferAnnouncement {
+    Added(SharedString),
+    Removed(SharedString),
+    BulkAdded,
+    BulkRemoved,
+}
+
+fn items_word(count: usize) -> &'static str {
+    if local("en", "zh") == "zh" {
+        "个项目"
+    } else if count == 1 {
+        "item"
+    } else {
+        "items"
+    }
+}
+
+fn transfer_announcement(kind: TransferAnnouncement, count: usize) -> String {
+    let zh = local("en", "zh") == "zh";
+    match kind {
+        TransferAnnouncement::Added(label) => {
+            if zh {
+                format!("已添加 {label}。已选择 {count} 个项目。")
+            } else {
+                format!("{label} added. {count} {} selected.", items_word(count))
+            }
+        }
+        TransferAnnouncement::Removed(label) => {
+            if zh {
+                format!("已移除 {label}。已选择 {count} 个项目。")
+            } else {
+                format!("{label} removed. {count} {} selected.", items_word(count))
+            }
+        }
+        TransferAnnouncement::BulkAdded => {
+            if zh {
+                format!("已添加 {count} 个项目。")
+            } else {
+                format!("{count} {} added.", items_word(count))
+            }
+        }
+        TransferAnnouncement::BulkRemoved => {
+            if zh {
+                format!("已移除 {count} 个项目。")
+            } else {
+                format!("{count} {} removed.", items_word(count))
+            }
+        }
+    }
+}
+
 /// Build one icon action with a focusable disabled contract and busy announcement.
 fn action_button(
     host: nsh_core::NodeId,
@@ -249,6 +307,77 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
         .map(|busy| busy.0)
         .unwrap_or_else(|| Prop::from(false));
     let frozen = move || props.is_disabled.get() || busy.get();
+    let focused_action = signal(None::<(u8, SharedString)>);
+    let focused_action_index = signal(0usize);
+    let selected_action_refs: Rc<RefCell<Vec<(SharedString, ElementRef)>>> =
+        Rc::new(RefCell::new(Vec::new()));
+    let available_action_refs: Rc<RefCell<Vec<(SharedString, ElementRef)>>> =
+        Rc::new(RefCell::new(Vec::new()));
+    let selected_panel_ref = element_ref();
+    let available_panel_ref = element_ref();
+    let search_control = component_ref::<crate::TextInput>();
+    let previous_value = stored(props.value.get_untracked());
+    let pending_announcement: Stored<
+        Option<(Vec<SharedString>, bool, TransferAnnouncement)>,
+    > = stored(None);
+    let selected_refs_for_focus = selected_action_refs.clone();
+    let available_refs_for_focus = available_action_refs.clone();
+    effect(move || {
+        let current = props.value.get();
+        let previous = previous_value.replace(current.clone());
+        if previous == current {
+            return;
+        }
+        if let Some((values, is_add, kind)) = pending_announcement.replace(None)
+            && values
+                .iter()
+                .all(|value| current.contains(value) == is_add)
+        {
+            announce_for_accessibility(transfer_announcement(kind, current.len()));
+        }
+        let Some((side, key)) = focused_action.get_untracked() else {
+            return;
+        };
+        let index = focused_action_index.get_untracked();
+        focused_action.set(None);
+        let has_search = props.has_search.get_untracked();
+        let panel = if side == 0 {
+            selected_panel_ref
+        } else {
+            available_panel_ref
+        };
+        let refs_for_restore = if side == 0 {
+            selected_refs_for_focus.clone()
+        } else {
+            available_refs_for_focus.clone()
+        };
+        after_answer(move || {
+            let refs = refs_for_restore.borrow();
+            if refs
+                .iter()
+                .any(|(candidate, node)| candidate == &key && node.node().is_some())
+            {
+                return;
+            }
+            let target = refs
+                .get(index)
+                .or_else(|| index.checked_sub(1).and_then(|i| refs.get(i)))
+                .map(|(_, node)| *node);
+            {
+                if let Some(target) = target
+                    && target.node().is_some()
+                {
+                    target.focus();
+                } else if has_search {
+                    if let Some(api) = search_control.api::<crate::TextEntryApi>() {
+                        api.focus();
+                    }
+                } else if panel.node().is_some() {
+                    panel.focus();
+                }
+            }
+        });
+    });
     // JS isReorderable callbacks are resolved asynchronously; native callbacks resolve immediately.
     let reorder_cache: Signal<HashMap<SharedString, bool>> = signal(HashMap::new());
     let reorder_generation = stored(0u64);
@@ -377,6 +506,7 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
     };
 
     let selected_panel = move || {
+        selected_action_refs.borrow_mut().clear();
         let normalized = query.get().trim().to_lowercase();
         let options: HashMap<SharedString, TransferListOption> = props
             .options
@@ -452,13 +582,26 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
                                             .collect();
                                     let current = props.value.get_untracked();
                                     let next: Vec<SharedString> = current
-                                        .into_iter()
+                                        .iter()
                                         .filter(|value| {
                                             !options
-                                                .get(value)
+                                                .get(*value)
                                                 .is_some_and(|option| !option.is_transfer_disabled)
                                         })
+                                        .cloned()
                                         .collect();
+                                    let removed: Vec<SharedString> = current
+                                        .iter()
+                                        .filter(|value| !next.contains(value))
+                                        .cloned()
+                                        .collect();
+                                    if !removed.is_empty() {
+                                        pending_announcement.replace(Some((
+                                            removed,
+                                            false,
+                                            TransferAnnouncement::BulkRemoved,
+                                        )));
+                                    }
                                     emit(next);
                                 }))),
                         ),
@@ -556,26 +699,60 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
                 }
                 let remove_key = option_value.clone();
                 let remove_disabled = row_transfer_disabled;
-                actions = actions.child(action_button(
-                            host,
+                let remove_ref = element_ref();
+                let remove_index = selected_action_refs.borrow().len();
+                let focus_key = option_value.clone();
+                let blur_key = option_value.clone();
+                let announce_label = option.label.clone();
+                let remove_action = action_button(
+                    host,
                     format!("{} {}", local("Remove", "移除"), option.label).into(),
                     action_icon("close", IconSize::Sm),
                     move || remove_disabled,
                     move || busy_now,
                     tooltip_message.clone().unwrap_or_default(),
-                    move || {
-                        if frozen() {
-                            return;
+                    {
+                        let key = option_value.clone();
+                        move || {
+                            if frozen() {
+                                return;
+                            }
+                            let next: Vec<SharedString> = props
+                                .value
+                                .get_untracked()
+                                .into_iter()
+                                .filter(|value| value != &key)
+                                .collect();
+                            if focused_action.get_untracked().is_none() {
+                                focused_action.set(Some((0, key.clone())));
+                                focused_action_index.set(remove_index);
+                            }
+                            pending_announcement.replace(Some((
+                                vec![key.clone()],
+                                false,
+                                TransferAnnouncement::Removed(announce_label.clone()),
+                            )));
+                            emit(next);
                         }
-                        let next: Vec<SharedString> = props
-                            .value
-                            .get_untracked()
-                            .into_iter()
-                            .filter(|value| value != &remove_key)
-                            .collect();
-                        emit(next);
                     },
-                ));
+                )
+                .element_ref(&remove_ref)
+                .on_focus(move || {
+                    focused_action.set(Some((0, focus_key.clone())));
+                    focused_action_index.set(remove_index);
+                })
+                .on_blur(move || {
+                    if focused_action
+                        .get_untracked()
+                        .is_some_and(|(side, key)| side == 0 && key == blur_key)
+                    {
+                        focused_action.set(None);
+                    }
+                });
+                selected_action_refs
+                    .borrow_mut()
+                    .push((option_value.clone(), remove_ref));
+                actions = actions.child(remove_action);
                 let row_disabled = row_transfer_disabled;
                 list = list.child(
                     view()
@@ -611,6 +788,7 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
                 .into_element()
         };
         view()
+            .element_ref(&selected_panel_ref)
             .role(AccessibilityRole::Group)
             .label(label)
             .flex_1()
@@ -622,6 +800,7 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
     };
 
     let available_panel = move || {
+        available_action_refs.borrow_mut().clear();
         let normalized = query.get().trim().to_lowercase();
         let options = props.options.get();
         let selected: HashSet<SharedString> = props.value.get().into_iter().collect();
@@ -672,14 +851,21 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
                                     }
                                     let current = props.value.get_untracked();
                                     let mut next = current.clone();
+                                    let mut added = Vec::new();
                                     for option in props.options.get_untracked() {
                                         if !option.is_transfer_disabled
                                             && !next.contains(&option.value)
                                         {
+                                            added.push(option.value.clone());
                                             next.push(option.value);
                                         }
                                     }
                                     if next != current {
+                                        pending_announcement.replace(Some((
+                                            added,
+                                            true,
+                                            TransferAnnouncement::BulkAdded,
+                                        )));
                                         emit(next);
                                     }
                                 }))),
@@ -757,6 +943,11 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
                     } else {
                         None
                     };
+                    let add_ref = element_ref();
+                    let add_index = available_action_refs.borrow().len();
+                    let focus_key = option_value.clone();
+                    let blur_key = option_value.clone();
+                    let announce_label = option.label.clone();
                     let action = action_button(
                         host,
                         format!("{} {}", local("Add", "添加"), option.label).into(),
@@ -764,17 +955,45 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
                         move || row_transfer_disabled,
                         move || busy_now,
                         tooltip_message.unwrap_or_default(),
-                        move || {
-                            if frozen() {
-                                return;
-                            }
-                            let mut next = props.value.get_untracked();
-                            if !next.contains(&add_key) {
-                                next.push(add_key.clone());
-                                emit(next);
+                        {
+                            let key = option_value.clone();
+                            move || {
+                                if frozen() {
+                                    return;
+                                }
+                                let mut next = props.value.get_untracked();
+                                if !next.contains(&key) {
+                                    next.push(key.clone());
+                                    if focused_action.get_untracked().is_none() {
+                                        focused_action.set(Some((1, key.clone())));
+                                        focused_action_index.set(add_index);
+                                    }
+                                    pending_announcement.replace(Some((
+                                        vec![key.clone()],
+                                        true,
+                                        TransferAnnouncement::Added(announce_label.clone()),
+                                    )));
+                                    emit(next);
+                                }
                             }
                         },
-                    );
+                    )
+                    .element_ref(&add_ref)
+                    .on_focus(move || {
+                        focused_action.set(Some((1, focus_key.clone())));
+                        focused_action_index.set(add_index);
+                    })
+                    .on_blur(move || {
+                        if focused_action
+                            .get_untracked()
+                            .is_some_and(|(side, key)| side == 1 && key == blur_key)
+                        {
+                            focused_action.set(None);
+                        }
+                    });
+                    available_action_refs
+                        .borrow_mut()
+                        .push((option_value.clone(), add_ref));
                     let row_disabled = row_transfer_disabled;
                     let row = view()
                         .web_element(WebElement::Li)
@@ -841,6 +1060,7 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
                 .into_element()
         };
         view()
+            .element_ref(&available_panel_ref)
             .role(AccessibilityRole::Group)
             .label(label)
             .flex_1()
@@ -886,6 +1106,7 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
         move || {
             view().p(px(12.)).child(
                 crate::text_input(search_label())
+                    .component_ref(&search_control)
                     .input_type(crate::TextInputType::Search)
                     .is_label_hidden(true)
                     .has_clear(true)
@@ -903,7 +1124,33 @@ pub fn TransferList(props: TransferListProps, cx: Scope<NoEvent>) -> impl IntoEl
                             .color(crate::IconColor::Secondary)
                     })))
                     .on_change(Some(super::text_entry::TextEntryChangeHandler::new(
-                        move |(value, _)| query.set(value.to_string()),
+                        move |(value, _)| {
+                            let next = value.to_string();
+                            query.set(next.clone());
+                            let normalized = next.trim().to_lowercase();
+                            if normalized.is_empty() {
+                                announce_for_accessibility("");
+                            } else {
+                                let count = props
+                                    .options
+                                    .get_untracked()
+                                    .iter()
+                                    .filter(|option| matches_query(option, &normalized))
+                                    .count();
+                                if count > 0 {
+                                    if local("en", "zh") == "zh" {
+                                        announce_for_accessibility(format!(
+                                            "找到 {count} 个项目。"
+                                        ));
+                                    } else {
+                                        announce_for_accessibility(format!(
+                                            "{count} {} found.",
+                                            items_word(count)
+                                        ));
+                                    }
+                                }
+                            }
+                        },
                     ))),
             )
         },

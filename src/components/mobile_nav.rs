@@ -321,15 +321,7 @@ pub fn MobileNav(props: MobileNavProps, cx: Scope<MobileNavEvent>) -> impl IntoE
         }
     };
 
-    let drawer_width = move || {
-        let requested = props.width.get().max(0.0);
-        let vw = window().width.0;
-        if vw > 0.0 {
-            px(requested.min(vw * 0.85))
-        } else {
-            px(requested)
-        }
-    };
+    let drawer_width = move || px(props.width.get().max(0.0));
 
     dynamic(move || {
         let current_id = nav_id.get();
@@ -352,7 +344,7 @@ pub fn MobileNav(props: MobileNavProps, cx: Scope<MobileNavEvent>) -> impl IntoE
                         PointerEvents::None
                     }
                 })
-                .bg(AdaptiveColor::rgb(0, 0).opacity(0.45))
+                .bg(theme::overlay_scrim())
                 .style_with(move |s| {
                     theme::transition_opacity(s, theme::MotionSpec::MEDIUM).opacity(
                         if visible.get() { 1.0 } else { 0.0 },
@@ -406,6 +398,7 @@ pub fn MobileNav(props: MobileNavProps, cx: Scope<MobileNavEvent>) -> impl IntoE
                             }
                         })
                         .w(drawer_width)
+                        .max_w(relative(0.85))
                         .border_color(theme::portal_border)
                         .bg(theme::surface)
                         .text_color(theme::portal_foreground)

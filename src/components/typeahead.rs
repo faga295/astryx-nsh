@@ -451,6 +451,23 @@ fn render_field(
     let outer_media = super::media_theme::current_media_scope();
     super::media_theme::reset_media_theme_scope();
     let bare = base.is_some();
+    let raw_group = use_context::<super::input_group::InputGroupState>();
+    let input_group = if bare { None } else { raw_group };
+    let in_group = input_group.is_some();
+    let mut props = props;
+    if in_group {
+        let requested_size = props.size;
+        let requested_disabled = props.is_disabled;
+        let effective_size = computed(move || {
+            input_group.map_or_else(|| requested_size.get(), |group| group.size.get())
+        });
+        let effective_disabled = computed(move || {
+            requested_disabled.get()
+                || input_group.is_some_and(|group| group.disabled.get())
+        });
+        props.size = Prop::bind(move || effective_size.get());
+        props.is_disabled = Prop::bind(move || effective_disabled.get());
+    }
     let owner = Owner::current();
     let mounted = std::rc::Rc::new(std::cell::Cell::new(true));
     {
@@ -994,41 +1011,37 @@ fn render_field(
             .into_element()
     };
     let popup = move || {
-        when(
-            move || open.get(),
+        super::typeahead_menu::menu_surface(
+            props.menu,
+            dialog,
+            list.state,
+            search.query,
+            anchor,
+            external_anchor,
+            Prop::bind(move || {
+                external_width
+                    .and_then(|w| w.get())
+                    .map(px)
+                    .unwrap_or_else(|| anchor_width.get())
+            }),
+            props.menu_width,
+            dialog_ref,
+            opener,
+            return_to,
+            cx.__host(),
             move || {
-                super::typeahead_menu::menu_surface(
-                    props.menu,
-                    dialog,
-                    list.state,
-                    search.query,
-                    anchor,
-                    external_anchor,
-                    Prop::bind(move || {
-                        external_width
-                            .and_then(|w| w.get())
-                            .map(px)
-                            .unwrap_or_else(|| anchor_width.get())
-                    }),
-                    props.menu_width,
-                    dialog_ref,
-                    opener,
-                    return_to,
+                list.content(
+                    props.label,
+                    props.value,
+                    props.size,
+                    props.render_item,
+                    props.empty_search_text,
                     cx.__host(),
-                    move || {
-                        list.content(
-                            props.label,
-                            props.value,
-                            props.size,
-                            props.render_item,
-                            props.empty_search_text,
-                            cx.__host(),
-                            choose,
-                        )
-                    },
-                    close,
+                    choose,
                 )
             },
+            close,
+            move || open.get(),
         )
     };
     if bare {
@@ -1054,12 +1067,14 @@ fn render_field(
         let control = interaction::non_button_pointer_activate(
             view()
                 .element_ref(&anchor)
+                .app_class(move || in_group.then(super::field::input_group_item_class))
                 .on_layout(move |bounds: &nsh_core::geometry::Bounds<Points>| {
                     anchor_width.set(bounds.size.width)
                 })
                 .style_with(move |s| inline_row(s, effective_rtl()))
                 .items_center()
                 .min_w(px(0.))
+                .style_when(move || in_group, |s| s.flex_1())
                 .min_h(move || props.size.get().height())
                 .gap(px(6.))
                 .px(px(8.))
@@ -1163,21 +1178,25 @@ fn render_field(
             move || props.is_disabled.get() || !token(),
             move |_| edit(),
         );
-        field
-            .wrap_sized(
-                control,
-                move || {
-                    if token() {
-                        edit()
-                    } else {
-                        search.input.focus()
-                    }
-                },
-                None,
-                FieldLabelIds::default(),
-                cx.__host(),
-                effective_size,
-            )
-            .into_element()
+        if in_group {
+            control.into_element()
+        } else {
+            field
+                .wrap_sized(
+                    control,
+                    move || {
+                        if token() {
+                            edit()
+                        } else {
+                            search.input.focus()
+                        }
+                    },
+                    None,
+                    FieldLabelIds::default(),
+                    cx.__host(),
+                    effective_size,
+                )
+                .into_element()
+        }
     })
 }

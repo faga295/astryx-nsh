@@ -176,12 +176,17 @@ pub fn ContextMenu(props: ContextMenuProps, cx: Scope<ContextMenuEvent>) -> impl
         focus_inside.replace(false);
     });
 
+    let return_focus = stored(None::<ElementRef>);
     let previous = stored(false);
     let focus_context = context.clone();
     effect(move || {
         let shown = open.get();
-        if previous.replace(shown) && !shown && (focus_inside.get() || focus_context.owns_focus()) {
-            trigger_ref.focus_back(panel);
+        if previous.replace(shown)
+            && !shown
+            && (focus_inside.get() || focus_context.owns_focus())
+            && let Some(target) = return_focus.replace(None)
+        {
+            target.focus();
         }
     });
 
@@ -212,6 +217,7 @@ pub fn ContextMenu(props: ContextMenuProps, cx: Scope<ContextMenuEvent>) -> impl
                 return;
             }
             anchor_pos.set(clamp_anchor(e.position, bounds.get_untracked()));
+            return_focus.replace(super::search_handles::focused_opener());
             set_open(true);
             if e.pointer_type.is_none() {
                 ctx_menu_open.focus_first();
@@ -224,6 +230,7 @@ pub fn ContextMenu(props: ContextMenuProps, cx: Scope<ContextMenuEvent>) -> impl
                 return;
             }
             anchor_pos.set(clamp_anchor(e.position, bounds.get_untracked()));
+            return_focus.replace(super::search_handles::focused_opener());
             set_open(true);
             long_press_open.focus_menu();
         })
@@ -275,7 +282,7 @@ pub fn ContextMenu(props: ContextMenuProps, cx: Scope<ContextMenuEvent>) -> impl
                             popup_style: menu_surface_style(),
                             backdrop_style: Style::from(
                                 StyleRefinement::default()
-                                    .bg(AdaptiveColor::rgb(0, 0).opacity(0.45)),
+                                    .bg(theme::overlay_scrim()),
                             ),
                         },
                         Rc::new(|| dynamic(|| ())),

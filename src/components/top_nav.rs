@@ -5,7 +5,7 @@ use super::{
     nav_menu::NavHoverController,
 };
 use crate::{
-    ButtonClickHandler, ButtonSize, GridColumns, IconColor, IconSize, LinkComponentType,
+    ButtonClickHandler, ButtonElevation, ButtonSize, GridColumns, IconColor, IconSize, LinkComponentType,
     LinkDestination, LinkDownload, LinkReferrerPolicy, LinkTextType, NodeContent, SpacingStep,
     SyncCallbackProp, TextColor, TextType, theme,
 };
@@ -230,6 +230,15 @@ pub fn TopNav(props: TopNavProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 .role(AccessibilityRole::Navigation)
                 .label(nav_label)
                 .child(dynamic(move || {
+                    props.heading.get().map(|c| {
+                        view()
+                            .px(px(8.))
+                            .py(px(4.))
+                            .child(c.render(host, "heading"))
+                            .into_element()
+                    })
+                }))
+                .child(dynamic(move || {
                     start_slot().map(|c| c.render(host, "startContent"))
                 }))
                 .child(dynamic(move || {
@@ -358,6 +367,11 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
     let outer_media = super::media_theme::current_media_scope();
     super::media_theme::reset_media_theme_scope();
     let ctrl = NavHoverController::new(false);
+    let menu_presence = theme::LayerPresence::new(
+        move || ctrl.open.get(),
+        theme::DURATION_EXIT,
+        false,
+    );
     let trigger_anchor = element_ref();
     let chevron_trigger_ref = element_ref();
     let replica_ref = element_ref();
@@ -586,10 +600,11 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
             view()
                 .child(trigger_inline)
                 .child(when(
-                    move || ctrl.open.get(),
+                    move || menu_presence.rendered.get(),
                     move || {
-                        let entered = signal(false);
-                        after_render(move || entered.set(true));
+                        let closing = move || {
+                            menu_presence.rendered.get() && !ctrl.open.get()
+                        };
                         let (aw, ah) = anchor_size.get_untracked();
                         let close_cancel = close_for_overlay.clone();
                         let close_layer = close_for_overlay.clone();
@@ -600,6 +615,14 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                             .align(Align::Start)
                             .offset(px(-(ah.0 + 4.0)))
                             .margin(px(8.))
+                            .pointer_events(move || {
+                                if closing() {
+                                    PointerEvents::None
+                                } else {
+                                    PointerEvents::Auto
+                                }
+                            })
+                            .accessibility_elements_hidden(closing)
                             .role(AccessibilityRole::None)
                             .on_cancel(move || close_cancel(true))
                             .on_press_outside(move |_: &Point<Points>| {
@@ -670,7 +693,7 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                                     .style_with(move |s| {
                                         theme::layer_enter_style(
                                             s,
-                                            entered.get(),
+                                            menu_presence.entered.get(),
                                             theme::LayerMotionPlacement::Below,
                                             effective_rtl(),
                                         )
@@ -730,7 +753,38 @@ pub fn TopNavItem(props: TopNavItemProps, cx: Scope<NoEvent>) -> impl IntoElemen
             .unwrap_or_default()
     };
     let render_mode_ctx = use_context::<TopNavRenderContext>().map(|ctx| ctx.0);
+    let mobile_shell = use_context::<super::app_shell::MobileShellScope>();
     let in_drawer = move || render_mode_ctx.is_some_and(|m| m.get() == TopNavRenderMode::Drawer);
+    let close_mobile_drawer = move || {
+        if in_drawer()
+            && let Some(shell) = mobile_shell
+            && shell.is_mobile.get_untracked()
+        {
+            shell.close_mobile_nav();
+        }
+    };
+    let wrapped_click_handler = move || {
+        let original = props.click_handler.get();
+        if !in_drawer() {
+            return original;
+        }
+        Some(ButtonClickHandler::new(move |event| {
+            if let Some(handler) = original.clone() {
+                if let Some(result) = handler.call_script_now(event.clone()) {
+                    let _ = result;
+                    close_mobile_drawer();
+                } else {
+                    let reply = handler.call(event);
+                    spawn(async move {
+                        let _ = reply.await;
+                    });
+                    close_mobile_drawer();
+                }
+            } else {
+                close_mobile_drawer();
+            }
+        }))
+    };
     let enabled = move || !props.is_disabled.get();
     let item_height = move || {
         px(match props.size.get() {
@@ -848,7 +902,7 @@ pub fn TopNavItem(props: TopNavItemProps, cx: Scope<NoEvent>) -> impl IntoElemen
                             },
                             min_height: min_h,
                             click_handler: props.click_handler.get(),
-                            on_activate: None,
+                            on_activate: Some(Rc::new(close_mobile_drawer)),
                             current: Some(current_page),
                         },
                     ))
@@ -864,7 +918,7 @@ pub fn TopNavItem(props: TopNavItemProps, cx: Scope<NoEvent>) -> impl IntoElemen
                         .download(props.download)
                         .referrer_policy(props.referrer_policy)
                         .link_as(props.link_as)
-                        .click_handler(props.click_handler)
+                        .click_handler(wrapped_click_handler())
                         .label(move || Some(props.label.get()))
                         .has_underline(false),
                 )
@@ -891,6 +945,7 @@ pub fn TopNavItem(props: TopNavItemProps, cx: Scope<NoEvent>) -> impl IntoElemen
                             props.click_handler.get_untracked(),
                             None,
                         );
+                        close_mobile_drawer();
                     }
                 })
                 .child(content()),
@@ -1006,6 +1061,11 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
     let outer_media = super::media_theme::current_media_scope();
     super::media_theme::reset_media_theme_scope();
     let ctrl = NavHoverController::new(false);
+    let menu_presence = theme::LayerPresence::new(
+        move || ctrl.open.get(),
+        theme::DURATION_EXIT,
+        false,
+    );
     let active_mutex = use_context::<TopNavActiveMenu>();
     let menu_id = active_mutex.map(|m| m.alloc()).unwrap_or(0);
     let trigger_ref = element_ref();
@@ -1044,8 +1104,18 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
     }
 
     let render_mode_ctx = use_context::<TopNavRenderContext>().map(|ctx| ctx.0);
+    let mobile_shell = use_context::<super::app_shell::MobileShellScope>();
     let is_overlay_mode =
         move || render_mode_ctx.is_none_or(|m| m.get() != TopNavRenderMode::Drawer);
+    let close_mobile_drawer = move || {
+        if !is_overlay_mode() {
+            if let Some(shell) = mobile_shell
+                && shell.is_mobile.get_untracked()
+            {
+                shell.close_mobile_nav();
+            }
+        }
+    };
     ctrl.bind_escape(trigger_ref, is_overlay_mode, None);
 
     // ArrowDown on focused closed trigger opens menu and focuses first item.
@@ -1245,6 +1315,7 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
                             if close_on_select {
                                 ctrl.dismiss();
                             }
+                            close_mobile_drawer();
                         });
                     } else {
                         if let Some(url) = href_nav
@@ -1255,6 +1326,7 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
                         if close_on_select {
                             ctrl.dismiss();
                         }
+                        close_mobile_drawer();
                     }
                 };
                 let is_stop = move || {
@@ -1400,11 +1472,10 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
                     )
                 },
             ))
-            .child(when(move || ctrl.open.get(), {
+            .child(when(move || menu_presence.rendered.get(), {
                 let render_items = render_items_list.clone();
                 move || {
-                    let entered = signal(false);
-                    after_render(move || entered.set(true));
+                    let closing = move || menu_presence.rendered.get() && !ctrl.open.get();
                     let render_items = render_items.clone();
                     nsh_core::element::overlay()
                         .anchor(&trigger_ref)
@@ -1412,6 +1483,14 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
                         .align(Align::Start)
                         .offset(px(4.))
                         .margin(px(8.))
+                        .pointer_events(move || {
+                            if closing() {
+                                PointerEvents::None
+                            } else {
+                                PointerEvents::Auto
+                            }
+                        })
+                        .accessibility_elements_hidden(closing)
                         .role(AccessibilityRole::None)
                         .on_cancel(move || {
                             ctrl.dismiss();
@@ -1433,7 +1512,7 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
                                 .style_with(move |s| {
                                     theme::layer_enter_style(
                                         s,
-                                        entered.get(),
+                                        menu_presence.entered.get(),
                                         theme::LayerMotionPlacement::Below,
                                         effective_rtl(),
                                     )
@@ -1476,6 +1555,11 @@ pub fn TopNavMegaMenu(
     let outer_media = super::media_theme::current_media_scope();
     super::media_theme::reset_media_theme_scope();
     let ctrl = NavHoverController::new(false);
+    let mega_presence = theme::LayerPresence::new(
+        move || ctrl.open.get(),
+        theme::DURATION_EXIT,
+        false,
+    );
     provide_context(TopNavMegaClose(Rc::new(move || ctrl.dismiss())));
     let active_mutex = use_context::<TopNavActiveMenu>();
     let menu_id = active_mutex.map(|m| m.alloc()).unwrap_or(0);
@@ -1586,16 +1670,23 @@ pub fn TopNavMegaMenu(
                 },
             ))
             .child(when(
-                move || ctrl.open.get(),
+                move || mega_presence.rendered.get(),
                 move || {
-                    let entered = signal(false);
-                    after_render(move || entered.set(true));
+                    let closing = move || mega_presence.rendered.get() && !ctrl.open.get();
                     nsh_core::element::overlay()
                         .anchor(&trigger_ref)
                         .placement(Placement::Bottom)
                         .align(Align::Start)
                         .offset(px(4.))
                         .margin(px(8.))
+                        .pointer_events(move || {
+                            if closing() {
+                                PointerEvents::None
+                            } else {
+                                PointerEvents::Auto
+                            }
+                        })
+                        .accessibility_elements_hidden(closing)
                         .role(AccessibilityRole::Group)
                         .label(props.label)
                         .on_cancel(move || {
@@ -1617,22 +1708,25 @@ pub fn TopNavMegaMenu(
                             ctrl.track_panel(panel_ref);
                             view()
                                 .element_ref(&panel_ref)
+                                .flex_col()
+                                .max_h(move || px((window().height.0 - 16.0).max(120.0)))
                                 .rounded(theme::radius_container)
-                                .border(px(1.))
-                                .border_color(theme::portal_border)
-                                .bg(theme::surface)
+                                .border(px(0.))
+                                .border_t(px(1.))
+                                .border_color(theme::border)
+                                .bg(theme::background_popover())
                                 .text_color(theme::portal_foreground)
-                                .shadow_lg()
                                 .overflow_hidden()
                                 .style_with(move |s| {
+                                    let s = ButtonElevation::Low.style(s);
                                     if reduce_motion() {
                                         s.transition_none()
-                                            .opacity(if entered.get() { 1.0 } else { 0.0 })
+                                            .opacity(if mega_presence.entered.get() { 1.0 } else { 0.0 })
                                             .translate_y(px(0.0))
                                     } else {
                                         theme::transition_surface(s, mega_panel_spec)
-                                            .opacity(if entered.get() { 1.0 } else { 0.0 })
-                                            .translate_y(px(if entered.get() { 0.0 } else { -4.0 }))
+                                            .opacity(if mega_presence.entered.get() { 1.0 } else { 0.0 })
+                                            .translate_y(px(if mega_presence.entered.get() { 0.0 } else { -4.0 }))
                                     }
                                 })
                                 .on_mouse_enter(move |_: &MouseEvent| ctrl.on_panel_enter())
@@ -1640,41 +1734,46 @@ pub fn TopNavMegaMenu(
                                     ctrl.on_panel_leave(u64::from(props.hide_delay.get_untracked()));
                                 })
                                 .child(
-                                    view()
-                                        .style_with(|s| inline_row(s, effective_rtl()))
-                                        .flex_wrap()
-                                        .p(px(12.))
-                                        .gap(px(24.))
-                                        .min_w(px(360.))
-                                        .max_w(max_panel_w)
+                                    scroll()
+                                        .min_h(px(0.))
+                                        .max_h(move || px((window().height.0 - 16.0).max(120.0)))
                                         .child(
-                                            view().flex_1().min_w(px(300.)).child(
-                                                crate::grid()
-                                                    .columns(GridColumns::Fixed(2))
-                                                    .gap(SpacingStep::from(2.0))
-                                                    .child(dynamic(move || {
-                                                        props
-                                                            .items
-                                                            .get()
-                                                            .map(|c| c.render(host, "items"))
-                                                    })),
-                                            ),
-                                        )
-                                        .child(when(
-                                            move || props.featured.get().is_some(),
-                                            move || {
-                                                view()
-                                                    .w(px(240.))
-                                                    .rounded(theme::radius_container)
-                                                    .bg(muted_surface_bg)
-                                                    .overflow_hidden()
-                                                    .child(dynamic(move || {
-                                                        props.featured.get().map(|c| {
-                                                            c.render(host, "featured")
-                                                        })
-                                                    }))
-                                            },
-                                        )),
+                                            view()
+                                                .style_with(|s| inline_row(s, effective_rtl()))
+                                                .flex_wrap()
+                                                .p(px(12.))
+                                                .gap(px(24.))
+                                                .min_w(px(360.))
+                                                .max_w(max_panel_w)
+                                                .child(
+                                                    view().flex_1().min_w(px(300.)).child(
+                                                        crate::grid()
+                                                            .columns(GridColumns::Fixed(2))
+                                                            .gap(SpacingStep::from(2.0))
+                                                            .child(dynamic(move || {
+                                                                props
+                                                                    .items
+                                                                    .get()
+                                                                    .map(|c| c.render(host, "items"))
+                                                            })),
+                                                    ),
+                                                )
+                                                .child(when(
+                                                    move || props.featured.get().is_some(),
+                                                    move || {
+                                                        view()
+                                                            .w(px(240.))
+                                                            .rounded(theme::radius_container)
+                                                            .bg(muted_surface_bg)
+                                                            .overflow_hidden()
+                                                            .child(dynamic(move || {
+                                                                props.featured.get().map(|c| {
+                                                                    c.render(host, "featured")
+                                                                })
+                                                            }))
+                                                    },
+                                                )),
+                                        ),
                                 )
                         }))
                 },
@@ -1706,6 +1805,17 @@ pub fn TopNavMegaMenuItem(
     let host = cx.__host();
     super::link::provide_link_render_host(host);
     let close_ctx = use_context::<TopNavMegaClose>();
+    let render_mode_ctx = use_context::<TopNavRenderContext>().map(|ctx| ctx.0);
+    let in_drawer = move || render_mode_ctx.is_some_and(|m| m.get() == TopNavRenderMode::Drawer);
+    let mobile_shell = use_context::<super::app_shell::MobileShellScope>();
+    let close_mobile_drawer = move || {
+        if in_drawer()
+            && let Some(shell) = mobile_shell
+            && shell.is_mobile.get_untracked()
+        {
+            shell.close_mobile_nav();
+        }
+    };
     let activate_item = {
         let close_ctx = close_ctx.clone();
         move |navigate_href: Option<SharedString>| {
@@ -1722,6 +1832,7 @@ pub fn TopNavMegaMenuItem(
                     if should_close && let Some(TopNavMegaClose(close)) = close_fn {
                         close();
                     }
+                    close_mobile_drawer();
                 });
             } else {
                 if let Some(url) = navigate_href
@@ -1732,6 +1843,7 @@ pub fn TopNavMegaMenuItem(
                 if should_close && let Some(TopNavMegaClose(close)) = close_fn {
                     close();
                 }
+                close_mobile_drawer();
             }
         }
     };

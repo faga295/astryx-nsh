@@ -195,6 +195,7 @@ pub fn ComplexSelector(
     };
     let show_status_icon = move || has_inline_status_icon(field_parts, false);
     let trigger_width = signal(px(0.));
+    let popup_content = element_ref();
     let status_border = move || {
         props
             .status
@@ -251,6 +252,7 @@ pub fn ComplexSelector(
                     })
                     .role(AccessibilityRole::Combobox)
                     .label(move || field_parts.name())
+                    .accessibility_controls(move || Some(popup_content))
                     .optional_accessibility_description(move || {
                         let mut parts = Vec::new();
                         if let Some(desc) =
@@ -429,6 +431,7 @@ pub fn ComplexSelector(
 
     let pop = move || {
         let mut pop_content = scroll()
+            .element_ref(&popup_content)
             .max_h(move || px(480.0_f32.min((window().height.0 - 32.0).max(120.0))))
             .p(px(12.))
             .min_w(move || {

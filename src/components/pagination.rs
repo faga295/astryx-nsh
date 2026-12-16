@@ -236,6 +236,7 @@ fn PaginationNavButton(props: PaginationNavButtonProps) -> impl IntoElement {
         .size(button_size)
         .is_icon_only(true)
         .is_disabled(disabled)
+        .tooltip(move || (!disabled.get()).then(|| props.accessible_label.get()))
         .icon(Some(NodeContent::new(move || {
             view()
                 .items_center()
@@ -347,7 +348,7 @@ fn PaginationPageButton(props: PaginationPageButtonProps) -> impl IntoElement {
                             .text_color(theme::foreground)
                             .style_with(move |s| {
                                 if props.active.get() {
-                                    s.font_weight(FontWeight::SEMIBOLD)
+                                    s.font_weight(FontWeight::MEDIUM)
                                 } else {
                                     s.font_weight(FontWeight::NORMAL)
                                 }
@@ -998,16 +999,6 @@ pub fn Pagination(props: PaginationProps, cx: Scope<PaginationEvent>) -> impl In
                             .style_with(|s| inline_row(s, effective_rtl()))
                             .items_center()
                             .gap(px(8.))
-                            .child(
-                                view()
-                                    .style_when(props.is_disabled, |s| s.opacity(0.5))
-                                    .child(
-                                        crate::text(local("Items per page", "每页条数"))
-                                            .text_type(TextType::Body)
-                                            .size(Some(TextSize::Small))
-                                            .color(Some(TextColor::Secondary)),
-                                    ),
-                            )
                             .child(
                                 crate::selector(local("Items per page", "每页条数"))
                                     .is_label_hidden(true)

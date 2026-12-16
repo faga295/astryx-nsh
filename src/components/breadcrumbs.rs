@@ -14,6 +14,7 @@ use nsh_core::{
     element::{JsHost, JsIn, JsOwned, OrderWatch, PropError, TsTypes, watch_order},
     prelude::*,
 };
+use std::rc::Rc;
 
 theme_variant!(
     BreadcrumbsVariant,
@@ -180,6 +181,42 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
         computed(move || config.is_some_and(|p| p.variant.get() == BreadcrumbsVariant::Supporting));
     let is_current = computed(move || current.get().is_some());
     let host = cx.__host();
+    let mobile_shell = use_context::<super::app_shell::MobileShellScope>();
+    let in_mobile_drawer = move || {
+        mobile_shell.is_some_and(|shell| {
+            shell.is_mobile.get_untracked() && shell.is_mobile_nav_open.get_untracked()
+        })
+    };
+    let close_drawer = move || {
+        if let Some(shell) = mobile_shell
+            && shell.is_mobile.get_untracked()
+            && shell.is_mobile_nav_open.get_untracked()
+        {
+            shell.close_mobile_nav();
+        }
+    };
+    let wrapped_click_handler = move || {
+        let original = props.click_handler.get();
+        if !in_mobile_drawer() {
+            return original;
+        }
+        Some(ButtonClickHandler::new(move |event| {
+            if let Some(handler) = original.clone() {
+                if let Some(result) = handler.call_script_now(event.clone()) {
+                    let _ = result;
+                    close_drawer();
+                } else {
+                    let reply = handler.call(event);
+                    spawn(async move {
+                        let _ = reply.await;
+                    });
+                    close_drawer();
+                }
+            } else {
+                close_drawer();
+            }
+        }))
+    };
     super::link::provide_link_render_host(host);
     let content_inner = move || {
         view()
@@ -355,7 +392,9 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
                                 tooltip: None,
                                 min_height: min_h,
                                 click_handler: props.click_handler.get(),
-                                on_activate: None,
+                                on_activate: Some(Rc::new(move || {
+                                    close_drawer();
+                                })),
                                 current: Some(current),
                             },
                         ))
@@ -365,7 +404,7 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
                     .label(move || Some(props.children.get().plain_text().into()))
                     .href(move || props.href.get().map(LinkDestination::Path))
                     .link_as(props.link_as)
-                    .click_handler(props.click_handler)
+                    .click_handler(wrapped_click_handler())
                     .color(Some(TextColor::Secondary.into()))
                     .text_type(move || {
                         crate::LinkTextType::Builtin(if supporting.get() {
@@ -378,7 +417,6 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
             }
             view()
                 .role(AccessibilityRole::Text)
-                .py(px(4.))
                 .text_color(move || {
                     if supporting.get() {
                         crate::theme::secondary_foreground()
