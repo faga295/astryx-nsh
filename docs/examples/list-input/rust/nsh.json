@@ -1,0 +1,6 @@
+{
+  "name": "Astryx List Input",
+  "id": "dev.astryx.nsh.list.input",
+  "rust": "../../settings",
+  "root": "ListInputExample"
+}

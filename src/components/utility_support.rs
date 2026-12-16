@@ -52,21 +52,7 @@ impl Animated for AnimatedValueHandle {
 impl JsValue for AnimatedValueHandle {
     fn ts_type(types: &mut TsTypes) -> String {
         types.declare("AnimatedValue", |_| {
-            "/** An NSH animation value that can be bound into a style or gesture prop. */\n\
-export interface AnimatedValue {\n\
-  /** Sets the value at once, stopping its animation. */\n\
-  set(value: number): void;\n\
-  /** Stops its animation where it is, resolving with the value it stopped at. */\n\
-  stop(): Promise<{ value: number }>;\n\
-  /** Reads the value now. */\n\
-  getValue(): Promise<number>;\n\
-  /** Sets an additive offset applied to the value bindings see. */\n\
-  setOffset(value: number): void;\n\
-  /** Folds the offset into the value and clears it. */\n\
-  flattenOffset(): void;\n\
-  /** Moves the value into the offset, leaving the value at zero. */\n\
-  extractOffset(): void;\n\
-}"
+            "/** An NSH animation value that can be bound into a style or gesture prop. */\nexport type AnimatedValue = import(\"nsh\").AnimatedValue;"
                 .into()
         })
     }

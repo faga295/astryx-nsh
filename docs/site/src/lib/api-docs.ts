@@ -135,6 +135,10 @@ const rootHelperExports = new Map<string, string[]>([
   ],
   ["Link", ["sanitizeUrl", "validateUrl"]],
   ["List", ["createSwipe"]],
+  [
+    "SnapPaging",
+    ["createSnapPaging", "nearestStop", "snapPages", "viewPages", "itemsSpan", "pageForRelease", "rowScale"],
+  ],
   ["createAnimator", ["createAnimator"]],
   ["createDragToSnapPoints", ["createDragToSnapPoints", "DEFAULT_FLICK_THRESHOLD"]],
   ["createPanGesture", ["createPanGesture"]],
@@ -185,6 +189,27 @@ const relatedTypes = new Map<string, string[]>([
   ["Link", ["LinkifyPattern", "UseLinkifyOptions"]],
   ["LinkProvider", ["LinkComponentType"]],
   ["List", ["Swipe", "CreateSwipeOptions"]],
+  [
+    "ListInput",
+    [
+      "ListInputChange",
+      "ListInputChangeType",
+      "ListInputColumn",
+      "ListInputItem",
+      "ListInputReorder",
+      "ListInputReorderable",
+    ],
+  ],
+  [
+    "SnapPaging",
+    [
+      "SnapPaging",
+      "SnapPagingOptions",
+      "SnapPagingItem",
+      "SnapPageMode",
+      "SnapPages",
+    ],
+  ],
   [
     "createAnimator",
     [
@@ -324,6 +349,7 @@ const tsxSymbolOverrides: Record<string, string[]> = {
   PowerSearch: ["PowerSearch", "createPowerSearchConfig"],
   SyntaxTheme: ["SyntaxTheme", "defineSyntaxTheme"],
   Typeahead: ["Typeahead", "createStaticSource"],
+  SnapPaging: ["createSnapPaging"],
 };
 
 const rustSymbolOverrides: Record<string, string[]> = {
@@ -334,6 +360,7 @@ const rustSymbolOverrides: Record<string, string[]> = {
   createPanGesture: ["create_pan_gesture"],
   createReorderable: ["create_reorderable"],
   createSwipe: ["create_swipe"],
+  SnapPaging: ["SnapPaging", "create_snap_paging"],
 };
 
 interface ParsedApiIndex {

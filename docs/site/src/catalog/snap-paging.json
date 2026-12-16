@@ -1,0 +1,27 @@
+{
+  "id": "SnapPaging",
+  "slug": "snap-paging/",
+  "rustExample": "examples/snap-paging/rust/example.rs",
+  "rustSample": "snap-paging.rs",
+  "tsxExample": "examples/snap-paging/App.tsx",
+  "copy": {
+    "en": {
+      "description": "iOS-style snap paging on a row's snap stops. A flick moves one view by default, landing on the item start edge nearest one viewport on, or one item with pages: 'item'. The controller exposes stops, pages, the target page, and an x animated value for binding the track's translation.",
+      "keyboard": "Snap paging adds no keys of its own. Give every page a button or keyboard path such as Previous page, Next page and Reset. The example wires all three plus View paging and Item paging buttons; swiping the row follows the same stops.",
+      "notes": [
+        "Call setLayout(itemWidths, gap, viewportWidth, paddingStart, paddingEnd) with the row's current geometry, or pass itemCount, itemWidth, gap and viewportWidth up front. Bind x to translateX or use bind_translate_x in Rust.",
+        "Drive touch or pan gestures with beginPan(), panTo(translation) and endPan(velocity), where velocity is in points/s toward the end. A release at 300 pt/s or faster is a flick and pages once; slower releases settle on the nearest page, and a release back toward the start page returns there.",
+        "setPages('view' | 'item') updates what a flick moves from the next flick; goToPage(index, animated?), next(animated?), prev(animated?), scrollTo(offset, animated?) and cancelPan() cover buttons and keyboard paths. Pure helpers nearestStop, snapPages, viewPages and itemsSpan mirror upstream snapPagingValue."
+      ]
+    },
+    "zh": {
+      "description": "在行的吸附点上实现 iOS 风格分页。默认一次轻扫移动一屏，落在距一个视口最近的条目起始边缘；pages: 'item' 时每次移动一个条目。控制器提供 stops、pages、目标页码以及可绑定到轨道位移的 x 动画值。",
+      "keyboard": "分页控制器本身不添加按键。请为每个页面提供按钮或键盘路径，例如上一页、下一页与重置；示例还提供“按屏分页”和“按项分页”按钮，拖动行时遵循相同的吸附点。",
+      "notes": [
+        "调用 setLayout(itemWidths, gap, viewportWidth, paddingStart, paddingEnd) 更新行的几何信息，或在创建时传入 itemCount、itemWidth、gap 与 viewportWidth。将 x 绑定到 translateX，Rust 中可使用 bind_translate_x。",
+        "通过 beginPan()、panTo(translation) 与 endPan(velocity) 驱动触摸或平移手势，velocity 为朝末端方向的每秒像素数。释放速度达到 300 pt/s 会作为轻扫移动一页；较慢的释放落在最近页，朝起始页回拉的释放返回起始页。",
+        "setPages('view' | 'item') 会从下一次轻扫开始生效；goToPage(index, animated?)、next(animated?)、prev(animated?)、scrollTo(offset, animated?) 与 cancelPan() 覆盖按钮和键盘路径。纯辅助函数 nearestStop、snapPages、viewPages 与 itemsSpan 对应上游 snapPagingValue。"
+      ]
+    }
+  }
+}
