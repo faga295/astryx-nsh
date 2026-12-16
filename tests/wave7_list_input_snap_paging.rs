@@ -183,6 +183,98 @@ fn rust_list_input_adds_renames_reorders_removes_and_limits() -> Result<(), Stri
     Ok(())
 }
 
+#[component]
+fn RustSnapPagingPendingModeScene() -> impl IntoElement {
+    let log = signal(SharedString::from("init"));
+    let page = signal(-1_i32);
+    let late = signal(0_u32);
+    let after_destroy = signal(false);
+    let paging = create_snap_paging(SnapPagingOptions {
+        pages: Some(SnapPageMode::View),
+        item_count: Some(6),
+        item_width: Some(160.0),
+        gap: Some(12.0),
+        viewport_width: Some(336.0),
+        padding_start: None,
+        padding_end: None,
+        on_page_change: Some(SyncCallbackProp::sync(move |next: u32| {
+            page.set(next as i32);
+            if after_destroy.get_untracked() {
+                late.update(|count| *count += 1);
+            }
+        })),
+        on_settle: Some(SyncCallbackProp::sync(move |next: u32| {
+            page.set(next as i32);
+            if after_destroy.get_untracked() {
+                late.update(|count| *count += 1);
+            }
+        })),
+    });
+    let run = {
+        let paging = paging.clone();
+        move || {
+            paging.begin_pan();
+            paging.set_pages(SnapPageMode::Item);
+            paging.pan_to(-10.0);
+            paging.end_pan(0.0);
+            log.set(format!("started pages={}", paging.page_count()).into());
+        }
+    };
+    let report = {
+        let paging = paging.clone();
+        move || {
+            log.set(
+                format!(
+                    "after pages={} current={}",
+                    paging.page_count(),
+                    paging.current_page()
+                )
+                .into(),
+            );
+        }
+    };
+    let nav_destroy = {
+        let paging = paging.clone();
+        move || {
+            paging.go_to_page(1, Some(false));
+            paging.destroy();
+            after_destroy.set(true);
+            log.set("nav done".into());
+        }
+    };
+    view().p(px(24.)).gap(px(8.)).child(
+        view()
+            .flex_row()
+            .gap(px(8.))
+            .child(text(move || format!("pending {}", log.get())))
+            .child(text(move || format!("page={}", page.get())))
+            .child(text(move || format!("late={}", late.get())))
+            .child(button("Run deferred mode").on_click(run))
+            .child(button("Report deferred mode").on_click(report))
+            .child(button("Nav then destroy").on_click(nav_destroy)),
+    )
+}
+
+#[test]
+fn rust_snap_paging_flushes_deferred_mode_and_guards_callbacks() -> Result<(), String> {
+    let mut config = EngineConfig::new(windowed_root::<RustSnapPagingPendingModeScene>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.viewport = size(px(900.), px(900.));
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+    app.wait_for("pending init")?;
+    app.press("role:button[Run deferred mode]")?;
+    app.wait_for("pending started pages=3")?;
+    app.wait_for("page=0")?;
+    app.press("role:button[Report deferred mode]")?;
+    app.wait_for("pending after pages=5 current=0")?;
+    app.press("role:button[Nav then destroy]")?;
+    app.wait_for("pending nav done")?;
+    app.wait_for("page=1")?;
+    app.wait_for("late=0")?;
+    Ok(())
+}
+
 #[test]
 fn rust_snap_paging_math_matches_upstream() {
     assert_eq!(nearest_stop(&[0.0, 103.0, 205.0], 120.0), 103.0);
@@ -453,5 +545,52 @@ mount(() => {
     app.press("role:button[Add guest]")?;
     app.wait_for("Count=1 Names= Events=add:g4:0:")?;
     app.wait_for("role:textbox[Name · guest 1]")?;
+    Ok(())
+}
+
+#[test]
+fn js_list_input_focus_restoration_with_focused_field_and_removal() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {ListInput} from 'astryx-nsh/native';
+mount(() => {
+  const items = signal([
+    {id: 'a', fields: ['A']},
+    {id: 'b', fields: ['B']},
+  ]);
+  let nextId = 0;
+  return View({children: [
+    ListInput({
+      label: 'Items',
+      itemName: 'item',
+      columns: [{key: 'value', header: 'Value'}],
+      get value() { return items(); },
+      createItem: () => ({id: `new-${nextId++}`, fields: ['']}),
+      onChange: next => items.set(next),
+    }),
+    Text({get children() {
+      return `items=${items().map(item => `${item.id}:${item.fields[0]}`).join(',')}`;
+    }}),
+  ]});
+});
+"#;
+    let mut app = start_js(source)?;
+    app.wait_for("items=a:A,b:B")?;
+    // Keep focus in the first field while clicking Add: pending focus must
+    // still move to the new record's first field.
+    app.type_text("role:textbox[Value · item 1]", "X")?;
+    app.wait_for("items=a:AX,b:B")?;
+    app.press("role:button[Add item]")?;
+    app.wait_for("items=a:AX,b:B,new-0:")?;
+    app.wait(Duration::from_millis(50))?;
+    app.press_key("c")?;
+    app.wait_for("items=a:AX,b:B,new-0:c")?;
+    // Focus is still in the removed record's field when Remove is clicked;
+    // focus moves to the neighbor's remove button, so Enter removes it.
+    app.press("role:button[Remove item 3]")?;
+    app.wait_for("items=a:AX,b:B")?;
+    app.wait(Duration::from_millis(50))?;
+    app.press_key("return")?;
+    app.wait_for("items=a:AX")?;
     Ok(())
 }

@@ -181,21 +181,26 @@ field_props!(ListInputProps {
     pub is_loading: Prop<bool>,
 });
 
+type FocusSnapshot = Option<(String, usize)>;
+
 #[derive(Clone, PartialEq, Eq)]
 enum PendingFocus {
     Add {
         key: String,
+        focus_origin: FocusSnapshot,
     },
     Remove {
         removed_key: String,
         removed_index: usize,
         preferred_key: Option<String>,
+        focus_origin: FocusSnapshot,
     },
     Move {
         key: String,
         from_index: usize,
         target_index: usize,
         prefer_up: bool,
+        focus_origin: FocusSnapshot,
     },
 }
 
@@ -415,7 +420,11 @@ impl ListInputCtx {
                 let key = item.id.to_string();
                 let mut next = current;
                 next.push(item.clone());
-                self.pending_focus.set(Some(PendingFocus::Add { key }));
+                let focus_origin = self.focused_field.get_untracked();
+                self.pending_focus.set(Some(PendingFocus::Add {
+                    key,
+                    focus_origin,
+                }));
                 self.emit(
                     next,
                     ListInputChange {
@@ -448,10 +457,12 @@ impl ListInputCtx {
         let preferred_key = next
             .get(index.min(next.len().saturating_sub(1)))
             .map(|item| item.id.to_string());
+        let focus_origin = self.focused_field.get_untracked();
         self.pending_focus.set(Some(PendingFocus::Remove {
             removed_key: removed.id.to_string(),
             removed_index: index,
             preferred_key,
+            focus_origin,
         }));
         self.edit_base
             .update(|map| { map.remove(&removed.id.to_string()); });
@@ -500,11 +511,13 @@ impl ListInputCtx {
         let Some(callback) = reorderable.on_reorder else {
             return;
         };
+        let focus_origin = self.focused_field.get_untracked();
         self.pending_focus.set(Some(PendingFocus::Move {
             key: current[index].id.to_string(),
             from_index: index,
             target_index: target,
             prefer_up: delta < 0,
+            focus_origin,
         }));
         let done = callback.call(ListInputReorder {
             key: current[index].id.clone(),
@@ -911,6 +924,14 @@ fn render_row(
         .style_with(move |s| inline_row(s, effective_rtl()))
         .items_center()
         .gap(px(2.))
+        .flex_shrink_0()
+        .w(move || {
+            px(if ctx.reorderable.get().is_some() {
+                100.
+            } else {
+                32.
+            })
+        })
         .child(remove_button);
 
     let reorder_key = item_key.clone();
@@ -1241,8 +1262,19 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
         let Some(pending) = pending else {
             return;
         };
+        let current_focus = ctx.focused_field.get_untracked();
+        let focus_moved_away = |origin: &FocusSnapshot| -> bool {
+            match (origin, &current_focus) {
+                (Some(origin), Some(current)) => origin != current,
+                (None, Some(_)) => true,
+                _ => false,
+            }
+        };
         match pending {
-            PendingFocus::Add { key } => {
+            PendingFocus::Add {
+                key,
+                focus_origin,
+            } => {
                 if let Some(index) = value.iter().position(|item| item.id.as_ref() == key) {
                     ctx.pending_focus.set(None);
                     let name = ctx.item_name();
@@ -1252,7 +1284,7 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
                         name,
                         index + 1
                     ));
-                    if ctx.focused_field.get_untracked().is_none() {
+                    if !focus_moved_away(&focus_origin) {
                         ctx.focus_key(&key);
                     }
                 }
@@ -1261,6 +1293,7 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
                 removed_key,
                 removed_index,
                 preferred_key,
+                focus_origin,
             } => {
                 if !value.iter().any(|item| item.id.as_ref() == removed_key) {
                     ctx.pending_focus.set(None);
@@ -1283,7 +1316,7 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
                                 .get(removed_index.min(value.len().saturating_sub(1)))
                                 .map(|item| item.id.to_string())
                         });
-                    if ctx.focused_field.get_untracked().is_none() {
+                    if !focus_moved_away(&focus_origin) {
                         if let Some(neighbor) = neighbor {
                             ctx.focus_remove(&neighbor);
                         } else {
@@ -1297,6 +1330,7 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
                 from_index,
                 target_index,
                 prefer_up,
+                focus_origin,
             } => {
                 let Some(current_index) =
                     value.iter().position(|item| item.id.as_ref() == key)
@@ -1313,7 +1347,7 @@ pub fn ListInput(props: ListInputProps, cx: Scope<NoEvent>) -> impl IntoElement 
                         name,
                         target_index + 1
                     ));
-                    if ctx.focused_field.get_untracked().is_none() {
+                    if !focus_moved_away(&focus_origin) {
                         let can_up = current_index > 0
                             && ctx.allowed(value[current_index - 1].id.as_ref());
                         let can_down = current_index + 1 < value.len()

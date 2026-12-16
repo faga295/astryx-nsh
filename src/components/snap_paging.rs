@@ -12,7 +12,7 @@
 //! Rust and TSX callers share one source of truth.
 
 use super::callback::SyncCallbackProp;
-use super::utility_support::{AnimatedValueHandle, SpringCurve, dev_warn, finite_f32};
+use super::utility_support::{AnimatedValueHandle, SpringCurve, call_sync, dev_warn, finite_f32};
 use nsh_core::{
     element::{
         AnimatedValue as CoreAnimatedValue, JsObject, PropEnum, Spring, reduce_motion, spawn,
@@ -390,14 +390,12 @@ pub struct SnapPaging {
 }
 
 fn notify(callback: &Option<SyncCallbackProp<u32>>, page: usize, label: &'static str) {
-    let Some(callback) = callback.clone() else {
+    let Some(callback) = callback else {
         return;
     };
-    spawn(async move {
-        if let Err(error) = callback.call(page as u32).await {
-            dev_warn(label, &error);
-        }
-    });
+    if let Err(error) = call_sync(callback, page as u32) {
+        dev_warn(label, &error);
+    }
 }
 
 fn paging_spring(velocity: f32) -> Spring {
@@ -421,6 +419,29 @@ impl SnapPaging {
 
     fn sync_x(&self, position: f32) {
         self.x.set(-position);
+    }
+
+    fn flush_pending_mode(&self, at_position: f32) {
+        let mut state = self.state.borrow_mut();
+        if state.destroyed {
+            return;
+        }
+        let Some(mode) = state.pending_mode.take() else {
+            return;
+        };
+        if state.mode == mode {
+            return;
+        }
+        state.mode = mode;
+        let pages = state.pages();
+        if !pages.is_empty() {
+            let index = nearest_page_in(&pages, at_position, 0, pages.len() - 1);
+            state.target_index = index;
+            state.target_position = pages[index];
+        } else {
+            state.target_index = 0;
+            state.target_position = at_position;
+        }
     }
 
     fn settle(&self, target_position: f32, target_index: usize, velocity: f32) {
@@ -466,6 +487,7 @@ impl SnapPaging {
         if !animated {
             self.x.stop();
             self.sync_x(target_position);
+            self.flush_pending_mode(target_position);
             notify(&self.on_settle, target_index, "createSnapPaging onSettle");
             return;
         }
@@ -485,6 +507,7 @@ impl SnapPaging {
                     state.position = target_position;
                     state.motion = PagingMotion::Rest(target_position);
                 }
+                this.flush_pending_mode(target_position);
                 notify(&this.on_settle, target_index, "createSnapPaging onSettle");
             }
         });

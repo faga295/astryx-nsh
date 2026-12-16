@@ -493,6 +493,22 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
     }
   };
 
+  const flushPendingMode = (at: number) => {
+    if (destroyed || pendingMode == null) return;
+    const modeToApply = pendingMode;
+    pendingMode = null;
+    if (mode === modeToApply) return;
+    mode = modeToApply;
+    const pages = currentPages();
+    if (pages.length > 0) {
+      targetIndex = nearestPageIn(pages, at, 0, pages.length - 1);
+      targetPosition = pages[targetIndex];
+    } else {
+      targetIndex = 0;
+      targetPosition = at;
+    }
+  };
+
   const settle = (to: number, index: number, velocity: number) => {
     if (destroyed) return;
     const now = nowMs();
@@ -511,6 +527,7 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
       motion = { kind: "rest", value: to };
       position = to;
       syncX(to);
+      flushPendingMode(to);
       notifySettle(index, token);
       return;
     }
@@ -529,6 +546,7 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
           position = to;
           motion = { kind: "rest", value: to };
           keepFrames(300);
+          flushPendingMode(to);
           notifySettle(index, token);
         },
         () => {},
@@ -544,6 +562,7 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
     const previousTarget = targetIndex;
     targetIndex = nextIndex;
     if (previousTarget !== nextIndex) onPageChange?.(nextIndex);
+    if (destroyed) return;
     if (animated) {
       settle(nextPosition, nextIndex, 0);
     } else {
@@ -693,6 +712,7 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
       const nextIndex = pageForRelease(pages, position, v, startIndex);
       const previousTarget = targetIndex;
       if (previousTarget !== nextIndex) onPageChange?.(nextIndex);
+      if (destroyed) return;
       const settleVelocity = Math.abs(v) < PAGING_VELOCITY_FLOOR ? 0 : v;
       settle(pages[nextIndex], nextIndex, settleVelocity);
     },
@@ -702,6 +722,7 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
       if (pages.length === 0) return;
       const nextIndex = nearestPageIn(pages, position, 0, pages.length - 1);
       if (targetIndex !== nextIndex) onPageChange?.(nextIndex);
+      if (destroyed) return;
       settle(pages[nextIndex], nextIndex, 0);
     },
     goToPage(index, animated) {
@@ -729,6 +750,7 @@ export function createSnapPaging(options: SnapPagingOptions = {}): SnapPaging {
       const nextIndex = nearestPageIn(pages, to, 0, pages.length - 1);
       const previousTarget = targetIndex;
       if (previousTarget !== nextIndex) onPageChange?.(nextIndex);
+      if (destroyed) return;
       if (animated ?? true) {
         settle(to, nextIndex, 0);
       } else {
