@@ -756,6 +756,7 @@ pub fn ResizeHandle(props: ResizeHandleProps, cx: Scope<ResizeHandleEvent>) -> i
             max: Some(bounds.max),
             now: Some(bounds.current),
             text: is_collapsed().then(|| local("Collapsed", "已折叠").into()),
+            ..Default::default()
         })
     })
     .accessibility_actions(move || {

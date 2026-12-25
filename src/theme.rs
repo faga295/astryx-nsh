@@ -75,6 +75,22 @@ pub fn accent() -> AdaptiveColor {
         None => named("astryx-accent", 0x1b1b1b, 0xf1f1f1),
     }
 }
+/// Neutral translucent accent fill (`--color-accent-muted`: `#0000000e` light / `#ffffff0c` dark).
+pub(crate) fn accent_muted() -> AdaptiveColor {
+    use crate::components::media_theme::ResolvedMediaSide;
+    let base = color_or(
+        "astryx-accent-muted",
+        AdaptiveColor::new(
+            rgb(0).opacity(14. / 255.),
+            rgb(0xffffff).opacity(12. / 255.),
+        ),
+    );
+    match media_side() {
+        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
+        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
+        None => base,
+    }
+}
 pub fn on_accent() -> AdaptiveColor {
     use crate::components::media_theme::ResolvedMediaSide;
     match media_side() {
@@ -354,10 +370,17 @@ pub(crate) fn border_emphasized() -> AdaptiveColor {
         None => base,
     }
 }
-/// Neutral control border for unchecked checkboxes/radios (`--color-border-control`: `#848484` light / `#777777` dark).
+/// Neutral control border for unchecked checkboxes/radios and field shells
+/// (`--color-border-control`: `#d4d4d4` light / `#525252` dark).
+/// When `astryx-border` (`--color-border`) is overridden without an explicit
+/// `astryx-border-control` override, inherits that `astryx-border` value.
 pub(crate) fn border_control() -> AdaptiveColor {
     use crate::components::media_theme::ResolvedMediaSide;
-    let base = named("astryx-border-control", 0x848484, 0x777777);
+    let base = apply_forced_scheme(
+        token_color("astryx-border-control")
+            .or_else(|| token_color("astryx-border"))
+            .unwrap_or_else(|| AdaptiveColor::rgb(0xd4d4d4, 0x525252)),
+    );
     match media_side() {
         Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
         Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
@@ -540,6 +563,8 @@ pub const RADIUS_CONTAINER: f32 = 12.0;
 pub const RADIUS_PAGE: f32 = 28.0;
 /// Chat surface corner radius (`--radius-chat`: `28px`).
 pub const RADIUS_CHAT: f32 = 28.0;
+/// Chart legend and tooltip data key corner radius (`--radius-data-key`: `2px`, fixed).
+pub const RADIUS_DATA_KEY: f32 = 2.0;
 /// Pill / circular corner radius (`--radius-full`: `9999px`).
 pub const RADIUS_FULL: f32 = 9999.0;
 
@@ -574,6 +599,10 @@ pub fn radius_chat() -> Points {
     radius_token("astryx-radius-chat", RADIUS_CHAT)
 }
 
+pub fn radius_data_key() -> Points {
+    radius_token("astryx-radius-data-key", RADIUS_DATA_KEY)
+}
+
 pub fn radius_full() -> Points {
     radius_token("astryx-radius-full", RADIUS_FULL)
 }
@@ -604,7 +633,7 @@ pub const DURATION_SLOW: f32 = 700.0;
 pub const DURATION_SLOW_MAX: f32 = 935.0;
 /// Standard dismissal duration (`--duration-exit`: `var(--duration-fast)` = `125ms`).
 pub const DURATION_EXIT: f32 = DURATION_FAST;
-/// Cross-fade duration under reduced motion on coarse pointers (`200ms`).
+/// Cross-fade duration under reduced motion (`200ms`).
 pub const DURATION_REDUCED_FADE: f32 = 200.0;
 
 /// Decelerating standard curve (`--ease-standard`: `cubic-bezier(0.24, 1, 0.4, 1)`).
@@ -768,8 +797,9 @@ pub const fn layer_enter_offset(placement: LayerMotionPlacement, rtl: bool) -> (
 
 /// Applies opacity + directional translate + scale enter/exit styling for floating
 /// surfaces (popovers, menus, tooltips, dialogs). Drops travel and scale when
-/// `reduce_motion()` is active (instant on fine pointers, 200ms cross-fade on coarse
-/// pointers, matching upstream `layerAnimations.stylex.ts`).
+/// `reduce_motion()` is active: enters use a 200ms opacity cross-fade on every
+/// pointer, while exits are instant on desktop pointers and cross-fade on coarse
+/// pointers (matching upstream `layerAnimations.stylex.ts`).
 pub fn layer_enter_style(
     style: nsh_core::element::StyleRefinement,
     open: bool,
@@ -777,7 +807,7 @@ pub fn layer_enter_style(
     rtl: bool,
 ) -> nsh_core::element::StyleRefinement {
     if reduce_motion() {
-        let base = if is_desktop() {
+        let base = if !open && is_desktop() {
             style.transition_none()
         } else {
             let [x1, y1, x2, y2] = MotionSpec::REDUCED_FADE.curve;
@@ -855,8 +885,9 @@ pub(crate) fn schedule_enter_frame(on_enter: impl FnOnce() + 'static) -> Option<
 /// - `rendered` stays `true` while open AND during the exit transition window
 ///   so CSS exit transitions play before unmount.
 /// - `entered` starts `false` on mount and flips to `true` after first browser
-///   paint (or immediately under desktop `reduce_motion()`), guaranteeing CSS
-///   enter transitions actually fire in Chromium/WebKit/Gecko.
+///   paint (including under desktop `reduce_motion()` so the 200ms enter
+///   cross-fade still plays), guaranteeing CSS enter transitions actually fire in
+///   Chromium/WebKit/Gecko.
 #[derive(Clone, Copy)]
 pub(crate) struct LayerPresence {
     pub rendered: Signal<bool>,
@@ -875,7 +906,7 @@ impl LayerPresence {
     ) -> Self {
         let initial_open = untracked(is_open);
         let rendered = signal(initial_open);
-        let entered = signal(initial_open && reduce_motion() && is_desktop());
+        let entered = signal(false);
         let enter_task = stored(None::<Spawned<()>>);
         let exit_timer = stored(None::<Spawned<()>>);
 
@@ -890,18 +921,14 @@ impl LayerPresence {
             if open {
                 let was_rendered = rendered.get_untracked();
                 rendered.set(true);
-                if reduce_motion() && is_desktop() {
-                    entered.set(true);
-                } else {
-                    if !was_rendered {
-                        entered.set(false);
-                    }
-                    enter_task.replace(schedule_enter_frame(move || {
-                        if untracked(is_open) {
-                            entered.try_set(true);
-                        }
-                    }));
+                if !was_rendered {
+                    entered.set(false);
                 }
+                enter_task.replace(schedule_enter_frame(move || {
+                    if untracked(is_open) {
+                        entered.try_set(true);
+                    }
+                }));
             } else {
                 entered.set(false);
                 if rendered.get_untracked() {

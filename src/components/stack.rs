@@ -277,20 +277,43 @@ pub fn Stack(props: StackProps, cx: Scope<NoEvent>) -> impl IntoElement {
 fn render_stack(props: StackProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let outer_inline = use_context::<ListContainerPadding>();
     let outer_allow_bleed = use_container_bleed_allowed();
+    let pad_start = move || {
+        let base = props.padding.get().unwrap_or_default();
+        let inline = props.padding_inline.get().unwrap_or(base);
+        spacing(props.padding_inline_start.get().unwrap_or(inline))
+    };
+    let pad_end = move || {
+        let base = props.padding.get().unwrap_or_default();
+        let inline = props.padding_inline.get().unwrap_or(base);
+        spacing(props.padding_inline_end.get().unwrap_or(inline))
+    };
+    let pad_block_start = move || {
+        let base = props.padding.get().unwrap_or_default();
+        let block = props.padding_block.get().unwrap_or(base);
+        spacing(props.padding_block_start.get().unwrap_or(block))
+    };
+    let pad_block_end = move || {
+        let base = props.padding.get().unwrap_or_default();
+        let block = props.padding_block.get().unwrap_or(base);
+        spacing(props.padding_block_end.get().unwrap_or(block))
+    };
     let allow_bleed = computed(move || {
-        outer_allow_bleed.get() && props.direction.get() == StackDirection::Vertical
+        outer_allow_bleed.get()
+            && props.direction.get() == StackDirection::Vertical
+            && pad_block_start().0 == 0.
+            && pad_block_end().0 == 0.
     });
     provide_container_bleed_allowed(allow_bleed);
     provide_list_padding(
         move || {
-            if props.direction.get() == StackDirection::Horizontal {
+            if props.direction.get() == StackDirection::Horizontal || pad_start().0 != 0. {
                 px(0.)
             } else {
                 outer_inline.map_or(px(0.), |p| p.inline(true))
             }
         },
         move || {
-            if props.direction.get() == StackDirection::Horizontal {
+            if props.direction.get() == StackDirection::Horizontal || pad_end().0 != 0. {
                 px(0.)
             } else {
                 outer_inline.map_or(px(0.), |p| p.inline(false))
@@ -599,6 +622,12 @@ fn StackItemProjection(projection: StackProjectionProps) -> impl IntoElement {
     let mode = changing_layout(move || (props.tag.get(), props.is_scrollable.get()));
     let (registry, children) = movable_children(projection.children);
     view()
+        .project_data("size-static", move || {
+            props.size.get() == StackItemSize::Static
+        })
+        .project_data("size-fill", move || {
+            props.size.get() == StackItemSize::Fill
+        })
         .style_with(outer_limit)
         .child(registry)
         .child(dynamic(move || {

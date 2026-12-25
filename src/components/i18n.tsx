@@ -144,6 +144,45 @@ const DEFAULT_ENGLISH_FALLBACK: RuntimeCatalog = {
   "@astryx.common.close": "Close",
   "@astryx.common.cancel": "Cancel",
   "@astryx.common.confirm": "Confirm",
+  "@astryx.chart.bottomAxisTitle": "Bottom axis: {title}",
+  "@astryx.chart.leftAxisTitle": "Left axis: {title}",
+  "@astryx.codeDiff.added": "Added",
+  "@astryx.codeDiff.addedCount": "+{count, number}",
+  "@astryx.codeDiff.binary": "Binary file not shown",
+  "@astryx.codeDiff.columnChange": "Change",
+  "@astryx.codeDiff.columnCode": "Code",
+  "@astryx.codeDiff.columnNewCode": "Changed code",
+  "@astryx.codeDiff.columnNewLine": "Changed line number",
+  "@astryx.codeDiff.columnOldCode": "Original code",
+  "@astryx.codeDiff.columnOldLine": "Original line number",
+  "@astryx.codeDiff.hideFullDiff": "Hide full diff",
+  "@astryx.codeDiff.label": "Diff",
+  "@astryx.codeDiff.largeChange":
+    "Large change: {count, plural, one {# line} other {# lines}}",
+  "@astryx.codeDiff.lineNumberButton":
+    "{side, select, old {Original line {line, number}} other {Changed line {line, number}}}",
+  "@astryx.codeDiff.noChanges": "No content changes",
+  "@astryx.codeDiff.removed": "Removed",
+  "@astryx.codeDiff.removedCount": "−{count, number}",
+  "@astryx.codeDiff.renamedPath": "{oldPath} → {newPath}",
+  "@astryx.codeDiff.showFullDiff": "Show full diff",
+  "@astryx.codeDiff.stats":
+    "{added, plural, one {# line added} other {# lines added}}, {removed, plural, one {# line removed} other {# lines removed}}",
+  "@astryx.codeDiff.statusAdded": "Added",
+  "@astryx.codeDiff.statusDeleted": "Deleted",
+  "@astryx.codeDiff.statusRenamed": "Renamed",
+  "@astryx.kbd.key.down": "Down arrow",
+  "@astryx.kbd.key.left": "Left arrow",
+  "@astryx.kbd.key.right": "Right arrow",
+  "@astryx.kbd.key.up": "Up arrow",
+  "@astryx.keyboardHint.toNavigate": "to navigate",
+  "@astryx.list.reorderHintKeyboard":
+    "Press Space or Enter, then the arrow keys to move this item one place at a time. Press Escape when you are done.",
+  "@astryx.list.reorderNotMoved": "Can't move {label}",
+  "@astryx.richTextEditor.linkPopover.edit": "Edit link",
+  "@astryx.richTextEditor.linkPopover.label": "Link",
+  "@astryx.richTextEditor.linkPopover.openInNewTab": "Open in new tab",
+  "@astryx.richTextEditor.selectionToolbar.label": "Selected text",
 };
 
 const FR_CATALOG: RuntimeCatalog = {
@@ -366,6 +405,45 @@ const ZH_CATALOG: RuntimeCatalog = {
   "@astryx.common.close": "关闭",
   "@astryx.common.cancel": "取消",
   "@astryx.common.confirm": "确认",
+  "@astryx.chart.bottomAxisTitle": "底部坐标轴：{title}",
+  "@astryx.chart.leftAxisTitle": "左侧坐标轴：{title}",
+  "@astryx.codeDiff.added": "已添加",
+  "@astryx.codeDiff.addedCount": "+{count, number}",
+  "@astryx.codeDiff.binary": "不显示二进制文件",
+  "@astryx.codeDiff.columnChange": "更改",
+  "@astryx.codeDiff.columnCode": "代码",
+  "@astryx.codeDiff.columnNewCode": "更改后的代码",
+  "@astryx.codeDiff.columnNewLine": "更改后行号",
+  "@astryx.codeDiff.columnOldCode": "原始代码",
+  "@astryx.codeDiff.columnOldLine": "原始行号",
+  "@astryx.codeDiff.hideFullDiff": "隐藏完整差异",
+  "@astryx.codeDiff.label": "差异",
+  "@astryx.codeDiff.largeChange":
+    "大幅更改：{count, plural, other {# 行}}",
+  "@astryx.codeDiff.lineNumberButton":
+    "{side, select, old {原始第 {line, number} 行} other {更改后第 {line, number} 行}}",
+  "@astryx.codeDiff.noChanges": "无内容更改",
+  "@astryx.codeDiff.removed": "已删除",
+  "@astryx.codeDiff.removedCount": "−{count, number}",
+  "@astryx.codeDiff.renamedPath": "{oldPath} → {newPath}",
+  "@astryx.codeDiff.showFullDiff": "显示完整差异",
+  "@astryx.codeDiff.stats":
+    "{added, plural, other {新增 # 行}}，{removed, plural, other {删除 # 行}}",
+  "@astryx.codeDiff.statusAdded": "已添加",
+  "@astryx.codeDiff.statusDeleted": "已删除",
+  "@astryx.codeDiff.statusRenamed": "已重命名",
+  "@astryx.kbd.key.down": "下箭头",
+  "@astryx.kbd.key.left": "左箭头",
+  "@astryx.kbd.key.right": "右箭头",
+  "@astryx.kbd.key.up": "上箭头",
+  "@astryx.keyboardHint.toNavigate": "进行导航",
+  "@astryx.list.reorderHintKeyboard":
+    "按空格键或 Enter 键，然后使用方向键一次移动一个位置。完成后按 Escape 键。",
+  "@astryx.list.reorderNotMoved": "无法移动 {label}",
+  "@astryx.richTextEditor.linkPopover.edit": "编辑链接",
+  "@astryx.richTextEditor.linkPopover.label": "链接",
+  "@astryx.richTextEditor.linkPopover.openInNewTab": "在新标签页中打开",
+  "@astryx.richTextEditor.selectionToolbar.label": "所选文本",
 };
 
 /** Shipped locale catalogs available without a messages prop. */
@@ -651,6 +729,60 @@ function renderArgument(
   return String(value);
 }
 
+function isIcuQuotable(ch: string | undefined, inChoice: boolean): boolean {
+  return (
+    ch === "{" ||
+    ch === "}" ||
+    ch === "<" ||
+    ch === ">" ||
+    (inChoice && ch === "#")
+  );
+}
+
+function unquoteIcuNoValues(template: string): string {
+  if (!template.includes("'")) {
+    return template;
+  }
+  let out = "";
+  let index = 0;
+  while (index < template.length) {
+    const ch = template[index];
+    if (ch === "{") {
+      // An unquoted placeholder means formatting with no values would fail;
+      // return the raw template unchanged, matching upstream resolve.ts.
+      return template;
+    }
+    if (ch === "'") {
+      const next = template[index + 1];
+      if (next === "'") {
+        out += "'";
+        index += 2;
+      } else if (isIcuQuotable(next, false)) {
+        index++;
+        while (index < template.length) {
+          if (template[index] === "'") {
+            if (template[index + 1] === "'") {
+              out += "'";
+              index += 2;
+              continue;
+            }
+            index++;
+            break;
+          }
+          out += template[index++];
+        }
+      } else {
+        out += ch;
+        index++;
+      }
+    } else {
+      out += ch;
+      index++;
+    }
+  }
+  return out;
+}
+
 function interpolateMessage(
   template: string,
   values?: Record<string, unknown>,
@@ -658,12 +790,40 @@ function interpolateMessage(
   poundValue?: string,
 ): string {
   if (!values) {
-    return template;
+    return unquoteIcuNoValues(template);
   }
+  const inChoice = poundValue !== undefined;
   let out = "";
   let index = 0;
   while (index < template.length) {
     const ch = template[index];
+    if (ch === "'") {
+      const next = template[index + 1];
+      if (next === "'") {
+        out += "'";
+        index += 2;
+        continue;
+      }
+      if (isIcuQuotable(next, inChoice)) {
+        index++;
+        while (index < template.length) {
+          if (template[index] === "'") {
+            if (template[index + 1] === "'") {
+              out += "'";
+              index += 2;
+              continue;
+            }
+            index++;
+            break;
+          }
+          out += template[index++];
+        }
+        continue;
+      }
+      out += ch;
+      index++;
+      continue;
+    }
     if (ch === "#" && poundValue !== undefined) {
       out += poundValue;
       index++;
@@ -678,6 +838,28 @@ function interpolateMessage(
     let depth = 1;
     let cursor = index + 1;
     while (cursor < template.length && depth > 0) {
+      if (template[cursor] === "'") {
+        const next = template[cursor + 1];
+        if (next === "'") {
+          cursor += 2;
+          continue;
+        }
+        if (isIcuQuotable(next, true)) {
+          cursor++;
+          while (cursor < template.length) {
+            if (template[cursor] === "'") {
+              if (template[cursor + 1] === "'") {
+                cursor += 2;
+                continue;
+              }
+              cursor++;
+              break;
+            }
+            cursor++;
+          }
+          continue;
+        }
+      }
       if (template[cursor] === "{") depth++;
       else if (template[cursor] === "}") depth--;
       cursor++;
@@ -771,6 +953,9 @@ function createTranslator(
     }
     if (raw === undefined) {
       return key;
+    }
+    if (values === undefined) {
+      return unquoteIcuNoValues(raw);
     }
     return interpolateMessage(raw, values, canonicalizeTag(locale) || locale);
   };

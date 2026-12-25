@@ -149,6 +149,7 @@ pub fn ProgressBar(props: ProgressBarProps) -> impl IntoElement {
                 max: Some(maximum()),
                 now: Some(value()),
                 text: Some(formatted.get().as_ref().into()),
+                ..Default::default()
             })
         })
         .h(px(8.))

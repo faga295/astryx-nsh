@@ -286,6 +286,10 @@ pub struct ButtonProps {
     pub rel: Prop<Option<SharedString>>,
     /// A link destination. Handle local routes in `onClick`.
     pub href: Prop<Option<SharedString>>,
+    /// Caller-supplied toggle state (`"true"`, `"false"`, or `"mixed"`).
+    pub aria_pressed: Prop<Option<SharedString>>,
+    /// Associates the button with a form element by ID.
+    pub form: Prop<Option<SharedString>>,
 }
 
 /// Events emitted by a Button.
@@ -307,6 +311,9 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
 pub(super) struct SpinnerOwner;
 
 #[derive(Clone, Copy)]
+pub(super) struct InsideInteractiveControl;
+
+#[derive(Clone, Copy)]
 pub(super) struct ButtonExpandedContext(pub Memo<bool>);
 
 #[derive(Clone, Copy)]
@@ -323,6 +330,15 @@ pub(super) fn render_button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl 
     render_button_with_toggle(props, cx, None)
 }
 
+fn parse_aria_pressed(value: Option<SharedString>) -> Option<nsh_core::Checked> {
+    match value.as_deref().map(str::trim) {
+        Some("true") => Some(nsh_core::Checked::True),
+        Some("false") => Some(nsh_core::Checked::False),
+        Some("mixed") => Some(nsh_core::Checked::Mixed),
+        _ => None,
+    }
+}
+
 pub(super) fn render_button_with_toggle(
     props: ButtonProps,
     cx: Scope<ButtonEvent>,
@@ -330,6 +346,7 @@ pub(super) fn render_button_with_toggle(
 ) -> impl IntoElement {
     theme::enable_icon_foreground_inheritance();
     provide_context(SpinnerOwner);
+    provide_context(InsideInteractiveControl);
     let bar = use_context::<super::action_group::ActionGroup>();
     let input_group = use_context::<super::input_group::InputGroupState>();
     let size = props.size;
@@ -414,12 +431,19 @@ pub(super) fn render_button_with_toggle(
                 .as_ref()
                 .is_some_and(|g| g.disabled_fallback_stop() == Some(handle))
     });
+    let is_toolbar_member = bar.as_ref().is_some_and(|g| g.reaches_disabled);
     // Disabled standalone buttons stay keyboard-focusable (`DisabledTabStop::Focusable`),
-    // while a disabled ButtonGroup member only keeps the group's single fallback Tab stop.
+    // disabled Toolbar buttons stay arrow-key reachable without extra Tab stops,
+    // and a disabled ButtonGroup member only keeps the group's single fallback Tab stop.
     let focusable_disabled = computed(move || {
-        disabled.get() && (standalone || is_disabled_group_stop.get())
+        disabled.get() && (standalone || is_toolbar_member || is_disabled_group_stop.get())
     });
     let native_disabled = computed(move || disabled.get() && !focusable_disabled.get());
+    let pressed_state = computed(move || {
+        toggle
+            .map(|state| state.checked())
+            .or_else(|| parse_aria_pressed(props.aria_pressed.get()))
+    });
     let member = bar.as_ref().map(|g| g.focus.clone());
     let connected = bar.as_ref().and_then(|g| g.connected);
     let button_expanded = use_context::<ButtonExpandedContext>();
@@ -597,6 +621,7 @@ pub(super) fn render_button_with_toggle(
                             .flex_shrink_0()
                             .items_center()
                             .justify_center()
+                            .pointer_events(PointerEvents::None)
                     })
                 },
             ))
@@ -737,7 +762,7 @@ pub(super) fn render_button_with_toggle(
         })
         .accessibility_state(move || AccessibilityState {
             busy: loading.get(),
-            pressed: toggle.map(|state| state.checked()),
+            pressed: pressed_state.get(),
             expanded: button_expanded.map(|state| state.0.get()),
             ..AccessibilityState::default()
         })
@@ -748,7 +773,7 @@ pub(super) fn render_button_with_toggle(
             })
             .accessibility_state(move || AccessibilityState {
                 busy: loading.get() || disclosure.busy.get(),
-                pressed: toggle.map(|state| state.checked()),
+                pressed: pressed_state.get(),
                 expanded: Some(context.open.get() && disclosure.available.get()),
                 has_popup: disclosure.available.get(),
                 ..Default::default()
@@ -765,6 +790,8 @@ pub(super) fn render_button_with_toggle(
             router.get().is_none()
                 && if standalone {
                     true
+                } else if is_toolbar_member {
+                    stop.is_none_or(|s| s.get() == Some(handle)) || is_disabled_group_stop.get()
                 } else if disabled.get() {
                     focusable_disabled.get()
                 } else {
@@ -773,6 +800,15 @@ pub(super) fn render_button_with_toggle(
         })
         .disabled(move || native_disabled.get())
         .project_data("disabled", move || focusable_disabled.get())
+        .project_data("is-pressed-true", move || {
+            pressed_state.get() == Some(nsh_core::Checked::True)
+        })
+        .project_data("is-pressed-false", move || {
+            pressed_state.get() == Some(nsh_core::Checked::False)
+        })
+        .project_data("is-pressed-mixed", move || {
+            pressed_state.get() == Some(nsh_core::Checked::Mixed)
+        })
         .capture_keys(move || {
             if focusable_disabled.get() {
                 interaction::disabled_activation_key_capture()

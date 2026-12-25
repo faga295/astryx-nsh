@@ -172,6 +172,7 @@ pub(crate) fn normalize_token_key(name: &str) -> String {
     let raw = name.strip_prefix("--").unwrap_or(name);
     match raw {
         "color-accent" => "astryx-accent".into(),
+        "color-accent-muted" => "astryx-accent-muted".into(),
         "color-on-accent" => "astryx-on-accent".into(),
         "color-background-surface" => "astryx-surface".into(),
         "color-background-body" => "astryx-background-body".into(),
@@ -190,6 +191,7 @@ pub(crate) fn normalize_token_key(name: &str) -> String {
         "color-overlay" => "astryx-overlay".into(),
         "color-neutral" => "astryx-neutral".into(),
         "color-focus" => "astryx-focus".into(),
+        "radius-data-key" => "astryx-radius-data-key".into(),
         _ => {
             if let Some(rest) = raw.strip_prefix("color-") {
                 format!("astryx-{rest}")

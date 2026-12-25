@@ -83,7 +83,7 @@ pub struct SpinnerProps {
 fn has_visible_label(label: &Option<NodeContent>) -> bool {
     match label {
         None | Some(NodeContent::Empty) | Some(NodeContent::Bool(_)) => false,
-        Some(NodeContent::Text(value)) => !value.is_empty(),
+        Some(NodeContent::Text(value)) => !value.trim().is_empty(),
         Some(NodeContent::List(items)) => items
             .iter()
             .any(|item| has_visible_label(&Some(item.clone()))),
@@ -99,8 +99,9 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
         props
             .accessibility_label
             .get()
+            .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| match props.label.get() {
-                Some(NodeContent::Text(label)) if !label.is_empty() => label,
+                Some(NodeContent::Text(label)) if !label.trim().is_empty() => label,
                 _ => fallback().into(),
             })
     });
@@ -161,7 +162,10 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
         px(diameter + 2. * stroke)
     };
     let named_by_visible_string = computed(move || {
-        props.accessibility_label.get().is_none()
+        props
+            .accessibility_label
+            .get()
+            .is_none_or(|s| s.trim().is_empty())
             && matches!(props.label.get(), Some(NodeContent::Text(ref s)) if !s.trim().is_empty())
     });
     let progress_ring = move || {
@@ -202,48 +206,31 @@ pub fn Spinner(props: SpinnerProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .gap(px(8.))
             .flex_shrink_0()
             .accessibility_elements_hidden(props.accessibility_elements_hidden);
-        if by_visible {
-            // WAI-ARIA 1.2 progressbar requires an author-supplied name (aria-label);
-            // hide the visible string copy from AT to prevent double announcements.
-            wrapper
-                .role(role)
-                .label(name)
-                .child(progress_ring())
-                .child(dynamic(move || {
-                    props.label.get().map(|label| match label {
-                        NodeContent::Text(value) => view()
-                            .accessibility_elements_hidden(true)
-                            .child(
-                                crate::text(value)
-                                    .element_ref(&label_ref)
-                                    .weight(crate::TextWeight::Bold),
-                            )
-                            .into_element(),
-                        _ => view()
-                            .element_ref(&label_ref)
-                            .on_layout(move |_: &Bounds<Points>| refresh_rich())
-                            .child(label.render(cx.__host(), "label"))
-                            .into_element(),
-                    })
-                }))
-                .into_element()
-        } else {
-            wrapper
-                .child(progress())
-                .child(dynamic(move || {
-                    props.label.get().map(|label| match label {
-                        NodeContent::Text(value) => crate::text(value)
-                            .weight(crate::TextWeight::Bold)
-                            .into_element(),
-                        _ => view()
-                            .element_ref(&label_ref)
-                            .on_layout(move |_: &Bounds<Points>| refresh_rich())
-                            .child(label.render(cx.__host(), "label"))
-                            .into_element(),
-                    })
-                }))
-                .into_element()
-        }
+        wrapper
+            .role(role)
+            .label(name)
+            .child(progress_ring())
+            .child(dynamic(move || {
+                props.label.get().map(|label| match label {
+                    NodeContent::Text(value) if by_visible => view()
+                        .accessibility_elements_hidden(true)
+                        .child(
+                            crate::text(value)
+                                .element_ref(&label_ref)
+                                .weight(crate::TextWeight::Bold),
+                        )
+                        .into_element(),
+                    NodeContent::Text(value) => crate::text(value)
+                        .weight(crate::TextWeight::Bold)
+                        .into_element(),
+                    _ => view()
+                        .element_ref(&label_ref)
+                        .on_layout(move |_: &Bounds<Points>| refresh_rich())
+                        .child(label.render(cx.__host(), "label"))
+                        .into_element(),
+                })
+            }))
+            .into_element()
     })
 }
 

@@ -33,6 +33,7 @@ pub struct DividerProps {
 pub fn Divider(props: DividerProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let inline = use_context::<ListContainerPadding>();
     let padding = use_container_padding();
+    let allow_bleed = super::scrollable_area::use_container_bleed_allowed();
     let horizontal = move || props.orientation.get() == Axis::Horizontal;
     let line = move || {
         view()
@@ -90,7 +91,9 @@ pub fn Divider(props: DividerProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 style
             } else {
                 let style = style.flex_col();
-                if let Some(p) = padding.filter(|_| props.is_full_bleed.get()) {
+                if let Some(p) =
+                    padding.filter(|_| props.is_full_bleed.get() && allow_bleed.get())
+                {
                     // Omit `h(relative(1.))` when full-bleed so flex cross-axis
                     // stretching expands the divider across the effective block
                     // margins edge-to-edge without overflowing already-bled edges.

@@ -183,6 +183,59 @@ const EN: &[(&str, &str)] = &[
     ("@astryx.common.close", "Close"),
     ("@astryx.common.cancel", "Cancel"),
     ("@astryx.common.confirm", "Confirm"),
+    ("@astryx.chart.bottomAxisTitle", "Bottom axis: {title}"),
+    ("@astryx.chart.leftAxisTitle", "Left axis: {title}"),
+    ("@astryx.codeDiff.added", "Added"),
+    ("@astryx.codeDiff.addedCount", "+{count, number}"),
+    ("@astryx.codeDiff.binary", "Binary file not shown"),
+    ("@astryx.codeDiff.columnChange", "Change"),
+    ("@astryx.codeDiff.columnCode", "Code"),
+    ("@astryx.codeDiff.columnNewCode", "Changed code"),
+    ("@astryx.codeDiff.columnNewLine", "Changed line number"),
+    ("@astryx.codeDiff.columnOldCode", "Original code"),
+    ("@astryx.codeDiff.columnOldLine", "Original line number"),
+    ("@astryx.codeDiff.hideFullDiff", "Hide full diff"),
+    ("@astryx.codeDiff.label", "Diff"),
+    (
+        "@astryx.codeDiff.largeChange",
+        "Large change: {count, plural, one {# line} other {# lines}}",
+    ),
+    (
+        "@astryx.codeDiff.lineNumberButton",
+        "{side, select, old {Original line {line, number}} other {Changed line {line, number}}}",
+    ),
+    ("@astryx.codeDiff.noChanges", "No content changes"),
+    ("@astryx.codeDiff.removed", "Removed"),
+    ("@astryx.codeDiff.removedCount", "−{count, number}"),
+    ("@astryx.codeDiff.renamedPath", "{oldPath} → {newPath}"),
+    ("@astryx.codeDiff.showFullDiff", "Show full diff"),
+    (
+        "@astryx.codeDiff.stats",
+        "{added, plural, one {# line added} other {# lines added}}, {removed, plural, one {# line removed} other {# lines removed}}",
+    ),
+    ("@astryx.codeDiff.statusAdded", "Added"),
+    ("@astryx.codeDiff.statusDeleted", "Deleted"),
+    ("@astryx.codeDiff.statusRenamed", "Renamed"),
+    ("@astryx.kbd.key.down", "Down arrow"),
+    ("@astryx.kbd.key.left", "Left arrow"),
+    ("@astryx.kbd.key.right", "Right arrow"),
+    ("@astryx.kbd.key.up", "Up arrow"),
+    ("@astryx.keyboardHint.toNavigate", "to navigate"),
+    (
+        "@astryx.list.reorderHintKeyboard",
+        "Press Space or Enter, then the arrow keys to move this item one place at a time. Press Escape when you are done.",
+    ),
+    ("@astryx.list.reorderNotMoved", "Can't move {label}"),
+    ("@astryx.richTextEditor.linkPopover.edit", "Edit link"),
+    ("@astryx.richTextEditor.linkPopover.label", "Link"),
+    (
+        "@astryx.richTextEditor.linkPopover.openInNewTab",
+        "Open in new tab",
+    ),
+    (
+        "@astryx.richTextEditor.selectionToolbar.label",
+        "Selected text",
+    ),
 ];
 
 const FR: &[(&str, &str)] = &[
@@ -415,6 +468,53 @@ const ZH: &[(&str, &str)] = &[
     ("@astryx.common.close", "关闭"),
     ("@astryx.common.cancel", "取消"),
     ("@astryx.common.confirm", "确认"),
+    ("@astryx.chart.bottomAxisTitle", "底部坐标轴：{title}"),
+    ("@astryx.chart.leftAxisTitle", "左侧坐标轴：{title}"),
+    ("@astryx.codeDiff.added", "已添加"),
+    ("@astryx.codeDiff.addedCount", "+{count, number}"),
+    ("@astryx.codeDiff.binary", "不显示二进制文件"),
+    ("@astryx.codeDiff.columnChange", "更改"),
+    ("@astryx.codeDiff.columnCode", "代码"),
+    ("@astryx.codeDiff.columnNewCode", "更改后的代码"),
+    ("@astryx.codeDiff.columnNewLine", "更改后行号"),
+    ("@astryx.codeDiff.columnOldCode", "原始代码"),
+    ("@astryx.codeDiff.columnOldLine", "原始行号"),
+    ("@astryx.codeDiff.hideFullDiff", "隐藏完整差异"),
+    ("@astryx.codeDiff.label", "差异"),
+    (
+        "@astryx.codeDiff.largeChange",
+        "大幅更改：{count, plural, other {# 行}}",
+    ),
+    (
+        "@astryx.codeDiff.lineNumberButton",
+        "{side, select, old {原始第 {line, number} 行} other {更改后第 {line, number} 行}}",
+    ),
+    ("@astryx.codeDiff.noChanges", "无内容更改"),
+    ("@astryx.codeDiff.removed", "已删除"),
+    ("@astryx.codeDiff.removedCount", "−{count, number}"),
+    ("@astryx.codeDiff.renamedPath", "{oldPath} → {newPath}"),
+    ("@astryx.codeDiff.showFullDiff", "显示完整差异"),
+    (
+        "@astryx.codeDiff.stats",
+        "{added, plural, other {新增 # 行}}，{removed, plural, other {删除 # 行}}",
+    ),
+    ("@astryx.codeDiff.statusAdded", "已添加"),
+    ("@astryx.codeDiff.statusDeleted", "已删除"),
+    ("@astryx.codeDiff.statusRenamed", "已重命名"),
+    ("@astryx.kbd.key.down", "下箭头"),
+    ("@astryx.kbd.key.left", "左箭头"),
+    ("@astryx.kbd.key.right", "右箭头"),
+    ("@astryx.kbd.key.up", "上箭头"),
+    ("@astryx.keyboardHint.toNavigate", "进行导航"),
+    (
+        "@astryx.list.reorderHintKeyboard",
+        "按空格键或 Enter 键，然后使用方向键一次移动一个位置。完成后按 Escape 键。",
+    ),
+    ("@astryx.list.reorderNotMoved", "无法移动 {label}"),
+    ("@astryx.richTextEditor.linkPopover.edit", "编辑链接"),
+    ("@astryx.richTextEditor.linkPopover.label", "链接"),
+    ("@astryx.richTextEditor.linkPopover.openInNewTab", "在新标签页中打开"),
+    ("@astryx.richTextEditor.selectionToolbar.label", "所选文本"),
 ];
 
 fn key_aliases(key: &str) -> &'static [&'static str] {
@@ -543,8 +643,7 @@ fn intern(value: String) -> &'static str {
     leaked
 }
 
-/// Translate a message key using the current provider context.
-pub(crate) fn translate_key(key: &str, fallback_en: &str, fallback_zh: &str) -> SharedString {
+fn translate_key_raw(key: &str, fallback_en: &str, fallback_zh: &str) -> String {
     let locale = current_locale();
     let ctx = use_context::<TranslationContext>();
     let messages = ctx.and_then(|ctx| ctx.messages.get());
@@ -556,14 +655,24 @@ pub(crate) fn translate_key(key: &str, fallback_en: &str, fallback_zh: &str) -> 
         key,
         fallback_en,
     ) {
-        return value.into();
+        return value;
     }
     let primary = locale
         .split(['-', '_'])
         .next()
         .unwrap_or_default()
         .to_ascii_lowercase();
-    if primary == "zh" { fallback_zh } else { fallback_en }.to_owned().into()
+    if primary == "zh" {
+        fallback_zh
+    } else {
+        fallback_en
+    }
+    .to_owned()
+}
+
+/// Translate a message key using the current provider context.
+pub(crate) fn translate_key(key: &str, fallback_en: &str, fallback_zh: &str) -> SharedString {
+    unquote_icu_no_values(&translate_key_raw(key, fallback_en, fallback_zh)).into()
 }
 
 /// Interpolate values and ICU plural/select templates into a translated string.
@@ -573,15 +682,78 @@ pub(crate) fn translate_key_with(
     fallback_zh: &str,
     values: &[(&str, &str)],
 ) -> SharedString {
-    let text = translate_key(key, fallback_en, fallback_zh).to_string();
+    let text = translate_key_raw(key, fallback_en, fallback_zh);
     let locale = current_locale().to_lowercase();
     format_icu_message(&text, values, &locale, None).into()
 }
 
+fn is_icu_quotable(ch: char, in_choice: bool) -> bool {
+    matches!(ch, '{' | '}' | '<' | '>') || (in_choice && ch == '#')
+}
+
+fn unquote_icu_no_values(template: &str) -> String {
+    if !template.contains('\'') {
+        return template.to_owned();
+    }
+    let mut out = String::with_capacity(template.len());
+    let mut chars = template.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '{' {
+            // An unquoted placeholder means formatting with no values would fail;
+            // return the raw template unchanged, matching upstream resolve.ts.
+            return template.to_owned();
+        }
+        if ch == '\'' {
+            match chars.peek().copied() {
+                Some('\'') => {
+                    out.push('\'');
+                    chars.next();
+                }
+                Some(next) if is_icu_quotable(next, false) => {
+                    while let Some(quoted) = chars.next() {
+                        if quoted == '\'' {
+                            if chars.peek() == Some(&'\'') {
+                                out.push('\'');
+                                chars.next();
+                            } else {
+                                break;
+                            }
+                        } else {
+                            out.push(quoted);
+                        }
+                    }
+                }
+                _ => out.push('\''),
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 fn find_matching_brace(template: &str, start: usize) -> Option<usize> {
     let mut depth = 1usize;
-    for (offset, ch) in template[start..].char_indices() {
+    let mut chars = template[start..].char_indices().peekable();
+    while let Some((offset, ch)) = chars.next() {
         match ch {
+            '\'' => match chars.peek().copied() {
+                Some((_, '\'')) => {
+                    chars.next();
+                }
+                Some((_, next)) if is_icu_quotable(next, true) => {
+                    while let Some((_, quoted)) = chars.next() {
+                        if quoted == '\'' {
+                            if matches!(chars.peek(), Some((_, '\''))) {
+                                chars.next();
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            },
             '{' => depth += 1,
             '}' => {
                 depth -= 1;
@@ -835,11 +1007,46 @@ fn format_icu_message(
     locale: &str,
     pound: Option<f64>,
 ) -> String {
+    let in_choice = pound.is_some();
     let mut out = String::new();
-    let bytes = template.as_bytes();
     let mut index = 0usize;
     while index < template.len() {
-        let ch = template[index..].chars().next().unwrap_or(' ');
+        let Some(ch) = template[index..].chars().next() else {
+            break;
+        };
+        if ch == '\'' {
+            let after = index + 1;
+            let next = template[after..].chars().next();
+            if next == Some('\'') {
+                out.push('\'');
+                index = after + 1;
+                continue;
+            }
+            if next.is_some_and(|c| is_icu_quotable(c, in_choice)) {
+                index = after;
+                while index < template.len() {
+                    let Some(quoted) = template[index..].chars().next() else {
+                        break;
+                    };
+                    if quoted == '\'' {
+                        let next_pos = index + 1;
+                        if template[next_pos..].starts_with('\'') {
+                            out.push('\'');
+                            index = next_pos + 1;
+                            continue;
+                        }
+                        index = next_pos;
+                        break;
+                    }
+                    out.push(quoted);
+                    index += quoted.len_utf8();
+                }
+                continue;
+            }
+            out.push('\'');
+            index = after;
+            continue;
+        }
         if ch == '#' && pound.is_some() {
             out.push_str(&format_icu_number(pound.unwrap_or(0.0)));
             index += 1;
@@ -861,8 +1068,8 @@ fn format_icu_message(
             }
             index = close + 1;
         } else {
-            out.push(bytes[index] as char);
-            index += 1;
+            out.push(ch);
+            index += ch.len_utf8();
         }
     }
     out
@@ -945,7 +1152,7 @@ pub(crate) fn translate_static(en: &'static str, zh: &'static str) -> &'static s
             key,
             en,
         ) {
-            return intern(value);
+            return intern(unquote_icu_no_values(&value));
         }
     }
     let primary = locale
@@ -1045,6 +1252,63 @@ mod tests {
         assert_eq!(
             shipped_translation("fr-FR", "@astryx.selector.placeholder"),
             Some("Sélectionner…")
+        );
+    }
+
+    #[test]
+    fn icu_apostrophe_unquoting_matches_upstream_rules() {
+        assert_eq!(unquote_icu_no_values("Plain text"), "Plain text");
+        assert_eq!(unquote_icu_no_values("Don''t save"), "Don't save");
+        assert_eq!(unquote_icu_no_values("It's ok"), "It's ok");
+        assert_eq!(unquote_icu_no_values("'{'x'}'"), "{x}");
+        assert_eq!(unquote_icu_no_values("It''s '{'x'}'"), "It's {x}");
+        assert_eq!(
+            unquote_icu_no_values("'{n}' is ''quoted''"),
+            "{n} is 'quoted'"
+        );
+        assert_eq!(
+            unquote_icu_no_values("Can''t move {label}"),
+            "Can''t move {label}"
+        );
+        assert_eq!(
+            format_icu_message("'{n}' is ''quoted''", &[("n", "1")], "en", None),
+            "{n} is 'quoted'"
+        );
+        assert_eq!(
+            format_icu_message("{n, plural, other {'#' is #}}", &[("n", "2")], "en", None),
+            "# is 2"
+        );
+    }
+
+    #[test]
+    fn shipped_catalogs_include_v0_7_35_keys() {
+        assert_eq!(
+            shipped_translation("en", "@astryx.codeDiff.showFullDiff"),
+            Some("Show full diff")
+        );
+        assert_eq!(
+            shipped_translation("zh-CN", "@astryx.codeDiff.showFullDiff"),
+            Some("显示完整差异")
+        );
+        assert_eq!(
+            shipped_translation("en", "@astryx.richTextEditor.linkPopover.openInNewTab"),
+            Some("Open in new tab")
+        );
+        assert_eq!(
+            shipped_translation("zh-CN", "@astryx.richTextEditor.linkPopover.openInNewTab"),
+            Some("在新标签页中打开")
+        );
+        assert_eq!(
+            shipped_translation("en", "@astryx.richTextEditor.selectionToolbar.label"),
+            Some("Selected text")
+        );
+        assert_eq!(
+            shipped_translation("zh-CN", "@astryx.richTextEditor.selectionToolbar.label"),
+            Some("所选文本")
+        );
+        assert_eq!(
+            shipped_translation("en", "@astryx.list.reorderNotMoved"),
+            Some("Can't move {label}")
         );
     }
 }

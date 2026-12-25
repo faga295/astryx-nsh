@@ -25,10 +25,11 @@ impl StatusDotVariant {
             Self::Accent => return theme::accent(),
             Self::Neutral => ("astryx-icon-secondary", 0x6a6a6a, 0x9e9e9e),
             Self::Custom(name) => {
-                return theme::adaptive(
-                    &format!("astryx-status-dot-{name}"),
-                    theme::secondary_foreground(),
+                let neutral = theme::adaptive(
+                    "astryx-icon-secondary",
+                    AdaptiveColor::rgb(0x6a6a6a, 0x9e9e9e),
                 );
+                return theme::adaptive(&format!("astryx-status-dot-{name}"), neutral);
             }
         };
         theme::adaptive(key, AdaptiveColor::rgb(light, dark))
@@ -67,6 +68,15 @@ pub fn StatusDot(props: StatusDotProps, cx: Scope<NoEvent>) -> impl IntoElement 
         }
     });
     let host = cx.__host();
+    let inside_control = use_context::<super::button::InsideInteractiveControl>().is_some();
+    let tooltip_text = move || {
+        props
+            .tooltip
+            .get()
+            .filter(|message| !message.trim().is_empty())
+            .unwrap_or_default()
+    };
+    let is_focus_stop = move || !tooltip_text().is_empty() && !inside_control;
     view()
         .size(px(8.))
         .rounded_full()
@@ -76,13 +86,17 @@ pub fn StatusDot(props: StatusDotProps, cx: Scope<NoEvent>) -> impl IntoElement 
         .overflow_hidden()
         .role(AccessibilityRole::Image)
         .label(props.label)
+        .focusable(is_focus_stop)
+        .focus_visible(|s| {
+            super::interaction::focus_ring_style(s, super::interaction::FocusRingTone::Accent)
+        })
         .bg(move || props.variant.get().plate())
         .text_color(move || match props.variant.get() {
             StatusDotVariant::Accent => theme::on_accent(),
             _ => theme::surface(),
         })
         .bind_opacity(&opacity)
-        .tooltip(tip(move || props.tooltip.get().unwrap_or_default()))
+        .tooltip(tip(tooltip_text))
         .child(
             view()
                 .size(px(8.))

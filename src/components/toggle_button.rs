@@ -153,6 +153,7 @@ impl ToggleState {
 #[component]
 pub fn ToggleButton(props: ToggleButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
     let group = use_context::<ToggleGroup>();
+    let inherited_size = use_context::<super::action_group::ElementSizeContext>();
     let lifecycle = super::action_lifecycle::OptimisticAction::<bool>::new();
     let pressed = computed(move || {
         if let (Some(group), Some(key)) = (group, props.value.get()) {
@@ -179,6 +180,13 @@ pub fn ToggleButton(props: ToggleButtonProps, cx: Scope<ButtonEvent>) -> impl In
                     .size
                     .get()
                     .or_else(|| group.and_then(|g| g.props.size.get()))
+                    .or_else(|| {
+                        inherited_size.map(|ctx| match ctx.0.get() {
+                            crate::FieldSize::Sm => ButtonSize::Sm,
+                            crate::FieldSize::Md => ButtonSize::Md,
+                            crate::FieldSize::Lg => ButtonSize::Lg,
+                        })
+                    })
             }),
             elevation: props.elevation,
             variant: Prop::new(ButtonVariant::Ghost),
@@ -210,6 +218,8 @@ pub fn ToggleButton(props: ToggleButtonProps, cx: Scope<ButtonEvent>) -> impl In
             rel: Default::default(),
             target: Default::default(),
             link_as: Default::default(),
+            aria_pressed: Default::default(),
+            form: Default::default(),
         },
         cx,
         Some(toggle),

@@ -43,6 +43,10 @@ pub struct IconButtonProps {
     pub rel: Prop<Option<SharedString>>,
     /// A link destination. Handle local routes in `onClick`.
     pub href: Prop<Option<SharedString>>,
+    /// Caller-supplied toggle state (`"true"`, `"false"`, or `"mixed"`).
+    pub aria_pressed: Prop<Option<SharedString>>,
+    /// Associates the button with a form element by ID.
+    pub form: Prop<Option<SharedString>>,
 }
 
 /// Square Button with a required decorative icon and accessible label.
@@ -69,6 +73,8 @@ pub fn IconButton(props: IconButtonProps, cx: Scope<ButtonEvent>) -> impl IntoEl
             link_as: props.link_as,
             target: props.target,
             rel: props.rel,
+            aria_pressed: props.aria_pressed,
+            form: props.form,
         },
         cx,
     )

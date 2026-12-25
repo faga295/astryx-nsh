@@ -23,7 +23,9 @@ pub(super) struct ActionGroup {
     pub size: Memo<ButtonSize>,
     pub disabled: Memo<bool>,
     pub focus: CollectionFocus,
+    pub axis: Prop<Axis>,
     pub connected: Option<Prop<Axis>>,
+    pub reaches_disabled: bool,
     keep_disabled_stop: bool,
     members: Rc<RefCell<Vec<ElementRef>>>,
     members_changed: Signal<u64>,
@@ -65,6 +67,7 @@ pub(super) fn provide_actions(
     axis: Prop<Axis>,
     connected: bool,
     keep_disabled_stop: bool,
+    reaches_disabled: bool,
 ) {
     let parent = use_context::<ActionGroup>();
     let inherited = parent.as_ref().map(|g| g.size);
@@ -97,13 +100,17 @@ pub(super) fn provide_actions(
         size: resolved_size,
         disabled: computed(move || disabled.get() || inactive.is_some_and(|p| p.get())),
         focus: CollectionFocus::new(),
+        axis,
         connected: connected.then_some(axis),
+        reaches_disabled,
         keep_disabled_stop,
         members,
         members_changed,
         order,
     };
     let focus = group.focus.clone();
+    let members = group.members.clone();
+    let members_changed = group.members_changed;
     effect(move || {
         if focus.focused.get().is_none() {
             return;
@@ -120,7 +127,32 @@ pub(super) fn provide_actions(
             ("end", "end"),
         ] {
             let focus = focus.clone();
-            bind(key, move || focus.step(step, true));
+            let members = members.clone();
+            bind(key, move || {
+                if !reaches_disabled {
+                    focus.step(step, true);
+                    return;
+                }
+                let _ = members_changed.get_untracked();
+                let nodes = members.borrow().clone();
+                if nodes.is_empty() {
+                    return;
+                }
+                let Some(at) = nodes
+                    .iter()
+                    .position(|node| Some(*node) == focus.focused.get_untracked())
+                else {
+                    return;
+                };
+                let len = nodes.len();
+                let next = match step {
+                    "home" => 0,
+                    "end" => len - 1,
+                    "previous" => (at + len - 1) % len,
+                    _ => (at + 1) % len,
+                };
+                focus.go(nodes[next]);
+            });
         }
     });
     provide_context(group);
@@ -141,7 +173,14 @@ pub struct ButtonGroupProps {
 /// Connect adjacent buttons into a single keyboard stop.
 #[component]
 pub fn ButtonGroup(props: ButtonGroupProps) -> impl IntoElement {
-    provide_actions(props.size, props.is_disabled, props.orientation, true, true);
+    provide_actions(
+        props.size,
+        props.is_disabled,
+        props.orientation,
+        true,
+        true,
+        false,
+    );
     view()
         .role(AccessibilityRole::Group)
         .label(props.label)
@@ -178,7 +217,14 @@ pub struct ToolbarProps {
 /// A named action bar with start, center and end content.
 #[component]
 pub fn Toolbar(props: ToolbarProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    provide_actions(props.size, Prop::default(), props.orientation, false, true);
+    provide_actions(
+        props.size,
+        Prop::default(),
+        props.orientation,
+        false,
+        true,
+        true,
+    );
     let has_start = move || props.start_content.get().as_ref().is_some_and(visible);
     let has_center = move || props.center_content.get().as_ref().is_some_and(visible);
     let has_end = move || props.end_content.get().as_ref().is_some_and(visible);

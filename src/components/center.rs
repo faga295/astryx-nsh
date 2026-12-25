@@ -1,4 +1,6 @@
 //! Flex centering container along one or both axes.
+use super::list::{ListContainerPadding, provide_list_padding};
+use super::scrollable_area::{provide_container_bleed_allowed, use_container_bleed_allowed};
 use crate::{NodeContent, SpacingStep};
 use nsh_core::prelude::*;
 
@@ -50,6 +52,56 @@ pub struct CenterProps {
 #[component]
 pub fn Center(props: CenterProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let host = cx.__host();
+    let padding = props.padding;
+    let padding_inline = props.padding_inline;
+    let padding_block = props.padding_block;
+    let padding_inline_start = props.padding_inline_start;
+    let padding_inline_end = props.padding_inline_end;
+    let padding_block_start = props.padding_block_start;
+    let padding_block_end = props.padding_block_end;
+    let pad_start = move || {
+        let general = padding.get();
+        let inline = padding_inline.get().or(general);
+        padding_inline_start.get().or(inline)
+    };
+    let pad_end = move || {
+        let general = padding.get();
+        let inline = padding_inline.get().or(general);
+        padding_inline_end.get().or(inline)
+    };
+    let pad_block_start = move || {
+        let general = padding.get();
+        let block = padding_block.get().or(general);
+        padding_block_start.get().or(block)
+    };
+    let pad_block_end = move || {
+        let general = padding.get();
+        let block = padding_block.get().or(general);
+        padding_block_end.get().or(block)
+    };
+    let outer_inline = use_context::<ListContainerPadding>();
+    let outer_allow_bleed = use_container_bleed_allowed();
+    provide_list_padding(
+        move || {
+            if pad_start().is_some_and(|step| step.points().0 != 0.) {
+                px(0.)
+            } else {
+                outer_inline.map_or(px(0.), |p| p.inline(true))
+            }
+        },
+        move || {
+            if pad_end().is_some_and(|step| step.points().0 != 0.) {
+                px(0.)
+            } else {
+                outer_inline.map_or(px(0.), |p| p.inline(false))
+            }
+        },
+    );
+    provide_container_bleed_allowed(computed(move || {
+        outer_allow_bleed.get()
+            && !pad_block_start().is_some_and(|step| step.points().0 != 0.)
+            && !pad_block_end().is_some_and(|step| step.points().0 != 0.)
+    }));
     view()
         .style_with(move |mut style| {
             style = style.flex().flex_row();
@@ -79,19 +131,16 @@ pub fn Center(props: CenterProps, cx: Scope<NoEvent>) -> impl IntoElement {
             if let Some(min_height) = props.min_height.get() {
                 style = style.min_h(min_height);
             }
-            let general = props.padding.get();
-            let inline = props.padding_inline.get().or(general);
-            let block = props.padding_block.get().or(general);
-            if let Some(step) = props.padding_inline_start.get().or(inline) {
+            if let Some(step) = pad_start() {
                 style = style.ps(step.points());
             }
-            if let Some(step) = props.padding_inline_end.get().or(inline) {
+            if let Some(step) = pad_end() {
                 style = style.pe(step.points());
             }
-            if let Some(step) = props.padding_block_start.get().or(block) {
+            if let Some(step) = pad_block_start() {
                 style = style.pt(step.points());
             }
-            if let Some(step) = props.padding_block_end.get().or(block) {
+            if let Some(step) = pad_block_end() {
                 style = style.pb(step.points());
             }
             style
