@@ -118,9 +118,22 @@ pub fn Timer(props: TimerProps) -> impl IntoElement {
     });
     let presentation =
         computed(move || format_timer(elapsed_ms.get(), props.format.get(), local("en", "zh") == "zh"));
+    let elapsed_dir = move || {
+        if props.format.get() == TimerFormat::Elapsed {
+            match super::i18n::get_locale_direction(&super::i18n::current_locale()) {
+                crate::TextDirection::Rtl => LayoutDirection::Rtl,
+                crate::TextDirection::Ltr => LayoutDirection::Ltr,
+            }
+        } else if super::field::effective_rtl() {
+            LayoutDirection::Rtl
+        } else {
+            LayoutDirection::Ltr
+        }
+    };
     view()
         .web_element(WebElement::Time)
         .label(move || presentation.get().0)
+        .direction(elapsed_dir)
         .style_with(|s| s.tabular_nums())
         .child(
             crate::text(move || presentation.get().0)

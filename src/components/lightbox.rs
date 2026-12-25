@@ -361,11 +361,21 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                 .child(when(
                                     move || count.get() > 1,
                                     move || {
-                                        text(move || {
-                                            format!("{} / {}", active_index.get() + 1, count.get())
-                                        })
-                                        .text_size(px(14.))
-                                        .text_color(AdaptiveColor::rgb(0xffffff, 0xffffff))
+                                        view()
+                                            .rounded_full()
+                                            .px(px(8.))
+                                            .py(px(2.))
+                                            .bg(AdaptiveColor::new(
+                                                rgb(0).opacity(0.75),
+                                                rgb(0).opacity(0.75),
+                                            ))
+                                            .child(
+                                                text(move || {
+                                                    format!("{} / {}", active_index.get() + 1, count.get())
+                                                })
+                                                .text_size(px(14.))
+                                                .text_color(AdaptiveColor::rgb(0xffffff, 0xffffff)),
+                                            )
                                     },
                                 ))
                                 .child(
@@ -417,15 +427,26 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                             },
                                         ))
                                         .child(
-                                            crate::icon_button(
-                                                local("Close lightbox", "关闭预览"),
-                                                NodeContent::new(|| {
-                                                    crate::icon("close").size(IconSize::Sm)
-                                                }),
+                                            view()
+                                                .rounded_full()
+                                                .bg(AdaptiveColor::new(
+                                                    rgb(0).opacity(0.75),
+                                                    rgb(0).opacity(0.75),
+                                                ))
+                                                .text_color(AdaptiveColor::rgb(0xffffff, 0xffffff))
+                                                .child(
+                                                    crate::icon_button(
+                                                        local("Close lightbox", "关闭预览"),
+                                                        NodeContent::new(|| {
+                                                            crate::icon("close")
+                                                                .size(IconSize::Sm)
+                                                                .color(crate::IconColor::Inherit)
+                                                        }),
+                                                    )
+                                                    .variant(ButtonVariant::Ghost)
+                                                    .size(ButtonSize::Sm)
+                                                    .on_click(close),
                                             )
-                                            .variant(ButtonVariant::Secondary)
-                                            .size(ButtonSize::Sm)
-                                            .on_click(close),
                                         ),
                                 ),
                         )
@@ -442,23 +463,33 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                 .child(when(
                                     move || count.get() > 1,
                                     move || {
-                                        crate::icon_button(
-                                            local("Previous item", "上一项"),
-                                            NodeContent::new(|| {
-                                                crate::icon(move || {
-                                                    if effective_rtl() {
-                                                        "chevronRight"
-                                                    } else {
-                                                        "chevronLeft"
-                                                    }
-                                                })
-                                                .size(IconSize::Sm)
-                                            }),
-                                        )
-                                        .variant(ButtonVariant::Secondary)
-                                        .size(ButtonSize::Md)
-                                        .is_disabled(move || !has_prev.get())
-                                        .on_click(move || step(-1))
+                                        view()
+                                            .rounded_full()
+                                            .bg(AdaptiveColor::new(
+                                                rgb(0).opacity(0.75),
+                                                rgb(0).opacity(0.75),
+                                            ))
+                                            .text_color(AdaptiveColor::rgb(0xffffff, 0xffffff))
+                                            .child(
+                                                crate::icon_button(
+                                                    local("Previous item", "上一项"),
+                                                    NodeContent::new(|| {
+                                                        crate::icon(move || {
+                                                            if effective_rtl() {
+                                                                "chevronRight"
+                                                            } else {
+                                                                "chevronLeft"
+                                                            }
+                                                        })
+                                                        .size(IconSize::Sm)
+                                                        .color(crate::IconColor::Inherit)
+                                                    }),
+                                                )
+                                                .variant(ButtonVariant::Ghost)
+                                                .size(ButtonSize::Md)
+                                                .is_disabled(move || !has_prev.get())
+                                                .on_click(move || step(-1)),
+                                            )
                                     },
                                 ))
                                 .child(
@@ -682,23 +713,33 @@ pub fn Lightbox(props: LightboxProps, cx: Scope<LightboxEvent>) -> impl IntoElem
                                 .child(when(
                                     move || count.get() > 1,
                                     move || {
-                                        crate::icon_button(
-                                            local("Next item", "下一项"),
-                                            NodeContent::new(|| {
-                                                crate::icon(move || {
-                                                    if effective_rtl() {
-                                                        "chevronLeft"
-                                                    } else {
-                                                        "chevronRight"
-                                                    }
-                                                })
-                                                .size(IconSize::Sm)
-                                            }),
-                                        )
-                                        .variant(ButtonVariant::Secondary)
-                                        .size(ButtonSize::Md)
-                                        .is_disabled(move || !has_next.get())
-                                        .on_click(move || step(1))
+                                        view()
+                                            .rounded_full()
+                                            .bg(AdaptiveColor::new(
+                                                rgb(0).opacity(0.75),
+                                                rgb(0).opacity(0.75),
+                                            ))
+                                            .text_color(AdaptiveColor::rgb(0xffffff, 0xffffff))
+                                            .child(
+                                                crate::icon_button(
+                                                    local("Next item", "下一项"),
+                                                    NodeContent::new(|| {
+                                                        crate::icon(move || {
+                                                            if effective_rtl() {
+                                                                "chevronLeft"
+                                                            } else {
+                                                                "chevronRight"
+                                                            }
+                                                        })
+                                                        .size(IconSize::Sm)
+                                                        .color(crate::IconColor::Inherit)
+                                                    }),
+                                                )
+                                                .variant(ButtonVariant::Ghost)
+                                                .size(ButtonSize::Md)
+                                                .is_disabled(move || !has_next.get())
+                                                .on_click(move || step(1)),
+                                            )
                                     },
                                 )),
                         )

@@ -621,7 +621,7 @@ pub fn ListItem(props: ListItemProps, cx: Scope<ListItemEvent>) -> impl IntoElem
     }
     let fill = move || {
         if selected() {
-            theme::adaptive("astryx-accent-muted", AdaptiveColor::rgb(0xd4d4d4, 0x474747))
+            theme::accent_muted()
         } else {
             AdaptiveColor::TRANSPARENT
         }
@@ -826,6 +826,13 @@ pub fn ListItem(props: ListItemProps, cx: Scope<ListItemEvent>) -> impl IntoElem
                             .element_ref(&label_ref)
                             .text_size(px(14.))
                             .line_height(LineHeight::Points(px(20.)))
+                            .style_with(move |s| {
+                                s.font_weight(if selected() {
+                                    FontWeight::SEMIBOLD
+                                } else {
+                                    FontWeight::NORMAL
+                                })
+                            })
                             .on_layout(move |_: &Bounds<Points>| refresh_label())
                             .child(dynamic(move || {
                                 render_label(props.label.get(), host, "label")
@@ -843,6 +850,13 @@ pub fn ListItem(props: ListItemProps, cx: Scope<ListItemEvent>) -> impl IntoElem
                                 .element_ref(&description_ref)
                                 .text_size(px(12.))
                                 .line_height(LineHeight::Points(px(20.)))
+                                .style_with(move |s| {
+                                    s.font_weight(if selected() {
+                                        FontWeight::SEMIBOLD
+                                    } else {
+                                        FontWeight::NORMAL
+                                    })
+                                })
                                 .text_color(desc_color)
                                 .on_layout(move |_: &Bounds<Points>| refresh_label())
                                 .child(dynamic(move || {

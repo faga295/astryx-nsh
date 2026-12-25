@@ -153,16 +153,36 @@ export function ToastViewport(props: ToastViewportProps): JSX.Element {
 
   const removeToast = (id: string, reason: ToastDismissReason): void => {
     let dismissed: ToastEntry | undefined;
+    let alreadyExiting = false;
     entries.update((prev) => {
-      const index = prev.findIndex((item) => item.id === id && !item.isExiting);
+      const index = prev.findIndex((item) => item.id === id);
       if (index === -1) return prev;
+      if (prev[index].isExiting) {
+        alreadyExiting = true;
+        return prev;
+      }
       dismissed = prev[index];
       const updated = [...prev];
       updated[index] = { ...dismissed, isExiting: true };
       return updated;
     });
-    if (!dismissed) return;
+    if (!dismissed) {
+      if (alreadyExiting) {
+        const existingTimer = exitTimers.get(id);
+        if (existingTimer !== undefined) {
+          clearTimeout(existingTimer);
+          exitTimers.delete(id);
+        }
+        entries.update((prev) => prev.filter((item) => item.id !== id));
+      }
+      return;
+    }
     dismissed.options.onHide?.(reason);
+    const existingTimer = exitTimers.get(id);
+    if (existingTimer !== undefined) {
+      clearTimeout(existingTimer);
+      exitTimers.delete(id);
+    }
     const reduced =
       (
         globalThis as { matchMedia?: (query: string) => { matches?: boolean } }

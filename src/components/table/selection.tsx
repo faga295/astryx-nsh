@@ -1,12 +1,18 @@
 import { effect, locale } from "nsh";
 import { CheckboxInput, type TableSelectionPlugin } from "astryx-nsh/native";
+import type { TablePluginAccessibility } from "./accessibility";
 import type { UseTableSelectionConfig } from "./selection-state";
+
+const SELECTION_ACCESSIBILITY: TablePluginAccessibility = Object.freeze({
+  multiselectable: true,
+});
 
 /** Subscribe once per mounted row, independently of the horizontal column window. */
 export function useTableSelection<T extends Record<string, unknown>>(
   config: UseTableSelectionConfig<T>,
-): TableSelectionPlugin {
+): TableSelectionPlugin & { readonly accessibility: TablePluginAccessibility } {
   return {
+    accessibility: SELECTION_ACCESSIBILITY,
     selectionHeader: label => <CheckboxInput size="sm" isLabelHidden
       label={label}
       value={config.getIsAllSelected() ? true : config.getIsIndeterminate?.() ? "indeterminate" : false}

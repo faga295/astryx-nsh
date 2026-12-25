@@ -301,9 +301,10 @@ pub fn ChatLayoutScrollButton(props: ChatLayoutScrollButtonProps) -> impl IntoEl
         props
             .label
             .get()
+            .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| words("Scroll to bottom", "滚动到底部").into())
     };
-    let has_label = move || props.label.get().is_some();
+    let has_label = move || props.label.get().is_some_and(|s| !s.trim().is_empty());
     let controls = view()
         .role(AccessibilityRole::Button)
         .focusable(visible)

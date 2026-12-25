@@ -458,6 +458,7 @@ impl Resize {
                                 )
                                 .into()
                             }),
+                            ..Default::default()
                         })
                     })
                 })

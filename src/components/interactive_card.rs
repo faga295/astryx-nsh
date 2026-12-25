@@ -1,13 +1,14 @@
 use super::{
     card::{card_content_viewport, card_surface},
     field::local,
+    indicator::{IndicatorSize, MultiSelectionIndicatorState, SingleSelectionIndicatorState},
     interaction::{self, DisabledTabStop, FocusRingTone},
     link::{LinkClick, LinkRenderHost, LinkRenderProps, anchor_rel},
     selectable_card::{SelectableCardGroupType, use_selectable_card_group},
 };
 use crate::{
     ButtonClickEvent, ButtonClickHandler, ButtonElevation, CardVariant, CodeBlockLength,
-    LinkComponentType, LinkDestination, NodeContent, SpacingStep, theme,
+    ContentRenderer, LinkComponentType, LinkDestination, NodeContent, SpacingStep, theme,
 };
 use nsh_core::{
     AccessibilityState, Checked, PointerEvents, element::open_url, keymap::Keystroke,
@@ -154,9 +155,41 @@ macro_rules! card_props {
     }
 }
 
+/// Props passed to a custom `SelectableCard` `renderIndicator` renderer.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SelectableCardIndicatorRequest {
+    pub state: SingleSelectionIndicatorState,
+    pub is_disabled: bool,
+    pub input_type: SharedString,
+}
+
+#[derive(Clone, Debug, PartialEq, Props)]
+struct LabelFieldScopeProps {
+    content: Prop<Option<NodeContent>>,
+}
+
+#[component]
+fn LabelFieldScope(props: LabelFieldScopeProps) -> impl IntoElement {
+    super::selectable_card::provide_label_field_host(true);
+    match props.content.get_untracked() {
+        Some(NodeContent::Native(render)) => render(),
+        _ => view().into_element(),
+    }
+}
+
+fn is_renderable_slot(content: &NodeContent) -> bool {
+    match content {
+        NodeContent::Empty | NodeContent::Bool(_) => false,
+        NodeContent::Text(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
 card_props!(SelectableCardProps,
     #[prop(default)] pub is_selected: Prop<bool>,
     pub value: Prop<Option<SharedString>>,
+    pub label_field: Prop<Option<NodeContent>>,
+    pub render_indicator: Prop<Option<ContentRenderer<SelectableCardIndicatorRequest>>>,
 );
 #[derive(Debug, Clone, PartialEq, Event)]
 pub enum SelectableCardEvent {
@@ -171,6 +204,7 @@ pub fn SelectableCard(
 ) -> impl IntoElement {
     let hovered = signal(false);
     let pressed = signal(false);
+    let space_held = signal(false);
     let proxy_focused = signal(false);
     let group = use_selectable_card_group();
     let node = element_ref();
@@ -234,21 +268,16 @@ pub fn SelectableCard(
         }
         _ => true,
     };
-    let key_activate = activate.clone();
+    let enter_activate = activate.clone();
     effect(move || {
         if !proxy_focused.get() {
             return;
         }
-        // Focus' own bindings take Enter/Space before the platform presses
-        // the control, so singleClearable can clear on Space/pointer but never
-        // on Enter.
-        for (key, allow_clear) in [
-            ("space", true),
-            ("shift+space", true),
-            ("enter", false),
-            ("shift+enter", false),
-        ] {
-            let key_activate = key_activate.clone();
+        // Enter activates without clearing a clearable radio card; Space is
+        // handled by guarded_key_down/on_key_up below so holding Space shows
+        // pressed feedback and never auto-repeats.
+        for key in ["enter", "shift+enter"] {
+            let enter_activate = enter_activate.clone();
             on_key_with(
                 key,
                 KeyOptions {
@@ -259,7 +288,7 @@ pub fn SelectableCard(
                     if disabled.get_untracked() {
                         return;
                     }
-                    key_activate(allow_clear, false);
+                    enter_activate(false, false);
                 },
             );
         }
@@ -267,6 +296,8 @@ pub fn SelectableCard(
     let focus_group = group.clone();
     let blur_group = group.clone();
     let pointer_activate = activate.clone();
+    let space_activate = activate.clone();
+    let label_field_activate = activate.clone();
 
     let base = view()
         .element_ref(&node)
@@ -306,6 +337,10 @@ pub fn SelectableCard(
         })
         .on_blur(move || {
             proxy_focused.set(false);
+            if space_held.get_untracked() {
+                space_held.set(false);
+                pressed.set(false);
+            }
             if is_member.get()
                 && let (Some(ctx), Some(key)) = (blur_group.as_ref(), member_key)
             {
@@ -313,19 +348,154 @@ pub fn SelectableCard(
             }
         });
 
-    let proxy = interaction::guarded_press(
-        interaction::apply_disabled_contract_with_keys(
-            base,
+    let proxy = interaction::guarded_key_down(
+        interaction::guarded_press(
+            interaction::apply_disabled_contract_with_keys(
+                base,
+                move || disabled.get(),
+                DisabledTabStop::Focusable,
+                selectable_card_keys,
+            )
+            .focusable(is_stop),
             move || disabled.get(),
-            DisabledTabStop::Focusable,
-            selectable_card_keys,
+            move |_| activate(true, true),
         )
-        .focusable(is_stop),
+        .on_key_up(move |event: &KeyEvent| {
+            if event.key == " " && space_held.get_untracked() {
+                space_held.set(false);
+                pressed.set(false);
+                if !disabled.get_untracked() {
+                    space_activate(true, false);
+                }
+            }
+        }),
         move || disabled.get(),
-        move |_| activate(true, true),
+        move |event: &KeyEvent| {
+            if event.key == " "
+                && !event.repeat
+                && !event.modifiers.ctrl
+                && !event.modifiers.alt
+                && !event.modifiers.cmd
+            {
+                space_held.set(true);
+                pressed.set(true);
+            }
+        },
     );
 
-    let (root, content) = props.surface(hovered, pressed, proxy_focused, cx.__host(), disabled);
+    let host = cx.__host();
+    let has_label_field = computed(move || {
+        props
+            .label_field
+            .get()
+            .as_ref()
+            .is_some_and(is_renderable_slot)
+    });
+    let has_children = computed(move || {
+        props
+            .children
+            .get()
+            .as_ref()
+            .is_some_and(is_renderable_slot)
+    });
+    let (root, body_content) = props.surface(hovered, pressed, proxy_focused, host, disabled);
+    let indicator_view = move || -> AnyElement {
+        if let Some(renderer) = props.render_indicator.get() {
+            let state = if selected.get() {
+                SingleSelectionIndicatorState::Checked
+            } else {
+                SingleSelectionIndicatorState::Unchecked
+            };
+            let input_type = if is_radio.get() { "radio" } else { "checkbox" };
+            return renderer
+                .render_snapshot(
+                    host,
+                    "selectable-card-indicator".into(),
+                    SelectableCardIndicatorRequest {
+                        state,
+                        is_disabled: disabled.get(),
+                        input_type: SharedString::new_static(input_type),
+                    },
+                )
+                .into_element();
+        }
+        if is_radio.get() {
+            crate::radio_indicator()
+                .state(move || {
+                    if selected.get() {
+                        SingleSelectionIndicatorState::Checked
+                    } else {
+                        SingleSelectionIndicatorState::Unchecked
+                    }
+                })
+                .size(IndicatorSize::Md)
+                .is_disabled(move || disabled.get())
+                .into_element()
+        } else {
+            crate::checkbox_indicator()
+                .state(move || {
+                    if selected.get() {
+                        MultiSelectionIndicatorState::Checked
+                    } else {
+                        MultiSelectionIndicatorState::Unchecked
+                    }
+                })
+                .size(IndicatorSize::Md)
+                .is_disabled(move || disabled.get())
+                .into_element()
+        }
+    };
+    let inner_content = view()
+        .flex_1()
+        .min_w(px(0.))
+        .child(when(has_label_field, move || {
+            let field_node = element_ref();
+            let field_activate = label_field_activate.clone();
+            field_node.on_focus_in(move || {
+                if !selected.get_untracked() && !disabled.get_untracked() {
+                    field_activate(false, false);
+                }
+            });
+            view()
+                .element_ref(&field_node)
+                .pointer_events(PointerEvents::Auto)
+                .min_w(px(0.))
+                .child(label_field_scope().content(Some(NodeContent::new(move || {
+                    dynamic(move || {
+                        props
+                            .label_field
+                            .get()
+                            .map(|node| node.render(host, "label-field"))
+                    })
+                    .into_element()
+                }))))
+        }))
+        .child(
+            view()
+                .min_w(px(0.))
+                .style_when(
+                    move || has_label_field.get() && !has_children.get(),
+                    |s| s.hidden(),
+                )
+                .child(body_content),
+        );
+    let content = view()
+        .flex_row()
+        .items_start()
+        .gap(px(8.))
+        .min_w(px(0.))
+        .pointer_events(PointerEvents::None)
+        .child(
+            view()
+                .flex_shrink_0()
+                .min_w(px(24.))
+                .min_h(px(24.))
+                .items_center()
+                .justify_center()
+                .accessibility_elements_hidden(true)
+                .child(dynamic(indicator_view)),
+        )
+        .child(inner_content);
     let card = interaction::non_button_pointer_activate(root, move || disabled.get(), move |_| {
         pointer_activate(true, true)
     });
@@ -354,6 +524,7 @@ card_props!(ClickableCardProps,
 pub fn ClickableCard(props: ClickableCardProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let hovered = signal(false);
     let pressed = signal(false);
+    let space_held = signal(false);
     let proxy_focused = signal(false);
     let disabled = move || props.is_disabled.get();
     let surface_disabled = computed(move || props.is_disabled.get());
@@ -479,14 +650,30 @@ pub fn ClickableCard(props: ClickableCardProps, cx: Scope<NoEvent>) -> impl Into
                             }
                         })
                         .on_focus(move || proxy_focused.set(true))
-                        .on_blur(move || proxy_focused.set(false)),
+                        .on_blur(move || {
+                            proxy_focused.set(false);
+                            if space_held.get_untracked() {
+                                space_held.set(false);
+                                pressed.set(false);
+                            }
+                        }),
                     disabled,
                     DisabledTabStop::Focusable,
                     move || clickable_card_keys(destination.get().is_some()),
                 ),
                 disabled,
                 move |press: &PressEvent| fire(*press),
-            ),
+            )
+            .on_key_up(move |event: &KeyEvent| {
+                let is_link = destination.get_untracked().is_some();
+                if !is_link && event.key == " " && space_held.get_untracked() {
+                    space_held.set(false);
+                    pressed.set(false);
+                    if !disabled() {
+                        fire(PressEvent::default());
+                    }
+                }
+            }),
             disabled,
             move |event: &KeyEvent| {
                 if event.repeat {
@@ -494,8 +681,16 @@ pub fn ClickableCard(props: ClickableCardProps, cx: Scope<NoEvent>) -> impl Into
                 }
                 let key = event.key.as_ref();
                 let is_link = destination.get_untracked().is_some();
-                if key == "Enter" || (!is_link && key == " ") {
+                if key == "Enter" {
                     fire(PressEvent::default());
+                } else if !is_link
+                    && key == " "
+                    && !event.modifiers.ctrl
+                    && !event.modifiers.alt
+                    && !event.modifiers.cmd
+                {
+                    space_held.set(true);
+                    pressed.set(true);
                 }
             },
         )

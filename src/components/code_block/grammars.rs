@@ -119,7 +119,7 @@ pub(super) fn definition(
             "bash",
             "variable",
             &[
-                ("comment", r#"#[^\n]*"#, ""),
+                ("comment", r#"(?<![^\s;&|<>(])#[^\n]*"#, ""),
                 ("string", r#""(?:[^"\\]|\\.)*""#, ""),
                 ("string", r#"'[^']*'"#, ""),
                 ("variable", r#"\$\{[^}]+\}"#, ""),
@@ -188,7 +188,7 @@ pub(super) fn definition(
             "yaml",
             "variable",
             &[
-                ("comment", r#"#[^\n]*"#, ""),
+                ("comment", r#"(?<!\S)#[^\n]*"#, ""),
                 ("string", r#""(?:[^"\\]|\\.)*""#, ""),
                 ("string", r#"'(?:[^'\\]|\\.)*'"#, ""),
                 ("constant", r#"\b(true|false|yes|no|on|off|null|~)\b"#, "i"),

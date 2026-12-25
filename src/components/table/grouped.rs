@@ -36,7 +36,7 @@ impl TableGroupedRowsPlugin {
             });
         };
         let open = !header.collapsed;
-        let chevron = tree::chevron(
+        let chevron = tree::chevron_inset(
             style,
             crate::IconSize::Sm,
             move || open,

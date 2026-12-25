@@ -387,7 +387,30 @@ pub(super) fn chevron(
     controls: Vec<ElementRef>,
     toggle: impl Fn() + 'static,
 ) -> View {
-    toggle_button(style, open, label, controls, toggle).child(
+    chevron_inner(style, size, open, label, controls, false, toggle)
+}
+
+pub(super) fn chevron_inset(
+    style: Appearance,
+    size: IconSize,
+    open: impl Fn() -> bool + Copy + 'static,
+    label: impl Fn() -> SharedString + 'static,
+    controls: Vec<ElementRef>,
+    toggle: impl Fn() + 'static,
+) -> View {
+    chevron_inner(style, size, open, label, controls, true, toggle)
+}
+
+fn chevron_inner(
+    style: Appearance,
+    size: IconSize,
+    open: impl Fn() -> bool + Copy + 'static,
+    label: impl Fn() -> SharedString + 'static,
+    controls: Vec<ElementRef>,
+    inset_focus: bool,
+    toggle: impl Fn() + 'static,
+) -> View {
+    toggle_button_inner(style, open, label, controls, inset_focus, toggle).child(
         view().accessibility_elements_hidden(true).child(
             crate::icon("chevronRight")
                 .size(size)
@@ -422,6 +445,18 @@ pub(super) fn toggle_button(
     controls: Vec<ElementRef>,
     toggle: impl Fn() + 'static,
 ) -> View {
+    toggle_button_inner(style, open, label, controls, false, toggle)
+}
+
+fn toggle_button_inner(
+    style: Appearance,
+    open: impl Fn() -> bool + Copy + 'static,
+    label: impl Fn() -> SharedString + 'static,
+    controls: Vec<ElementRef>,
+    inset_focus: bool,
+    toggle: impl Fn() + 'static,
+) -> View {
+    use crate::components::interaction::{self, FocusRingTone};
     view()
         .role(AccessibilityRole::Button)
         .focusable(true)
@@ -434,15 +469,18 @@ pub(super) fn toggle_button(
         .hover(|s| s.bg(theme::neutral))
         .cursor_pointer()
         .focus_visible(move |s| {
-            s.outline(px(2.))
-                .outline_color(theme::focus)
-                .outline_offset(move || {
+            if inset_focus {
+                interaction::focus_ring_style(s, FocusRingTone::Accent)
+                    .outline_offset(px(-interaction::FOCUS_RING_WIDTH))
+            } else {
+                interaction::focus_ring_style(s, FocusRingTone::Accent).outline_offset(move || {
                     px(if style.density.get() == TableDensity::Compact {
-                        -2.
+                        -interaction::FOCUS_RING_WIDTH
                     } else {
                         0.
                     })
                 })
+            }
         })
         .accessibility_state(move || AccessibilityState {
             expanded: Some(open()),

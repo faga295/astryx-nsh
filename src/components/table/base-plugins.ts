@@ -1,5 +1,10 @@
 import type { JSX, ViewRef } from "nsh";
 import { tablePluginSlots, type TableContextActions, type TableProps } from "astryx-nsh/native";
+import {
+  nameTablePlugin,
+  type TableAccessibilityMode,
+  type TablePluginAccessibility,
+} from "./accessibility";
 import type { TableColumn } from "./column-widths";
 
 type NativeDescriptor = Exclude<NonNullable<TableProps["plugins"]>[string], {transformColumns: unknown}>;
@@ -12,6 +17,7 @@ type CellProps<T extends Record<string, unknown>> = RenderProps & {
 interface RenderContext {
   readonly mode: "data" | "children";
   readonly rowModel: "flat" | "tree" | "grouped" | "detail" | "custom";
+  readonly accessibility?: TableAccessibilityMode;
   readonly logicalRowCount: number;
   readonly headerRowCount: number;
   readonly viewport: ViewRef;
@@ -27,6 +33,7 @@ interface RowContext {
 }
 interface TransformPlugin<T extends Record<string, unknown>> {
   readonly rowModel?: RenderContext["rowModel"];
+  readonly accessibility?: TablePluginAccessibility;
   readonly renderState?: {
     subscribe(listener: () => void): () => void;
     getSnapshot(): Readonly<{isLoading: boolean; hasMore?: boolean}>;
@@ -71,7 +78,7 @@ function validate(name: string, plugin: object) {
   if (descriptors.some(key => key in plugin)) return;
   let active = false;
   for (const key of Object.keys(plugin)) {
-    if (key === "renderState") {
+    if (key === "renderState" || key === "accessibility") {
       active ||= Reflect.get(plugin, key) != null;
     } else if (methods.has(key)) {
       const value: unknown = Reflect.get(plugin, key);
@@ -106,7 +113,10 @@ export function orderedPlugins<P extends object>(basePlugins: readonly P[], user
   }
   node.plugins ??= merged;
   if (typeof process === "undefined" || process.env?.NODE_ENV !== "production") {
-    for (const [name, plugin] of entries) validate(name, plugin);
+    for (const [name, plugin] of entries) {
+      nameTablePlugin(plugin, name);
+      validate(name, plugin);
+    }
   }
   return node.plugins as P[];
 }

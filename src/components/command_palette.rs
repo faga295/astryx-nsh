@@ -363,14 +363,31 @@ pub fn CommandPalette(
                                 })
                                 .child(dynamic(move || {
                                     if let Some(render) = props.render_item.get() {
-                                        render.render(
-                                            cx.__host(),
-                                            format!("item:{}", body.id),
-                                            body.clone(),
-                                            selected.get(),
-                                        )
+                                        view()
+                                            .style_with(move |s| {
+                                                s.font_weight(if selected.get() {
+                                                    FontWeight::SEMIBOLD
+                                                } else {
+                                                    FontWeight::NORMAL
+                                                })
+                                            })
+                                            .child(render.render(
+                                                cx.__host(),
+                                                format!("item:{}", body.id),
+                                                body.clone(),
+                                                selected.get(),
+                                            ))
+                                            .into_element()
                                     } else {
-                                        text(body.label.clone()).into_element()
+                                        text(body.label.clone())
+                                            .style_with(move |s| {
+                                                s.font_weight(if selected.get() {
+                                                    FontWeight::SEMIBOLD
+                                                } else {
+                                                    FontWeight::NORMAL
+                                                })
+                                            })
+                                            .into_element()
                                     }
                                 }))
                             },

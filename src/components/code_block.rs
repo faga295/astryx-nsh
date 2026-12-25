@@ -765,10 +765,7 @@ fn body(
             .min_h(px(size * 1.45));
         if highlight.contains(&(number as f64)) {
             line = line.bg(resolve_media_color(
-                theme::adaptive(
-                    "astryx-accent-muted",
-                    AdaptiveColor::rgb(0xd4d4d4, 0x474747),
-                ),
+                theme::accent_muted(),
                 side,
             ));
         } else if let Some(key) = match row.kind {
@@ -866,4 +863,41 @@ fn body(
         );
     }
     block
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tokenizer::{CodeLanguageInput, tokenize};
+
+    fn comment_ranges(code: &str, lang: &str) -> Vec<(usize, usize)> {
+        let language = CodeLanguageInput::from(lang);
+        let lines = tokenize(code, &language).expect("tokenize succeeds");
+        lines[0]
+            .iter()
+            .filter(|tok| tok.r#type.as_ref() == "comment")
+            .map(|tok| (tok.start, tok.end))
+            .collect()
+    }
+
+    #[test]
+    fn bash_and_yaml_comments_start_only_at_word_boundaries() {
+        let cases = [
+            ("bash", "curl https://example.com/#top # fetch", 30),
+            ("bash", "make build;# then deploy", 11),
+            ("bash", "sleep 10 &# in the background", 10),
+            ("yaml", "url: https://example.com/#top # docs", 30),
+        ];
+        for (lang, code, expected_start) in cases {
+            assert_eq!(
+                comment_ranges(code, lang),
+                vec![(expected_start, code.encode_utf16().count())],
+                "unexpected comment tokens for {lang}: {code:?}"
+            );
+            assert_eq!(
+                comment_ranges("# note", lang),
+                vec![(0, 6)],
+                "start-of-line comment should highlight for {lang}"
+            );
+        }
+    }
 }

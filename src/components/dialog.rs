@@ -581,6 +581,7 @@ fn is_renderable_header_slot(content: &NodeContent) -> bool {
 pub fn DialogHeader(props: DialogHeaderProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let context = use_context::<DialogContext>();
     let in_layout = super::layout::direct_layout_padding().is_some();
+    let container_padding = super::scrollable_area::use_container_padding();
     let heading = element_ref();
     let sync_name = move || {
         if let Some(context) = context {
@@ -747,7 +748,30 @@ pub fn DialogHeader(props: DialogHeaderProps, cx: Scope<NoEvent>) -> impl IntoEl
             .children(Some(NodeContent::new(row)))
             .into_element()
     } else {
-        row().into_element()
+        let header = crate::layout_header()
+            .has_divider(props.has_divider)
+            .padding_block_end(move || {
+                (props.has_divider.get() == Some(false)).then_some(SpacingStep::from(0.))
+            })
+            .children(Some(NodeContent::new(row)));
+        if let Some(cp) = container_padding {
+            view()
+                .style_with(move |style| {
+                    let start = cp.inline_start.get();
+                    let end = cp.inline_end.get();
+                    let top = cp.effective_block_start.get();
+                    let style = style.mt(px(-top.0));
+                    if effective_rtl() {
+                        style.mr(px(-start.0)).ml(px(-end.0))
+                    } else {
+                        style.ml(px(-start.0)).mr(px(-end.0))
+                    }
+                })
+                .child(header)
+                .into_element()
+        } else {
+            header.into_element()
+        }
     }
 }
 

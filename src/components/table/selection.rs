@@ -121,8 +121,5 @@ impl RowSelection {
     }
 }
 pub(super) fn highlight_color() -> AdaptiveColor {
-    crate::theme::adaptive(
-        "astryx-accent-muted",
-        AdaptiveColor::rgb(0xd4d4d4, 0x474747),
-    )
+    crate::theme::accent_muted()
 }

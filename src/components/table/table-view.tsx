@@ -1,17 +1,24 @@
 import { computed } from "nsh";
 import { Table as NativeTable, type TableProps as NativeTableProps } from "astryx-nsh/native";
 import { orderedPlugins, type InstalledTablePlugin } from "./base-plugins";
+import {
+  isTableAccessibilityModule,
+  type TableAccessibilityModule,
+} from "./accessibility";
 import type { TableColumn } from "./column-widths";
 
 
 import "../web-attributes";
 
+declare const process: { env?: { NODE_ENV?: string } } | undefined;
+
 export type TableProps<T extends Record<string, unknown> = Record<string, unknown>> =
-  Omit<NativeTableProps, "data" | "columns" | "idKey" | "plugins"> & {
+  Omit<NativeTableProps, "data" | "columns" | "idKey" | "plugins" | "accessibility"> & {
     plugins?: Record<string, InstalledTablePlugin<T>> | null;
     data?: T[] | null;
     columns?: TableColumn<T>[] | null;
     idKey?: string | ((row: T) => string | number) | null;
+    accessibility?: TableAccessibilityModule | null;
   };
 
 type RecordTable = <T extends Record<string, unknown>>(props: TableProps<T>) => ReturnType<typeof NativeTable>;
@@ -50,7 +57,15 @@ export function Table<T extends Record<string, unknown> = Record<string, unknown
   const columns = computed(() => source()?.map(({ key, header, renderHeaderAfter, renderHeaderBelow, align, renderCell, width, sortable, resizable }) => ({
     key, header, renderHeaderAfter, renderHeaderBelow, align, renderCell, resizable,
     width: width && { type: width.type, value: width.value, minWidth: width.minWidth },
-    sortable: sortable && typeof sortable === "object" ? { sortKey: sortable.sortKey } : sortable,
+    sortable:
+      sortable && typeof sortable === "object"
+        ? {
+            sortKey: sortable.sortKey,
+            ...(sortable.buttonDataAttributes !== undefined
+              ? { buttonDataAttributes: sortable.buttonDataAttributes }
+              : {}),
+          }
+        : sortable,
   })));
   // Native cells read projected render fields. A custom column transform also
   // receives the caller's actual objects, including its own column metadata.
@@ -68,5 +83,16 @@ export function Table<T extends Record<string, unknown> = Record<string, unknown
     const current = ordered();
     return current && readPlugins(current);
   });
-  return <DataTable {...props} columns={columns()} plugins={plugins()} />;
+  const accessibility = computed(() => {
+    const value = props.accessibility;
+    if (value == null) return value;
+    if (isTableAccessibilityModule(value)) return value;
+    if (typeof process === "undefined" || process.env?.NODE_ENV !== "production") {
+      console.warn(
+        "Table: accessibility is not a module: pass a {mode, plugin} module, or null. Table uses no module from it.",
+      );
+    }
+    return undefined;
+  });
+  return <DataTable {...props} columns={columns()} plugins={plugins()} accessibility={accessibility()} />;
 }

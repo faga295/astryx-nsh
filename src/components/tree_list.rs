@@ -497,7 +497,7 @@ fn row(
         .on_press(move |press: &PressEvent| activate(press, false));
     let fill = move || {
         if selected.get() {
-            theme::adaptive("astryx-accent-muted", AdaptiveColor::rgb(0xd4d4d4, 0x474747))
+            theme::accent_muted()
         } else {
             AdaptiveColor::TRANSPARENT
         }
@@ -594,6 +594,13 @@ fn row(
                 .child(
                     view()
                         .element_ref(&label_ref)
+                        .style_with(move |s| {
+                            s.font_weight(if selected.get() {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                        })
                         .style_when(effective_rtl, |s| s.items_end())
                         .on_layout(move |_: &Bounds<Points>| {
                             refresh();

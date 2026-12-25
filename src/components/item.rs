@@ -4,6 +4,7 @@ use super::{
     button::{ButtonClickEvent, ButtonClickHandler},
     callback::CallbackProp,
     chat::visible,
+    interaction::{self, DisabledTabStop},
     list_swipe::{ItemSwipeActions, ItemSwipeBehavior, ListItemKey, Swipe},
     node_content::{NodeContent, RetainedJsValue, retain_js_value},
 };
@@ -336,13 +337,25 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
 
     let fill = move || {
         if selected() {
-            theme::adaptive("astryx-accent-muted", AdaptiveColor::rgb(0xd4d4d4, 0x474747))
+            theme::accent_muted()
         } else if highlighted() {
             theme::button_hover(AdaptiveColor::TRANSPARENT)
         } else {
             AdaptiveColor::TRANSPARENT
         }
     };
+    let is_choice_row = move || {
+        matches!(
+            props.role.get(),
+            Some(
+                AccessibilityRole::Checkbox
+                    | AccessibilityRole::Radio
+                    | AccessibilityRole::MenuItemCheckbox
+                    | AccessibilityRole::MenuItemRadio
+            )
+        )
+    };
+    let space_held = signal(false);
     let desc_color = move || {
         if selected() {
             theme::secondary_foreground_elevated()
@@ -361,6 +374,7 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
         let inline = props.layout.get() == ItemLayout::Inline;
         let explicit_role = props.role.get();
         let selectable_role = allows_aria_selected(explicit_role);
+        let is_link_item = href.get().is_some();
 
         let effective_role = move || {
             if let Some(role) = props.role.get() {
@@ -415,14 +429,19 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     .get()
                     .map(|d| d.plain_text())
                     .unwrap_or_default();
-                if plain.is_empty() {
+                let base = if plain.is_empty() {
                     accessible_description.get()
                 } else {
                     Some(plain.into())
+                };
+                if is_link_item && !delegate() {
+                    interaction::disabled_accessibility_description(disabled(), None, base)
+                } else {
+                    base
                 }
             })
             .accessibility_state(move || AccessibilityState {
-                disabled: disabled(),
+                disabled: disabled() && !(is_link_item && !delegate()),
                 selected: selected() && selectable_role,
                 current: (selected() && !selectable_role).then_some(AccessibilityCurrent::True),
                 ..AccessibilityState::default()
@@ -463,9 +482,36 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         })
                         .on_press(move |_: &PressEvent| {});
                 }
-                v.on_focus(refresh_label)
-                    .focusable(true)
-                    .disabled(disabled)
+                let row_press = move |press: &PressEvent| {
+                    if disabled() {
+                        return;
+                    }
+                    let href = href.get_untracked();
+                    let navigate = move || {
+                        if let Some(url) = href
+                            && check_url(&url).is_ok()
+                        {
+                            drop(open_url(url.to_string()));
+                        }
+                    };
+                    if let Some(handler) = props.click_handler.get_untracked() {
+                        let event = ButtonClickEvent::new(*press);
+                        let handled = event.dispatch_to(&handler);
+                        spawn(async move {
+                            if let Err(error) = handled.await {
+                                eprintln!("Item onClick: {error}");
+                            }
+                            if !event.action_prevented() {
+                                navigate();
+                            }
+                        });
+                    } else {
+                        navigate();
+                    }
+                };
+                let base = v
+                    .on_focus(refresh_label)
+                    .on_blur(move || space_held.set(false))
                     .__link_href(move || (!disabled()).then(|| href.get()).flatten())
                     .style_with(|s| {
                         theme::transition_colors(
@@ -476,6 +522,10 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             ),
                         )
                     })
+                    .style_when(
+                        move || !disabled() && space_held.get(),
+                        move |s| s.bg(move || theme::button_pressed(fill())),
+                    )
                     .style_when(move || !disabled(), |s| s.cursor_pointer())
                     .hover(move |s| {
                         s.bg(move || {
@@ -499,34 +549,32 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         s.outline(px(2.))
                             .outline_offset(px(-2.))
                             .outline_color(theme::focus)
-                    })
-                    .on_press(move |press: &PressEvent| {
-                        if disabled() {
-                            return;
-                        }
-                        let href = href.get_untracked();
-                        let navigate = move || {
-                            if let Some(url) = href
-                                && check_url(&url).is_ok()
-                            {
-                                drop(open_url(url.to_string()));
+                    });
+                let with_disabled = if is_link_item {
+                    interaction::apply_disabled_contract(base, disabled, DisabledTabStop::Focusable)
+                } else {
+                    base.focusable(true).disabled(disabled)
+                };
+                interaction::guarded_key_down(
+                    interaction::guarded_press(with_disabled, disabled, row_press).on_key_up(
+                        move |event: &KeyEvent| {
+                            if event.key == " " {
+                                space_held.set(false);
                             }
-                        };
-                        if let Some(handler) = props.click_handler.get_untracked() {
-                            let event = ButtonClickEvent::new(*press);
-                            let handled = event.dispatch_to(&handler);
-                            spawn(async move {
-                                if let Err(error) = handled.await {
-                                    eprintln!("Item onClick: {error}");
-                                }
-                                if !event.action_prevented() {
-                                    navigate();
-                                }
-                            });
-                        } else {
-                            navigate();
+                        },
+                    ),
+                    disabled,
+                    move |event: &KeyEvent| {
+                        if event.key == " "
+                            && !event.repeat
+                            && !event.modifiers.ctrl
+                            && !event.modifiers.alt
+                            && !event.modifiers.cmd
+                        {
+                            space_held.set(true);
                         }
-                    })
+                    },
+                )
             })
             .child(when(delegate, move || {
                 view()
@@ -588,6 +636,13 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             .element_ref(&label_ref)
                             .text_size(px(14.))
                             .line_height(LineHeight::Points(px(20.)))
+                            .style_with(move |s| {
+                                s.font_weight(if selected() {
+                                    FontWeight::SEMIBOLD
+                                } else {
+                                    FontWeight::NORMAL
+                                })
+                            })
                             .style_when(move || inline, |s| s.flex_shrink_0())
                             .on_layout(move |_: &Bounds<Points>| refresh_label())
                             .child(dynamic(move || {
@@ -608,6 +663,13 @@ pub fn Item(props: ItemProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                 .element_ref(&description_ref)
                                 .text_size(px(12.))
                                 .line_height(LineHeight::Points(px(20.)))
+                                .style_with(move |s| {
+                                    s.font_weight(if selected() && !is_choice_row() {
+                                        FontWeight::SEMIBOLD
+                                    } else {
+                                        FontWeight::NORMAL
+                                    })
+                                })
                                 .text_color(desc_color)
                                 .style_when(move || inline, |s| s.flex_shrink(1_f32).min_w(px(0.)))
                                 .on_layout(move |_: &Bounds<Points>| refresh_label())

@@ -180,11 +180,14 @@ impl ShowToast {
     fn dismiss(&self, id: u64, reason: ToastDismissReason) {
         let mut callback = None;
         let mut start_exit = false;
+        let mut already_exiting = false;
         self.entries.update(|entries| {
             if let Some(entry) = entries.iter_mut().find(|entry| entry.id == id && !entry.exiting) {
                 entry.exiting = true;
                 callback = entry.options.on_hide.take();
                 start_exit = true;
+            } else if entries.iter().any(|entry| entry.id == id && entry.exiting) {
+                already_exiting = true;
             }
         });
         if let Some(on_hide) = callback {
@@ -202,6 +205,8 @@ impl ShowToast {
                     },
                 ));
             }
+        } else if already_exiting {
+            self.entries.update(|entries| entries.retain(|entry| entry.id != id));
         }
     }
 
@@ -441,6 +446,7 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
             }
         })
         .accessibility_elements_hidden(move || props.is_exiting.get())
+        .style_when(move || props.is_exiting.get(), |s| s.overflow_hidden())
         .style_with(move |s| {
             let s = ButtonElevation::Med.style(s);
             let dir = if props.gesture_direction.get() < 0 {
@@ -607,6 +613,7 @@ pub fn Toast(props: ToastProps, cx: Scope<ToastEvent>) -> impl IntoElement {
                             .variant(crate::ButtonVariant::Ghost)
                             .size(crate::ButtonSize::Sm)
                             .is_icon_only(true)
+                            .is_disabled(move || props.is_exiting.get())
                             .icon(NodeContent::new(|| {
                                 crate::icon("close").size(crate::IconSize::Sm)
                             }))
@@ -763,6 +770,7 @@ pub fn ToastViewport(props: ToastViewportProps, cx: Scope<ToastViewportEvent>) -
     let visible_items = computed(move || {
         let cap = max_visible.get();
         let mut combined = Vec::new();
+        let mut active_count = 0usize;
         entries.with(|rust_all| {
             combined.extend(rust_all.iter().map(|entry| ViewportToastItem {
                 row_key: SharedString::from(format!("rust:{}", entry.row_key)),
@@ -791,11 +799,23 @@ pub fn ToastViewport(props: ToastViewportProps, cx: Scope<ToastViewportEvent>) -
                 render_content: entry.render_content.clone(),
             }));
         });
-        if cap == 0 || combined.len() <= cap {
-            combined
-        } else {
-            combined.split_off(combined.len() - cap)
+        if cap == 0 {
+            return combined;
         }
+        let mut kept = vec![false; combined.len()];
+        for (idx, item) in combined.iter().enumerate().rev() {
+            if item.exiting {
+                kept[idx] = true;
+            } else if active_count < cap {
+                active_count += 1;
+                kept[idx] = true;
+            }
+        }
+        combined
+            .into_iter()
+            .zip(kept)
+            .filter_map(|(item, keep)| keep.then_some(item))
+            .collect()
     });
 
     let has_content = computed(move || !visible_items.with(Vec::is_empty));

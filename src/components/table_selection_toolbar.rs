@@ -70,6 +70,16 @@ pub struct TableSelectionToolbarProps {
     #[prop(default)]
     pub dividers: Prop<Vec<SectionEdge>>,
 }
+fn selected_count_label(count: u32) -> SharedString {
+    let count_text = count.to_string();
+    super::i18n::translate_key_with(
+        "@astryx.table.selection.selectedCount",
+        "{count} selected",
+        "已选择 {count} 项",
+        &[("count", &count_text)],
+    )
+}
+
 /// Display bulk actions and clear the caller's complete selection in one command.
 #[component]
 pub fn TableSelectionToolbar(
@@ -97,12 +107,7 @@ pub fn TableSelectionToolbar(
         if let Some(count) = next
             && previous != next
         {
-            let label = if super::i18n::current_locale().as_str().split(['-', '_']).next().is_some_and(|lang| lang.eq_ignore_ascii_case("zh")) {
-                format!("已选择 {count} 项")
-            } else {
-                format!("{count} selected")
-            };
-            announce_for_accessibility(label);
+            announce_for_accessibility(selected_count_label(count).to_string());
         }
     });
     when(
@@ -129,11 +134,7 @@ pub fn TableSelectionToolbar(
                         if let Some(renderer) = props.render_selection_label.get() {
                             renderer.render_value(cx.__host(), "selectionLabel".into(), count)
                         } else {
-                            text(if super::i18n::current_locale().as_str().split(['-', '_']).next().is_some_and(|lang| lang.eq_ignore_ascii_case("zh")) {
-                                format!("已选择 {count} 项")
-                            } else {
-                                format!("{count} selected")
-                            })
+                            text(selected_count_label(count))
                             .text_size(px(14.))
                             .line_height(nsh_core::LineHeight::Points(px(20.)))
                             .text_color(crate::theme::foreground())

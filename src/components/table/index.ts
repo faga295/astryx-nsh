@@ -13,7 +13,7 @@ export type {
   TableBodyProps, TableCellProps, TableColumnAlign, TableColumnWidth,
   TableContextAction, TableContextActions, TableDensity, TableDividers, TableFooterProps, TableHeaderCellProps, TableHeaderProps,
   TableRowProps, TableSelectionToolbarProps,
-  TableSortDirection, TableSortEntry, TableSortState, TableSortableColumnConfig,
+  TableSortButtonDataAttributes, TableSortDirection, TableSortEntry, TableSortState, TableSortableColumnConfig,
   TableTextOverflow, TableVerticalAlign, UseTableColumnsVirtualizationConfig,
   UseTablePaginationConfig, UseTableRowsVirtualizationConfig,
   UseTableSortableConfig, UseTableStickyColumnsConfig,
@@ -41,3 +41,9 @@ export { useTableColumnResize, type UseTableColumnResizeConfig } from "astryx-ns
 export { useBaseTablePlugins, type TablePlugin } from "./base-plugins";
 export { useTableFiltering, type TableFilterVariant, type UseTableFilteringConfig } from "./filtering";
 export { useTableRowIndex, type UseTableRowIndexConfig } from "./row-index";
+export { tableAccessibilityGrid } from "./accessibility";
+export type {
+  TableAccessibilityMode,
+  TableAccessibilityModule,
+  TablePluginAccessibility,
+} from "./accessibility";

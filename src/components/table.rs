@@ -1,3 +1,5 @@
+mod accessibility;
+pub use accessibility::*;
 mod binding;
 #[cfg(target_vendor = "apple")]
 mod collation;
@@ -113,6 +115,8 @@ table_props! {
     /// Opt into row or column virtualization, or supply one capability per axis.
     virtualization: Option<TableVirtualizationCapability>,
     plugins: Option<TablePlugins>,
+    /// Opt into an accessibility pattern such as `tableAccessibilityGrid`.
+    accessibility: Option<TableAccessibilityModule>,
     /// Logical index of the first row. Supplying it disables row windowing.
     /// The pinned Native Shell cannot expose this offset to assistive technologies.
     row_index_start: Option<u32>,
@@ -342,8 +346,23 @@ fn table_content(
         data::window_keys(rows, props.virtualization.with(Option::is_some))
     });
     let valid_ids = computed(move || records.with(|(_, valid)| *valid));
+    let unique_valid_keys = computed(move || {
+        records.with(|(rows, _)| accessibility::has_unique_valid_keys(rows))
+    });
     let row_count = computed(move || records.with(|(rows, _)| rows.len()));
     let empty = computed(move || row_count.get() == 0);
+    let grid = accessibility::GridController::new();
+    let diagnostics = accessibility::AccessibilityDiagnostics::new();
+    let grid_active = signal(false);
+    let has_selection = signal(false);
+    effect(move || {
+        if grid_active.get() {
+            let keys = records.with(|(rows, _)| rows.iter().map(|r| r.id.clone()).collect());
+            grid.sync_order(keys);
+        } else {
+            grid.reset();
+        }
+    });
     let sort = computed(move || {
         props
             .plugins
@@ -400,6 +419,12 @@ fn table_content(
     let rows_view = move || {
         if !has_data.get() {
             row_windowed.set(false);
+            if grid_active.get_untracked() {
+                grid_active.set(false);
+            }
+            if has_selection.get_untracked() {
+                has_selection.set(false);
+            }
             return props
                 .children
                 .get()
@@ -462,6 +487,48 @@ fn table_content(
         let column_axis = capability.and_then(|cap| cap.columns);
         let truncates = pitch.is_some() || column_axis.is_some();
         row_windowed.set(pitch.is_some());
+        let row_model = if detail_plugin.is_some() {
+            "detail"
+        } else if has_groups.get() {
+            "grouped"
+        } else if tree_key.is_some() {
+            "tree"
+        } else {
+            "flat"
+        };
+        let requested_accessibility = props.accessibility.get();
+        let has_id_key = props.id_key.with(Option::is_some);
+        let is_grid_active = requested_accessibility == Some(TableAccessibilityModule::Grid)
+            && row_model == "flat"
+            && pitch.is_none()
+            && has_id_key
+            && unique_valid_keys.get();
+        if let Some(module) = requested_accessibility {
+            if !is_grid_active {
+                let reason = accessibility::describe_inertness(
+                    module,
+                    row_model,
+                    has_id_key,
+                    pitch.is_some(),
+                    false,
+                );
+                diagnostics.warn_once(format!(
+                    "The {} accessibility module is inert because {reason}. The table keeps its native role and Tab order.",
+                    module.mode_name()
+                ));
+            } else if props.label.with(Option::is_none) {
+                diagnostics.warn_once(
+                    "The grid accessibility module is active without a label. Pass label to name the grid.".to_owned(),
+                );
+            }
+        }
+        if grid_active.get_untracked() != is_grid_active {
+            grid_active.set(is_grid_active);
+        }
+        let next_has_selection = selection.is_some();
+        if has_selection.get_untracked() != next_has_selection {
+            has_selection.set(next_has_selection);
+        }
         let has_row_status = plugins
             .0
             .iter()
@@ -529,7 +596,19 @@ fn table_content(
             } else {
                 let label = col.header.clone().unwrap_or_else(|| col.key.clone().into());
                 if sortable && let Some(key) = col.sortable.as_ref().and_then(|s| s.key(&col.key)) {
-                    sortable::header(sort, key, label, col.key.clone(), align, cx.__host())
+                    let button_attrs = col
+                        .sortable
+                        .as_ref()
+                        .and_then(|s| s.button_data_attributes());
+                    sortable::header(
+                        sort,
+                        key,
+                        label,
+                        col.key.clone(),
+                        align,
+                        button_attrs,
+                        cx.__host(),
+                    )
                 } else {
                     label.render(cx.__host(), format!("header:{}", col.key))
                 }
@@ -619,10 +698,7 @@ fn table_content(
                 if highlight.is_some_and(|s| s.get()) {
                     selection::highlight_color()
                 } else if striped_now.get() && index % 2 == 1 {
-                    theme::adaptive(
-                        "astryx-background-muted",
-                        AdaptiveColor::rgb(0xf1f1f1, 0x1b1b1b),
-                    )
+                    theme::background_muted()
                 } else {
                     AdaptiveColor::TRANSPARENT
                 }
@@ -635,6 +711,11 @@ fn table_content(
             };
             let body = if let Some(detail) = detail {
                 detail.attach(body)
+            } else {
+                body
+            };
+            let body = if is_grid_active {
+                grid.attach_row(body, id.clone())
             } else {
                 body
             };
@@ -798,14 +879,28 @@ fn table_content(
                 })
             }));
         let mut content = view();
-        if let Some((height, _)) = resize_surface {
-            content = content.on_layout(move |bounds: &nsh_core::geometry::Bounds<Points>| {
-                height.set(bounds.size.height.0)
-            });
-        }
+        content = content.on_layout(move |bounds: &nsh_core::geometry::Bounds<Points>| {
+            if let Some((height, _)) = resize_surface {
+                height.set(bounds.size.height.0);
+            }
+            if is_grid_active && capability.is_none() {
+                grid.note_viewport_height(bounds.size.height.0);
+            }
+        });
         let content = content
             .when(loading_marker.is_some(), |v| {
-                v.role(AccessibilityRole::Table).optional_label(props.label)
+                v.role(move || {
+                    if grid_active.get() {
+                        AccessibilityRole::Grid
+                    } else {
+                        AccessibilityRole::Table
+                    }
+                })
+                .optional_label(props.label)
+                .project_data("grid", move || grid_active.get())
+                .project_data("multiselectable", move || {
+                    grid_active.get() && has_selection.get()
+                })
             })
             .child(view().role(AccessibilityRole::RowGroup).child(head))
             .child(body)
@@ -830,6 +925,11 @@ fn table_content(
                 .element_ref(&block)
                 .flex_1()
                 .min_h(px(0.))
+                .on_layout(move |bounds: &Bounds<Points>| {
+                    if is_grid_active {
+                        grid.note_viewport_height(bounds.size.height.0);
+                    }
+                })
                 .child(content)
                 .into_element()
         } else {
@@ -849,9 +949,17 @@ fn table_content(
         .role(move || {
             if loading.marker.with(Option::is_some) {
                 AccessibilityRole::None
+            } else if grid_active.get() {
+                AccessibilityRole::Grid
             } else {
                 AccessibilityRole::Table
             }
+        })
+        .project_data("grid", move || {
+            !loading.marker.with(Option::is_some) && grid_active.get()
+        })
+        .project_data("multiselectable", move || {
+            !loading.marker.with(Option::is_some) && grid_active.get() && has_selection.get()
         })
         .style_with(move |s| {
             if let Some(padding) = container_inline {
@@ -1007,6 +1115,11 @@ pub struct TableRowProps {
     pub children: Prop<NodeContent>,
     #[prop(default)]
     pub is_header_row: Prop<bool>,
+    /// NSH utility classes applied to the row.
+    pub class_name: Prop<Option<SharedString>>,
+    /// Native style applied after the row's own styles.
+    #[prop(default)]
+    pub style: Prop<nsh_core::element::Style>,
 }
 #[component]
 pub fn TableRow(props: TableRowProps, cx: Scope<NoEvent>) -> impl IntoElement {
@@ -1045,10 +1158,7 @@ pub fn TableRow(props: TableRowProps, cx: Scope<NoEvent>) -> impl IntoElement {
     };
     let base_fill = move || {
         if !is_header && striped.get() && body_index() % 2 == 1 {
-            theme::adaptive(
-                "astryx-background-muted",
-                AdaptiveColor::rgb(0xf1f1f1, 0x1b1b1b),
-            )
+            theme::background_muted()
         } else {
             AdaptiveColor::TRANSPARENT
         }
@@ -1064,6 +1174,8 @@ pub fn TableRow(props: TableRowProps, cx: Scope<NoEvent>) -> impl IntoElement {
             s.font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme::secondary_foreground())
         })
+        .app_class(move || props.class_name.get().filter(|c| !c.is_empty()))
+        .inline_style(props.style)
         .child(dynamic(move || {
             props.children.get().render(cx.__host(), "children")
         }))

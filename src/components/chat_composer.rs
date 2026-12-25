@@ -264,6 +264,8 @@ pub fn ChatComposer(props: ChatComposerProps, cx: Scope<ChatComposerEvent>) -> i
         .focus_within(move |s| {
             let s = if props.elevation.get() == ChatComposerElevation::Low {
                 s.shadow(shadow_layers(true))
+            } else if keyboard_focused.get() {
+                s.border_color(theme::accent())
             } else {
                 s.border_color(theme::accent())
                     .inset_ring(px(2.))

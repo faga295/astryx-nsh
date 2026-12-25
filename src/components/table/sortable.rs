@@ -5,6 +5,7 @@ use nsh_core::{
     element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
     prelude::*,
 };
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum)]
 pub enum TableSortDirection {
@@ -51,9 +52,86 @@ impl JsValue for TableSortEntry {
 
 pub type TableSortState = Vec<TableSortEntry>;
 
+/// `data-*` attributes attached to a column's Sort button.
+/// Reserved theme (`data-variant`, `data-size`, `data-elevation`) and
+/// `data-astryx*` attributes are dropped. On `nsh-core 0.9.0`, only
+/// `data-testid` can be emitted onto the rendered element (`View::test_id`);
+/// other entries are preserved and filtered for API parity.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TableSortButtonDataAttributes(pub BTreeMap<String, Option<String>>);
+
+impl JsValue for TableSortButtonDataAttributes {
+    fn ts_type(t: &mut TsTypes) -> String {
+        t.declare("TableSortButtonDataAttributes", |_| {
+            "export type TableSortButtonDataAttributes = { [key: `data-${string}`]: string | undefined };".into()
+        })
+    }
+
+    fn from_js(v: JsIn<'_>) -> Result<Self, PropError> {
+        let mut attrs = BTreeMap::new();
+        for key in v.keys()? {
+            if !key.to_ascii_lowercase().starts_with("data-") {
+                continue;
+            }
+            let field = v.field(&key)?;
+            let value = field.get();
+            if value.is_nullish() {
+                attrs.insert(key, None);
+            } else if let Some(text) = value.as_string() {
+                attrs.insert(key, Some(text));
+            }
+        }
+        Ok(Self(attrs))
+    }
+
+    fn to_js<'a>(&self, h: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        let obj = JsOwned::new(h, h.new_object()?);
+        for (key, value) in &self.0 {
+            if let Some(value) = value {
+                h.set_field(obj.get().raw(), key, value.to_js(h)?.into_raw())?;
+            }
+        }
+        Ok(obj)
+    }
+}
+
+const SORT_BUTTON_OWN_ATTRIBUTES: &[&str] = &[
+    "data-variant",
+    "data-size",
+    "data-elevation",
+    "data-astryx-pressable",
+];
+
+fn is_own_sort_button_attribute(key: &str) -> bool {
+    let name = key.to_ascii_lowercase();
+    if SORT_BUTTON_OWN_ATTRIBUTES.contains(&name.as_str()) {
+        return true;
+    }
+    let rest = name.strip_prefix("data-").unwrap_or(&name);
+    rest.split('-').next() == Some("astryx")
+}
+
+fn filter_sort_button_data_attributes(
+    attrs: &TableSortButtonDataAttributes,
+) -> BTreeMap<String, String> {
+    attrs
+        .0
+        .iter()
+        .filter_map(|(key, value)| {
+            if !key.to_ascii_lowercase().starts_with("data-")
+                || is_own_sort_button_attribute(key)
+            {
+                return None;
+            }
+            Some((key.clone(), value.clone()?))
+        })
+        .collect()
+}
+
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
 pub struct TableSortableColumnConfig {
     pub sort_key: Option<SharedString>,
+    pub button_data_attributes: Option<TableSortButtonDataAttributes>,
 }
 
 /// Enable sorting by the column's own key or supply a different sort key.
@@ -68,6 +146,16 @@ impl TableColumnSortable {
             Self::Enabled(false) => None,
             Self::Enabled(true) => Some(column.clone()),
             Self::Config(config) => Some(config.sort_key.as_ref().unwrap_or(column).clone()),
+        }
+    }
+
+    pub(super) fn button_data_attributes(&self) -> Option<BTreeMap<String, String>> {
+        match self {
+            Self::Config(config) => config
+                .button_data_attributes
+                .as_ref()
+                .map(filter_sort_button_data_attributes),
+            Self::Enabled(_) => None,
         }
     }
 }
@@ -212,6 +300,7 @@ pub(super) fn header(
     label: NodeContent,
     column_key: SharedString,
     align: TableColumnAlign,
+    button_data_attributes: Option<BTreeMap<String, String>>,
     host: NodeId,
 ) -> AnyElement {
     let key = stored(key);
@@ -242,7 +331,15 @@ pub(super) fn header(
     use TableSortDirection::*;
     let keyboard_shift = stored(false);
     let name = label.plain_text();
-    let button = view()
+    let mut button = view();
+    if let Some(attrs) = button_data_attributes.as_ref()
+        && let Some((_, test_id)) = attrs
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case("data-testid"))
+    {
+        button = button.test_id(test_id);
+    }
+    let button = button
         .optional_label((!name.is_empty()).then(|| SharedString::from(name)))
         .role(AccessibilityRole::Button)
         .focusable(true)

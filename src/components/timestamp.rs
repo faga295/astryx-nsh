@@ -5,7 +5,7 @@ use crate::{
     LayerPlacement, ButtonSize, ButtonVariant, IconColor, IconSize, LinkComponentType, LinkDestination,
     NodeContent, TextColor, TextSize, TextType, TextWeight, ThemedTextColor, theme,
 };
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, SecondsFormat, Utc};
 use chrono_tz::Tz;
 use nsh_core::{
     element::{JsHost, JsIn, JsOwned, PropError, Spawned, TsTypes, locale_settings, set_timeout},
@@ -146,6 +146,123 @@ pub struct TimestampProps {
     /// Link relationship tokens.
     pub rel: Prop<Option<SharedString>>,
 }
+fn is_leap_year(year: i32) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap_year(year) => 29,
+        2 => 28,
+        _ => 30,
+    }
+}
+
+fn add_months_clamped(date: NaiveDate, months: i32) -> NaiveDate {
+    let total_months = date.year() * 12 + (date.month() as i32 - 1) + months;
+    let year = total_months.div_euclid(12);
+    let month = (total_months.rem_euclid(12) + 1) as u32;
+    let day = date.day().min(days_in_month(year, month));
+    NaiveDate::from_ymd_opt(year, month, day).unwrap_or(date)
+}
+
+fn calendar_days_diff(a: NaiveDate, b: NaiveDate) -> i64 {
+    (b - a).num_days()
+}
+
+fn calendar_months_diff(a: NaiveDate, b: NaiveDate) -> i64 {
+    let (sign, from, to) = if b < a { (-1i64, b, a) } else { (1i64, a, b) };
+    let mut months = (to.year() - from.year()) * 12 + (to.month() as i32 - from.month() as i32);
+    if months > 0 && add_months_clamped(from, months) > to {
+        months -= 1;
+    }
+    if months == 0 {
+        0
+    } else {
+        sign * i64::from(months)
+    }
+}
+
+fn relative_calendar(
+    instant: DateTime<Utc>,
+    now: DateTime<Utc>,
+    tz: Tz,
+    narrow: bool,
+    locale: &icu_locale_core::Locale,
+) -> String {
+    use icu_experimental::relativetime::{
+        RelativeTimeFormatter as Relative, RelativeTimeFormatterOptions, options::Numeric,
+    };
+    let seconds = now.timestamp() - instant.timestamp();
+    let abs_diff = seconds.unsigned_abs();
+    if abs_diff < 86_400 {
+        return format::relative(seconds, narrow, locale);
+    }
+    let date_local = instant.with_timezone(&tz).date_naive();
+    let now_local = now.with_timezone(&tz).date_naive();
+    let months = calendar_months_diff(date_local, now_local).abs();
+    let (unit, mut count) = if months >= 12 {
+        ("year", months / 12)
+    } else if months >= 1 {
+        ("month", months)
+    } else {
+        ("day", (abs_diff / 86_400) as i64)
+    };
+    let is_past = seconds > 0;
+    let (final_unit, value) = if unit == "day" && is_past {
+        let calendar_days = calendar_days_diff(date_local, now_local);
+        if calendar_days < 1 {
+            // On a 25-hour DST fall-back day an instant earlier today can be
+            // over 24 hours old; keep it in hours.
+            ("hour", -((abs_diff / 3600) as i64))
+        } else {
+            ("day", -calendar_days)
+        }
+    } else {
+        if is_past {
+            count = -count;
+        }
+        (unit, count)
+    };
+    let numeric = if final_unit == "day" && !narrow && value == -1 {
+        Numeric::Auto
+    } else {
+        Numeric::Always
+    };
+    let prefs = locale.clone().into();
+    let options = RelativeTimeFormatterOptions::default().with_numeric(numeric);
+    let formatter = match (final_unit, narrow) {
+        ("hour", false) => Relative::try_new_long_hour(prefs, options),
+        ("hour", true) => Relative::try_new_narrow_hour(prefs, options),
+        ("day", false) => Relative::try_new_long_day(prefs, options),
+        ("day", true) => Relative::try_new_narrow_day(prefs, options),
+        ("month", false) => Relative::try_new_long_month(prefs, options),
+        ("month", true) => Relative::try_new_narrow_month(prefs, options),
+        (_, false) => Relative::try_new_long_year(prefs, options),
+        (_, true) => Relative::try_new_narrow_year(prefs, options),
+    };
+    formatter
+        .map(|f| f.format(value.into()).to_string())
+        .unwrap_or_default()
+}
+
+fn timestamp_direction(shape: TimestampFormat, locale_str: &str) -> LayoutDirection {
+    match shape {
+        TimestampFormat::Absolute(
+            TimestampAbsoluteFormat::SystemDate
+            | TimestampAbsoluteFormat::SystemDateTime
+            | TimestampAbsoluteFormat::SystemTime
+            | TimestampAbsoluteFormat::UnixSeconds,
+        ) => LayoutDirection::Ltr,
+        _ => match super::i18n::get_locale_direction(locale_str) {
+            crate::TextDirection::Rtl => LayoutDirection::Rtl,
+            crate::TextDirection::Ltr => LayoutDirection::Ltr,
+        },
+    }
+}
+
 fn zone(name: Option<&str>, viewer: Tz) -> Tz {
     name.and_then(|v| v.parse().ok()).unwrap_or(viewer)
 }
@@ -354,11 +471,17 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
                 props.is_timezone_shown.get(),
                 false,
             ),
-            rel => format::relative(
-                seconds.get(),
-                rel == TimestampFormat::RelativeShort,
-                &language.get(),
-            ),
+            rel => {
+                let now_dt = DateTime::from_timestamp_millis(now.get() as i64)
+                    .unwrap_or(i);
+                relative_calendar(
+                    i,
+                    now_dt,
+                    display_zone.get(),
+                    rel == TimestampFormat::RelativeShort,
+                    &language.get(),
+                )
+            }
         }
     });
     let spoken = computed(move || -> SharedString {
@@ -425,6 +548,9 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
     let time_content = move || -> AnyElement {
         view()
             .web_element(nsh_core::WebElement::Time)
+            .direction(move || {
+                timestamp_direction(effective.get(), &super::i18n::current_locale())
+            })
             .focusable(move || show_tooltip.get() && !is_linked.get())
             .focus_visible(|s| {
                 s.outline(px(2.))
@@ -645,4 +771,95 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
                 .into_element()
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    fn en() -> icu_locale_core::Locale {
+        "en".parse().expect("valid locale")
+    }
+
+    #[test]
+    fn relative_months_use_calendar_months() {
+        // June 25 seen on Dec 22 is 5 months ago, not 6.
+        let date = chrono_tz::UTC
+            .with_ymd_and_hms(2026, 6, 25, 12, 0, 0)
+            .unwrap()
+            .to_utc();
+        let now = chrono_tz::UTC
+            .with_ymd_and_hms(2026, 12, 22, 12, 0, 0)
+            .unwrap()
+            .to_utc();
+        assert_eq!(
+            relative_calendar(date, now, chrono_tz::UTC, false, &en()),
+            "5 months ago"
+        );
+
+        // 362 days away reads 11 months ago, never 12 months ago.
+        let nearly_year = chrono_tz::UTC
+            .with_ymd_and_hms(2025, 12, 25, 12, 0, 0)
+            .unwrap()
+            .to_utc();
+        assert_eq!(
+            relative_calendar(nearly_year, now, chrono_tz::UTC, false, &en()),
+            "11 months ago"
+        );
+
+        // Jan 31 to Feb 28 clamps to 1 calendar month.
+        let jan31 = NaiveDate::from_ymd_opt(2026, 1, 31).unwrap();
+        let feb28 = NaiveDate::from_ymd_opt(2026, 2, 28).unwrap();
+        assert_eq!(calendar_months_diff(jan31, feb28), 1);
+    }
+
+    #[test]
+    fn relative_past_days_use_local_calendar_days() {
+        // 25 hours ago on the previous calendar day counts as yesterday.
+        let date = chrono_tz::UTC
+            .with_ymd_and_hms(2026, 12, 21, 9, 0, 0)
+            .unwrap()
+            .to_utc();
+        let now = chrono_tz::UTC
+            .with_ymd_and_hms(2026, 12, 22, 10, 0, 0)
+            .unwrap()
+            .to_utc();
+        assert_eq!(
+            relative_calendar(date, now, chrono_tz::UTC, false, &en()),
+            "yesterday"
+        );
+
+        // 25-hour DST fall-back day: 2026-11-01 00:10 EDT -> 2026-11-01 23:50 EST
+        // is 24h40m elapsed on the same local calendar day -> stays in hours.
+        let ny = chrono_tz::America::New_York;
+        let earlier_today = ny.with_ymd_and_hms(2026, 11, 1, 0, 10, 0).earliest().unwrap().to_utc();
+        let later_today = ny.with_ymd_and_hms(2026, 11, 1, 23, 50, 0).latest().unwrap().to_utc();
+        let rendered = relative_calendar(earlier_today, later_today, ny, false, &en());
+        assert!(rendered.contains("hour"), "expected hours on same DST day, got {rendered:?}");
+    }
+
+    #[test]
+    fn system_and_unix_formats_keep_ltr_direction() {
+        assert_eq!(
+            timestamp_direction(TimestampFormat::Absolute(TimestampAbsoluteFormat::SystemDate), "ar"),
+            LayoutDirection::Ltr
+        );
+        assert_eq!(
+            timestamp_direction(TimestampFormat::Absolute(TimestampAbsoluteFormat::SystemDateTime), "he"),
+            LayoutDirection::Ltr
+        );
+        assert_eq!(
+            timestamp_direction(TimestampFormat::Absolute(TimestampAbsoluteFormat::UnixSeconds), "fa"),
+            LayoutDirection::Ltr
+        );
+        assert_eq!(
+            timestamp_direction(TimestampFormat::Absolute(TimestampAbsoluteFormat::Date), "ar"),
+            LayoutDirection::Rtl
+        );
+        assert_eq!(
+            timestamp_direction(TimestampFormat::Relative, "ar"),
+            LayoutDirection::Rtl
+        );
+    }
 }
