@@ -1,6 +1,7 @@
 """Playwright browser regressions for Wave 3-A (#127, #163, #164, #103 Date/Time part)."""
 import datetime
 import os
+import re
 from urllib.parse import urljoin
 
 from playwright.sync_api import expect, sync_playwright
@@ -10,6 +11,20 @@ site = os.environ.get("SITE_URL", "http://127.0.0.1:4173/").rstrip("/") + "/"
 
 def wait_ready(page) -> None:
     page.wait_for_selector("#status[data-state='ready']", timeout=30000)
+
+
+def is_neutral_accent_muted(bg: str, dark: bool = False) -> bool:
+    match = re.fullmatch(
+        r"rgba\((\d+),\s*(\d+),\s*(\d+),\s*([0-9.]+)\)",
+        bg.strip(),
+    )
+    if not match:
+        return False
+    red, green, blue = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    alpha = float(match.group(4))
+    if dark:
+        return (red, green, blue) == (255, 255, 255) and 0.03 <= alpha <= 0.06
+    return (red, green, blue) == (0, 0, 0) and 0.04 <= alpha <= 0.07
 
 
 def set_mode(page, mode: str) -> None:
@@ -177,8 +192,8 @@ with sync_playwright() as pw:
     di_wrapper = find_bordered_wrapper(date_input)
     assert di_wrapper is not None
     assert di_wrapper["borderRadius"] == "10px", f"DateInput radius expected 10px, got {di_wrapper}"
-    assert di_wrapper["borderColor"] == "rgb(132, 132, 132)", (
-        f"DateInput light border expected rgb(132, 132, 132), got {di_wrapper}"
+    assert di_wrapper["borderColor"] == "rgb(212, 212, 212)", (
+        f"DateInput light border expected rgb(212, 212, 212), got {di_wrapper}"
     )
     di_font = date_input.evaluate("el => getComputedStyle(el).fontSize")
     assert di_font == "14px", f"DateInput font-size expected 14px, got {di_font}"
@@ -236,8 +251,8 @@ with sync_playwright() as pw:
     dr_wrapper = find_bordered_wrapper(dr_trigger)
     assert dr_wrapper is not None
     assert dr_wrapper["borderRadius"] == "10px", f"DateRangeInput radius expected 10px, got {dr_wrapper}"
-    assert dr_wrapper["borderColor"] == "rgb(132, 132, 132)", (
-        f"DateRangeInput light border expected rgb(132, 132, 132), got {dr_wrapper}"
+    assert dr_wrapper["borderColor"] == "rgb(212, 212, 212)", (
+        f"DateRangeInput light border expected rgb(212, 212, 212), got {dr_wrapper}"
     )
 
     # Leading calendar icon sits before the trigger text and uses secondary color (#6a6a6a)
@@ -274,14 +289,14 @@ with sync_playwright() as pw:
     assert "2026" not in trigger_text or today_year == "2026", (
         f"Expected dynamic relative preset, got {trigger_text!r}"
     )
-    # Reopen and verify active preset has neutral accent-muted highlight (rgb(212, 212, 212)), not blue,
+    # Reopen and verify active preset has neutral accent-muted highlight (#0000000e), not blue,
     # and carries aria-current="true" without invalid aria-selected on role="button"
     dr_trigger.click()
     active_preset = stage.locator('[role="button"][aria-label="Last 7 days"]').first
     expect(active_preset).to_have_attribute("aria-current", "true")
     assert active_preset.get_attribute("aria-selected") is None
     active_bg = active_preset.evaluate("el => getComputedStyle(el).backgroundColor")
-    assert active_bg == "rgb(212, 212, 212)", f"Expected Neutral accent-muted preset bg, got {active_bg}"
+    assert is_neutral_accent_muted(active_bg), f"Expected Neutral accent-muted preset bg (#0000000e), got {active_bg}"
     page.keyboard.press("Escape")
 
     set_mode(page, "dark")
@@ -304,7 +319,7 @@ with sync_playwright() as pw:
     assert date_wrap["borderRadius"] == "10px" and time_wrap["borderRadius"] == "10px", (
         f"DateTimeInput expected 10px radii: date={date_wrap}, time={time_wrap}"
     )
-    assert date_wrap["borderColor"] == "rgb(132, 132, 132)" and time_wrap["borderColor"] == "rgb(132, 132, 132)"
+    assert date_wrap["borderColor"] == "rgb(212, 212, 212)" and time_wrap["borderColor"] == "rgb(212, 212, 212)"
     assert abs(date_wrap["width"] - time_wrap["width"]) < 2.0, (
         f"Expected symmetric date/time segment widths (196px basis): date={date_wrap['width']}, time={time_wrap['width']}"
     )
@@ -344,14 +359,14 @@ with sync_playwright() as pw:
     ti_wrap = find_bordered_wrapper(ti_input)
     assert ti_wrap is not None
     assert ti_wrap["borderRadius"] == "10px", f"TimeInput radius expected 10px, got {ti_wrap}"
-    assert ti_wrap["borderColor"] == "rgb(132, 132, 132)", f"TimeInput border expected #848484, got {ti_wrap}"
+    assert ti_wrap["borderColor"] == "rgb(212, 212, 212)", f"TimeInput border expected #d4d4d4, got {ti_wrap}"
     assert ti_wrap["width"] >= 120.0, f"TimeInput width expected >= 120px, got {ti_wrap}"
     assert ti_input.evaluate("el => getComputedStyle(el).fontSize") == "14px"
 
     set_mode(page, "dark")
     ti_dark = find_bordered_wrapper(ti_input)
-    assert ti_dark["borderColor"] == "rgb(119, 119, 119)", (
-        f"TimeInput dark border expected rgb(119, 119, 119) (#777777), got {ti_dark}"
+    assert ti_dark["borderColor"] == "rgb(82, 82, 82)", (
+        f"TimeInput dark border expected rgb(82, 82, 82) (#525252), got {ti_dark}"
     )
     check_no_dark_black_text(page, "time-input-dark")
     set_mode(page, "light")
@@ -548,7 +563,7 @@ mount(App);''')
     first_grid = stage.locator('[role="grid"]').nth(0)
     expect(first_grid).to_be_visible(timeout=20000)
 
-    # B4: Calendar range band uses Neutral accent-muted (rgb(212, 212, 212)) and stays reactive during hover preview!
+    # B4: Calendar range band uses Neutral accent-muted (#0000000e) and stays reactive during hover preview!
     range_band_bgs = first_grid.locator('[role="cell"]').evaluate_all(
         """cells => {
             const bgs = [];
@@ -564,8 +579,8 @@ mount(App);''')
         }"""
     )
     assert len(range_band_bgs) >= 5, f"Expected continuous range band across 5 days, got {range_band_bgs}"
-    assert all(bg == "rgb(212, 212, 212)" for bg in range_band_bgs), (
-        f"Expected Neutral accent-muted range band rgb(212, 212, 212), got {range_band_bgs}"
+    assert all(is_neutral_accent_muted(bg) for bg in range_band_bgs), (
+        f"Expected Neutral accent-muted range band (#0000000e), got {range_band_bgs}"
     )
 
     # Click April 13 (inside existing 12..16 range) -> single anchor pill must have left:2px right:2px (not protruding 0px)

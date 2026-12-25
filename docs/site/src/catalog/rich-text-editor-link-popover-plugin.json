@@ -1,0 +1,16 @@
+{
+  "id": "RichTextEditorLinkPopoverPlugin",
+  "slug": "rich-text-editor-link-popover-plugin/",
+  "rustExample": "examples/rich-text-editor-link-popover-plugin/rust/example.rs",
+  "tsxExample": "examples/rich-text-editor-link-popover-plugin/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show a floating popover to inspect, edit, open, or remove links when the caret or selection sits on a link inside RichTextEditor.",
+      "keyboard": "Move the caret onto a link to open the popover, Tab through Open, Edit, and Remove actions, and press Escape to dismiss."
+    },
+    "zh": {
+      "description": "当 RichTextEditor 内的光标或选区位于链接上时，显示浮动弹层以查看、编辑、打开或移除链接。",
+      "keyboard": "将光标移至链接上即可展开弹层，使用 Tab 切换打开、编辑与移除按钮，按 Escape 关闭。"
+    }
+  }
+}

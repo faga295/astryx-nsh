@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Rich Text Selection Toolbar",
+  "id": "dev.astryx.nsh.rich.text.editor.selection.toolbar",
+  "rust": "../../settings",
+  "root": "RichTextEditorSelectionToolbarExample"
+}

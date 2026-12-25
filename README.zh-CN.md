@@ -92,4 +92,4 @@ nsh test tests/e2e/checkbox-bridge.test.ts
 
 ## 致谢
 
-基于 [Native Shell](https://github.com/longbridge/nsh) 构建，以 [Astryx Neutral 0.7.18](https://github.com/meta/astryx/tree/d63c24970f9ab1dc5e3024a7123ec7edee2a0f11) 为视觉参考。
+基于 [Native Shell](https://github.com/longbridge/nsh) 构建，以 [Astryx Neutral 0.7.35](https://github.com/meta/astryx/tree/194594d67cf2a0d299c8661a26b83ce2f5d52c72) 为视觉参考。

@@ -1,0 +1,16 @@
+{
+  "id": "RichTextEditorSelectionToolbar",
+  "slug": "rich-text-editor-selection-toolbar/",
+  "rustExample": "examples/rich-text-editor-selection-toolbar/rust/example.rs",
+  "tsxExample": "examples/rich-text-editor-selection-toolbar/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Show a floating inline-formatting toolbar over non-collapsed text selections inside RichTextEditor, including a validated link input.",
+      "keyboard": "Select text to reveal the toolbar, Tab across formatting buttons, and activate with Enter or Space."
+    },
+    "zh": {
+      "description": "在 RichTextEditor 选中一段非空文本时，在选区上方显示浮动行内格式工具栏，并内置带校验的链接输入。",
+      "keyboard": "选中文本即可显示工具栏，使用 Tab 在格式按钮间切换并用 Enter 或 Space 触发。"
+    }
+  }
+}

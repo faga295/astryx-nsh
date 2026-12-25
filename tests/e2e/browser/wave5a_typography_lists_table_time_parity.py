@@ -13,6 +13,20 @@ def wait_ready(page) -> None:
     page.wait_for_selector("#status[data-state='ready']", timeout=30000)
 
 
+def is_neutral_accent_muted(bg: str, dark: bool = False) -> bool:
+    match = re.fullmatch(
+        r"rgba\((\d+),\s*(\d+),\s*(\d+),\s*([0-9.]+)\)",
+        bg.strip(),
+    )
+    if not match:
+        return False
+    red, green, blue = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    alpha = float(match.group(4))
+    if dark:
+        return (red, green, blue) == (255, 255, 255) and 0.03 <= alpha <= 0.06
+    return (red, green, blue) == (0, 0, 0) and 0.04 <= alpha <= 0.07
+
+
 def set_mode(page, mode: str) -> None:
     page.evaluate(
         f"document.documentElement.dataset.mode = '{mode}';"
@@ -159,7 +173,8 @@ mount(() => (
     expected_balanced = 16 + 40 * scale
     assert selected_box is not None and abs(selected_box["height"] - expected_balanced) <= 2, (selected_box, expected_balanced)
     assert css(selected_row, "borderTopLeftRadius") == "10px"
-    assert css(selected_row, "backgroundColor") == "rgb(212, 212, 212)"
+    selected_bg = css(selected_row, "backgroundColor")
+    assert is_neutral_accent_muted(selected_bg), selected_bg
     assert "0.095s" in css(selected_row, "transitionDuration") or "0.125s" in css(selected_row, "transitionDuration"), css(selected_row, "transitionDuration")
     compact_row = stage.locator("[role=button]").filter(has_text="Compact menu item").first
     compact_box = compact_row.bounding_box()
@@ -167,7 +182,10 @@ mount(() => (
     assert compact_box is not None and abs(compact_box["height"] - expected_compact) <= 2, (compact_box, expected_compact)
     desc = stage.get_by_text("Modified 2 hours ago", exact=True).first
     set_mode(page, "dark")
-    expect(selected_row).to_have_css("background-color", "rgb(71, 71, 71)")
+    expect(selected_row).to_have_css(
+        "background-color",
+        re.compile(r"^rgba\(255,\s*255,\s*255,\s*0\.0(?:[3-5]\d*|60*)\)$"),
+    )
     assert css(desc, "color") == "rgb(198, 198, 198)", css(desc, "color")
     set_mode(page, "light")
 
@@ -258,7 +276,7 @@ mount(() => (
         """els => els.map(el => {
             const cs = getComputedStyle(el);
             return {radius: cs.borderTopLeftRadius, cursor: cs.cursor, bg: cs.backgroundColor};
-        }).find(x => x.radius === '10px' && x.bg === 'rgb(212, 212, 212)')"""
+        }).find(x => x.radius === '10px' && /^rgba\(0,\s*0,\s*0,\s*0\.0(?:[4-6]\d*|70*)\)$/.test(x.bg))"""
     )
     assert tree_surface is not None, "Selected TreeList row must be a rounded 10px accent-muted surface"
     assert tree_surface["cursor"] == "pointer", tree_surface

@@ -279,7 +279,7 @@ with sync_playwright() as pw:
     assert abs(tok_metrics["btnWidth"] - 16) <= 1 and abs(tok_metrics["btnHeight"] - 16) <= 1, tok_metrics
     assert tok_metrics["btnCursor"] == "pointer", tok_metrics
 
-    # 7) #103 & #130: Tokenizer 10px radius, #848484 border, white resting bg, 14px input font, hidden placeholder.
+    # 7) #103 & #130: Tokenizer 10px radius, #d4d4d4 border, white resting bg, 14px input font, hidden placeholder.
     goto_page(page, "en/tokenizer/")
     set_mode(page, "light")
     tok_input = stage.locator("input[role='combobox']").first
@@ -308,7 +308,7 @@ with sync_playwright() as pw:
     assert abs(tz_metrics["inputFontSize"] - 14.0) <= 0.5, tz_metrics
     assert tz_metrics["placeholder"] == "", f"Placeholder must be hidden with tokens, got {tz_metrics}"
     assert tz_metrics["radius"] == "10px", tz_metrics
-    assert tz_metrics["borderColor"] == "rgb(132, 132, 132)", tz_metrics
+    assert tz_metrics["borderColor"] == "rgb(212, 212, 212)", tz_metrics
     assert tz_metrics["bg"] == "rgb(255, 255, 255)", tz_metrics
     assert tz_metrics["height"] <= 36, f"Tokenizer single-row height should be ~32px, got {tz_metrics['height']}"
 

@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Rich Text Link Popover Plugin",
+  "id": "dev.astryx.nsh.rich.text.editor.link.popover.plugin",
+  "rust": "../../settings",
+  "root": "RichTextEditorLinkPopoverPluginExample"
+}

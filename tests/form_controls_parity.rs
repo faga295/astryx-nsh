@@ -284,30 +284,30 @@ mount(() => {
         ta_input.bounds.size.height.0
     );
 
-    // Verify control border #848484 (132,132,132) and 10pt radius appear in mounted styles.
+    // Verify Neutral v0.7.29 control border #d4d4d4 (212,212,212) and 10pt radius appear in mounted styles.
     let map = styles.lock().unwrap();
     let has_control_border_and_radius = map.values().any(|s| {
         s.borders.widths.top.0 >= 1.0
-            && color_rgb(s.borders.colors[0]) == (0x84, 0x84, 0x84)
+            && color_rgb(s.borders.colors[0]) == (0xd4, 0xd4, 0xd4)
             && (s.radii().top_left.0 - 10.0).abs() < 0.1
     });
     assert!(
         has_control_border_and_radius,
-        "expected bordered controls with #848484 border and 10pt radius"
+        "expected bordered controls with #d4d4d4 border and 10pt radius"
     );
 
-    // Verify FileInput dark mode control border #777777 (119,119,119).
+    // Verify FileInput dark mode Neutral v0.7.29 control border #525252 (82,82,82).
     let (mut dark_app, dark_styles) = start_with_env(source, ColorScheme::Dark, 1.0, true)?;
     dark_app.wait_for("Click to browse")?;
     let dark_map = dark_styles.lock().unwrap();
     let has_dark_control_border = dark_map.values().any(|s| {
         s.borders.widths.top.0 >= 1.0
-            && color_rgb(s.borders.colors[0]) == (0x77, 0x77, 0x77)
+            && color_rgb(s.borders.colors[0]) == (0x52, 0x52, 0x52)
             && (s.radii().top_left.0 - 10.0).abs() < 0.1
     });
     assert!(
         has_dark_control_border,
-        "expected dark-mode bordered controls with #777777 border and 10pt radius"
+        "expected dark-mode bordered controls with #525252 border and 10pt radius"
     );
     Ok(())
 }
@@ -652,7 +652,7 @@ mount(() => View({style: {width: 440, padding: 16, gap: 12}, children: [
                 e.box_shadows.iter().any(|sh| {
                     sh.inset
                         && (sh.spread.0 - 2.0).abs() < 0.2
-                        && color_rgb(sh.color) == (0xd4, 0xd4, 0xd4)
+                        && sh.color.0 == 0x0000000e
                 })
             })
         });

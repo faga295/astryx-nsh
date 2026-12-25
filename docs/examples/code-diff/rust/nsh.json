@@ -1,0 +1,6 @@
+{
+  "name": "Astryx CodeDiff",
+  "id": "dev.astryx.nsh.codediff",
+  "rust": "../../settings",
+  "root": "CodeDiffExample"
+}

@@ -92,4 +92,4 @@ When adding a component, put its TSX entry in `App.tsx` and its Rust `scene()` i
 
 ## Acknowledgements
 
-Built on [Native Shell](https://github.com/longbridge/nsh), with [Astryx Neutral 0.7.18](https://github.com/meta/astryx/tree/d63c24970f9ab1dc5e3024a7123ec7edee2a0f11) as the visual reference.
+Built on [Native Shell](https://github.com/longbridge/nsh), with [Astryx Neutral 0.7.35](https://github.com/meta/astryx/tree/194594d67cf2a0d299c8661a26b83ce2f5d52c72) as the visual reference.

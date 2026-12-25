@@ -1,0 +1,6 @@
+{
+  "name": "Astryx Rich Text Table Plugin",
+  "id": "dev.astryx.nsh.rich.text.editor.table.plugin",
+  "rust": "../../settings",
+  "root": "RichTextEditorTablePluginExample"
+}

@@ -1,0 +1,29 @@
+{
+  "id": "CodeDiff",
+  "slug": "code-diff/",
+  "rustExample": "examples/code-diff/rust/example.rs",
+  "rustSample": "code-diff.rs",
+  "tsxExample": "examples/code-diff/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Display a read-only, syntax-highlighted single-file diff from before/after text or a unified diff patch, in unified or split layout.",
+      "keyboard": "Tab to the file header disclosure, optional header actions, or clickable line-number anchors. Enter or Space activates the focused button. Overflowing scroll axes enter the tab order.",
+      "notes": [
+        "Pass either { before, after, path?, oldPath?, contextLines? } or { patch, path?, oldPath? } in source. Use splitUnifiedDiff to split a multi-file patch into UnifiedDiffFile entries.",
+        "viewMode switches between unified (default) and split side-by-side layout. changeIndicator selects classic markers, side bars, or none. inlineHighlight highlights changed spans by word (default), char, or none.",
+        "When source.path is present, the file header acts as a collapsible disclosure by default. Pass collapsible={false} to keep hunks open or a CollapsibleConfig object to control state.",
+        "Pass renderLineAnnotation to show review content beneath any line, and onLineNumberClick to turn each line number anchor into a button receiving its CodeDiffLineRef."
+      ]
+    },
+    "zh": {
+      "description": "以统一视图或双栏分屏视图展示只读、带语法高亮的单文件 diff，支持前后文本对比或 unified diff patch。",
+      "keyboard": "使用 Tab 移至文件头折叠按钮、自定义操作或可点击行号锚点，按 Enter 或 Space 激活。内容溢出时对应滚动区域也会进入 Tab 顺序。",
+      "notes": [
+        "通过 source 传入 { before, after, path?, oldPath?, contextLines? } 或 { patch, path?, oldPath? }。多文件 patch 可先用 splitUnifiedDiff 拆分为 UnifiedDiffFile 列表。",
+        "viewMode 在 unified（默认）和 split 双栏视图间切换。changeIndicator 支持 classic、bars 或 none；inlineHighlight 按 word（默认）、char 或 none 高亮行内变更。",
+        "提供 source.path 时文件头默认可折叠。传 collapsible={false} 可禁用折叠，也可传 CollapsibleConfig 受控管理展开状态。",
+        "renderLineAnnotation 可在任意行下方渲染评审内容，onLineNumberClick 将每行锚点行号变为按钮并回调 CodeDiffLineRef。"
+      ]
+    }
+  }
+}

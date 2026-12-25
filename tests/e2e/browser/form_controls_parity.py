@@ -4,7 +4,7 @@ Verifies built docs pages in headless Chromium across light & dark mode:
 - Dark-mode text contrast in Field (zero darkBlackText; native <input> inherits light text)
 - FieldLabel never renders role="button" across all form control pages
 - NumberInput flush steppers (Increment/Decrement), click interaction, and cursor: pointer
-- FileInput compact 350x32px width/layout, 10px radius, #848484/#777777 control border, cursor: pointer
+- FileInput compact 350x32px width/layout, 10px radius, #d4d4d4/#525252 control border, cursor: pointer
 - TextInput/TextArea/NumberInput native font-size: 14px and TextArea ~70px outer box height
 - InputGroup joined outer 10px corners on end-cap TextInput and opaque InputGroupText background
 - cursor: pointer on all enabled interactive controls across all 8 form control pages
@@ -117,7 +117,7 @@ def main() -> int:
             )
             assert "\u2219 Required" in field_info["text"], field_info["text"]
 
-            # 3. TextInput & TextArea: computed 14px font-size, 10px radius, #848484 border, TextArea ~70px height.
+            # 3. TextInput & TextArea: computed 14px font-size, 10px radius, #d4d4d4 border, TextArea ~70px height.
             goto_ready(page, base_url, "text-input")
             set_mode(page, "light")
             ti_info = page.evaluate(

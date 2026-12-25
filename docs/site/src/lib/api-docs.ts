@@ -133,6 +133,7 @@ const rootHelperExports = new Map<string, string[]>([
       "SYNC_TOKENIZE_THRESHOLD",
     ],
   ],
+  ["CodeDiff", ["splitUnifiedDiff"]],
   ["Link", ["sanitizeUrl", "validateUrl"]],
   ["List", ["createSwipe"]],
   [
@@ -158,7 +159,20 @@ const rootHelperExports = new Map<string, string[]>([
   ["createSwipe", ["createSwipe"]],
   ["Outline", ["parseOutlineFromMarkdown", "useOutlineFromMarkdown"]],
   ["Pagination", ["generatePageRange"]],
-  ["RichTextEditor", ["markdownToEditorStateJson", "editorStateJsonToMarkdown"]],
+  [
+    "RichTextEditor",
+    [
+      "markdownToEditorStateJson",
+      "editorStateJsonToMarkdown",
+      "RICHTEXT_ICON_KEYS",
+      "NEW_TAB_LINK_ATTRIBUTES",
+      "DEFAULT_LINK_MATCHERS",
+      "RichTextExtensionError",
+      "createRichTextExtension",
+      "RICHTEXT_PLUGIN_OFF",
+    ],
+  ],
+  ["Tooltip", ["useTooltip"]],
 ]);
 
 // Supporting types and explicit associations (subpath types are also auto-discovered).
@@ -181,6 +195,17 @@ const relatedTypes = new Map<string, string[]>([
       "CreateCodeLanguageOptions",
       "SyntaxToken",
       "TokenLine",
+    ],
+  ],
+  [
+    "CodeDiff",
+    [
+      "CodeDiffChangeIndicator",
+      "CodeDiffInlineHighlight",
+      "CodeDiffLineRef",
+      "CodeDiffSource",
+      "CodeDiffViewMode",
+      "UnifiedDiffFile",
     ],
   ],
   ["CommandPalette", ["CommandPaletteContextValue", "CommandPaletteOption"]],
@@ -278,12 +303,40 @@ const relatedTypes = new Map<string, string[]>([
   ["Pagination", ["PageRangeItem"]],
   ["PowerSearch", ["FieldDefinition", "InferData", "PowerSearchConfig", "PowerSearchFilter"]],
   ["RadioIndicator", ["IndicatorProps", "IndicatorFamily", "IndicatorName", "CoreIndicatorName", "IndicatorRegistry"]],
-  ["RichTextEditor", ["RichTextEditorHandle"]],
+  [
+    "RichTextEditor",
+    [
+      "RichTextEditorHandle",
+      "LinkMatcher",
+      "LinkMatcherMatch",
+      "RichTextMarkdownExtension",
+      "RichTextMarkdownPluginEntry",
+      "ToolbarIconName",
+    ],
+  ],
   ["SyntaxTheme", ["SyntaxThemeInput", "SyntaxThemeDefinition"]],
   ["TabList", ["TabMenuOption", "TabListState"]],
   ["TabMenu", ["TabMenuOption"]],
-  ["Table", ["TableColumn", "TablePlugin"]],
+  [
+    "Table",
+    [
+      "TableColumn",
+      "TablePlugin",
+      "TableAccessibilityMode",
+      "TableAccessibilityModule",
+      "TablePluginAccessibility",
+    ],
+  ],
   ["Tokenizer", ["TokenizerChange", "TokenizerHandle", "SearchSource", "SearchableItem"]],
+  [
+    "Tooltip",
+    [
+      "TooltipClickTrigger",
+      "UseTooltipOptions",
+      "TooltipTriggerProps",
+      "UseTooltipReturn",
+    ],
+  ],
   ["TreeList", ["TreeListItemData"]],
   ["Typeahead", ["SearchableItem", "SearchSource", "BaseTypeaheadMenu"]],
 ]);

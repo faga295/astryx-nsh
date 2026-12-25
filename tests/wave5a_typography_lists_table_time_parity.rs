@@ -248,7 +248,7 @@ mount(() => View({ style: { width: 560, padding: 20, gap: 12 }, children: [
     assert!((compact.3 - 28.0).abs() <= 1.5, "Item compact height should be 28px, got {compact:?}");
     let stacked_style = style_of(&app, &styles, "role:button[StackedRow]")?;
     assert!((stacked_style.border_radius.0 - 10.0).abs() < 0.1, "Item radius must be 10px");
-    assert_eq!(stacked_style.background_color.0, 0xd4d4d4ff, "selected Item fill must be rgb(212,212,212)");
+    assert_eq!(stacked_style.background_color.0, 0x0000000e, "selected Item fill must be Neutral v0.7.29 accent-muted (#0000000e)");
     assert!(stacked_style.transition.is_some(), "interactive Item must transition background-color");
 
     // #181: List 2px inter-row gap, 56px rows, rounded corners, secondary description, geometric 6x6 markers.
@@ -296,7 +296,7 @@ mount(() => View({ style: { width: 560, padding: 20, gap: 12 }, children: [
     let selected_tree = descendants
         .iter()
         .filter_map(|id| styles.lock().unwrap().get(id).cloned())
-        .find(|style| style.background_color.0 == 0xd4d4d4ff)
+        .find(|style| style.background_color.0 == 0x0000000e)
         .ok_or("missing selected TreeList row style")?;
     assert_eq!(selected_tree.cursor, Cursor::Pointer, "interactive TreeList row needs pointer cursor");
     assert!((selected_tree.border_radius.0 - 10.0).abs() < 0.1);

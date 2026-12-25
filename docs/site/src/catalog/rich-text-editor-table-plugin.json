@@ -1,0 +1,16 @@
+{
+  "id": "RichTextEditorTablePlugin",
+  "slug": "rich-text-editor-table-plugin/",
+  "rustExample": "examples/rich-text-editor-table-plugin/rust/example.rs",
+  "tsxExample": "examples/rich-text-editor-table-plugin/App.tsx",
+  "copy": {
+    "en": {
+      "description": "Configure table cell merging inside RichTextEditor by mounting it in the editor's plugins slot.",
+      "keyboard": "No standalone keyboard stops; table cells remain navigable inside the RichTextEditor surface."
+    },
+    "zh": {
+      "description": "挂载在 RichTextEditor 的 plugins 插槽中，用于控制编辑器表格是否保留合并单元格。",
+      "keyboard": "无独立键盘焦点；表格单元格仍遵循 RichTextEditor 编辑区内的导航方式。"
+    }
+  }
+}

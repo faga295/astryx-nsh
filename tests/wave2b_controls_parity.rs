@@ -313,7 +313,7 @@ fn switch_checkbox_indicator_and_checkbox_list_issues_128_158() -> Result<(), St
     assert!(dis_desc.contains("Disabled") && dis_desc.contains("Locked by policy"));
 
     // CheckboxList: group label is NOT a button; selected row uses Neutral radius-element (10px)
-    // and Neutral accent-muted fill (#d4d4d4ff in light mode); row height ~56px; single Tab stop per item.
+    // and Neutral v0.7.29 accent-muted fill (#0000000e in light mode); row height ~56px; single Tab stop per item.
     assert!(
         app.screen()
             .accessibility(Some("role:button[Notification preferences]"))?
@@ -323,7 +323,7 @@ fn switch_checkbox_indicator_and_checkbox_list_issues_128_158() -> Result<(), St
     let email_row_id = app.screen().id("id:item-email")?;
     let email_row_style = styles.lock().unwrap().get(&email_row_id).cloned().unwrap();
     assert_eq!(email_row_style.border_radius, px(10.0));
-    assert_eq!(email_row_style.background_color.0, 0xd4d4d4ff);
+    assert_eq!(email_row_style.background_color.0, 0x0000000e);
     let email_bounds = app.screen().layout("id:item-email")?.unwrap().bounds;
     assert!(
         email_bounds.size.height.0 >= 54.0 && email_bounds.size.height.0 <= 60.0,
