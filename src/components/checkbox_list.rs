@@ -170,10 +170,14 @@ pub(super) fn wrap_group_field(
             move || field.description.get().is_some_and(|s| !s.is_empty()),
             move || {
                 text(move || field.description.get().unwrap_or_default())
+                    .min_w(px(0.))
+                    .max_w(relative(1.))
+                    .flex_shrink(1_f32)
                     .style_with(hide_label)
                     .text_color(theme::secondary_foreground)
                     .text_size(px(12.))
                     .line_height(LineHeight::Points(px(20.)))
+                    .font_weight(FontWeight::NORMAL)
             },
         ));
 
@@ -487,9 +491,8 @@ pub struct CheckboxListItemProps {
     pub click_handler: Prop<Option<ButtonClickHandler>>,
 }
 
-/// Neutral accent-muted fill for selected rows (`rgb(212,212,212)` light / `rgb(71,71,71)` dark).
 fn selected_row_fill() -> AdaptiveColor {
-    theme::adaptive("astryx-accent-muted", AdaptiveColor::rgb(0xd4d4d4, 0x474747))
+    theme::accent_muted()
 }
 
 /// A checkbox row for CheckboxList (collection or standalone) or List.
@@ -762,6 +765,7 @@ pub fn CheckboxListItem(props: CheckboxListItemProps, cx: Scope<NoEvent>) -> imp
                     view()
                         .text_size(px(14.))
                         .line_height(LineHeight::Points(px(20.)))
+                        .font_weight(FontWeight::NORMAL)
                         .text_color(theme::foreground)
                         .child(dynamic(move || forwarded_label().render(host, "label"))),
                 )

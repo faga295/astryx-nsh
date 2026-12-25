@@ -23,6 +23,8 @@ field_props!(RadioListProps {
     pub value: Prop<SharedString>,
     #[prop(default = Axis::Vertical)] pub orientation: Prop<Axis>,
     #[prop(default)] pub size: Prop<CheckboxSize>,
+    /// Allow clicking/tapping or pressing Space on the already-checked radio to clear the group.
+    #[prop(default)] pub is_clearable: Prop<bool>,
     pub disabled_message: Prop<Option<SharedString>>,
     pub html_name: Prop<Option<SharedString>>,
     pub children: Prop<Children>,
@@ -47,6 +49,7 @@ struct RadioItemEntry {
 struct RadioSet {
     current: Prop<SharedString>,
     disabled: Prop<bool>,
+    clearable: Prop<bool>,
     size: Prop<CheckboxSize>,
     disabled_message: Prop<Option<SharedString>>,
     items: Rc<RefCell<Vec<RadioItemEntry>>>,
@@ -177,6 +180,7 @@ pub fn RadioList(props: RadioListProps, cx: Scope<RadioListEvent>) -> impl IntoE
     let set = RadioSet {
         current: props.value,
         disabled: props.is_disabled,
+        clearable: props.is_clearable,
         size: props.size,
         disabled_message: props.disabled_message,
         items,
@@ -348,6 +352,7 @@ pub fn RadioListItem(props: RadioListItemProps, cx: Scope<NoEvent>) -> impl Into
             view()
                 .text_size(px(14.))
                 .line_height(LineHeight::Points(px(20.)))
+                .font_weight(FontWeight::NORMAL)
                 .text_color(theme::foreground)
                 .child(dynamic(move || {
                     props.label.get().render(cx.__host(), "label")
@@ -371,8 +376,15 @@ pub fn RadioListItem(props: RadioListItemProps, cx: Scope<NoEvent>) -> impl Into
         ));
 
     let select_cx = group.cx;
-    let activate = move || {
-        if !disabled.get_untracked() && !checked.get_untracked() {
+    let activate = move |allow_clear: bool| {
+        if disabled.get_untracked() {
+            return;
+        }
+        if checked.get_untracked() {
+            if allow_clear && group.clearable.get_untracked() {
+                select_cx.emit(RadioListEvent::Change(SharedString::default()));
+            }
+        } else {
             select_cx.emit(RadioListEvent::Change(props.value.get_untracked()));
         }
     };
@@ -382,6 +394,14 @@ pub fn RadioListItem(props: RadioListItemProps, cx: Scope<NoEvent>) -> impl Into
             ["space", "shift+space", "enter", "shift+enter"]
                 .map(|k| Keystroke::parse_with(k, false).expect("valid radio key")),
         )
+    };
+
+    let is_focus_stop = move || {
+        if props.is_disabled.get() && !group.disabled.get() {
+            true
+        } else {
+            is_stop()
+        }
     };
 
     let row = view()
@@ -397,7 +417,7 @@ pub fn RadioListItem(props: RadioListItemProps, cx: Scope<NoEvent>) -> impl Into
                 ..AccessibilityState::default()
             }
         })
-        .focusable(is_stop)
+        .focusable(is_focus_stop)
         .project_data("disabled", move || disabled.get())
         .capture_keys(move || {
             if disabled.get() {
@@ -409,11 +429,15 @@ pub fn RadioListItem(props: RadioListItemProps, cx: Scope<NoEvent>) -> impl Into
     let row = interaction::interactive_cursor(row, move || !disabled.get());
     let row = interaction::guarded_press(row, move || disabled.get(), move |_| {
         node.focus();
-        activate();
+        activate(true);
     });
     let row = interaction::guarded_key_down(row, move || disabled.get(), move |ev: &KeyEvent| {
-        if interaction::is_activation_key(ev.key.as_ref()) {
-            activate();
+        if ev.key == " " {
+            if !ev.repeat {
+                activate(true);
+            }
+        } else if interaction::is_activation_key(ev.key.as_ref()) {
+            activate(false);
         }
     });
 

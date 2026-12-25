@@ -730,6 +730,9 @@ fn edit(
         }
     };
     let counter = move || {
+        if super::selectable_card::is_in_label_field() {
+            return None;
+        }
         if let Editor::Area { limit, .. } = editor {
             limit
                 .get()
@@ -1018,7 +1021,7 @@ fn edit(
                 }
             })
         })
-        .focus_within(move |s| {
+        .style_when(move || focused.get(), move |s| {
             s.z_index(2)
                 .border_color(move || {
                     if field.status.get().is_some() {
@@ -1131,6 +1134,25 @@ fn edit(
                             super::button::spinner_sized(px(14.), theme::secondary_foreground)
                         }))
                         .child(field.indicator())
+                },
+            ))
+            .child(when(
+                move || counter().is_some(),
+                move || {
+                    view()
+                        .absolute()
+                        .bottom(px(0.))
+                        .h(px(28.))
+                        .bg(control_surface)
+                        .pointer_events(PointerEvents::BoxNone)
+                        .style_with(move |s| {
+                            let radius = px((theme::radius_element().0 - 1.).max(0.));
+                            if is_rtl() {
+                                s.left(px(16.)).right(px(0.)).rounded_br(radius)
+                            } else {
+                                s.left(px(0.)).right(px(16.)).rounded_bl(radius)
+                            }
+                        })
                 },
             ))
             .child(when(

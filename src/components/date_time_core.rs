@@ -478,25 +478,242 @@ pub fn today_date() -> NaiveDate {
 
 pub fn parse_iso_date(input: &str) -> Option<NaiveDate> {
     let trimmed = input.trim();
-    if trimmed.len() != 10 {
+    let bytes = trimmed.as_bytes();
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes[..4].iter().all(u8::is_ascii_digit)
+        || !bytes[5..7].iter().all(u8::is_ascii_digit)
+        || !bytes[8..10].iter().all(u8::is_ascii_digit)
+    {
         return None;
     }
-    NaiveDate::parse_from_str(trimmed, "%Y-%m-%d").ok()
+    let year = trimmed[..4].parse::<i32>().ok()?;
+    let month = trimmed[5..7].parse::<u32>().ok()?;
+    let day = trimmed[8..10].parse::<u32>().ok()?;
+    if year < 1 {
+        return None;
+    }
+    NaiveDate::from_ymd_opt(year, month, day)
+}
+
+pub(crate) fn parse_iso_range(range: &DateRange) -> Option<(NaiveDate, NaiveDate)> {
+    Some((parse_iso_date(&range.start)?, parse_iso_date(&range.end)?))
 }
 
 pub fn format_iso_date(date: NaiveDate) -> SharedString {
     date.format("%Y-%m-%d").to_string().into()
 }
 
-pub fn parse_flexible_date(input: &str) -> Option<NaiveDate> {
-    let trimmed = input.trim();
-    if trimmed.is_empty() {
+fn take_ascii_digits(s: &str, min: usize, max: usize) -> Option<(&str, &str)> {
+    let count = s
+        .bytes()
+        .take(max)
+        .take_while(u8::is_ascii_digit)
+        .count();
+    if count < min {
         return None;
     }
-    if let Some(d) = parse_iso_date(trimmed) {
+    Some((&s[..count], &s[count..]))
+}
+
+fn take_two_digits_max(s: &str, max_val: u32) -> Option<&str> {
+    let bytes = s.as_bytes();
+    if bytes.len() < 2 || !bytes[0].is_ascii_digit() || !bytes[1].is_ascii_digit() {
+        return None;
+    }
+    let val = (bytes[0] - b'0') as u32 * 10 + (bytes[1] - b'0') as u32;
+    if val > max_val {
+        return None;
+    }
+    Some(&s[2..])
+}
+
+fn parse_utc_zone_prefix(s: &str) -> Option<&str> {
+    let head = s.get(..3)?;
+    if !head.eq_ignore_ascii_case("utc") && !head.eq_ignore_ascii_case("gmt") {
+        return None;
+    }
+    let rest = &s[3..];
+    let Some(after_sign) = rest
+        .strip_prefix('+')
+        .or_else(|| rest.strip_prefix('-'))
+        .or_else(|| rest.strip_prefix('\u{2212}'))
+    else {
+        return Some(rest);
+    };
+    let (_, after_h) = take_ascii_digits(after_sign, 1, 2)?;
+    if let Some(after_colon) = after_h.strip_prefix(':') {
+        return take_two_digits_max(after_colon, 59);
+    }
+    if after_h
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_digit)
+    {
+        return take_two_digits_max(after_h, 59);
+    }
+    Some(after_h)
+}
+
+fn parse_numeric_offset_prefix(s: &str) -> Option<&str> {
+    let after_sign = s
+        .strip_prefix('+')
+        .or_else(|| s.strip_prefix('-'))
+        .or_else(|| s.strip_prefix('\u{2212}'))?;
+    let bytes = after_sign.as_bytes();
+    if bytes.len() < 2
+        || !matches!(bytes[0], b'0' | b'1')
+        || !bytes[1].is_ascii_digit()
+    {
+        return None;
+    }
+    let after_h = &after_sign[2..];
+    if let Some(after_colon) = after_h.strip_prefix(':') {
+        return take_two_digits_max(after_colon, 59);
+    }
+    if after_h
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_digit)
+    {
+        return take_two_digits_max(after_h, 59);
+    }
+    Some(after_h)
+}
+
+fn parse_us_tz_prefix(s: &str) -> Option<&str> {
+    let head = s.get(..3)?;
+    let bytes = head.as_bytes();
+    let first = bytes[0].to_ascii_uppercase();
+    let second = bytes[1].to_ascii_uppercase();
+    let third = bytes[2].to_ascii_uppercase();
+    if matches!(first, b'E' | b'C' | b'M' | b'P') && matches!(second, b'S' | b'D') && third == b'T'
+    {
+        return Some(&s[3..]);
+    }
+    None
+}
+
+fn matches_trailing_time(tail: &str) -> bool {
+    let mut rest = if let Some(after_t) = tail.strip_prefix('T').or_else(|| tail.strip_prefix('t')) {
+        after_t
+    } else {
+        let trimmed_ws = tail.trim_start();
+        let after_sep = if let Some(after_comma) = trimmed_ws.strip_prefix(',') {
+            after_comma.trim_start()
+        } else if trimmed_ws.len() < tail.len() {
+            trimmed_ws
+        } else {
+            return false;
+        };
+        if let Some(head) = after_sep.get(..2)
+            && head.eq_ignore_ascii_case("at")
+        {
+            let after_at = &after_sep[2..];
+            let after_at_ws = after_at.trim_start();
+            if after_at_ws.len() < after_at.len() {
+                after_at_ws
+            } else {
+                after_sep
+            }
+        } else {
+            after_sep
+        }
+    };
+
+    if let Some(after_zone) = parse_utc_zone_prefix(rest) {
+        rest = after_zone.trim_start();
+    }
+
+    let Some((hour_str, after_hour)) = take_ascii_digits(rest, 1, 2) else {
+        return false;
+    };
+    let Ok(hour) = hour_str.parse::<u32>() else {
+        return false;
+    };
+    if hour > 23 {
+        return false;
+    }
+    let Some(after_colon) = after_hour.strip_prefix(':') else {
+        return false;
+    };
+    let Some(after_min) = take_two_digits_max(after_colon, 59) else {
+        return false;
+    };
+    rest = after_min;
+
+    if let Some(after_sec_colon) = rest.strip_prefix(':') {
+        let Some(after_sec) = take_two_digits_max(after_sec_colon, 59) else {
+            return false;
+        };
+        rest = after_sec;
+        if let Some(after_dot) = rest.strip_prefix('.') {
+            let Some((_, after_frac)) = take_ascii_digits(after_dot, 1, usize::MAX) else {
+                return false;
+            };
+            rest = after_frac;
+        }
+    }
+
+    let after_ampm_ws = rest.trim_start();
+    if let Some(head) = after_ampm_ws.get(..2)
+        && (head.eq_ignore_ascii_case("am") || head.eq_ignore_ascii_case("pm"))
+    {
+        rest = &after_ampm_ws[2..];
+    }
+
+    let after_tz_ws = rest.trim_start();
+    if let Some(after_tz) = parse_utc_zone_prefix(after_tz_ws)
+        .or_else(|| after_tz_ws.strip_prefix(['Z', 'z']))
+        .or_else(|| parse_numeric_offset_prefix(after_tz_ws))
+        .or_else(|| parse_us_tz_prefix(after_tz_ws))
+    {
+        rest = after_tz;
+    }
+
+    let after_paren_ws = rest.trim_start();
+    if let Some(inside) = after_paren_ws.strip_prefix('(') {
+        let Some((_, after_close)) = inside.split_once(')') else {
+            return false;
+        };
+        rest = after_close;
+    }
+
+    rest.trim_start().is_empty()
+}
+
+/// Strips a trailing ASCII time (and optional timezone / parenthetical zone)
+/// only when immediately preceded by an ASCII digit, keeping the written date.
+fn strip_trailing_time(input: &str) -> &str {
+    let trimmed = input.trim();
+    for (idx, ch) in trimmed.char_indices() {
+        if !ch.is_ascii_digit() {
+            continue;
+        }
+        let digit_end = idx + 1;
+        if matches_trailing_time(&trimmed[digit_end..]) {
+            return &trimmed[..digit_end];
+        }
+        if trimmed[digit_end..].starts_with('.')
+            && matches_trailing_time(&trimmed[digit_end + 1..])
+        {
+            return &trimmed[..digit_end];
+        }
+    }
+    trimmed
+}
+
+pub fn parse_flexible_date(input: &str) -> Option<NaiveDate> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() || trimmed.starts_with(['+', '-']) {
+        return None;
+    }
+    let date_part = strip_trailing_time(trimmed);
+    if let Some(d) = parse_iso_date(date_part) {
         return Some(d);
     }
-    let normalized = trimmed.replace(['年', '月'], "-").replace('日', "");
+    let normalized = date_part.replace(['年', '月'], "-").replace('日', "");
     for fmt in [
         "%Y-%m-%d",
         "%Y/%m/%d",
@@ -509,7 +726,9 @@ pub fn parse_flexible_date(input: &str) -> Option<NaiveDate> {
         "%d %b %Y",
         "%d %B %Y",
     ] {
-        if let Ok(d) = NaiveDate::parse_from_str(&normalized, fmt) {
+        if let Ok(d) = NaiveDate::parse_from_str(&normalized, fmt)
+            && d.year() >= 1
+        {
             return Some(d);
         }
     }
@@ -519,6 +738,10 @@ pub fn parse_flexible_date(input: &str) -> Option<NaiveDate> {
 pub(crate) fn is_complete_date_text(input: &str) -> bool {
     let trimmed = input.trim();
     if trimmed.is_empty() {
+        return false;
+    }
+    // Text with a trailing time commits on Enter or blur only.
+    if strip_trailing_time(trimmed) != trimmed {
         return false;
     }
     // ISO / slash / dot YMD: require 4-digit year and 2-digit day so "2026-04-1" does not flash mid-typing.
@@ -593,9 +816,8 @@ pub fn format_date_display(date: NaiveDate, format: DateInputFormat) -> SharedSt
 }
 
 pub fn format_range_display(range: &DateRange, today: NaiveDate) -> SharedString {
-    let (Some(start), Some(end)) = (parse_iso_date(&range.start), parse_iso_date(&range.end))
-    else {
-        return format!("{} - {}", range.start, range.end).into();
+    let Some((start, end)) = parse_iso_range(range) else {
+        return SharedString::default();
     };
     let same_this_year = start.year() == end.year() && start.year() == today.year();
     let format_part = |date: NaiveDate| -> String {
@@ -907,9 +1129,29 @@ pub fn is_range_valid(
 
 pub fn parse_iso_time(input: &str) -> Option<NaiveTime> {
     let trimmed = input.trim();
-    NaiveTime::parse_from_str(trimmed, "%H:%M:%S")
-        .or_else(|_| NaiveTime::parse_from_str(trimmed, "%H:%M"))
-        .ok()
+    let bytes = trimmed.as_bytes();
+    match bytes.len() {
+        5 if bytes[2] == b':'
+            && bytes[..2].iter().all(u8::is_ascii_digit)
+            && bytes[3..5].iter().all(u8::is_ascii_digit) =>
+        {
+            let h = trimmed[..2].parse::<u32>().ok()?;
+            let m = trimmed[3..5].parse::<u32>().ok()?;
+            NaiveTime::from_hms_opt(h, m, 0)
+        }
+        8 if bytes[2] == b':'
+            && bytes[5] == b':'
+            && bytes[..2].iter().all(u8::is_ascii_digit)
+            && bytes[3..5].iter().all(u8::is_ascii_digit)
+            && bytes[6..8].iter().all(u8::is_ascii_digit) =>
+        {
+            let h = trimmed[..2].parse::<u32>().ok()?;
+            let m = trimmed[3..5].parse::<u32>().ok()?;
+            let s = trimmed[6..8].parse::<u32>().ok()?;
+            NaiveTime::from_hms_opt(h, m, s)
+        }
+        _ => None,
+    }
 }
 
 pub fn format_iso_time(time: NaiveTime, has_seconds: bool) -> SharedString {
@@ -1110,19 +1352,28 @@ pub fn time_preset_options(
     out
 }
 
-pub fn parse_iso_datetime(input: &str) -> Option<NaiveDateTime> {
+/// Parses an ISO date-time into a validated calendar date and optional strict time.
+/// An invalid date returns `None`; a valid date with a missing or unparseable time
+/// keeps the date and returns `None` for the time.
+pub(crate) fn parse_iso_datetime_parts(input: &str) -> Option<(NaiveDate, Option<NaiveTime>)> {
     let trimmed = input.trim();
-    for fmt in [
-        "%Y-%m-%dT%H:%M:%S",
-        "%Y-%m-%dT%H:%M",
-        "%Y-%m-%d %H:%M:%S",
-        "%Y-%m-%d %H:%M",
-    ] {
-        if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, fmt) {
-            return Some(dt);
-        }
-    }
-    None
+    let (date_str, time_str) = match trimmed.split_once('T').or_else(|| trimmed.split_once(' ')) {
+        Some((d, t)) => (d, Some(t)),
+        None => (trimmed, None),
+    };
+    let date = parse_iso_date(date_str)?;
+    let time = time_str.and_then(|t| {
+        let t = t.trim();
+        (!t.is_empty()).then(|| parse_iso_time(t)).flatten()
+    });
+    Some((date, time))
+}
+
+pub fn parse_iso_datetime(input: &str) -> Option<NaiveDateTime> {
+    let (date, Some(time)) = parse_iso_datetime_parts(input)? else {
+        return None;
+    };
+    Some(NaiveDateTime::new(date, time))
 }
 
 pub fn format_iso_datetime(dt: NaiveDateTime, has_seconds: bool) -> SharedString {

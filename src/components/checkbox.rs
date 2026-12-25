@@ -232,6 +232,12 @@ pub(super) fn render_binary_input(
         move || super::field::marker(props.is_optional.get(), props.is_required.get(), form);
     let description = move || {
         let mut parts = Vec::new();
+        if let Some(s) = switch
+            .and_then(|layout| layout.aria_describedby.get())
+            .filter(|s| !s.is_empty())
+        {
+            parts.push(s.to_string());
+        }
         if let Some(s) = props.description.get().filter(|s| !s.is_empty()) {
             parts.push(s.to_string());
         }
@@ -354,6 +360,12 @@ pub(super) fn render_binary_input(
             AccessibilityRole::Checkbox
         })
         .label(move || {
+            if let Some(s) = switch
+                .and_then(|layout| layout.aria_label.get())
+                .filter(|s| !s.is_empty())
+            {
+                return s;
+            }
             if optionality().is_empty() {
                 props.label.get()
             } else {
@@ -536,9 +548,13 @@ pub(super) fn render_binary_input(
 
     let make_description_text = move || {
         text(move || props.description.get().unwrap_or_default())
+            .min_w(px(0.))
+            .max_w(relative(1.))
+            .flex_shrink(1_f32)
             .accessibility_elements_hidden(true)
             .text_size(px(12.))
             .line_height(LineHeight::Points(px(20.)))
+            .font_weight(FontWeight::NORMAL)
             .text_color(theme::secondary_foreground)
     };
 
@@ -641,6 +657,8 @@ pub(super) fn render_binary_input(
                             ),
                             pointer_enabled,
                         )
+                        .min_w(px(0.))
+                        .max_w(relative(1.))
                         .on_press_down(move || {
                             if !props.is_disabled.get_untracked() {
                                 pressed.set(true);
@@ -671,7 +689,11 @@ pub(super) fn render_binary_input(
                 s
             })
             .gap(move || px(if props.is_label_hidden.get() { 0. } else { 8. }))
-            .on_mouse_enter(move |_: &nsh_core::MouseEvent| hovered.set(true))
+            .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
+                if !props.is_disabled.get_untracked() {
+                    hovered.set(true);
+                }
+            })
             .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
                 hovered.set(false);
                 pressed.set(false);
@@ -711,7 +733,11 @@ pub(super) fn render_binary_input(
                     }
                 }
             })
-            .on_mouse_enter(move |_: &nsh_core::MouseEvent| hovered.set(true))
+            .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
+                if !props.is_disabled.get_untracked() {
+                    hovered.set(true);
+                }
+            })
             .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
                 hovered.set(false);
                 pressed.set(false);

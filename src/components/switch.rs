@@ -49,6 +49,12 @@ pub struct SwitchProps {
     pub status: Prop<Option<InputStatus>>,
     #[prop(default)]
     pub size: Prop<CheckboxInputSize>,
+    /// Caller-supplied accessible label forwarded directly to the switch control.
+    pub aria_label: Prop<Option<SharedString>>,
+    /// Caller-supplied accessible description forwarded directly to the switch control.
+    pub aria_describedby: Prop<Option<SharedString>>,
+    /// Caller-supplied accessible labelling element id(s) for the switch control.
+    pub aria_labelledby: Prop<Option<SharedString>>,
 }
 
 #[derive(Clone, Copy)]
@@ -56,6 +62,10 @@ pub(super) struct SwitchLayout {
     pub position: Prop<SwitchLabelPosition>,
     pub spacing: Prop<SwitchLabelSpacing>,
     pub tooltip: Prop<Option<SharedString>>,
+    pub aria_label: Prop<Option<SharedString>>,
+    pub aria_describedby: Prop<Option<SharedString>>,
+    #[allow(dead_code)]
+    pub aria_labelledby: Prop<Option<SharedString>>,
 }
 
 pub struct SwitchApi {
@@ -83,6 +93,9 @@ pub fn Switch(props: SwitchProps, cx: Scope<NoEvent>) -> impl IntoElement {
         position: props.label_position,
         spacing: props.label_spacing,
         tooltip: props.label_tooltip,
+        aria_label: props.aria_label,
+        aria_describedby: props.aria_describedby,
+        aria_labelledby: props.aria_labelledby,
     };
     let field = CheckboxInputProps {
         label: props.label,

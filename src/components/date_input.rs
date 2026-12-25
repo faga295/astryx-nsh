@@ -118,6 +118,7 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
     });
     let action = OptimisticAction::<Option<SharedString>>::new();
     let effective_value = move || action.value(|| controlled.get());
+    let valid_value = move || effective_value().filter(|s| parse_iso_date(s).is_some());
 
     let busy = move || props.is_loading.get() || action.is_pending();
     let frozen = move || field.disabled.get() || busy();
@@ -397,10 +398,18 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
         .gap(px(8.))
         .px(px(8.))
         .h(move || effective_size.get().height())
-        .z_index(1)
+        .z_index(move || if focused.get() { 2 } else { 1 })
         .rounded(theme::radius_element)
         .border(px(1.))
-        .border_color(move || field.status_color())
+        .border_color(move || {
+            if field.status.get().is_some() || !focused.get() {
+                field.status_color()
+            } else {
+                theme::accent()
+            }
+        })
+        .inset_ring(move || if focused.get() { px(2.) } else { px(0.) })
+        .inset_ring_color(accent_muted)
         .bg(control_surface)
         .text_color(control_foreground)
         .project_data("disabled", field.disabled)
@@ -420,18 +429,6 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                     hover_inset_ring_color(field.status.get())
                 }
             })
-        })
-        .focus_within(move |s| {
-            s.z_index(2)
-                .border_color(move || {
-                    if field.status.get().is_some() {
-                        field.status_color()
-                    } else {
-                        theme::accent()
-                    }
-                })
-                .inset_ring(px(2.))
-                .inset_ring_color(accent_muted)
         })
         .opacity(move || if field.disabled.get() { 0.5_f32 } else { 1. })
         .style_when(move || field.disabled.get(), |s| s.cursor(Cursor::Default))
@@ -503,7 +500,7 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
         .child(when(
             move || {
                 props.has_clear.get()
-                    && (effective_value().is_some()
+                    && (valid_value().is_some()
                         || draft.get().as_deref().is_some_and(|s| !s.is_empty()))
                     && !frozen()
             },
@@ -606,7 +603,7 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                     view().p(px(12.)).child(
                         crate::calendar()
                             .mode(CalendarMode::Single)
-                            .value(move || effective_value().map(CalendarValue::Single))
+                            .value(move || valid_value().map(CalendarValue::Single))
                             .min(props.min)
                             .max(props.max)
                             .date_constraints(props.date_constraints)
@@ -629,7 +626,16 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
         },
     );
 
-    let control = input_row.child(calendar_overlay);
+    let control = interaction::non_button_pointer_activate(input_row, frozen, move |_| {
+        if !open.get_untracked() {
+            cal_auto_focus.set(false);
+            open.set(true);
+            if !focused.get_untracked() {
+                entry_ref.focus();
+            }
+        }
+    })
+    .child(calendar_overlay);
 
     if in_group {
         control.into_element()

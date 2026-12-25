@@ -413,6 +413,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
                     .units
                     .get()
                     .map(|unit| format!("{} {unit}", formatted.get()).into()),
+                ..Default::default()
             })
         })
         // Disabled and read-only spinbuttons stay in Tab order (spec:AST-085 / architecture-invariants §5):
@@ -695,7 +696,7 @@ pub fn NumberInput(props: NumberInputProps, cx: Scope<NumberInputEvent>) -> impl
                 }
             })
         })
-        .focus_within(move |s| {
+        .style_when(move || focused.get(), move |s| {
             s.z_index(2)
                 .border_color(move || {
                     if field.status.get().is_some() {

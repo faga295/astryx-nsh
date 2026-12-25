@@ -5,7 +5,7 @@ use super::{
     interaction::{self, InteractiveChromeOptions},
 };
 use crate::{IconColor, IconSize, InputStatus, InputStatusType, NodeContent, theme};
-use nsh_core::{NodeId, PointerEvents, element::StyleRefinement, prelude::*};
+use nsh_core::{LineHeight, NodeId, PointerEvents, element::StyleRefinement, prelude::*};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
 pub enum FieldStatusPlacement {
@@ -189,23 +189,11 @@ pub(super) fn control_foreground() -> AdaptiveColor {
 }
 
 pub(super) fn control_border() -> AdaptiveColor {
-    use super::media_theme::{ResolvedMediaSide, current_media_side};
-    let base = theme::adaptive("astryx-border-control", AdaptiveColor::rgb(0x848484, 0x777777));
-    match current_media_side() {
-        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
-        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
-        None => base,
-    }
+    theme::border_control()
 }
 
 pub(super) fn accent_muted() -> AdaptiveColor {
-    use super::media_theme::{ResolvedMediaSide, current_media_side};
-    let base = theme::adaptive("astryx-accent-muted", AdaptiveColor::rgb(0xd4d4d4, 0x474747));
-    match current_media_side() {
-        Some(ResolvedMediaSide::Dark) => AdaptiveColor::new(base.dark, base.dark),
-        Some(ResolvedMediaSide::Light) => AdaptiveColor::new(base.light, base.light),
-        None => base,
-    }
+    theme::accent_muted()
 }
 
 pub(super) fn muted_surface() -> AdaptiveColor {
@@ -692,7 +680,12 @@ impl FieldParts {
                         self.description.get().filter(|s| !s.is_empty()).map(|desc| {
                             let mut node = view().style_with(hide_beside_desc).child(
                                 text(desc)
+                                    .min_w(px(0.))
+                                    .max_w(relative(1.))
+                                    .flex_shrink(1_f32)
                                     .text_size(px(12.))
+                                    .line_height(LineHeight::Points(px(20.)))
+                                    .font_weight(FontWeight::NORMAL)
                                     .text_color(desc_color),
                             );
                             if let Some(id) = ids.description.and_then(|p| p.get()) {
@@ -891,6 +884,9 @@ pub fn FieldLabel(props: FieldLabelProps, cx: Scope<FieldLabelEvent>) -> impl In
             .child(dynamic(move || {
                 props.description.get().map(|s| {
                     let mut desc = view()
+                        .min_w(px(0.))
+                        .max_w(relative(1.))
+                        .flex_shrink(1_f32)
                         .style_with(hide_label)
                         .text_color(move || {
                             if let Some(Some(ov)) = fg_override.and_then(|m| m.try_get()) {
@@ -900,6 +896,8 @@ pub fn FieldLabel(props: FieldLabelProps, cx: Scope<FieldLabelEvent>) -> impl In
                             }
                         })
                         .text_size(px(12.))
+                        .line_height(LineHeight::Points(px(20.)))
+                        .font_weight(FontWeight::NORMAL)
                         .child(s.render(host, "description"));
                     if let Some(id) = props.description_id.get() {
                         desc = desc.native_id(&id);

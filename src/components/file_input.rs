@@ -133,6 +133,8 @@ pub enum FileInputMode {
     Dropzone,
 }
 
+pub type FileInputSize = FieldSize;
+
 field_props!(FileInputProps {
     pub value:Prop<FileInputValue>,
     pub change_action:Prop<Option<CallbackProp<FileInputValue,Settles>>>,
@@ -144,6 +146,8 @@ field_props!(FileInputProps {
     #[prop(default)] pub is_loading:Prop<bool>,
     pub placeholder:Prop<Option<SharedString>>,
     #[prop(default)] pub mode:Prop<FileInputMode>,
+    /// Shared control size in input mode (sm/md/lg). Inherits from enclosing InputGroup or ActionGroup, else md.
+    pub size:Prop<Option<FileInputSize>>,
     /// NSH utility classes applied to the control surface.
     pub control_class_name:Prop<Option<SharedString>>,
     /// Native style applied to the control surface.
@@ -177,6 +181,16 @@ fn accepts(f: &PickedFile, accept: &str) -> bool {
 #[component]
 pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoElement {
     let mut field = props.field();
+    let input_group = use_context::<super::input_group::InputGroupState>();
+    let inherited_size = use_context::<super::action_group::ElementSizeContext>();
+    let effective_size = computed(move || {
+        props
+            .size
+            .get()
+            .or_else(|| input_group.map(|g| g.size.get()))
+            .or_else(|| inherited_size.map(|c| c.0.get()))
+            .unwrap_or_default()
+    });
     let trigger = element_ref();
     let picking = signal(false);
     let lifecycle = super::action_lifecycle::OptimisticAction::<FileInputValue>::new();
@@ -423,6 +437,9 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
                 })
                 .text_color(control_foreground)
                 .project_data("disabled", props.is_disabled)
+                .project_data("size-sm", move || effective_size.get() == FieldSize::Sm)
+                .project_data("size-md", move || effective_size.get() == FieldSize::Md)
+                .project_data("size-lg", move || effective_size.get() == FieldSize::Lg)
                 .style_with(move |s| {
                     let s = theme::transition_surface(s, theme::MotionSpec::FAST);
                     if is_dropzone() {
@@ -432,12 +449,17 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
                             .justify_center()
                             .p(px(0.))
                     } else {
+                        let v_pad = match effective_size.get() {
+                            FieldSize::Sm => 2.,
+                            FieldSize::Md => 4.,
+                            FieldSize::Lg => 6.,
+                        };
                         inline_row(s, is_rtl())
                             .items_center()
                             .gap(px(8.))
-                            .min_h(px(32.))
+                            .min_h(effective_size.get().height())
                             .px(px(8.))
-                            .py(px(4.))
+                            .py(px(v_pad))
                     }
                 })
                 .hover(move |s| {
@@ -615,6 +637,6 @@ pub fn FileInput(props: FileInputProps, cx: Scope<FileInputEvent>) -> impl IntoE
         None,
         FieldLabelIds::default(),
         cx.__host(),
-        computed(|| FieldSize::Md),
+        effective_size,
     )
 }

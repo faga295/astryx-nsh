@@ -409,3 +409,15 @@ pub(crate) fn reset_selectable_card_group() {
 pub(crate) fn use_selectable_card_group() -> Option<SelectableCardGroupContext> {
     use_context::<Option<SelectableCardGroupContext>>().flatten()
 }
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct LabelFieldHostContext(pub bool);
+
+#[allow(dead_code)]
+pub(crate) fn provide_label_field_host(active: bool) {
+    provide_context(LabelFieldHostContext(active));
+}
+
+pub(crate) fn is_in_label_field() -> bool {
+    use_context::<LabelFieldHostContext>().is_some_and(|ctx| ctx.0)
+}

@@ -6,8 +6,8 @@ use super::date_time_core::{
     DayOfWeek, TimeHourFormat, adjust_time, date_error_message, date_passes_constraints,
     format_date_display, format_display_time, format_iso_date, format_iso_datetime,
     is_complete_date_text, is_complete_time_text, is_time_in_range, parse_flexible_date,
-    parse_flexible_time, parse_iso_datetime, resolve_hour_format, time_error_message,
-    time_preset_options,
+    parse_flexible_time, parse_iso_datetime, parse_iso_datetime_parts, resolve_hour_format,
+    time_error_message, time_preset_options,
 };
 use super::field::{
     FieldLabelIds, accent_muted, announce_busy, body_input_font_size, control_foreground,
@@ -154,7 +154,13 @@ pub fn DateTimeInput(
     let action = OptimisticAction::<Option<SharedString>>::new();
     let effective_value = move || action.value(|| controlled.get());
 
-    let parsed_value = move || effective_value().as_deref().and_then(parse_iso_datetime);
+    let parsed_parts = move || {
+        effective_value()
+            .as_deref()
+            .and_then(parse_iso_datetime_parts)
+    };
+    let parsed_date = move || parsed_parts().map(|(date, _)| date);
+    let parsed_time = move || parsed_parts().and_then(|(_, time)| time);
     let min_dt = move || props.min.get().as_deref().and_then(parse_iso_datetime);
     let max_dt = move || props.max.get().as_deref().and_then(parse_iso_datetime);
 
@@ -226,7 +232,7 @@ pub fn DateTimeInput(
 
     // Match upstream DateTimeInput: without a chosen date, do not apply a boundary date's time bounds.
     let current_time_bounds = move || -> (Option<NaiveTime>, Option<NaiveTime>) {
-        match parsed_value().map(|dt| dt.date()) {
+        match parsed_date() {
             Some(date) => time_bounds_for_date(date),
             None => (None, None),
         }
@@ -261,9 +267,7 @@ pub fn DateTimeInput(
             return;
         }
         let (min_t, max_t) = time_bounds_for_date(date);
-        let mut t = parsed_value()
-            .map(|dt| dt.time())
-            .unwrap_or_else(|| NaiveTime::from_hms_opt(0, 0, 0).unwrap());
+        let mut t = parsed_time().unwrap_or_else(|| NaiveTime::from_hms_opt(0, 0, 0).unwrap());
         if let Some(lo) = min_t
             && t < lo
         {
@@ -282,7 +286,7 @@ pub fn DateTimeInput(
             return;
         }
         // Match upstream DateTimeInput: never fabricate a date when none is chosen (avoids bypassing dateConstraints).
-        let Some(date) = parsed_value().map(|dt| dt.date()) else {
+        let Some(date) = parsed_date() else {
             time_draft.set(None);
             set_time_error(None);
             return;
@@ -420,8 +424,7 @@ pub fn DateTimeInput(
             return;
         }
         let options = current_time_options();
-        let selected_idx = parsed_value()
-            .map(|dt| dt.time())
+        let selected_idx = parsed_time()
             .and_then(|cur| options.iter().position(|&t| t == cur))
             .or_else(|| (!options.is_empty()).then_some(0));
         time_highlight_follows_typing.set(false);
@@ -436,13 +439,12 @@ pub fn DateTimeInput(
         if frozen() {
             return;
         }
-        let Some(date) = parsed_value().map(|dt| dt.date()) else {
+        let Some(date) = parsed_date() else {
             return;
         };
         let (min_t, max_t) = time_bounds_for_date(date);
         let step = props.time_increment.get_untracked().max(1) as i32;
-        let base = parsed_value()
-            .map(|dt| dt.time())
+        let base = parsed_time()
             .or(min_t)
             .unwrap_or_else(|| NaiveTime::from_hms_opt(0, 0, 0).unwrap());
         let next = adjust_time(base, direction * step, min_t, max_t);
@@ -695,8 +697,8 @@ pub fn DateTimeInput(
         if let Some(d) = date_draft.get() {
             return d.to_string();
         }
-        parsed_value()
-            .map(|dt| format_date_display(dt.date(), DateInputFormat::Date).to_string())
+        parsed_date()
+            .map(|date| format_date_display(date, DateInputFormat::Date).to_string())
             .unwrap_or_default()
     };
 
@@ -704,10 +706,9 @@ pub fn DateTimeInput(
         if let Some(d) = time_draft.get() {
             return d.to_string();
         }
-        parsed_value()
-            .map(|dt| {
-                format_display_time(dt.time(), hour_format.get(), props.has_seconds.get())
-                    .to_string()
+        parsed_time()
+            .map(|time| {
+                format_display_time(time, hour_format.get(), props.has_seconds.get()).to_string()
             })
             .unwrap_or_default()
     };
@@ -774,10 +775,19 @@ pub fn DateTimeInput(
         .min_w(px(0.))
         .w_full()
         .h(move || props.size.get().height())
-        .z_index(1)
+        .z_index(move || if date_focused.get() { 2 } else { 1 })
         .rounded(theme::radius_element)
         .border(px(1.))
-        .border_color(move || status_border_color(date_segment_status()))
+        .border_color(move || {
+            let st = date_segment_status();
+            if st.is_some() || !date_focused.get() {
+                status_border_color(st)
+            } else {
+                theme::accent()
+            }
+        })
+        .inset_ring(move || if date_focused.get() { px(2.) } else { px(0.) })
+        .inset_ring_color(accent_muted)
         .text_color(control_foreground)
         .bg(control_surface)
         .project_data("disabled", props.is_disabled)
@@ -797,19 +807,6 @@ pub fn DateTimeInput(
                     hover_inset_ring_color(date_segment_status())
                 }
             })
-        })
-        .focus_within(move |s| {
-            s.z_index(2)
-                .border_color(move || {
-                    let st = date_segment_status();
-                    if st.is_some() {
-                        status_border_color(st)
-                    } else {
-                        theme::accent()
-                    }
-                })
-                .inset_ring(px(2.))
-                .inset_ring_color(accent_muted)
         })
         .opacity(move || if props.is_disabled.get() { 0.5_f32 } else { 1. })
         .style_when(move || props.is_disabled.get(), |s| s.cursor(Cursor::Default))
@@ -950,8 +947,8 @@ pub fn DateTimeInput(
                         crate::calendar()
                             .mode(CalendarMode::Single)
                             .value(move || {
-                                parsed_value()
-                                    .map(|dt| CalendarValue::Single(format_iso_date(dt.date())))
+                                parsed_date()
+                                    .map(|date| CalendarValue::Single(format_iso_date(date)))
                             })
                             .min(move || min_dt().map(|dt| format_iso_date(dt.date())))
                             .max(move || max_dt().map(|dt| format_iso_date(dt.date())))
@@ -992,10 +989,19 @@ pub fn DateTimeInput(
         .min_w(px(0.))
         .w_full()
         .h(move || props.size.get().height())
-        .z_index(1)
+        .z_index(move || if time_focused.get() { 2 } else { 1 })
         .rounded(theme::radius_element)
         .border(px(1.))
-        .border_color(move || status_border_color(time_segment_status()))
+        .border_color(move || {
+            let st = time_segment_status();
+            if st.is_some() || !time_focused.get() {
+                status_border_color(st)
+            } else {
+                theme::accent()
+            }
+        })
+        .inset_ring(move || if time_focused.get() { px(2.) } else { px(0.) })
+        .inset_ring_color(accent_muted)
         .text_color(control_foreground)
         .bg(control_surface)
         .project_data("disabled", props.is_disabled)
@@ -1015,19 +1021,6 @@ pub fn DateTimeInput(
                     hover_inset_ring_color(time_segment_status())
                 }
             })
-        })
-        .focus_within(move |s| {
-            s.z_index(2)
-                .border_color(move || {
-                    let st = time_segment_status();
-                    if st.is_some() {
-                        status_border_color(st)
-                    } else {
-                        theme::accent()
-                    }
-                })
-                .inset_ring(px(2.))
-                .inset_ring_color(accent_muted)
         })
         .opacity(move || if props.is_disabled.get() { 0.5_f32 } else { 1. })
         .style_when(move || props.is_disabled.get(), |s| s.cursor(Cursor::Default))
@@ -1210,7 +1203,7 @@ pub fn DateTimeInput(
             },
         ))
         .child(when(
-            move || props.has_clear.get() && effective_value().is_some() && !frozen(),
+            move || props.has_clear.get() && parsed_date().is_some() && !frozen(),
             move || {
                 input_clear_button(
                     move || {
@@ -1282,7 +1275,7 @@ pub fn DateTimeInput(
                     let interval = props.time_option_interval.get().unwrap_or(30);
                     let (min_t, max_t) = current_time_bounds();
                     let options = time_preset_options(interval, min_t, max_t);
-                    let current_time = parsed_value().map(|dt| dt.time());
+                    let current_time = parsed_time();
                     let fmt = hour_format.get();
                     let secs = props.has_seconds.get();
                     let opt_py = match props.size.get() {

@@ -299,6 +299,21 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
     let focus_entry = move || entry_ref.focus();
 
     let placeholder_text = move || {
+        if focused.get() && !field.disabled.get() && display_text().is_empty() {
+            return match hour_format.get() {
+                TimeHourFormat::H12 => super::i18n::translate_key(
+                    "@astryx.dateTimeInput.timeHint12h",
+                    "e.g., 2:30 PM",
+                    "例如：下午 2:30",
+                ),
+                TimeHourFormat::H24 => super::i18n::translate_key(
+                    "@astryx.dateTimeInput.timeHint24h",
+                    "e.g., 14:30",
+                    "例如：14:30",
+                ),
+            }
+            .to_string();
+        }
         props
             .placeholder
             .get()
@@ -330,10 +345,18 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
         .gap(px(8.))
         .px(px(8.))
         .h(move || effective_size.get().height())
-        .z_index(1)
+        .z_index(move || if focused.get() { 2 } else { 1 })
         .rounded(theme::radius_element)
         .border(px(1.))
-        .border_color(move || field.status_color())
+        .border_color(move || {
+            if field.status.get().is_some() || !focused.get() {
+                field.status_color()
+            } else {
+                theme::accent()
+            }
+        })
+        .inset_ring(move || if focused.get() { px(2.) } else { px(0.) })
+        .inset_ring_color(accent_muted)
         .bg(control_surface)
         .text_color(control_foreground)
         .project_data("disabled", field.disabled)
@@ -353,18 +376,6 @@ pub fn TimeInput(props: TimeInputProps, cx: Scope<TimeInputEvent>) -> impl IntoE
                     hover_inset_ring_color(field.status.get())
                 }
             })
-        })
-        .focus_within(move |s| {
-            s.z_index(2)
-                .border_color(move || {
-                    if field.status.get().is_some() {
-                        field.status_color()
-                    } else {
-                        theme::accent()
-                    }
-                })
-                .inset_ring(px(2.))
-                .inset_ring_color(accent_muted)
         })
         .opacity(move || if field.disabled.get() { 0.5_f32 } else { 1. })
         .style_when(move || field.disabled.get(), |s| s.cursor(Cursor::Default))

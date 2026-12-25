@@ -3,7 +3,8 @@ use super::action_lifecycle::OptimisticAction;
 use super::calendar::{CalendarMode, CalendarValue};
 use super::date_time_core::{
     ControlledState, ControlledValue, DateConstraint, DateRange, DayOfWeek,
-    date_passes_constraints, format_range_display, is_range_valid, parse_iso_date, today_date,
+    date_passes_constraints, format_range_display, is_range_valid, parse_iso_date,
+    parse_iso_range, today_date,
 };
 use super::field::{
     FieldLabelIds, accent_muted, announce_busy, body_input_font_size, control_foreground,
@@ -146,6 +147,7 @@ pub fn DateRangeInput(
     let controlled = ControlledState::new(props.value, props.default_value, || {});
     let action = OptimisticAction::<Option<DateRange>>::new();
     let effective_value = move || action.value(|| controlled.get());
+    let valid_value = move || effective_value().filter(|r| parse_iso_range(r).is_some());
 
     let open = signal(false);
     let focused = signal(false);
@@ -219,7 +221,7 @@ pub fn DateRangeInput(
 
     let today = today_date();
     let display_label = move || -> SharedString {
-        match effective_value() {
+        match valid_value() {
             Some(range) => format_range_display(&range, today),
             None => props
                 .placeholder
@@ -282,7 +284,7 @@ pub fn DateRangeInput(
                         .truncate()
                         .text_size(body_input_font_size)
                         .text_color(move || {
-                            if effective_value().is_some() {
+                            if valid_value().is_some() {
                                 control_foreground()
                             } else {
                                 theme::secondary_foreground()
@@ -305,10 +307,18 @@ pub fn DateRangeInput(
         .px(px(8.))
         .min_w(px(180.))
         .h(move || props.size.get().height())
-        .z_index(1)
+        .z_index(move || if focused.get() { 2 } else { 1 })
         .rounded(theme::radius_element)
         .border(px(1.))
-        .border_color(move || field.status_color())
+        .border_color(move || {
+            if field.status.get().is_some() || !focused.get() {
+                field.status_color()
+            } else {
+                theme::accent()
+            }
+        })
+        .inset_ring(move || if focused.get() { px(2.) } else { px(0.) })
+        .inset_ring_color(accent_muted)
         .text_color(control_foreground)
         .bg(control_surface)
         .project_data("disabled", props.is_disabled)
@@ -329,24 +339,12 @@ pub fn DateRangeInput(
                 }
             })
         })
-        .focus_within(move |s| {
-            s.z_index(2)
-                .border_color(move || {
-                    if field.status.get().is_some() {
-                        field.status_color()
-                    } else {
-                        theme::accent()
-                    }
-                })
-                .inset_ring(px(2.))
-                .inset_ring_color(accent_muted)
-        })
         .opacity(move || if props.is_disabled.get() { 0.5_f32 } else { 1. })
         .style_when(move || props.is_disabled.get(), |s| s.cursor(Cursor::Default))
         .tooltip(disabled_tip)
         .child(trigger_button)
         .child(when(
-            move || props.has_clear.get() && effective_value().is_some() && !frozen(),
+            move || props.has_clear.get() && valid_value().is_some() && !frozen(),
             move || {
                 input_clear_button(
                     move || {
@@ -464,7 +462,8 @@ pub fn DateRangeInput(
                         && !blocked_by_constraints.contains(&idx)
                         && is_range_valid(&preset.range, min_d, max_d, min_span, max_span);
                     let preset_range = preset.range.clone();
-                    let is_active = effective_value().as_ref() == Some(&preset.range);
+                    let is_active = valid_value().as_ref() == Some(&preset.range);
+                    let preset_hovered = signal(false);
                     interaction::interactive_cursor(
                         view()
                             .role(AccessibilityRole::Button)
@@ -497,6 +496,14 @@ pub fn DateRangeInput(
                             .focus_visible(|s| {
                                 interaction::focus_ring_style(s, FocusRingTone::Accent)
                             })
+                            .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
+                                if valid {
+                                    preset_hovered.set(true);
+                                }
+                            })
+                            .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
+                                preset_hovered.set(false);
+                            })
                             .on_press(move || {
                                 if valid && !frozen() {
                                     commit_range(Some(preset_range.clone()));
@@ -507,9 +514,20 @@ pub fn DateRangeInput(
                             .child(
                                 text(preset.label)
                                     .text_size(px(13.))
+                                    .style_with(move |s| {
+                                        s.font_weight(
+                                            if valid && (is_active || preset_hovered.get()) {
+                                                FontWeight::SEMIBOLD
+                                            } else {
+                                                FontWeight::NORMAL
+                                            },
+                                        )
+                                    })
                                     .text_color(move || {
                                         if !valid {
                                             theme::text_disabled()
+                                        } else if preset_hovered.get() && !is_active {
+                                            theme::foreground()
                                         } else if is_active {
                                             theme::text_accent()
                                         } else {
@@ -527,7 +545,7 @@ pub fn DateRangeInput(
                 view().p(px(12.)).child(
                     crate::calendar()
                         .mode(CalendarMode::Range)
-                        .value(move || effective_value().map(CalendarValue::Range))
+                        .value(move || valid_value().map(CalendarValue::Range))
                         .min(props.min)
                         .max(props.max)
                         .date_constraints(props.date_constraints)

@@ -121,8 +121,42 @@ pub enum SliderEvent {
 }
 
 fn decimal_precision(num: f64) -> usize {
+    if !num.is_finite() {
+        return 0;
+    }
+    let abs = num.abs();
+    if abs > 0.0 && abs < 1.0 {
+        let exp = format!("{abs:e}");
+        if let Some((mantissa, exponent)) = exp.split_once("e-")
+            && let Ok(pow) = exponent.parse::<usize>()
+        {
+            let mantissa_decimals = mantissa.split('.').nth(1).map_or(0, str::len);
+            return (mantissa_decimals + pow).min(20);
+        }
+    }
     let s = format!("{num}");
-    s.split('.').nth(1).map_or(0, str::len).min(12)
+    s.split('.').nth(1).map_or(0, str::len).min(20)
+}
+
+fn offset_by_steps(value: f64, count: f64, step: f64) -> f64 {
+    let offset = value + count * step;
+    let precision =
+        decimal_precision(value).max(decimal_precision(step) + decimal_precision(count));
+    if precision > 20 || !offset.is_finite() {
+        return offset;
+    }
+    let rounded = format!("{offset:.precision$}")
+        .parse::<f64>()
+        .unwrap_or(offset);
+    if rounded == 0.0 { 0.0 } else { rounded }
+}
+
+fn sibling_limit(low: f64, high: f64, thumb_index: usize, min_steps: u32, step: f64) -> f64 {
+    if thumb_index == 0 {
+        offset_by_steps(high, -(min_steps as f64), step)
+    } else {
+        offset_by_steps(low, min_steps as f64, step)
+    }
 }
 
 fn sanitize_bounds(raw_min: f64, raw_max: f64, raw_step: f64) -> (f64, f64, f64) {
@@ -165,8 +199,10 @@ pub(crate) fn snap_to_step(val: f64, min: f64, max: f64, step: f64) -> f64 {
     let steps = ((clamped - min) / step).round();
     let snapped = (min + steps * step).clamp(min, max);
     let prec = decimal_precision(min).max(decimal_precision(step));
-    let factor = 10f64.powi(prec as i32);
-    (snapped * factor).round() / factor
+    let rounded = format!("{snapped:.prec$}")
+        .parse::<f64>()
+        .unwrap_or(snapped);
+    if rounded == 0.0 { 0.0 } else { rounded }
 }
 
 fn progress_of(val: f64, min: f64, max: f64) -> f32 {
@@ -371,29 +407,40 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
         }
     });
 
-    let compute_updated = move |thumb_index: usize, raw_target: f64| -> SliderValue {
+    let compute_updated = move |thumb_index: usize, raw_target: f64, snap: bool| -> SliderValue {
         let (min, max, step) = bounds();
-        let gap = (props.min_steps_between_thumbs.get_untracked() as f64) * step;
-        let snapped = snap_to_step(raw_target, min, max, step);
+        let min_steps = props.min_steps_between_thumbs.get_untracked();
+        let clamped = if raw_target.is_finite() {
+            raw_target.clamp(min, max)
+        } else {
+            min
+        };
+        let candidate = if snap {
+            snap_to_step(clamped, min, max, step)
+        } else {
+            clamped
+        };
         match sanitize_value(props.value.get_untracked(), min, max) {
-            SliderValue::Single(_) => SliderValue::Single(snapped),
+            SliderValue::Single(_) => SliderValue::Single(candidate),
             SliderValue::Range([low, high]) => {
                 if thumb_index == 0 {
-                    let next_low = snap_to_step(snapped.min(high - gap), min, max, step);
+                    let limit = sibling_limit(low, high, 0, min_steps, step).clamp(min, max);
+                    let next_low = candidate.min(limit).clamp(min, max);
                     SliderValue::Range([next_low, high])
                 } else {
-                    let next_high = snap_to_step(snapped.max(low + gap), min, max, step);
+                    let limit = sibling_limit(low, high, 1, min_steps, step).clamp(min, max);
+                    let next_high = candidate.max(limit).clamp(min, max);
                     SliderValue::Range([low, next_high])
                 }
             }
         }
     };
 
-    let emit_step = move |thumb_index: usize, raw_target: f64, commit: bool| {
+    let emit_step = move |thumb_index: usize, raw_target: f64, snap: bool, commit: bool| {
         if props.is_disabled.get_untracked() {
             return;
         }
-        let next = compute_updated(thumb_index, raw_target);
+        let next = compute_updated(thumb_index, raw_target, snap);
         if next != props.value.get_untracked() {
             cx.emit(SliderEvent::Change(next));
             if commit {
@@ -405,7 +452,7 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
     // ResponderEvent.location is already in the track view's local coordinate space (0..size),
     // matching `nsh-base`'s Slider. Computing from `e.location` + `e.gesture.delta` avoids
     // viewport-vs-parent origin mismatch on Web WASM (#105).
-    let value_from_local = move |local_pos: Point<Points>| -> f64 {
+    let value_from_local = move |local_pos: Point<Points>| -> (f64, bool) {
         let b = track_bounds.get_untracked();
         let (min, max, _step) = bounds();
         let horizontal = props.orientation.get_untracked() == SliderOrientation::Horizontal;
@@ -419,7 +466,13 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
             let local_y = local_pos.y.0 - THUMB_SIZE / 2.;
             1. - (local_y / travel).clamp(0., 1.)
         };
-        min + (frac as f64) * (max - min)
+        if frac >= 1. - 1e-6 {
+            (max, false)
+        } else if frac <= 1e-6 {
+            (min, false)
+        } else {
+            (min + (frac as f64) * (max - min), true)
+        }
     };
 
     let thumb_local_pos = move |index: usize| -> Point<Points> {
@@ -477,7 +530,7 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
             px(start.x.0 + e.gesture.delta.x.0),
             px(start.y.0 + e.gesture.delta.y.0),
         );
-        let raw = value_from_local(current_local);
+        let (raw, should_snap) = value_from_local(current_local);
         let (min, max, _) = bounds();
         let prev = last_drag_value
             .get()
@@ -487,7 +540,7 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
             && (a - b).abs() < f64::EPSILON
         {
             let candidate = if raw < a { 0 } else { 1 };
-            let trial = compute_updated(candidate, raw);
+            let trial = compute_updated(candidate, raw, should_snap);
             if trial != prev {
                 thumb = candidate;
                 drag_undecided.replace(false);
@@ -497,7 +550,7 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                 return;
             }
         }
-        let next = compute_updated(thumb, raw);
+        let next = compute_updated(thumb, raw, should_snap);
         if prev != next {
             drag_changed.replace(true);
             last_drag_value.replace(Some(next));
@@ -573,7 +626,8 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                         "end" => max,
                         _ => cur,
                     };
-                    emit_step(index, next, true);
+                    let should_snap = !matches!(kind, "home" | "end");
+                    emit_step(index, next, should_snap, true);
                 });
             };
             bind_delta("left", "dec");
@@ -739,15 +793,17 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
             })
             .accessibility_value(move || {
                 let (min, max, step) = tracked_bounds();
-                let gap = (props.min_steps_between_thumbs.get() as f64) * step;
+                let min_steps = props.min_steps_between_thumbs.get();
                 let clean = sanitize_value(props.value.get(), min, max);
                 let (aria_min, aria_max, now) = match clean {
                     SliderValue::Single(v) => (min, max, v),
                     SliderValue::Range([low, high]) => {
                         if index == 0 {
-                            (min, (high - gap).clamp(min, max), low)
+                            let limit = sibling_limit(low, high, 0, min_steps, step).clamp(min, max);
+                            (min, limit, low)
                         } else {
-                            ((low + gap).clamp(min, max), max, high)
+                            let limit = sibling_limit(low, high, 1, min_steps, step).clamp(min, max);
+                            (limit, max, high)
                         }
                     }
                 };
@@ -756,6 +812,7 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                     max: Some(aria_max as f32),
                     now: Some(now as f32),
                     text: Some(Arc::from(thumb_text().as_str())),
+                    ..Default::default()
                 })
             })
             .accessibility_actions(move || {
@@ -783,8 +840,8 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                     }
                 };
                 match action {
-                    "increment" => emit_step(index, cur + step, true),
-                    "decrement" => emit_step(index, cur - step, true),
+                    "increment" => emit_step(index, cur + step, true, true),
+                    "decrement" => emit_step(index, cur - step, true, true),
                     _ => {}
                 }
             })
@@ -899,9 +956,12 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                             view(),
                             move || props.is_disabled.get(),
                             move |_| {
+                                let (min, max, _) = bounds();
                                 let thumb = pick_thumb(val);
                                 thumb_refs[thumb].focus();
-                                emit_step(thumb, val, true);
+                                let should_snap =
+                                    (val - max).abs() > f64::EPSILON && (val - min).abs() > f64::EPSILON;
+                                emit_step(thumb, val, should_snap, true);
                             },
                         );
                         let label_node =
@@ -983,7 +1043,7 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                     s
                 };
                 if props.orientation.get() == SliderOrientation::Horizontal {
-                    s.flex_1().w_full().h(px(THUMB_SIZE))
+                    s.flex_1().min_w(px(0.)).w_full().h(px(THUMB_SIZE))
                 } else {
                     s.w(px(THUMB_SIZE)).h(px(VERTICAL_TRACK_HEIGHT))
                 }
@@ -1001,12 +1061,12 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                 }
                 drag_start_local.replace(e.location);
                 drag_undecided.replace(false);
-                let raw = value_from_local(e.location);
+                let (raw, should_snap) = value_from_local(e.location);
                 let thumb = pick_thumb(raw);
                 active_thumb.set(Some(thumb));
                 thumb_refs[thumb].focus();
                 let prev = props.value.get_untracked();
-                let next = compute_updated(thumb, raw);
+                let next = compute_updated(thumb, raw, should_snap);
                 let changed = next != prev;
                 drag_changed.replace(changed);
                 last_drag_value.replace(Some(next));
@@ -1110,11 +1170,22 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
                 view()
                     .style_with(move |s| {
                         if props.orientation.get() == SliderOrientation::Horizontal {
-                            s.flex_1().w_full().flex_col()
+                            s.flex_1().min_w(px(0.)).w_full().flex_col()
                         } else {
                             s.flex_row().items_start()
                         }
                     })
+                    .child(when(
+                        move || props.orientation.get() == SliderOrientation::Horizontal,
+                        || {
+                            view()
+                                .h(px(0.))
+                                .w(px(192.))
+                                .max_w(relative(1.))
+                                .pointer_events(PointerEvents::None)
+                                .accessibility_elements_hidden(true)
+                        },
+                    ))
                     .child(make_track())
                     .child(make_mark_labels(true))
                     .child(make_mark_labels(false)),

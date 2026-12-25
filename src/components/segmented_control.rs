@@ -241,26 +241,36 @@ pub fn SegmentedControl(
         rects,
     };
 
+    let parent_toolbar = use_context::<super::action_group::ActionGroup>()
+        .filter(|group| group.reaches_disabled);
+    let parent_toolbar_for_hint = parent_toolbar.clone();
     let nav = segments.clone();
     effect(move || {
         if nav.focused.get().is_none() || props.is_disabled.get() {
             return;
         }
-        let keys: [(&str, &str); 4] = if layout_rtl() {
-            [
+        let in_vertical_toolbar = parent_toolbar
+            .as_ref()
+            .is_some_and(|group| group.axis.get() == nsh_core::geometry::Axis::Vertical);
+        let mut keys: Vec<(&str, &str)> = if layout_rtl() {
+            vec![
                 ("right", "prev"),
                 ("left", "next"),
                 ("home", "home"),
                 ("end", "end"),
             ]
         } else {
-            [
+            vec![
                 ("left", "prev"),
                 ("right", "next"),
                 ("home", "home"),
                 ("end", "end"),
             ]
         };
+        if !in_vertical_toolbar {
+            keys.push(("up", "prev"));
+            keys.push(("down", "next"));
+        }
         for (key, dir) in keys {
             let nav = nav.clone();
             bind(key, move || nav.step(dir));
@@ -340,12 +350,12 @@ pub fn SegmentedControl(
         ))
         .child(props.children)
         .child(when(
-            move || !props.is_disabled.get(),
+            move || !props.is_disabled.get() && parent_toolbar_for_hint.is_none(),
             || {
                 crate::visually_hidden(|| {
                     local(
-                        "Use Left and Right arrow keys to navigate",
-                        "使用左右方向键导航",
+                        "Use Left, Right, Up, and Down arrow keys to navigate",
+                        "使用上下左右方向键导航",
                     )
                 })
             },
@@ -519,7 +529,7 @@ pub fn SegmentedControlItem(
                 } else {
                     AdaptiveColor::TRANSPARENT
                 };
-                s.font_weight(FontWeight::MEDIUM).bg(bg)
+                s.font_weight(FontWeight::NORMAL).bg(bg)
             };
             match group_size.get() {
                 ButtonSize::Sm => s

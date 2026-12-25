@@ -1000,6 +1000,7 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                             };
 
                             let day_ref = element_ref();
+                            let day_hovered = signal(false);
                             if in_month {
                                 day_refs.with(|map| {
                                     map.insert(day, day_ref);
@@ -1170,13 +1171,15 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                                         interaction::focus_ring_style(s, FocusRingTone::Accent)
                                     })
                                     .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
-                                        if !effectively_disabled()
-                                            && pending_start.get_untracked().is_some()
-                                        {
-                                            hovered_day.set(Some(day));
+                                        if !effectively_disabled() {
+                                            day_hovered.set(true);
+                                            if pending_start.get_untracked().is_some() {
+                                                hovered_day.set(Some(day));
+                                            }
                                         }
                                     })
                                     .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
+                                        day_hovered.set(false);
                                         if hovered_day.get_untracked() == Some(day) {
                                             hovered_day.set(None);
                                         }
@@ -1188,13 +1191,30 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
                                         text(day_num)
                                             .text_size(px(14.))
                                             .whitespace_nowrap()
+                                            .style_with(move |s| {
+                                                let emphasized = !effectively_disabled()
+                                                    && (is_endpoint()
+                                                        || is_in_range()
+                                                        || day_hovered.get());
+                                                s.font_weight(if emphasized {
+                                                    FontWeight::SEMIBOLD
+                                                } else {
+                                                    FontWeight::NORMAL
+                                                })
+                                            })
                                             .text_color(move || {
                                                 if is_endpoint() {
                                                     theme::on_accent()
-                                                } else if !in_month {
-                                                    theme::secondary_foreground()
-                                                } else {
+                                                } else if effectively_disabled() {
+                                                    if !in_month {
+                                                        theme::secondary_foreground()
+                                                    } else {
+                                                        theme::foreground()
+                                                    }
+                                                } else if is_in_range() || day_hovered.get() {
                                                     theme::foreground()
+                                                } else {
+                                                    theme::secondary_foreground()
                                                 }
                                             }),
                                     ),
