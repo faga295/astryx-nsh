@@ -228,6 +228,8 @@ pub(super) struct ResultList {
     pub state: Suggestions,
     pub list: ElementRef,
     refs: Signal<Vec<ElementRef>>,
+    query: Option<Signal<SharedString>>,
+    displayed_query: Signal<Option<SharedString>>,
 }
 impl ResultList {
     pub fn new(state: Suggestions) -> Self {
@@ -235,6 +237,38 @@ impl ResultList {
             state,
             list: element_ref(),
             refs: signal(vec![]),
+            query: None,
+            displayed_query: signal(None),
+        }
+    }
+    pub fn with_query(mut self, query: Signal<SharedString>) -> Self {
+        self.query = Some(query);
+        let state = self.state;
+        let displayed_query = self.displayed_query;
+        effect(move || {
+            let phase = state.phase.get();
+            let has_rows = state.rows.with(|rows| !rows.is_empty());
+            if phase == SearchPhase::Settled || (phase == SearchPhase::Failed && has_rows) {
+                displayed_query.set(Some(query.get_untracked()));
+            }
+        });
+        effect(move || {
+            let has_rows = state.rows.with(|rows| !rows.is_empty());
+            if has_rows {
+                let phase = state.phase.get_untracked();
+                if !matches!(phase, SearchPhase::Debouncing | SearchPhase::Deriving) {
+                    displayed_query.set(Some(query.get_untracked()));
+                }
+            }
+        });
+        self
+    }
+    pub fn has_current_rows(self) -> bool {
+        match self.query {
+            Some(query) => self
+                .displayed_query
+                .with_untracked(|displayed| displayed.as_ref() == Some(&query.get_untracked())),
+            None => true,
         }
     }
     pub fn active_ref(self) -> Option<ElementRef> {
@@ -484,8 +518,14 @@ fn render_field(
     let is_dialog = computed(move || dialog.with(Option::is_some));
     let dialog_ref = element_ref();
     let selected_ref = element_ref();
+    let token_focused = signal(false);
     let editing = signal(false);
     let token = move || !bare && props.value.get().is_some() && !editing.get();
+    effect(move || {
+        if !token() {
+            token_focused.set(false);
+        }
+    });
     let return_to = move || if token() { selected_ref } else { search.input };
     effect(move || {
         if props.is_disabled.get() {
@@ -529,7 +569,8 @@ fn render_field(
         },
         props.external_source_lifetime,
         |_, _| {},
-    ));
+    ))
+    .with_query(search.query);
     let wants_list = computed(move || {
         wants_search.get()
             || (requested.get()
@@ -615,6 +656,12 @@ fn render_field(
     };
     let choose = move |item: SearchableItem| {
         if !props.is_disabled.get_untracked() {
+            if !list.has_current_rows() {
+                if !is_dialog.get_untracked() {
+                    search.input.focus();
+                }
+                return;
+            }
             let before = search.open_requests.get().get();
             list.state.forget();
             props.search_source.get_untracked().cancel();
@@ -698,6 +745,7 @@ fn render_field(
             .on_key_down
             .get_untracked()
             .map(|cb| cb.call(event.clone()));
+        let repeat = key.repeat;
         let key = key.key.clone();
         spawn(async move {
             if let Some(job) = job {
@@ -723,7 +771,7 @@ fn render_field(
                 "Home" | "End" if open.get_untracked() => {
                     list.move_to_edge(key.as_ref() == "End");
                 }
-                "Enter" if shortcut && open.get_untracked() => list.choose(choose),
+                "Enter" if shortcut && open.get_untracked() && !repeat => list.choose(choose),
                 _ => {}
             }
         });
@@ -959,7 +1007,11 @@ fn render_field(
                         (true, desc) => desc,
                     }
                 };
+                let token_ref = element_ref();
+                token_ref.on_focus_in(move || token_focused.set(true));
+                token_ref.on_focus_out(move || token_focused.set(false));
                 view()
+                    .element_ref(&token_ref)
                     .absolute()
                     .top(px(0.))
                     .bottom(px(0.))
@@ -1064,6 +1116,7 @@ fn render_field(
     }
     let effective_size = computed(move || props.size.get());
     super::media_theme::restore_media_theme_scope(outer_media, move || {
+        let field_focused = move || search.focused.get() || (token() && token_focused.get());
         let control = interaction::non_button_pointer_activate(
             view()
                 .element_ref(&anchor)
@@ -1088,21 +1141,21 @@ fn render_field(
                 .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
                 .hover(move |s| {
                     s.inset_ring(move || {
-                        if search.focused.get() || !props.is_disabled.get() {
+                        if field_focused() || !props.is_disabled.get() {
                             px(2.)
                         } else {
                             px(0.)
                         }
                     })
                     .inset_ring_color(move || {
-                        if search.focused.get() {
+                        if field_focused() {
                             accent_muted()
                         } else {
                             hover_inset_ring_color(field.status.get())
                         }
                     })
                 })
-                .focus_within(move |s| {
+                .style_when(field_focused, |s| {
                     s.z_index(2)
                         .border_color(move || {
                             if field.status.get().is_some() {

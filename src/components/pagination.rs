@@ -348,7 +348,7 @@ fn PaginationPageButton(props: PaginationPageButtonProps) -> impl IntoElement {
                             .text_color(theme::foreground)
                             .style_with(move |s| {
                                 if props.active.get() {
-                                    s.font_weight(FontWeight::MEDIUM)
+                                    s.font_weight(FontWeight::SEMIBOLD)
                                 } else {
                                     s.font_weight(FontWeight::NORMAL)
                                 }
@@ -441,7 +441,7 @@ fn PaginationPageButton(props: PaginationPageButtonProps) -> impl IntoElement {
                             .text_size(move || px(if is_sm() { 12. } else { 14. }))
                             .style_with(move |s| {
                                 s.font_weight(if props.active.get() {
-                                    FontWeight::MEDIUM
+                                    FontWeight::SEMIBOLD
                                 } else {
                                     FontWeight::NORMAL
                                 })

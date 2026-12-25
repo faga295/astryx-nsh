@@ -79,6 +79,10 @@ pub struct TabListProps {
     pub overflow: Prop<TabListOverflow>,
     /// Accessible name of the strip.
     pub accessibility_label: Prop<Option<SharedString>>,
+    /// Caller-supplied element id(s) describing the tablist (forwarded to `role="tablist"`).
+    pub aria_describedby: Prop<Option<SharedString>>,
+    /// Caller-supplied accessible description forwarded to `role="tablist"`.
+    pub aria_description: Prop<Option<SharedString>>,
     /// Request a new controlled value after activation.
     #[prop(rename = "onChange")]
     pub change_handler: Prop<TabChangeHandler>,
@@ -126,6 +130,9 @@ pub struct TabListContextValue {
     change: Prop<TabChangeHandler>,
     focus: CollectionFocus,
     scrolling: Memo<bool>,
+    open_tab_menu_trigger: Signal<Option<ElementRef>>,
+    suppress_menu_restore: Signal<bool>,
+    last_pointer_down: Stored<bool>,
 }
 impl TabListContextValue {
     pub fn on_change(&self, value: impl Into<SharedString>) {
@@ -183,8 +190,13 @@ impl TabListContextValue {
                 .text_size(px(14.))
                 .line_height(LineHeight::Points(px(20.)))
                 .no_underline()
+                .project_data("disabled", disabled)
                 .style_with(move |s| {
-                    let s = theme::transition_colors(s, theme::MotionSpec::FAST);
+                    let s = if reduce_motion() {
+                        s.transition_none()
+                    } else {
+                        theme::transition_colors(s, theme::MotionSpec::FAST)
+                    };
                     let s = if disabled() {
                         s.opacity(0.5).text_color(theme::text_disabled())
                     } else if selected.get() {
@@ -209,7 +221,12 @@ impl TabListContextValue {
                         .accessibility_elements_hidden(true)
                         .style_with(move |s| {
                             let on = selected.get();
-                            theme::transition_surface(s, theme::MotionSpec::FAST)
+                            let s = if reduce_motion() {
+                                theme::transition_opacity(s, theme::MotionSpec::REDUCED_FADE)
+                            } else {
+                                theme::transition_surface(s, theme::MotionSpec::FAST)
+                            };
+                            s
                                 .bg(if on {
                                     theme::accent()
                                 } else {
@@ -234,7 +251,22 @@ impl TabListContextValue {
         selected: Memo<bool>,
         disabled: impl Fn() -> bool + Copy + 'static,
     ) -> View {
-        self.surface_view(self.focus.row(node), selected, disabled)
+        let open_trigger = self.open_tab_menu_trigger;
+        let suppress = self.suppress_menu_restore;
+        let pointer_down = self.last_pointer_down;
+        self.surface_view(
+            self.focus.row(node).on_press_down(move |_: &PressEvent| {
+                pointer_down.replace(true);
+                after_answer(move || {
+                    pointer_down.replace(false);
+                });
+                if !disabled() && open_trigger.get_untracked().is_some_and(|t| t != node) {
+                    suppress.set(true);
+                }
+            }),
+            selected,
+            disabled,
+        )
     }
 }
 pub fn use_tab_list_context() -> TabListContextValue {
@@ -253,6 +285,13 @@ pub fn TabList(props: TabListProps) -> impl IntoElement {
         }
     });
     let scrolling = computed(move || props.overflow.get() != TabListOverflow::Visible);
+    let open_tab_menu_trigger = signal(None::<ElementRef>);
+    let suppress_menu_restore = signal(false);
+    let last_pointer_down = stored(false);
+    let in_toolbar = use_context::<super::action_group::ActionGroup>()
+        .is_some_and(|group| group.reaches_disabled);
+    let hint_visible = signal(false);
+    let prev_focused = stored(None::<ElementRef>);
     provide_context(TabListContextValue {
         value: props.value,
         size: props.size,
@@ -262,7 +301,39 @@ pub fn TabList(props: TabListProps) -> impl IntoElement {
         change: props.change_handler,
         focus: focus.clone(),
         scrolling,
+        open_tab_menu_trigger,
+        suppress_menu_restore,
+        last_pointer_down,
     });
+    if in_toolbar {
+        let hint_focus = focus.clone();
+        effect(move || {
+            let curr = hint_focus.focused.get();
+            let prev = prev_focused.replace(curr);
+            if prev.is_none() && curr.is_some() && !last_pointer_down.get() {
+                hint_visible.set(true);
+            } else if curr.is_none() {
+                hint_visible.set(false);
+            }
+        });
+        effect(move || {
+            if hint_visible.get() {
+                on_key_with(
+                    "escape",
+                    KeyOptions {
+                        when: nsh_core::keymap::When::NotEditing,
+                        repeat: false,
+                        ..Default::default()
+                    },
+                    move |_| {
+                        if open_tab_menu_trigger.get_untracked().is_none() {
+                            hint_visible.set(false);
+                        }
+                    },
+                );
+            }
+        });
+    }
     let group = focus.clone();
     effect(move || {
         if group.focused.get().is_none() {
@@ -347,7 +418,6 @@ pub fn TabList(props: TabListProps) -> impl IntoElement {
         when(
             move || {
                 scrolling.get()
-                    && nsh_core::element::idiom() == nsh_core::platform::Idiom::Desktop
                     && if is_right {
                         offset.get() + width.get() + 1. < content_width.get()
                     } else {
@@ -424,7 +494,19 @@ pub fn TabList(props: TabListProps) -> impl IntoElement {
             },
         )
     };
+    let root_ref = element_ref();
+    let tablist_description = move || {
+        let mut parts = Vec::new();
+        if let Some(desc) = props.aria_description.get().filter(|s| !s.trim().is_empty()) {
+            parts.push(desc.to_string());
+        }
+        if let Some(desc_id) = props.aria_describedby.get().filter(|s| !s.trim().is_empty()) {
+            parts.push(desc_id.to_string());
+        }
+        (!parts.is_empty()).then(|| SharedString::from(parts.join(" ")))
+    };
     view()
+        .element_ref(&root_ref)
         .relative()
         .ms(move || edge_margin(true))
         .me(move || edge_margin(false))
@@ -433,6 +515,11 @@ pub fn TabList(props: TabListProps) -> impl IntoElement {
         .border_color(theme::border)
         .role(move || props.role.get().unwrap_or(AccessibilityRole::Navigation))
         .optional_label(props.accessibility_label)
+        .optional_accessibility_description(move || {
+            (pattern.get() == TabListPattern::Tabs)
+                .then(tablist_description)
+                .flatten()
+        })
         .on_layout(move |bounds: &Bounds<Points>| {
             width.set(bounds.size.width.0);
             if scrolling.get_untracked() {
@@ -478,6 +565,39 @@ pub fn TabList(props: TabListProps) -> impl IntoElement {
         }))
         .child(arrow(false))
         .child(arrow(true))
+        .child(when(
+            move || in_toolbar && hint_visible.get(),
+            move || {
+                nsh_core::element::overlay()
+                    .anchor(&root_ref)
+                    .placement(Placement::Bottom)
+                    .align(Align::Start)
+                    .offset(px(4.))
+                    .margin(px(8.))
+                    .pointer_events(PointerEvents::None)
+                    .accessibility_elements_hidden(true)
+                    .role(AccessibilityRole::None)
+                    .child(super::table::layer_content(|| {
+                        view()
+                            .px(px(8.))
+                            .py(px(4.))
+                            .rounded(theme::radius_inner)
+                            .border(px(1.))
+                            .border_color(theme::portal_border)
+                            .bg(theme::surface)
+                            .text_color(theme::portal_foreground)
+                            .shadow_sm()
+                            .child(
+                                text(local(
+                                    "Use Left and Right arrow keys to navigate",
+                                    "使用左右方向键导航",
+                                ))
+                                .text_size(px(12.))
+                                .line_height(LineHeight::Points(px(16.))),
+                            )
+                    }))
+            },
+        ))
 }
 impl TabListElement {
     pub fn on_change(self, handler: impl Fn(&SharedString) + 'static) -> Self {
@@ -841,6 +961,7 @@ pub fn TabMenu(props: TabMenuProps, cx: Scope<NoEvent>) -> impl IntoElement {
     theme::enable_icon_foreground_inheritance();
     provide_context(NotifyOnReselect);
     let ctx = use_tab_list_context();
+    provide_context(TabMenuFocusGuard(ctx.suppress_menu_restore));
     let choice = computed(move || {
         props
             .options
@@ -850,6 +971,7 @@ pub fn TabMenu(props: TabMenuProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let node = ctx.stop(selected, computed(|| false));
     let value = ctx.value;
     let change = ctx.change;
+    let open_trigger_sig = ctx.open_tab_menu_trigger;
     let render = move |trigger: &DropdownMenuTriggerProps| {
         trigger.trigger_ref.attach(node);
         let toggle = trigger.on_click.clone();
@@ -901,7 +1023,16 @@ pub fn TabMenu(props: TabMenuProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 )
         })
     };
-    dropdown_menu().render_trigger(render).child(
+    dropdown_menu()
+        .on_open_change(move |is_open: &bool| {
+            if *is_open {
+                open_trigger_sig.set(Some(node));
+            } else if open_trigger_sig.get_untracked() == Some(node) {
+                open_trigger_sig.set(None);
+            }
+        })
+        .render_trigger(render)
+        .child(
         view()
             .role(AccessibilityRole::Group)
             .label(props.label)

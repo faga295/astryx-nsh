@@ -107,6 +107,8 @@ pub struct TokenProps {
     pub end_content: Prop<Option<NodeContent>>,
     #[prop(default)]
     pub is_label_hidden: Prop<bool>,
+    /// Caller-supplied accessible label forwarded to the clickable token button.
+    pub aria_label: Prop<Option<SharedString>>,
 }
 
 #[component]
@@ -120,6 +122,7 @@ pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let disabled_fn = move || props.is_disabled.get();
     let enabled_fn = move || !props.is_disabled.get();
     let main_focused = signal(false);
+    let space_pressed = signal(false);
     let label = move || {
         view()
             .style_with(move |s| inline_row(s, effective_rtl()))
@@ -141,9 +144,15 @@ pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .child(slot(props.end_content, cx.__host(), "endContent"))
     };
     let action_name = move || {
-        naming
-            .map(|n| n.action_name.get())
+        props
+            .aria_label
+            .get()
             .filter(|s| !s.is_empty())
+            .or_else(|| {
+                naming
+                    .map(|n| n.action_name.get())
+                    .filter(|s| !s.is_empty())
+            })
             .unwrap_or_else(|| props.label.get())
     };
     let remove_name = move || {
@@ -200,6 +209,10 @@ pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     }
                 })
             })
+            .style_when(
+                move || is_int && enabled_fn() && space_pressed.get(),
+                move |s| s.bg(move || theme::button_pressed(bg_color())),
+            )
             .style_when(
                 move || is_int && main_focused.get(),
                 |s| interaction::focus_ring_style(s, FocusRingTone::Accent),
@@ -269,7 +282,27 @@ pub fn Token(props: TokenProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     })
                     .focus_visible(|s| s.outline(px(0.)))
                     .on_focus(move || main_focused.set(true))
-                    .on_blur(move || main_focused.set(false));
+                    .on_blur(move || {
+                        main_focused.set(false);
+                        space_pressed.set(false);
+                    })
+                    .on_key_down(move |event: &KeyEvent| {
+                        if !props.is_disabled.get_untracked()
+                            && href.get_untracked().is_none()
+                            && event.key == " "
+                            && !event.repeat
+                            && !event.modifiers.ctrl
+                            && !event.modifiers.alt
+                            && !event.modifiers.cmd
+                        {
+                            space_pressed.set(true);
+                        }
+                    })
+                    .on_key_up(move |event: &KeyEvent| {
+                        if event.key == " " {
+                            space_pressed.set(false);
+                        }
+                    });
                 if let Some(el_ref) = naming.and_then(|n| n.action_ref) {
                     btn = btn.element_ref(&el_ref);
                 }

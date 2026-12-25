@@ -828,7 +828,7 @@ pub fn TopNavItem(props: TopNavItemProps, cx: Scope<NoEvent>) -> impl IntoElemen
                         s.font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::foreground())
                     } else {
-                        s.font_weight(FontWeight::MEDIUM)
+                        s.font_weight(FontWeight::NORMAL)
                             .text_color(theme::secondary_foreground())
                     };
                     s
@@ -993,7 +993,7 @@ fn render_nav_dropdown_trigger(
             .bg(fill)
             .text_size(px(14.))
             .line_height(LineHeight::Points(px(20.)))
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(FontWeight::NORMAL)
             .style_with(move |s| {
                 let s = theme::transition_colors(s, theme::MotionSpec::FAST);
                 if ctrl.open.get() {
@@ -1303,7 +1303,7 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
                 let click = item.on_click.clone();
                 let href_val = item.href.clone().filter(|s| super::valid_destination(s));
                 let close_on_select = item.has_close_on_select.unwrap_or(true);
-                let activate_item = move || {
+                let activate_item: Rc<dyn Fn()> = Rc::new(move || {
                     let href_nav = href_val.clone();
                     if let Some(cb) = click.clone() {
                         spawn(async move {
@@ -1329,7 +1329,9 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
                         }
                         close_mobile_drawer();
                     }
-                };
+                });
+                let activate_press = activate_item.clone();
+                let activate_key = activate_item.clone();
                 let is_stop = move || {
                     if !is_overlay_mode() {
                         true
@@ -1361,7 +1363,15 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
                         .rounded(theme::radius_element)
                         .no_underline()
                         .on_focus(move || focused_idx.set(Some(idx)))
-                        .on_press(move || activate_item())
+                        .capture_keys(interaction::disabled_activation_key_capture())
+                        .on_key_down(move |ev: &nsh_core::KeyEvent| {
+                            if !ev.repeat
+                                && matches!(ev.key.as_ref(), "Enter" | " " | "Spacebar")
+                            {
+                                activate_key();
+                            }
+                        })
+                        .on_press(move || activate_press())
                         .child(icon_node.map(|ic| {
                             theme::enable_icon_foreground_inheritance();
                             view()

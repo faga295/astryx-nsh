@@ -22,6 +22,7 @@ struct MobileNavBinding {
     toggles: Vec<(NodeId, ElementRef, Signal<Option<ElementRef>>)>,
     last_opener: Option<ElementRef>,
     toggle_left_half: Vec<(ElementRef, bool)>,
+    inactive_toggles: Vec<ElementRef>,
 }
 
 impl MobileNavBinding {
@@ -92,6 +93,7 @@ fn register_toggle(
             if let Some(entry) = links.get_mut(&key) {
                 entry.toggles.retain(|(id, _, _)| *id != host);
                 entry.toggle_left_half.retain(|(n, _)| *n != toggle_node);
+                entry.inactive_toggles.retain(|n| *n != toggle_node);
                 if entry.last_opener == Some(toggle_node) {
                     entry.last_opener = None;
                 }
@@ -101,6 +103,30 @@ fn register_toggle(
             }
         });
     });
+}
+
+fn set_toggle_active(nav_id: SharedString, toggle_node: ElementRef, active: bool) {
+    let Some(key) = binding_key(nav_id, None) else {
+        return;
+    };
+    MOBILE_NAV_LINKS.with_borrow_mut(|links| {
+        let entry = links.entry(key).or_default();
+        entry.inactive_toggles.retain(|n| *n != toggle_node);
+        if !active {
+            entry.inactive_toggles.push(toggle_node);
+        }
+    });
+}
+
+fn is_toggle_inactive(nav_id: &SharedString, toggle_node: ElementRef) -> bool {
+    let Some(key) = binding_key(nav_id.clone(), None) else {
+        return false;
+    };
+    MOBILE_NAV_LINKS.with_borrow(|links| {
+        links
+            .get(&key)
+            .is_some_and(|entry| entry.inactive_toggles.contains(&toggle_node))
+    })
 }
 
 fn record_toggle_position(nav_id: SharedString, toggle_node: ElementRef, left_half: bool) {
@@ -152,6 +178,38 @@ fn resolve_opener(nav_id: SharedString, host: NodeId) -> (Option<ElementRef>, Op
     })
 }
 
+fn restore_focus_on_close(
+    restore_opener: Option<ElementRef>,
+    shell_focus: Option<super::app_shell::AppShellDrawerFocus>,
+    drawer_ref: ElementRef,
+    nav_id: SharedString,
+) {
+    if let Some(opener) = restore_opener {
+        if let Some(sf) = shell_focus {
+            if is_toggle_inactive(&nav_id, opener) {
+                sf.focus_main();
+                return;
+            }
+            spawn(async move {
+                let bounds = opener.measure().await;
+                let visible = bounds
+                    .is_some_and(|b| b.frame.size.width.0 > 0.0 && b.frame.size.height.0 > 0.0);
+                if visible && !is_toggle_inactive(&nav_id, opener) {
+                    after_answer(move || opener.focus_back(drawer_ref));
+                } else {
+                    sf.focus_main();
+                }
+            });
+        } else {
+            after_answer(move || opener.focus_back(drawer_ref));
+        }
+    } else if let Some(sf) = shell_focus
+        && sf.is_drawer_empty.get_untracked()
+    {
+        sf.focus_main();
+    }
+}
+
 /// Edge from which MobileNav opens.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
 pub enum MobileNavSide {
@@ -198,6 +256,7 @@ pub fn MobileNav(props: MobileNavProps, cx: Scope<MobileNavEvent>) -> impl IntoE
         super::top_nav::register_shell_side_nav(scope.mobile_nav_id.get());
     }
     let shell = use_app_shell_mobile();
+    let shell_focus = use_context::<super::app_shell::AppShellDrawerFocus>();
     let drawer_ref = element_ref();
     let nav_id = shell.mobile_nav_id;
 
@@ -294,17 +353,19 @@ pub fn MobileNav(props: MobileNavProps, cx: Scope<MobileNavEvent>) -> impl IntoE
             };
             if reduce_motion() {
                 mounted.set(false);
-                if let Some(opener) = restore_opener {
-                    after_answer(move || opener.focus_back(drawer_ref));
-                }
+                restore_focus_on_close(restore_opener, shell_focus, drawer_ref, nav_id.get());
             } else {
+                let close_nav_id = nav_id.get();
                 spawn(async move {
                     timer(Duration::from_millis(theme::DURATION_MEDIUM as u64)).await;
                     if anim_gen.get() == ticket {
                         mounted.set(false);
-                        if let Some(opener) = restore_opener {
-                            after_answer(move || opener.focus_back(drawer_ref));
-                        }
+                        restore_focus_on_close(
+                            restore_opener,
+                            shell_focus,
+                            drawer_ref,
+                            close_nav_id,
+                        );
                     }
                 });
             }
@@ -493,6 +554,9 @@ pub fn MobileNavToggle(props: MobileNavToggleProps, cx: Scope<NoEvent>) -> impl 
     when(
         move || shell.is_mobile.get() && shell.is_mobile_nav_enabled.get(),
         move || {
+            let active_nav_id = nav_id.get();
+            set_toggle_active(active_nav_id.clone(), toggle_ref, true);
+            cleanup(move || set_toggle_active(active_nav_id, toggle_ref, false));
             theme::enable_icon_foreground_inheritance();
             interaction::interactive_chrome(
                 view()

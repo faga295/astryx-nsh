@@ -600,7 +600,7 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                         .text_color(theme::foreground)
                         .style_with(move |s| {
                             if props.is_selected.get() {
-                                s.font_weight(FontWeight::MEDIUM)
+                                s.font_weight(FontWeight::SEMIBOLD)
                             } else {
                                 s.font_weight(FontWeight::NORMAL)
                             }

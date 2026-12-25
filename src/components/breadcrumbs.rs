@@ -5,10 +5,56 @@ use super::{
     theme_variant::theme_variant,
 };
 use crate::{
-    ButtonClickHandler, ButtonSize, DropdownMenuOption, DropdownMenuTriggerEvent,
-    DropdownMenuTriggerProps, IconColor, IconSize, LinkComponentType, LinkDestination, NodeContent,
-    TextColor, TextType,
+    ButtonClickHandler, ButtonSize, DropdownMenuCheckboxItem, DropdownMenuCheckboxItemElement,
+    DropdownMenuCheckboxItemEvent, DropdownMenuCheckboxItemProps, DropdownMenuDivider,
+    DropdownMenuDividerElement, DropdownMenuGroup, DropdownMenuGroupElement,
+    DropdownMenuGroupProps, DropdownMenuItem, DropdownMenuItemElement, DropdownMenuItemEvent,
+    DropdownMenuItemProps, DropdownMenuOption, DropdownMenuRadioGroup,
+    DropdownMenuRadioGroupElement, DropdownMenuRadioGroupEvent, DropdownMenuRadioGroupProps,
+    DropdownMenuRadioItem, DropdownMenuRadioItemElement, DropdownMenuRadioItemProps,
+    DropdownMenuSubMenu, DropdownMenuSubMenuElement, DropdownMenuSubMenuEvent,
+    DropdownMenuSubMenuProps, DropdownMenuTriggerEvent, DropdownMenuTriggerProps, IconColor,
+    IconSize, LinkComponentType, LinkDestination, NodeContent, TextColor, TextType,
 };
+
+pub use super::dropdown_menu::{
+    dropdown_menu_checkbox_item as breadcrumb_menu_checkbox_item,
+    dropdown_menu_divider as breadcrumb_menu_divider,
+    dropdown_menu_group as breadcrumb_menu_group,
+    dropdown_menu_item as breadcrumb_menu_item,
+    dropdown_menu_radio_group as breadcrumb_menu_radio_group,
+    dropdown_menu_radio_item as breadcrumb_menu_radio_item,
+    dropdown_menu_sub_menu as breadcrumb_menu_sub_menu,
+};
+
+pub type BreadcrumbMenuItem = DropdownMenuItem;
+pub type BreadcrumbMenuItemProps = DropdownMenuItemProps;
+pub type BreadcrumbMenuItemElement = DropdownMenuItemElement;
+pub type BreadcrumbMenuItemEvent = DropdownMenuItemEvent;
+pub type BreadcrumbMenuDivider = DropdownMenuDivider;
+pub type BreadcrumbMenuDividerElement = DropdownMenuDividerElement;
+pub type BreadcrumbMenuGroup = DropdownMenuGroup;
+pub type BreadcrumbMenuGroupProps = DropdownMenuGroupProps;
+pub type BreadcrumbMenuGroupElement = DropdownMenuGroupElement;
+pub type BreadcrumbMenuCheckboxItem = DropdownMenuCheckboxItem;
+pub type BreadcrumbMenuCheckboxItemProps = DropdownMenuCheckboxItemProps;
+pub type BreadcrumbMenuCheckboxItemElement = DropdownMenuCheckboxItemElement;
+pub type BreadcrumbMenuCheckboxItemEvent = DropdownMenuCheckboxItemEvent;
+pub type BreadcrumbMenuRadioGroup = DropdownMenuRadioGroup;
+pub type BreadcrumbMenuRadioGroupProps = DropdownMenuRadioGroupProps;
+pub type BreadcrumbMenuRadioGroupElement = DropdownMenuRadioGroupElement;
+pub type BreadcrumbMenuRadioGroupEvent = DropdownMenuRadioGroupEvent;
+pub type BreadcrumbMenuRadioItem = DropdownMenuRadioItem;
+pub type BreadcrumbMenuRadioItemProps = DropdownMenuRadioItemProps;
+pub type BreadcrumbMenuRadioItemElement = DropdownMenuRadioItemElement;
+pub type BreadcrumbMenuSubMenu = DropdownMenuSubMenu;
+pub type BreadcrumbMenuSubMenuProps = DropdownMenuSubMenuProps;
+pub type BreadcrumbMenuSubMenuElement = DropdownMenuSubMenuElement;
+pub type BreadcrumbMenuSubMenuEvent = DropdownMenuSubMenuEvent;
+pub type BreadcrumbMenuItemData = DropdownMenuOption;
+pub type BreadcrumbMenuDividerData = DropdownMenuOption;
+pub type BreadcrumbMenuSection = DropdownMenuOption;
+pub type BreadcrumbMenuOption = DropdownMenuOption;
 use nsh_core::{
     AccessibilityCurrent, AccessibilityState, LineHeight,
     element::{JsHost, JsIn, JsOwned, OrderWatch, PropError, TsTypes, watch_order},
@@ -275,7 +321,7 @@ pub fn BreadcrumbItem(props: BreadcrumbItemProps, cx: Scope<NoEvent>) -> impl In
                         .role(AccessibilityRole::Button)
                         .focusable(true)
                         .label(move || props.children.get().plain_text())
-                        .accessibility_controls(menu_panel)
+                        .accessibility_controls(move || is_open.then_some(menu_panel).flatten())
                         .accessibility_state(move || AccessibilityState {
                             current: current.get(),
                             expanded: Some(is_open),

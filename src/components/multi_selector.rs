@@ -1057,17 +1057,11 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                                     trigger_fill()
                                 }
                             })
-                            .scale(move || {
-                                if pointer_enabled() && !open.get() && !reduce_motion() {
-                                    interaction::PRESS_SCALE_FACTOR
-                                } else {
-                                    1.0
-                                }
-                            })
                         }
                     })
-                    .focus_within(move |s| {
-                        if is_input_variant() {
+                    .style_when(
+                        move || is_input_variant() && focused.get(),
+                        |s| {
                             s.z_index(2)
                                 .border_color(move || {
                                     if parts.status.get().is_some() {
@@ -1078,10 +1072,8 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                                 })
                                 .inset_ring(px(2.))
                                 .inset_ring_color(accent_muted)
-                        } else {
-                            s
-                        }
-                    })
+                        },
+                    )
                     .opacity(move || {
                         if effective_disabled.get() {
                             0.5_f32

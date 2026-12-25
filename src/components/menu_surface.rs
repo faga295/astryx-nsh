@@ -783,6 +783,7 @@ impl MenuRow {
                 .optional_label(label)
                 .project_data("disabled", disabled)
                 .focusable(move || tab.as_ref().is_none_or(|row| row.is_tab_stop()))
+                .capture_keys(interaction::disabled_activation_key_capture())
                 .on_mouse_enter(move |_: &MouseEvent| {
                     if !untracked(disabled)
                         && let Some(row) = &hover

@@ -22,6 +22,11 @@ use nsh_core::{
 };
 use std::{fmt, rc::Rc};
 
+/// Optional guard provided by `TabMenu` so closing a menu because the user
+/// clicked another tab in the strip does not steal focus back to the trigger.
+#[derive(Clone, Copy)]
+pub(crate) struct TabMenuFocusGuard(pub(crate) Signal<bool>);
+
 /// Size scale propagated from ContextMenu / BreadcrumbItem menus to menu rows.
 #[derive(Clone, Copy)]
 pub(crate) struct MenuSizeContext(pub Memo<FieldSize>);
@@ -205,6 +210,7 @@ fn render_dropdown_menu(
     let trigger_name = signal(None::<SharedString>);
     let anchor = element_ref();
     let trigger_ref = DropdownMenuTriggerRef::new();
+    let tab_menu_focus_guard = use_context::<TabMenuFocusGuard>();
     let context =
         MenuSurfaceContext::new(open, Rc::new(move |reason| request(false, reason)), None);
     provide_context(context.clone());
@@ -317,6 +323,14 @@ fn render_dropdown_menu(
             opened_on_down.replace(false);
         }
         if previous.replace(shown) && !shown && (focus_inside.get() || focus_context.owns_focus()) {
+            let suppress_restore = tab_menu_focus_guard.is_some_and(|guard| {
+                let was = guard.0.get_untracked();
+                guard.0.set(false);
+                was
+            });
+            if suppress_restore {
+                return;
+            }
             if props.render_trigger.get_untracked().is_some() {
                 restore_ref.restore(panel);
             } else {
@@ -601,9 +615,10 @@ struct MenuTriggerAccessibilityProps {
 fn MenuTriggerAccessibility(props: MenuTriggerAccessibilityProps) -> impl IntoElement {
     let context = use_context::<MenuTriggerAccessibilityContext>();
     let breadcrumb = use_context::<super::breadcrumbs::BreadcrumbCurrent>();
+    let panel = context.as_ref().map(|context| context.panel);
     props.children.place(move |trigger| {
         trigger
-            .accessibility_controls(context.as_ref().map(|context| context.panel))
+            .accessibility_controls(move || props.is_open.get().then_some(panel).flatten())
             .accessibility_state(move || AccessibilityState {
                 current: breadcrumb.and_then(|c| c.0.get()),
                 expanded: Some(props.is_open.get()),
@@ -729,7 +744,7 @@ pub enum DropdownMenuItemEvent {
     Select,
 }
 
-fn row_style(style: StyleRefinement, size: FieldSize) -> StyleRefinement {
+fn row_style(style: StyleRefinement, size: FieldSize, is_choice: bool) -> StyleRefinement {
     let base = inline_row(style, effective_rtl())
         .items_center()
         .w_full()
@@ -751,7 +766,7 @@ fn row_style(style: StyleRefinement, size: FieldSize) -> StyleRefinement {
         FieldSize::Lg => base
             .min_h(px(36.0))
             .px(px(12.0))
-            .py(px(8.0))
+            .py(px(if is_choice { 6.0 } else { 8.0 }))
             .text_size(px(14.0))
             .line_height(LineHeight::Points(px(20.0))),
     }
@@ -860,7 +875,11 @@ pub fn DropdownMenuItem(
             ..Default::default()
         })
         .inline_style(move || {
-            let s = row_style(StyleRefinement::default(), current_menu_size());
+            let s = row_style(
+                StyleRefinement::default(),
+                current_menu_size(),
+                props.checked.get().is_some(),
+            );
             let s = theme::transition_colors(s, theme::MotionSpec::FAST);
             let s = if disabled() {
                 s.opacity(0.5).text_color(theme::text_disabled())
@@ -1160,7 +1179,7 @@ pub fn DropdownMenuSubMenu(
                 hover_opened.replace(false);
             })
             .inline_style(move || {
-                let s = row_style(StyleRefinement::default(), current_menu_size());
+                let s = row_style(StyleRefinement::default(), current_menu_size(), false);
                 let s = theme::transition_colors(s, theme::MotionSpec::FAST);
                 let s = if opened.get() {
                     s.bg(theme::button_hover(interaction::transparent_fill()))
@@ -1877,7 +1896,7 @@ pub fn DropdownMenuCheckboxItem(
             ..Default::default()
         })
         .inline_style(move || {
-            let s = row_style(StyleRefinement::default(), current_menu_size());
+            let s = row_style(StyleRefinement::default(), current_menu_size(), true);
             let s = theme::transition_colors(s, theme::MotionSpec::FAST);
             let s = if disabled() {
                 s.opacity(0.5).text_color(theme::text_disabled())
@@ -2068,7 +2087,7 @@ pub fn DropdownMenuRadioItem(
             ..Default::default()
         })
         .inline_style(move || {
-            let s = row_style(StyleRefinement::default(), current_menu_size());
+            let s = row_style(StyleRefinement::default(), current_menu_size(), true);
             let s = theme::transition_colors(s, theme::MotionSpec::FAST);
             let s = if disabled() {
                 s.opacity(0.5).text_color(theme::text_disabled())

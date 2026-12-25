@@ -11,7 +11,7 @@ use super::{
         DropdownMenuSubMenuElement, DropdownMenuSubMenuEvent, DropdownMenuSubMenuProps,
         MenuOpening, MenuSizeContext, menu_surface_style, render_menu_options,
     },
-    field::local,
+    field::{effective_rtl, local},
     menu_surface::{MenuSurfaceContext, MenuSurfaceOptions, render_menu_surface},
     node_content::NodeContent,
 };
@@ -219,7 +219,18 @@ pub fn ContextMenu(props: ContextMenuProps, cx: Scope<ContextMenuEvent>) -> impl
             if props.is_disabled.get_untracked() {
                 return;
             }
-            anchor_pos.set(clamp_anchor(e.position, bounds.get_untracked()));
+            let b = bounds.get_untracked();
+            if e.pointer_type.is_none() {
+                let start_x = if effective_rtl() {
+                    b.map_or(0.0, |b| (b.size.width.0 - 1.0).max(0.0))
+                } else {
+                    0.0
+                };
+                let bottom_y = b.map_or(0.0, |b| b.size.height.0);
+                anchor_pos.set((start_x, bottom_y));
+            } else {
+                anchor_pos.set(clamp_anchor(e.position, b));
+            }
             return_focus.replace(super::search_handles::focused_opener());
             set_open(true);
             if e.pointer_type.is_none() {

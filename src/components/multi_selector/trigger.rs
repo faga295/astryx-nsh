@@ -11,6 +11,7 @@ use nsh_core::{
 struct MultiSelectorTriggerKey {
     pub key: SharedString,
     pub default_prevented: Option<bool>,
+    pub repeat: Option<bool>,
 }
 
 /// Properties delivered to the control that anchors a custom MultiSelector.
@@ -28,7 +29,7 @@ impl JsValue for MultiSelectorRenderTriggerProps {
     fn ts_type(t: &mut TsTypes) -> String {
         t.declare("MultiSelectorRenderTriggerProps", |t| {
             format!(
-                "export interface MultiSelectorRenderTriggerProps {{ id: string; ref: (node: ViewRef | null) => void; onClick?: {}; onKeyDown?: (event: {{key: string; defaultPrevented?: boolean}}) => void; onFocus: () => void; 'aria-expanded': boolean; 'aria-controls'?: string; 'aria-haspopup'?: 'listbox' | 'dialog'; 'aria-busy'?: boolean; 'aria-readonly'?: boolean; 'aria-disabled'?: boolean; isDisabled: boolean }}",
+                "export interface MultiSelectorRenderTriggerProps {{ id: string; ref: (node: ViewRef | null) => void; onClick?: {}; onKeyDown?: (event: {{key: string; defaultPrevented?: boolean; repeat?: boolean}}) => void; onFocus: () => void; 'aria-expanded': boolean; 'aria-controls'?: string; 'aria-haspopup'?: 'listbox' | 'dialog'; 'aria-busy'?: boolean; 'aria-readonly'?: boolean; 'aria-disabled'?: boolean; isDisabled: boolean }}",
                 <DropdownMenuTriggerAction as JsValue>::ts_type(t)
             )
         })
@@ -64,7 +65,9 @@ impl JsValue for MultiSelectorRenderTriggerProps {
             put(
                 "onKeyDown",
                 export_unary_function(h, move |event: MultiSelectorTriggerKey| {
-                    if event.default_prevented != Some(true) {
+                    let ignore_repeat = event.repeat == Some(true)
+                        && matches!(event.key.as_ref(), "Enter" | " " | "Spacebar");
+                    if event.default_prevented != Some(true) && !ignore_repeat {
                         key_handler.send(event.key);
                     }
                 })?,

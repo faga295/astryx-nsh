@@ -664,6 +664,7 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
         animate_when_from: impl Fn() -> bool + Copy + 'static,
         duration_ms: f32,
         delay_ms: f32,
+        disabled: Option<Prop<bool>>,
     ) -> View {
         let fill_layer = view()
             .absolute()
@@ -693,12 +694,17 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     s.transition_none()
                 }
             });
-        view()
+        let connector = view()
             .relative()
             .overflow_hidden()
             .when(rounded, |v| v.rounded_full())
             .bg(theme::border)
-            .child(fill_layer)
+            .child(fill_layer);
+        if let Some(disabled) = disabled {
+            connector.project_data("disabled", move || disabled.get())
+        } else {
+            connector
+        }
     }
 
     let wrap_step_button = {
@@ -899,6 +905,7 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         step_animate_leading,
                         theme::DURATION_MEDIUM,
                         0.0,
+                        Some(props.is_disabled),
                     )
                     .w_full()
                     .h(px(4.))
@@ -921,6 +928,7 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             step_animate_leading,
                             half_duration,
                             half_duration,
+                            None,
                         )
                         .flex_1()
                         .h(px(4.))
@@ -936,6 +944,7 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             step_animate_trailing,
                             half_duration,
                             0.0,
+                            None,
                         )
                         .flex_1()
                         .h(px(4.))
@@ -1015,6 +1024,7 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         step_animate_leading,
                         theme::DURATION_MEDIUM,
                         0.0,
+                        Some(props.is_disabled),
                     )
                     .w(px(4.)),
                 )
@@ -1041,6 +1051,7 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             step_animate_leading,
                             half_duration,
                             half_duration,
+                            None,
                         )
                         .w(px(4.))
                         .h(lead_height)
@@ -1055,6 +1066,7 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             step_animate_trailing,
                             half_duration,
                             0.0,
+                            None,
                         )
                         .w(px(4.))
                         .flex_1()
@@ -1119,6 +1131,7 @@ pub fn Step(props: StepProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                             step_animate_trailing,
                                             half_duration,
                                             0.0,
+                                            None,
                                         )
                                         .absolute()
                                         .top(px(0.))

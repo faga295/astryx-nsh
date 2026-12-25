@@ -292,6 +292,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
             _ => false,
         };
         let can_create = props.has_create.get()
+            && !full.get()
             && (short || can_derive)
             && !trimmed.is_empty()
             && !values
@@ -526,6 +527,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
         }
         if !list_open.get()
             && !is_dialog.get()
+            && !full.get()
             && (props.has_entries_on_focus.get() || search.query.with(|q| !q.is_empty()))
         {
             on_key_with("down", opts(), move |_| {
@@ -776,14 +778,14 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                     }
                 })
                 .inset_ring_color(move || {
-                    if search.focused.get() || in_field.get() {
+                    if search.focused.get() {
                         accent_muted()
                     } else {
                         hover_inset_ring_color(field.status.get())
                     }
                 })
             })
-            .focus_within(move |s| {
+            .style_when(move || search.focused.get(), |s| {
                 s.z_index(2)
                     .border_color(move || {
                         if field.status.get().is_some() {
@@ -883,6 +885,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                         if event.button == Some(nsh_core::MouseButton::Left)
                             && search.focused.get_untracked()
                             && !open.get_untracked()
+                            && !full.get_untracked()
                             && !props.is_disabled.get_untracked()
                             && !read_only_ctx.is_some_and(|r| r.0.get_untracked())
                         {
@@ -893,6 +896,7 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                         search.focused.set(true);
                         if !props.is_disabled.get_untracked()
                             && !read_only_ctx.is_some_and(|r| r.0.get_untracked())
+                            && !full.get_untracked()
                             && !suppress_focus_open.replace(false)
                         {
                             search.request_on_focus(is_dialog, results);
@@ -919,11 +923,13 @@ pub fn Tokenizer(props: TokenizerProps, cx: Scope<TokenizerEvent>) -> impl IntoE
                         {
                             return;
                         }
-                        if !eligible(s) {
+                        if !eligible(s) || full.get_untracked() {
                             props.search_source.get_untracked().cancel_after_event();
                         }
                         query(s.to_owned().into());
-                        search.request_list(is_dialog);
+                        if !full.get_untracked() {
+                            search.request_list(is_dialog);
+                        }
                     })
                     .on_composition_change(move |e: &nsh_core::element::Composition| {
                         search.composing.set(e.composing)

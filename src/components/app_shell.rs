@@ -27,6 +27,32 @@ pub(crate) struct SideNavShellContext {
     pub(crate) rail_ref: ElementRef,
 }
 
+/// Optional shell context allowing `MobileNav` to move focus to main when
+/// closing without a visible opener.
+#[derive(Clone, Copy)]
+pub(crate) struct AppShellDrawerFocus {
+    pub(crate) main_ref: ElementRef,
+    pub(crate) skip_focus: Signal<bool>,
+    pub(crate) is_drawer_empty: Memo<bool>,
+}
+
+impl AppShellDrawerFocus {
+    pub(crate) fn focus_main(self) {
+        self.skip_focus.set(true);
+        let main = self.main_ref;
+        after_answer(move || main.focus());
+    }
+}
+
+/// Navigation region that can be hidden in `AppShell` while staying mounted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum)]
+pub enum AppShellHiddenRegion {
+    #[prop(rename = "topNav")]
+    TopNav,
+    #[prop(rename = "sideNav")]
+    SideNav,
+}
+
 super::theme_variant::theme_variant!(
     AppShellVariant,
     AppShellVariantMap,
@@ -117,6 +143,8 @@ pub struct AppShellProps {
     pub side_nav: Prop<Option<NodeContent>>,
     /// Disable mobile navigation, configure it or supply your own content.
     pub mobile_nav: Prop<Option<AppShellMobileNav>>,
+    /// Navigation regions to hide while keeping them mounted.
+    pub hidden_regions: Prop<Option<Vec<AppShellHiddenRegion>>>,
     /// Main content inset, in Astryx spacing steps.
     #[prop(default)]
     pub content_padding: Prop<SpacingStep>,
@@ -231,11 +259,30 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
     });
     let local = signal(false);
     let open = computed(move || config.get().is_open.unwrap_or_else(|| local.get()));
+    let is_top_nav_hidden = computed(move || {
+        props.top_nav.get().is_some()
+            && props
+                .hidden_regions
+                .get()
+                .is_some_and(|regions| regions.contains(&AppShellHiddenRegion::TopNav))
+    });
+    let is_side_nav_hidden = computed(move || {
+        props.side_nav.get().is_some()
+            && props
+                .hidden_regions
+                .get()
+                .is_some_and(|regions| regions.contains(&AppShellHiddenRegion::SideNav))
+    });
+    let shows_top_nav = move || props.top_nav.get().is_some() && !is_top_nav_hidden.get();
+    let shows_side_nav = move || props.side_nav.get().is_some() && !is_side_nav_hidden.get();
+    let drawer_has_content =
+        computed(move || config.get().content.is_some() || shows_side_nav() || shows_top_nav());
+    let is_drawer_empty = computed(move || !drawer_has_content.get());
     let enabled = computed(move || {
         !matches!(
             props.mobile_nav.get(),
             Some(AppShellMobileNav::Disabled | AppShellMobileNav::Content(_))
-        ) && (props.side_nav.get().is_some() || props.top_nav.get().is_some())
+        ) && drawer_has_content.get()
     });
     let auto_toggle = computed(move || config.get().has_toggle.unwrap_or(true));
     let ctx = MobileShellScope {
@@ -274,12 +321,17 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
             || props.banner.get().is_some()
             || (mobile.get() && enabled.get() && auto_toggle.get())
     };
+    let header_visible = move || {
+        shows_top_nav()
+            || props.banner.get().is_some()
+            || (mobile.get() && enabled.get() && auto_toggle.get())
+    };
     let sidenav_only_mobile_topbar = move || {
         mobile.get()
             && enabled.get()
             && auto_toggle.get()
-            && props.top_nav.get().is_none()
-            && props.side_nav.get().is_some()
+            && !shows_top_nav()
+            && shows_side_nav()
     };
     let header_height = signal(px(0.));
     let has_side = move || !mobile.get() && props.side_nav.get().is_some();
@@ -287,6 +339,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let drawer = element_ref();
     let main = element_ref();
     let rail = element_ref();
+    let top_nav_ref = element_ref();
     provide_context(SideNavShellContext {
         main_ref: main,
         rail_ref: rail,
@@ -299,13 +352,49 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let skip_focused = signal(false);
     let skip_focus = signal(false);
     let main_focused = signal(false);
+    let top_nav_focus_within = signal(false);
+    let side_nav_focus_within = signal(false);
+    top_nav_ref.on_focus_in(move || top_nav_focus_within.set(true));
+    top_nav_ref.on_focus_out(move || top_nav_focus_within.set(false));
+    rail.on_focus_in(move || side_nav_focus_within.set(true));
+    rail.on_focus_out(move || side_nav_focus_within.set(false));
+    let drawer_focus = AppShellDrawerFocus {
+        main_ref: main,
+        skip_focus,
+        is_drawer_empty,
+    };
+    provide_context(drawer_focus);
+    let prev_top_hidden = stored(is_top_nav_hidden.get_untracked());
+    let prev_side_hidden = stored(is_side_nav_hidden.get_untracked());
+    effect(move || {
+        let top_hidden = is_top_nav_hidden.get();
+        let was_top_hidden = prev_top_hidden.replace(top_hidden);
+        if !was_top_hidden && top_hidden && top_nav_focus_within.get_untracked() {
+            drawer_focus.focus_main();
+        }
+        let side_hidden = is_side_nav_hidden.get();
+        let was_side_hidden = prev_side_hidden.replace(side_hidden);
+        if !was_side_hidden && side_hidden && side_nav_focus_within.get_untracked() {
+            drawer_focus.focus_main();
+        }
+    });
+    let prev_drawer_has_content = stored(drawer_has_content.get_untracked());
+    effect(move || {
+        let has_content = drawer_has_content.get();
+        let had_content = prev_drawer_has_content.replace(has_content);
+        if had_content && !has_content && open.get_untracked() {
+            ctx.close_mobile_nav();
+            drawer_focus.focus_main();
+        }
+    });
     let room = signal(px(0.));
     let content_height = signal(px(0.));
     let padding = props.content_padding;
     let should_elevate_corner = move || {
         props.variant.get() == AppShellVariant::Elevated
-            && has_side()
-            && props.top_nav.get().is_some()
+            && !mobile.get()
+            && shows_side_nav()
+            && shows_top_nav()
     };
     // Keep the focusable skip link permanently at child index 0 with default z_index
     // (nsh-core physically reorders DOM children by z_index, so changing z_index on focus
@@ -449,7 +538,8 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
         mobile.get()
             && enabled.get()
             && config.get().content.is_none()
-            && props.side_nav.get().is_none()
+            && !shows_side_nav()
+            && shows_top_nav()
             && open.get()
     };
     let drawer_node = move || matches!(props.mobile_nav.get(), Some(AppShellMobileNav::Content(_)));
@@ -468,10 +558,37 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     move || !fill(),
                     |s| s.sticky().top(px(0.)).z_index(1).bg(nav_bg),
                 )
-                .pt(move || cx.insets().top)
-                .pl(move || cx.insets().left)
-                .pr(move || cx.insets().right)
-                .border_b(move || px(if section() { 1. } else { 0. }))
+                .style_when(move || !header_visible(), |s| s.hidden())
+                .pointer_events(move || {
+                    if header_visible() {
+                        PointerEvents::Auto
+                    } else {
+                        PointerEvents::None
+                    }
+                })
+                .accessibility_elements_hidden(move || !header_visible())
+                .pt(move || {
+                    if header_visible() {
+                        cx.insets().top
+                    } else {
+                        px(0.)
+                    }
+                })
+                .pl(move || {
+                    if header_visible() {
+                        cx.insets().left
+                    } else {
+                        px(0.)
+                    }
+                })
+                .pr(move || {
+                    if header_visible() {
+                        cx.insets().right
+                    } else {
+                        px(0.)
+                    }
+                })
+                .border_b(move || px(if section() && header_visible() { 1. } else { 0. }))
                 .border_color(theme::border)
                 .child(NodeContent::place(
                     props.banner,
@@ -525,12 +642,24 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .child(when(
                             move || !top_in_drawer() && props.top_nav.get().is_some(),
                             move || {
-                                view().flex_1().child(
-                                    top_nav_slot()
-                                        .host(cx.__host())
-                                        .slot_key("top-nav")
-                                        .content(props.top_nav),
-                                )
+                                view()
+                                    .element_ref(&top_nav_ref)
+                                    .flex_1()
+                                    .style_when(move || is_top_nav_hidden.get(), |s| s.hidden())
+                                    .pointer_events(move || {
+                                        if is_top_nav_hidden.get() {
+                                            PointerEvents::None
+                                        } else {
+                                            PointerEvents::Auto
+                                        }
+                                    })
+                                    .accessibility_elements_hidden(is_top_nav_hidden)
+                                    .child(
+                                        top_nav_slot()
+                                            .host(cx.__host())
+                                            .slot_key("top-nav")
+                                            .content(props.top_nav),
+                                    )
                             },
                         )),
                 )
@@ -546,6 +675,15 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .web_element(WebElement::Aside)
                         .min_h(px(0.))
                         .flex_shrink_0()
+                        .style_when(move || is_side_nav_hidden.get(), |s| s.hidden())
+                        .pointer_events(move || {
+                            if is_side_nav_hidden.get() {
+                                PointerEvents::None
+                            } else {
+                                PointerEvents::Auto
+                            }
+                        })
+                        .accessibility_elements_hidden(is_side_nav_hidden)
                         .on_layout(move |bounds: &Bounds<Points>| {
                             let next_w = bounds.size.width.0;
                             let prev = side_prev_width.replace(Some(next_w));
@@ -553,6 +691,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             // (involving collapsed rail width <= 64px), not continuous drag resizing.
                             if let Some(old_w) = prev
                                 && old_w > 0.
+                                && next_w > 0.
                                 && (old_w <= 64. || next_w <= 64.)
                                 && (old_w - next_w).abs() >= 40.
                             {
@@ -583,7 +722,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             |s| {
                                 s.sticky()
                                     .top(move || {
-                                        if has_header() {
+                                        if header_visible() {
                                             header_height.get()
                                         } else {
                                             px(0.)
@@ -591,7 +730,7 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                     })
                                     .h(move || {
                                         window().height
-                                            - if has_header() {
+                                            - if header_visible() {
                                                 header_height.get()
                                             } else {
                                                 px(0.)
@@ -651,21 +790,21 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         })
                         .bg(move || main_surface_bg.get())
                         .pt(move || {
-                            if has_header() {
+                            if header_visible() {
                                 px(0.)
                             } else {
                                 cx.insets().top
                             }
                         })
                         .pl(move || {
-                            if has_side() && !effective_rtl() {
+                            if !mobile.get() && shows_side_nav() && !effective_rtl() {
                                 px(0.)
                             } else {
                                 cx.insets().left
                             }
                         })
                         .pr(move || {
-                            if has_side() && effective_rtl() {
+                            if !mobile.get() && shows_side_nav() && effective_rtl() {
                                 px(0.)
                             } else {
                                 cx.insets().right
@@ -752,18 +891,18 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                         ),
                                 )
                                 .child(dynamic(move || {
-                                    if let Some(side) = props.side_nav.get() {
-                                        Some(
+                                    if shows_side_nav() {
+                                        props.side_nav.get().map(|side| {
                                             view()
                                                 .flex_1()
                                                 .min_h(px(0.))
                                                 .min_w(px(0.))
                                                 .overflow_hidden()
                                                 .child(side.render(host, "drawer"))
-                                                .into_element(),
-                                        )
+                                                .into_element()
+                                        })
                                     } else if top_in_drawer() {
-                                        props.top_nav.get().is_some().then(|| {
+                                        shows_top_nav().then(|| {
                                             scroll()
                                                 .flex_1()
                                                 .min_h(px(0.))
@@ -777,7 +916,14 @@ pub fn AppShell(props: AppShellProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                                 .into_element()
                                         })
                                     } else {
-                                        None
+                                        props.side_nav.get().map(|side| {
+                                            view()
+                                                .hidden()
+                                                .pointer_events(PointerEvents::None)
+                                                .accessibility_elements_hidden(true)
+                                                .child(side.render(host, "drawer"))
+                                                .into_element()
+                                        })
                                     }
                                 }))
                         }
