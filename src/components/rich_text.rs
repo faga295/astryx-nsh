@@ -11,10 +11,14 @@ use super::scrollable_area::{ScrollableAreaAxis, overflow_viewport};
 use super::rich_text_core::{
     AutoLinkAttributes, AutoLinkMatcher, FORMAT_BOLD, FORMAT_CODE, FORMAT_ITALIC,
     FORMAT_STRIKETHROUGH, FORMAT_UNDERLINE, auto_link_markdown,
-    auto_link_markdown_with_matchers_attrs, decode_initial_markdown, editor_state_json_to_html,
+    auto_link_markdown_with_matchers_attrs, collect_unlinked_autolink_texts,
+    decode_initial_markdown, display_url, editor_state_json_to_html,
     editor_state_json_to_plain_text, empty_editor_state_json, extract_markdown_link_urls,
-    find_last_markdown_link, markdown_to_editor_state_json_with_link_attrs,
-    new_tab_link_attributes, parse_editor_state_json, sanitize_link_target, serialize_plain_text,
+    find_last_markdown_link, find_markdown_link_at_utf16, find_plain_autolink_at_utf16,
+    is_allowed_link_target, is_openable_url, is_unlinked_autolink_node,
+    markdown_to_editor_state_json_with_link_attrs, new_tab_link_attributes,
+    parse_editor_state_json, sanitize_link_target, serialize_plain_text,
+    split_merged_table_cells_in_value, table_span_of, to_link_href, unwrap_refused_links_in_value,
 };
 use crate::{
     ButtonSize, ButtonVariant, FieldSize, FieldStatusPlacement, HeadingLevel, IconColor, IconSize,
@@ -23,19 +27,350 @@ use crate::{
 };
 use nsh_core::{
     AccessibilityState, Checked, LineHeight, NodeId, PointerEvents, WebElement,
-    element::{ImageSrc, KeyOptions, input},
+    element::{
+        CaretEvent, ImageSrc, JsHost, JsIn, JsKind, JsOwned, JsValue, KeyOptions, PropError,
+        Selection, TsTypes, input,
+    },
     geometry::Axis,
     keymap::When,
+    overlay::OverlayAnchor,
     prelude::*,
 };
 use serde_json::Value;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 use unicode_segmentation::UnicodeSegmentation;
 
 const DEFAULT_EDITOR_MIN_HEIGHT: f32 = 72.0;
+
+static NEXT_ALT_F10_ID: AtomicU64 = AtomicU64::new(1);
+
+type AltF10Handler = Arc<dyn Fn() -> bool + Send + Sync>;
+type AltF10Handlers = Arc<Mutex<Vec<(u64, AltF10Handler)>>>;
+
+fn apply_table_cell_merge(json: String, has_cell_merge: bool) -> String {
+    if has_cell_merge || (!json.contains("colSpan") && !json.contains("rowSpan")) {
+        return json;
+    }
+    if let Ok(mut doc) = parse_editor_state_json(&json) {
+        split_merged_table_cells_in_value(&mut doc);
+        return doc.to_string();
+    }
+    json
+}
+
+// =============================================================================
+// Named `plugins` prop types (v0.7.34–v0.7.35)
+// =============================================================================
+
+/// Slot state for a single built-in plugin key inside named `plugins`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum NamedPluginSlot {
+    /// Absent, `null`, `false`, `true`, `0`, or `""`: keeps the built-in plugin.
+    #[default]
+    BuiltIn,
+    /// Explicit empty fragment (`<></>`) or empty slot: disables the built-in plugin.
+    Disabled,
+    /// Custom replacement plugin element.
+    Custom(NodeContent),
+}
+
+impl NamedPluginSlot {
+    pub fn is_off(&self) -> bool {
+        matches!(self, Self::Disabled)
+    }
+
+    pub fn is_built_in(&self) -> bool {
+        matches!(self, Self::BuiltIn)
+    }
+
+    pub fn custom(&self) -> Option<&NodeContent> {
+        match self {
+            Self::Custom(content) => Some(content),
+            _ => None,
+        }
+    }
+
+    fn from_js_entry(value: JsIn<'_>) -> Result<Self, PropError> {
+        match value.kind() {
+            JsKind::Undefined
+            | JsKind::Null
+            | JsKind::Bool
+            | JsKind::String
+            | JsKind::Number => Ok(Self::BuiltIn),
+            JsKind::Array => {
+                let items = Vec::<NodeContent>::from_js(value)?;
+                if items.is_empty() {
+                    Ok(Self::Disabled)
+                } else {
+                    Ok(Self::Custom(NodeContent::List(items)))
+                }
+            }
+            JsKind::Object if value.host().node(value.raw()).is_none() => {
+                let off_flag = value
+                    .field("__astryxRichTextPluginOff")
+                    .ok()
+                    .and_then(|f| bool::from_js(f.get()).ok())
+                    .unwrap_or(false);
+                if off_flag {
+                    return Ok(Self::Disabled);
+                }
+                if let Ok(keys) = value.keys() {
+                    let only_children = keys.iter().all(|k| {
+                        matches!(
+                            k.as_str(),
+                            "$$typeof" | "type" | "key" | "ref" | "props" | "children"
+                        )
+                    });
+                    if only_children {
+                        let is_fragment_type = value
+                            .field("type")
+                            .ok()
+                            .is_some_and(|t| match t.get().kind() {
+                                JsKind::Undefined | JsKind::Null => true,
+                                JsKind::String => SharedString::from_js(t.get())
+                                    .ok()
+                                    .is_some_and(|s| {
+                                        s.as_ref() == "Fragment" || s.as_ref() == "react.fragment"
+                                    }),
+                                _ => false,
+                            });
+                        let empty_direct = value
+                            .field("children")
+                            .ok()
+                            .is_some_and(|c| c.get().is_nullish());
+                        let empty_props = value.field("props").ok().is_some_and(|p| {
+                            let p_val = p.get();
+                            p_val
+                                .keys()
+                                .ok()
+                                .is_some_and(|pk| pk.iter().all(|k| k == "children"))
+                                && p_val
+                                    .field("children")
+                                    .ok()
+                                    .is_some_and(|c| c.get().is_nullish())
+                        });
+                        if is_fragment_type && (empty_direct || empty_props) {
+                            return Ok(Self::Disabled);
+                        }
+                    }
+                }
+                Ok(Self::BuiltIn)
+            }
+            JsKind::Object | JsKind::Function => NodeContent::from_js(value).map(Self::Custom),
+            _ => Ok(Self::BuiltIn),
+        }
+    }
+}
+
+/// Named plugin configuration accepted by `RichTextEditor`'s `plugins` prop.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RichTextEditorPlugins {
+    pub history: NamedPluginSlot,
+    pub list: NamedPluginSlot,
+    pub link: NamedPluginSlot,
+    pub markdown_shortcuts: NamedPluginSlot,
+    pub table: NamedPluginSlot,
+    pub tab_indentation: NamedPluginSlot,
+    pub extra: Vec<(SharedString, NodeContent)>,
+}
+
+impl JsValue for RichTextEditorPlugins {
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("RichTextEditorPlugins", |_| {
+            "export interface RichTextEditorPlugins { history?: JSX.Element | null | boolean; list?: JSX.Element | null | boolean; link?: JSX.Element | null | boolean; markdownShortcuts?: JSX.Element | null | boolean; table?: JSX.Element | null | boolean; tabIndentation?: JSX.Element | null | boolean; [key: string]: JSX.Element | null | boolean | undefined }".into()
+        })
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        let mut out = Self::default();
+        for key in value.keys()? {
+            let field = value.field(&key)?;
+            let entry_val = field.get();
+            match key.as_str() {
+                "history" => out.history = NamedPluginSlot::from_js_entry(entry_val)?,
+                "list" => out.list = NamedPluginSlot::from_js_entry(entry_val)?,
+                "link" => out.link = NamedPluginSlot::from_js_entry(entry_val)?,
+                "markdownShortcuts" | "markdown_shortcuts" => {
+                    out.markdown_shortcuts = NamedPluginSlot::from_js_entry(entry_val)?;
+                }
+                "table" => out.table = NamedPluginSlot::from_js_entry(entry_val)?,
+                "tabIndentation" | "tab_indentation" => {
+                    out.tab_indentation = NamedPluginSlot::from_js_entry(entry_val)?;
+                }
+                other => {
+                    if let NamedPluginSlot::Custom(content) =
+                        NamedPluginSlot::from_js_entry(entry_val)?
+                    {
+                        out.extra.push((other.to_owned().into(), content));
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        Ok(JsOwned::new(host, host.null()))
+    }
+}
+
+/// Accepts either plugin JSX slot children OR a named plugins map on `RichTextEditor`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum RichTextEditorPluginsProp {
+    #[default]
+    Default,
+    Slot(NodeContent),
+    Named(RichTextEditorPlugins),
+}
+
+impl From<NodeContent> for RichTextEditorPluginsProp {
+    fn from(value: NodeContent) -> Self {
+        Self::Slot(value)
+    }
+}
+
+impl From<Option<NodeContent>> for RichTextEditorPluginsProp {
+    fn from(value: Option<NodeContent>) -> Self {
+        match value {
+            Some(content) => Self::Slot(content),
+            None => Self::Default,
+        }
+    }
+}
+
+impl From<RichTextEditorPlugins> for RichTextEditorPluginsProp {
+    fn from(value: RichTextEditorPlugins) -> Self {
+        Self::Named(value)
+    }
+}
+
+impl JsValue for RichTextEditorPluginsProp {
+    fn ts_type(t: &mut TsTypes) -> String {
+        format!("JSX.Element | {}", RichTextEditorPlugins::ts_type(t))
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        match value.kind() {
+            JsKind::Undefined | JsKind::Null => Ok(Self::Default),
+            JsKind::Object if value.host().node(value.raw()).is_none() => {
+                RichTextEditorPlugins::from_js(value).map(Self::Named)
+            }
+            _ => NodeContent::from_js(value).map(Self::Slot),
+        }
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self {
+            Self::Default => Ok(JsOwned::new(host, host.null())),
+            Self::Slot(content) => content.to_js(host),
+            Self::Named(named) => named.to_js(host),
+        }
+    }
+}
+
+/// Named plugin configuration accepted by `RichTextView`'s `plugins` prop.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RichTextViewPlugins {
+    pub table: NamedPluginSlot,
+    pub extra: Vec<(SharedString, NodeContent)>,
+}
+
+impl JsValue for RichTextViewPlugins {
+    fn ts_type(types: &mut TsTypes) -> String {
+        types.declare("RichTextViewPlugins", |_| {
+            "export interface RichTextViewPlugins { table?: JSX.Element | null | boolean; [key: string]: JSX.Element | null | boolean | undefined }".into()
+        })
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        let mut out = Self::default();
+        for key in value.keys()? {
+            let field = value.field(&key)?;
+            let entry_val = field.get();
+            match key.as_str() {
+                "table" => out.table = NamedPluginSlot::from_js_entry(entry_val)?,
+                other => {
+                    if let NamedPluginSlot::Custom(content) =
+                        NamedPluginSlot::from_js_entry(entry_val)?
+                    {
+                        out.extra.push((other.to_owned().into(), content));
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        Ok(JsOwned::new(host, host.null()))
+    }
+}
+
+/// Accepts either plugin JSX slot children OR a named plugins map on `RichTextView`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum RichTextViewPluginsProp {
+    #[default]
+    Default,
+    Slot(NodeContent),
+    Named(RichTextViewPlugins),
+}
+
+impl From<NodeContent> for RichTextViewPluginsProp {
+    fn from(value: NodeContent) -> Self {
+        Self::Slot(value)
+    }
+}
+
+impl From<Option<NodeContent>> for RichTextViewPluginsProp {
+    fn from(value: Option<NodeContent>) -> Self {
+        match value {
+            Some(content) => Self::Slot(content),
+            None => Self::Default,
+        }
+    }
+}
+
+impl From<RichTextViewPlugins> for RichTextViewPluginsProp {
+    fn from(value: RichTextViewPlugins) -> Self {
+        Self::Named(value)
+    }
+}
+
+impl JsValue for RichTextViewPluginsProp {
+    fn ts_type(t: &mut TsTypes) -> String {
+        format!("JSX.Element | {}", RichTextViewPlugins::ts_type(t))
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        match value.kind() {
+            JsKind::Undefined | JsKind::Null => Ok(Self::Default),
+            JsKind::Object if value.host().node(value.raw()).is_none() => {
+                RichTextViewPlugins::from_js(value).map(Self::Named)
+            }
+            _ => NodeContent::from_js(value).map(Self::Slot),
+        }
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match self {
+            Self::Default => Ok(JsOwned::new(host, host.null())),
+            Self::Slot(content) => content.to_js(host),
+            Self::Named(named) => named.to_js(host),
+        }
+    }
+}
+
+/// Shared table configuration context populated by `RichTextEditorTablePlugin`.
+#[derive(Clone, Copy)]
+struct RichTextTableCtx {
+    has_cell_merge: Signal<bool>,
+}
 
 #[derive(Clone, Debug, Default)]
 struct RichTextSnapshot {
@@ -109,7 +444,18 @@ struct RichTextEditorCtx {
     redo_stack: Signal<Vec<SharedString>>,
     is_disabled: Prop<bool>,
     is_read_only: Prop<bool>,
-    has_markdown_shortcuts: Prop<bool>,
+    focused: Signal<bool>,
+    has_selection_event: Signal<bool>,
+    selection: Signal<(u32, u32)>,
+    caret_bounds: Signal<Option<Bounds<Points>>>,
+    link_selection_highlight: Signal<Option<(u32, u32)>>,
+    markdown_shortcuts_enabled: Signal<bool>,
+    history_enabled: Signal<bool>,
+    #[allow(dead_code)]
+    list_plugin_enabled: Signal<bool>,
+    link_plugin_enabled: Signal<bool>,
+    unlinked_autolinks: Signal<Vec<SharedString>>,
+    table_has_cell_merge: Signal<bool>,
     auto_link_enabled: Signal<bool>,
     auto_link_new_tab: Signal<bool>,
     toolbar_new_tab_links: Signal<bool>,
@@ -122,6 +468,8 @@ struct RichTextEditorCtx {
     auto_link_listener:
         Arc<Mutex<Option<Arc<dyn Fn(Option<SharedString>, Option<SharedString>) + Send + Sync>>>>,
     link_shortcut_handler: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
+    alt_f10_handler: AltF10Handlers,
+    editor_ref: ElementRef,
     emit_change: Arc<dyn Fn(SharedString) + Send + Sync>,
     focus_editor: Arc<dyn Fn() + Send + Sync>,
 }
@@ -144,14 +492,23 @@ impl RichTextEditorCtx {
 
     fn to_editor_json(&self, md: &str) -> String {
         let default_new_tab = self.toolbar_new_tab_links.get_untracked();
-        let shortcuts = self.has_markdown_shortcuts.get_untracked();
+        let shortcuts = self.markdown_shortcuts_enabled.get_untracked();
+        let has_cell_merge = self.table_has_cell_merge.get_untracked();
         let attrs_guard = self.link_attrs.lock().ok();
-        markdown_to_editor_state_json_with_link_attrs(
+        let json = markdown_to_editor_state_json_with_link_attrs(
             md,
             default_new_tab,
             attrs_guard.as_deref(),
             shortcuts,
-        )
+        );
+        apply_table_cell_merge(json, has_cell_merge)
+    }
+
+    fn restore_editor_focus(&self, sel: Option<(u32, u32)>) {
+        (self.focus_editor)();
+        if let Some((start, end)) = sel {
+            self.editor_ref.set_selection(start, end);
+        }
     }
 
     fn sync_auto_link_presence(&self, current_md: &str) {
@@ -178,7 +535,7 @@ impl RichTextEditorCtx {
         if prev.as_ref() == next.as_str() {
             return;
         }
-        if record_history {
+        if record_history && self.history_enabled.get_untracked() {
             self.undo_stack.update(|stack| {
                 stack.push(prev);
                 if stack.len() > 100 {
@@ -215,6 +572,16 @@ impl RichTextEditorCtx {
         if only_after_boundary && !current.ends_with([' ', '\n', '\t']) {
             return;
         }
+        let unlinked = self.unlinked_autolinks.get_untracked();
+        let skip_unlinked = |url: &str| {
+            unlinked.iter().any(|item| {
+                let s = item.as_ref();
+                s == url
+                    || format!("https://{s}") == url
+                    || format!("mailto:{s}") == url
+                    || display_url(url) == display_url(s)
+            })
+        };
         let open_in_new_tab = self.auto_link_new_tab.get_untracked();
         if let Some(custom_matchers) = self.auto_link_matchers.get_untracked() {
             let ctx = self.clone();
@@ -230,6 +597,22 @@ impl RichTextEditorCtx {
                 {
                     return;
                 }
+                let unlinked_now = ctx.unlinked_autolinks.get_untracked();
+                let filtered_entries: Vec<_> = entries
+                    .into_iter()
+                    .filter(|(url, _)| {
+                        !unlinked_now.iter().any(|item| {
+                            let s = item.as_ref();
+                            s == url.as_str()
+                                || format!("https://{s}") == url.as_str()
+                                || format!("mailto:{s}") == url.as_str()
+                                || display_url(url) == display_url(s)
+                        })
+                    })
+                    .collect();
+                if filtered_entries.is_empty() {
+                    return;
+                }
                 let latest = ctx.markdown.get_untracked();
                 if linked != snapshot.as_ref() {
                     let final_md = if latest == snapshot {
@@ -242,7 +625,7 @@ impl RichTextEditorCtx {
                     };
                     if let Some(final_md) = final_md {
                         let mut next_urls = ctx.auto_link_urls.get_untracked();
-                        for (url, attrs_opt) in entries {
+                        for (url, attrs_opt) in filtered_entries {
                             // Upstream custom matchers control attributes explicitly; default to same-tab
                             // when attributes are omitted.
                             let resolved = attrs_opt.unwrap_or_default();
@@ -261,14 +644,18 @@ impl RichTextEditorCtx {
             return;
         }
         let (linked, urls) = auto_link_markdown(&current);
-        if linked != current.as_ref() {
+        let kept_urls: Vec<String> = urls
+            .into_iter()
+            .filter(|url| !skip_unlinked(url))
+            .collect();
+        if linked != current.as_ref() && !kept_urls.is_empty() {
             let mut next_urls = self.auto_link_urls.get_untracked();
             let default_attrs = if open_in_new_tab {
                 new_tab_link_attributes()
             } else {
                 AutoLinkAttributes::default()
             };
-            for url in urls {
+            for url in kept_urls {
                 self.set_link_attrs(&url, default_attrs.clone());
                 let s: SharedString = url.into();
                 next_urls.retain(|u| u != &s);
@@ -284,6 +671,108 @@ impl RichTextEditorCtx {
     fn active_line(&self) -> String {
         let current = self.markdown.get();
         current.lines().last().unwrap_or("").to_owned()
+    }
+
+    /// Returns `(line_start_byte, line_end_byte, cursor_utf16_in_line)` for the active caret.
+    fn active_line_with_cursor(&self, tracked: bool) -> (usize, usize, Option<usize>) {
+        let current = if tracked {
+            self.markdown.get()
+        } else {
+            self.markdown.get_untracked()
+        };
+        let has_sel = if tracked {
+            self.has_selection_event.get()
+        } else {
+            self.has_selection_event.get_untracked()
+        };
+        if !has_sel {
+            let line_start = current.rfind('\n').map_or(0, |idx| idx + 1);
+            return (line_start, current.len(), None);
+        }
+        let sel = if tracked {
+            self.selection.get()
+        } else {
+            self.selection.get_untracked()
+        };
+        let target_u16 = sel.0 as usize;
+        let mut seen_u16 = 0usize;
+        let mut line_start = 0usize;
+        for segment in current.split_inclusive('\n') {
+            let has_nl = segment.ends_with('\n');
+            let content_len = if has_nl {
+                segment.len() - 1
+            } else {
+                segment.len()
+            };
+            let content = &segment[..content_len];
+            let seg_u16 = content.encode_utf16().count();
+            if target_u16 <= seen_u16 + seg_u16 || !has_nl {
+                return (
+                    line_start,
+                    line_start + content_len,
+                    Some(target_u16.saturating_sub(seen_u16).min(seg_u16)),
+                );
+            }
+            seen_u16 += seg_u16 + 1;
+            line_start += segment.len();
+        }
+        (0, current.len(), Some(0))
+    }
+
+    /// Returns the currently selected substring, or `None` when collapsed.
+    fn selected_text(&self, tracked: bool) -> Option<String> {
+        let has_sel = if tracked {
+            self.has_selection_event.get()
+        } else {
+            self.has_selection_event.get_untracked()
+        };
+        if !has_sel {
+            return None;
+        }
+        let (start_u16, end_u16) = if tracked {
+            self.selection.get()
+        } else {
+            self.selection.get_untracked()
+        };
+        if end_u16 <= start_u16 {
+            return None;
+        }
+        let current = if tracked {
+            self.markdown.get()
+        } else {
+            self.markdown.get_untracked()
+        };
+        let start_b = utf16_offset_to_byte(&current, start_u16 as usize)?;
+        let end_b = utf16_offset_to_byte(&current, end_u16 as usize)?;
+        (end_b > start_b).then(|| current[start_b..end_b].to_owned())
+    }
+
+    fn active_link_span(&self, tracked: bool) -> Option<(usize, usize, String, String)> {
+        let current = if tracked {
+            self.markdown.get()
+        } else {
+            self.markdown.get_untracked()
+        };
+        let (line_start, line_end, cursor_opt) = self.active_line_with_cursor(tracked);
+        let line = &current[line_start..line_end];
+        let found = match cursor_opt {
+            Some(cursor_u16) => find_markdown_link_at_utf16(line, cursor_u16),
+            None => find_last_markdown_link(line),
+        }?;
+        let (s, e, label, url) = found;
+        if !is_allowed_link_target(&url) {
+            return None;
+        }
+        Some((line_start + s, line_start + e, label, url))
+    }
+
+    fn active_plain_autolink_span(&self) -> Option<(usize, usize, String)> {
+        let current = self.markdown.get_untracked();
+        let (line_start, line_end, cursor_opt) = self.active_line_with_cursor(false);
+        let cursor_u16 = cursor_opt?;
+        let line = &current[line_start..line_end];
+        let (s, e, text) = find_plain_autolink_at_utf16(line, cursor_u16)?;
+        Some((line_start + s, line_start + e, text))
     }
 
     fn active_block_kind(&self) -> BlockFormatKind {
@@ -320,13 +809,12 @@ impl RichTextEditorCtx {
     }
 
     fn active_link_parts(&self) -> Option<(String, String)> {
-        let line = self.active_line();
-        let (_, _, label, url) = find_last_markdown_link(&line)?;
+        let (_, _, label, url) = self.active_link_span(false)?;
         Some((label, url))
     }
 
     fn has_active_link(&self) -> bool {
-        self.active_link_parts().is_some()
+        self.active_link_span(true).is_some()
     }
 
     fn toggle_inline(&self, kind: InlineFormatKind) {
@@ -419,18 +907,58 @@ impl RichTextEditorCtx {
 
         let current = self.markdown.get_untracked();
         if replace_existing {
-            let mut lines: Vec<String> = current.split('\n').map(ToOwned::to_owned).collect();
-            if let Some(last) = lines.last_mut()
-                && let Some((start, end, existing_label, _existing_url)) =
-                    find_last_markdown_link(last)
+            if let Some((start, end, existing_label, _existing_url)) = self.active_link_span(false)
             {
                 let next_label = if label.trim().is_empty() {
                     existing_label
                 } else {
                     label.trim().to_owned()
                 };
-                last.replace_range(start..end, &format!("[{next_label}]({safe})"));
-                self.commit_markdown(lines.join("\n"), true);
+                let mut next = current.to_string();
+                next.replace_range(start..end, &format!("[{next_label}]({safe})"));
+                self.commit_markdown(next, true);
+                return true;
+            }
+        }
+
+        // Applying a URL while caret is inside an unlinked auto-link links that auto-link's text.
+        if !replace_existing
+            && self.selected_text(false).is_none()
+            && let Some((start, end, auto_text)) = self.active_plain_autolink_span()
+        {
+            let next_label = if label.trim().is_empty() {
+                auto_text.clone()
+            } else {
+                label.trim().to_owned()
+            };
+            let mut next = current.to_string();
+            next.replace_range(start..end, &format!("[{next_label}]({safe})"));
+            self.unlinked_autolinks
+                .update(|items| items.retain(|u| u.as_ref() != auto_text.as_str()));
+            self.commit_markdown(next, true);
+            return true;
+        }
+
+        // Applying a URL over a non-empty selection links the selected text.
+        if !replace_existing
+            && let Some(sel_text) = self.selected_text(false)
+            && !sel_text.trim().is_empty()
+        {
+            let (start_u16, end_u16) = self.selection.get_untracked();
+            if let (Some(start_b), Some(end_b)) = (
+                utf16_offset_to_byte(&current, start_u16 as usize),
+                utf16_offset_to_byte(&current, end_u16 as usize),
+            ) {
+                let next_label = if label.trim().is_empty() {
+                    sel_text.clone()
+                } else {
+                    label.trim().to_owned()
+                };
+                let mut next = current.to_string();
+                next.replace_range(start_b..end_b, &format!("[{next_label}]({safe})"));
+                self.unlinked_autolinks
+                    .update(|items| items.retain(|u| u.as_ref() != sel_text.as_str()));
+                self.commit_markdown(next, true);
                 return true;
             }
         }
@@ -457,17 +985,27 @@ impl RichTextEditorCtx {
             return;
         }
         let current = self.markdown.get_untracked();
-        let mut lines: Vec<String> = current.split('\n').map(ToOwned::to_owned).collect();
-        if let Some(last) = lines.last_mut()
-            && let Some((start, end, label, _url)) = find_last_markdown_link(last)
-        {
-            last.replace_range(start..end, &label);
-            self.commit_markdown(lines.join("\n"), true);
+        if let Some((start, end, label, url)) = self.active_link_span(false) {
+            if label == url
+                || label == display_url(&url)
+                || label.contains('@')
+                || label.starts_with("www.")
+            {
+                let key: SharedString = label.clone().into();
+                self.unlinked_autolinks.update(|items| {
+                    if !items.iter().any(|existing| existing == &key) {
+                        items.push(key);
+                    }
+                });
+            }
+            let mut next = current.to_string();
+            next.replace_range(start..end, &label);
+            self.commit_markdown(next, true);
         }
     }
 
     fn undo(&self) {
-        if !self.is_editable() {
+        if !self.is_editable() || !self.history_enabled.get_untracked() {
             return;
         }
         let mut prev_val = None;
@@ -485,7 +1023,7 @@ impl RichTextEditorCtx {
     }
 
     fn redo(&self) {
-        if !self.is_editable() {
+        if !self.is_editable() || !self.history_enabled.get_untracked() {
             return;
         }
         let mut next_val = None;
@@ -501,6 +1039,20 @@ impl RichTextEditorCtx {
             self.sync_auto_link_presence(&next);
         }
     }
+}
+
+fn utf16_offset_to_byte(text: &str, utf16_offset: usize) -> Option<usize> {
+    let mut seen = 0usize;
+    for (byte_idx, ch) in text.char_indices() {
+        if seen == utf16_offset {
+            return Some(byte_idx);
+        }
+        seen += ch.len_utf16();
+        if seen > utf16_offset {
+            return None;
+        }
+    }
+    (seen == utf16_offset).then_some(text.len())
 }
 
 fn split_block_prefix(line: &str) -> (&str, &str) {
@@ -665,9 +1217,14 @@ fn render_lexical_inline(node: &Value, plugins: &MarkdownPlugins, host: NodeId) 
                         .collect()
                 })
                 .unwrap_or_default();
+            if is_unlinked_autolink_node(node) || !is_allowed_link_target(raw_url) {
+                return text("").children(children).into_element();
+            }
             let Some(safe_str) = sanitize_link_target(raw_url) else {
                 return text("").children(children).into_element();
             };
+            let is_disabled =
+                use_context::<RichTextEditorCtx>().is_some_and(|ctx| ctx.is_disabled.get());
             let safe_url: SharedString = safe_str.into();
             let target_attr = node
                 .get("target")
@@ -676,8 +1233,8 @@ fn render_lexical_inline(node: &Value, plugins: &MarkdownPlugins, host: NodeId) 
             let href = safe_url.clone();
             view()
                 .role(AccessibilityRole::Link)
-                .focusable(true)
-                .__link_href(Some(safe_url.clone()))
+                .focusable(!is_disabled)
+                .when(!is_disabled, |el| el.__link_href(Some(safe_url.clone())))
                 .label(if plain.is_empty() {
                     safe_url.to_string()
                 } else {
@@ -691,15 +1248,21 @@ fn render_lexical_inline(node: &Value, plugins: &MarkdownPlugins, host: NodeId) 
                     }
                 })
                 .align_text_bottom()
-                .cursor(Cursor::Pointer)
+                .cursor(if is_disabled {
+                    Cursor::Default
+                } else {
+                    Cursor::Pointer
+                })
                 .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
-                .on_press(move || {
-                    let url = href.clone();
-                    spawn(async move {
-                        if nsh_core::open_url::check_url(&url).is_ok() {
-                            let _ = open_url(url.to_string()).await;
-                        }
-                    });
+                .when(!is_disabled, |el| {
+                    el.on_press(move || {
+                        let url = href.clone();
+                        spawn(async move {
+                            if nsh_core::open_url::check_url(&url).is_ok() {
+                                let _ = open_url(url.to_string()).await;
+                            }
+                        });
+                    })
                 })
                 .child(
                     text("")
@@ -1007,9 +1570,16 @@ fn render_lexical_block(
                 .cloned()
                 .unwrap_or_default();
             let col_count = rows
-                .first()
-                .and_then(|r| r.get("children").and_then(Value::as_array))
-                .map_or(0, Vec::len);
+                .iter()
+                .filter_map(|r| r.get("children").and_then(Value::as_array))
+                .map(|cells| {
+                    cells
+                        .iter()
+                        .map(|c| table_span_of(c.get("colSpan")))
+                        .sum::<usize>()
+                })
+                .max()
+                .unwrap_or(0);
             let min_width = px(96.0 * col_count.max(1) as f32);
             let overflows = signal(false);
             scroll()
@@ -1048,6 +1618,7 @@ fn render_lexical_block(
                                         .and_then(Value::as_u64)
                                         .unwrap_or(0)
                                         > 0;
+                                    let col_span = table_span_of(cell.get("colSpan"));
                                     let cell_blocks = cell
                                         .get("children")
                                         .and_then(Value::as_array)
@@ -1077,8 +1648,9 @@ fn render_lexical_block(
                                         } else {
                                             AccessibilityRole::Cell
                                         })
-                                        .flex_1()
-                                        .min_w(px(96.))
+                                        .flex_grow(col_span as f32)
+                                        .basis(px(0.))
+                                        .min_w(px(96.0 * col_span as f32))
                                         .px(px(10.))
                                         .py(px(6.))
                                         .border_r_1()
@@ -1199,7 +1771,8 @@ pub struct RichTextViewProps {
     pub code_languages: Prop<MarkdownCodeLanguages>,
     #[prop(default)]
     pub markdown_extensions: Prop<MarkdownPlugins>,
-    pub plugins: Prop<Option<NodeContent>>,
+    #[prop(default)]
+    pub plugins: Prop<RichTextViewPluginsProp>,
     pub namespace: Prop<Option<SharedString>>,
     pub class_name: Prop<Option<SharedString>>,
     #[prop(default)]
@@ -1210,6 +1783,10 @@ pub struct RichTextViewProps {
 pub fn RichTextView(props: RichTextViewProps, cx: Scope<RichTextViewEvent>) -> impl IntoElement {
     let host = cx.__host();
     let last_reported = signal(Option::<SharedString>::None);
+    let table_has_cell_merge = signal(true);
+    provide_context(RichTextTableCtx {
+        has_cell_merge: table_has_cell_merge,
+    });
 
     let parsed = computed(move || {
         let raw = props.value.get();
@@ -1242,8 +1819,15 @@ pub fn RichTextView(props: RichTextViewProps, cx: Scope<RichTextViewEvent>) -> i
             let langs = props.code_languages.get();
             let langs_opt = (!langs.0.is_empty()).then_some(&langs);
             let plugins = props.markdown_extensions.get();
+            let has_cell_merge = table_has_cell_merge.get();
             match parsed.get() {
-                Ok(doc) => render_lexical_document(&doc, langs_opt, &plugins, host),
+                Ok(mut doc) => {
+                    unwrap_refused_links_in_value(&mut doc);
+                    if !has_cell_merge {
+                        split_merged_table_cells_in_value(&mut doc);
+                    }
+                    render_lexical_document(&doc, langs_opt, &plugins, host)
+                }
                 Err(_) => match props.error_fallback.get() {
                     Some(fallback) => fallback.render(host, "fallback"),
                     None => view().into_element(),
@@ -1251,10 +1835,27 @@ pub fn RichTextView(props: RichTextViewProps, cx: Scope<RichTextViewEvent>) -> i
             }
         }))
         .child(dynamic(move || {
-            props
-                .plugins
-                .get()
-                .map(|p| view().h(px(0.)).w(px(0.)).child(p.render(host, "plugins")))
+            match props.plugins.get() {
+                RichTextViewPluginsProp::Default => None,
+                RichTextViewPluginsProp::Slot(p) => {
+                    Some(view().h(px(0.)).w(px(0.)).child(p.render(host, "plugins")))
+                }
+                RichTextViewPluginsProp::Named(named) => {
+                    let mut container = view().h(px(0.)).w(px(0.));
+                    if let Some(table_plugin) = named.table.custom() {
+                        container = container
+                            .child(table_plugin.clone().with_host(host).render(host, "table"));
+                    }
+                    for (key, extra) in named.extra {
+                        container = container.child(
+                            extra
+                                .with_host(host)
+                                .render(host, &format!("plugin:{key}")),
+                        );
+                    }
+                    Some(container)
+                }
+            }
         }))
 }
 
@@ -1332,7 +1933,8 @@ field_props! {
         pub min_height: Prop<Option<DefiniteLength>>,
         pub max_length: Prop<Option<u32>>,
         pub toolbar: Prop<Option<NodeContent>>,
-        pub plugins: Prop<Option<NodeContent>>,
+        #[prop(default)]
+        pub plugins: Prop<RichTextEditorPluginsProp>,
         #[prop(default)]
         pub show_preview: Prop<bool>,
         #[prop(default)]
@@ -1358,10 +1960,48 @@ pub fn RichTextEditor(
     let field = props.field();
     let editor_ref = element_ref();
     let focused = signal(false);
+    let has_selection_event = signal(false);
+    let selection = signal((0_u32, 0_u32));
+    let caret_bounds = signal(Option::<Bounds<Points>>::None);
+    let link_selection_highlight = signal(Option::<(u32, u32)>::None);
+    let table_has_cell_merge = signal(true);
+    provide_context(RichTextTableCtx {
+        has_cell_merge: table_has_cell_merge,
+    });
+
+    let unlinked_autolinks = signal(Vec::<SharedString>::new());
+    let markdown_shortcuts_enabled = signal(true);
+    let history_enabled = signal(true);
+    let list_plugin_enabled = signal(true);
+    let link_plugin_enabled = signal(true);
+    let synced_history_slot = signal(NamedPluginSlot::BuiltIn);
+
+    let effective_shortcuts = move || match props.plugins.get() {
+        RichTextEditorPluginsProp::Named(ref named) => match named.markdown_shortcuts {
+            NamedPluginSlot::BuiltIn => props.has_markdown_shortcuts.get(),
+            NamedPluginSlot::Disabled | NamedPluginSlot::Custom(_) => false,
+        },
+        _ => props.has_markdown_shortcuts.get(),
+    };
+
+    let effective_shortcuts_untracked = move || match props.plugins.get_untracked() {
+        RichTextEditorPluginsProp::Named(ref named) => match named.markdown_shortcuts {
+            NamedPluginSlot::BuiltIn => props.has_markdown_shortcuts.get_untracked(),
+            NamedPluginSlot::Disabled | NamedPluginSlot::Custom(_) => false,
+        },
+        _ => props.has_markdown_shortcuts.get_untracked(),
+    };
 
     let decode_external = move |raw: &str| -> String {
         let trimmed = raw.trim();
-        if !props.has_markdown_shortcuts.get_untracked()
+        if trimmed.starts_with('{')
+            && let Ok(val) = parse_editor_state_json(trimmed)
+        {
+            let mut found_unlinked = Vec::new();
+            collect_unlinked_autolink_texts(&val, &mut found_unlinked);
+            unlinked_autolinks.set(found_unlinked.into_iter().map(Into::into).collect());
+        }
+        if !effective_shortcuts_untracked()
             && trimmed.starts_with('{')
             && let Ok(plain) = editor_state_json_to_plain_text(trimmed)
         {
@@ -1392,6 +2032,42 @@ pub fn RichTextEditor(
         Option::<Arc<dyn Fn(Option<SharedString>, Option<SharedString>) + Send + Sync>>::None,
     ));
     let link_shortcut_handler = Arc::new(Mutex::new(Option::<Arc<dyn Fn() + Send + Sync>>::None));
+    let alt_f10_handler: AltF10Handlers = Arc::new(Mutex::new(Vec::new()));
+
+    // Sync named plugin flags and clear Undo/Redo whenever the `history` slot changes.
+    effect(move || {
+        let plugins = props.plugins.get();
+        let (next_history_on, next_history_slot, next_list_on, next_link_on, next_shortcuts_on) =
+            match &plugins {
+                RichTextEditorPluginsProp::Named(named) => {
+                    let history_on = named.history.is_built_in();
+                    let history_slot = named.history.clone();
+                    let list_on = !named.list.is_off();
+                    let link_on = !named.link.is_off();
+                    let shortcuts_on = match named.markdown_shortcuts {
+                        NamedPluginSlot::BuiltIn => props.has_markdown_shortcuts.get(),
+                        NamedPluginSlot::Disabled | NamedPluginSlot::Custom(_) => false,
+                    };
+                    (history_on, history_slot, list_on, link_on, shortcuts_on)
+                }
+                _ => (
+                    true,
+                    NamedPluginSlot::BuiltIn,
+                    true,
+                    true,
+                    props.has_markdown_shortcuts.get(),
+                ),
+            };
+        if synced_history_slot.get_untracked() != next_history_slot {
+            synced_history_slot.set(next_history_slot);
+            undo_stack.update(|s| s.clear());
+            redo_stack.update(|s| s.clear());
+        }
+        history_enabled.set(next_history_on);
+        list_plugin_enabled.set(next_list_on);
+        link_plugin_enabled.set(next_link_on);
+        markdown_shortcuts_enabled.set(next_shortcuts_on);
+    });
 
     let pending_emitted_json =
         Arc::new(Mutex::new(std::collections::VecDeque::<SharedString>::new()));
@@ -1429,13 +2105,17 @@ pub fn RichTextEditor(
             let md = markdown.get();
             let _ver = link_attrs_version.get();
             let default_new_tab = toolbar_new_tab_links.get();
-            let shortcuts = props.has_markdown_shortcuts.get();
+            let shortcuts = markdown_shortcuts_enabled.get();
+            let has_cell_merge = table_has_cell_merge.get();
             let attrs_guard = attrs_map.lock().ok();
-            let json = markdown_to_editor_state_json_with_link_attrs(
+            let json = apply_table_cell_merge(
+                markdown_to_editor_state_json_with_link_attrs(
                 &md,
                 default_new_tab,
                 attrs_guard.as_deref(),
                 shortcuts,
+                ),
+                has_cell_merge,
             );
             let plain = editor_state_json_to_plain_text(&json).unwrap_or_else(|_| md.to_string());
             let html = editor_state_json_to_html(&json).unwrap_or_default();
@@ -1481,7 +2161,17 @@ pub fn RichTextEditor(
         redo_stack,
         is_disabled: props.is_disabled,
         is_read_only: props.is_read_only,
-        has_markdown_shortcuts: props.has_markdown_shortcuts,
+        focused,
+        has_selection_event,
+        selection,
+        caret_bounds,
+        link_selection_highlight,
+        markdown_shortcuts_enabled,
+        history_enabled,
+        list_plugin_enabled,
+        link_plugin_enabled,
+        unlinked_autolinks,
+        table_has_cell_merge,
         auto_link_enabled,
         auto_link_new_tab,
         toolbar_new_tab_links,
@@ -1493,6 +2183,8 @@ pub fn RichTextEditor(
         link_attrs_version,
         auto_link_listener,
         link_shortcut_handler: link_shortcut_handler.clone(),
+        alt_f10_handler: alt_f10_handler.clone(),
+        editor_ref,
         emit_change: emit_change.clone(),
         focus_editor: focus_fn.clone(),
     };
@@ -1578,10 +2270,14 @@ pub fn RichTextEditor(
         .border_color(move || {
             if focused.get() && field.status.get().is_none() {
                 theme::accent()
-            } else {
+            } else if field.status.get().is_some() {
                 field.status_color()
+            } else {
+                theme::border_control()
             }
         })
+        .inset_ring(move || if focused.get() { px(2.) } else { px(0.) })
+        .inset_ring_color(accent_muted)
         .bg(control_surface)
         .text_color(control_foreground)
         .style_with(|s| theme::transition_surface(s, theme::MotionSpec::FAST))
@@ -1670,7 +2366,12 @@ pub fn RichTextEditor(
                                 (None, None) => None,
                             }
                         })
-                        .disabled(props.is_disabled)
+                        // Keep disabled RichTextEditor in the Tab order (`DisabledTabStop::Focusable`),
+                        // announced as disabled via accessibility state + description, drawing the
+                        // field focus ring on keyboard focus while refusing all input via readonly.
+                        .focusable(true)
+                        .project_data("disabled", props.is_disabled)
+                        .style_when(move || props.is_disabled.get(), |s| s.cursor(Cursor::Default))
                         .readonly(move || props.is_disabled.get() || props.is_read_only.get())
                         .min_h(editor_min_h)
                         .w_full()
@@ -1691,6 +2392,33 @@ pub fn RichTextEditor(
                                 .to_string()
                         })
                         .on_focus(move || focused.set(true))
+                        .on_selection_change(move |sel: &Selection| {
+                            has_selection_event.set(true);
+                            selection.set((sel.start, sel.end));
+                        })
+                        .on_caret_move(move |ev: &CaretEvent| {
+                            let has_box = ev.page_bounds.size.width > px(0.)
+                                || ev.page_bounds.size.height > px(0.);
+                            caret_bounds.set(has_box.then_some(ev.page_bounds));
+                        })
+                        .on_key_down({
+                            let alt_f10 = alt_f10_handler.clone();
+                            move |ev: &KeyEvent| {
+                                if ev.key == "F10"
+                                    && ev.modifiers.alt
+                                    && !ev.modifiers.ctrl
+                                    && !ev.modifiers.cmd
+                                    && !ev.modifiers.shift
+                                    && let Ok(guard) = alt_f10.lock()
+                                {
+                                    for (_, handler) in guard.iter().rev() {
+                                        if handler() {
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        })
                         .on_change(move |next: &str| {
                             if !ctx_change.is_editable() {
                                 return;
@@ -1737,22 +2465,56 @@ pub fn RichTextEditor(
                             .value(move || {
                                 let md = markdown.get();
                                 let _ver = link_attrs_version.get();
-                                SharedString::from(ctx_p.to_editor_json(&md))
+                                let has_cell_merge = table_has_cell_merge.get();
+                                SharedString::from(apply_table_cell_merge(
+                                    ctx_p.to_editor_json(&md),
+                                    has_cell_merge,
+                                ))
                             }),
                     )
             },
         ))
         .child(dynamic(move || {
-            props
-                .plugins
-                .get()
-                .map(|p| view().h(px(0.)).w(px(0.)).child(p.render(host, "plugins")))
+            match props.plugins.get() {
+                RichTextEditorPluginsProp::Default => None,
+                RichTextEditorPluginsProp::Slot(p) => {
+                    Some(view().h(px(0.)).w(px(0.)).child(p.render(host, "plugins")))
+                }
+                RichTextEditorPluginsProp::Named(named) => {
+                    let mut container = view().h(px(0.)).w(px(0.));
+                    for (slot_key, slot) in [
+                        ("history", &named.history),
+                        ("list", &named.list),
+                        ("link", &named.link),
+                        ("markdownShortcuts", &named.markdown_shortcuts),
+                        ("table", &named.table),
+                        ("tabIndentation", &named.tab_indentation),
+                    ] {
+                        if let Some(custom) = slot.custom() {
+                            container = container.child(
+                                custom
+                                    .clone()
+                                    .with_host(host)
+                                    .render(host, slot_key),
+                            );
+                        }
+                    }
+                    for (key, extra) in named.extra {
+                        container = container.child(
+                            extra
+                                .with_host(host)
+                                .render(host, &format!("plugin:{key}")),
+                        );
+                    }
+                    Some(container)
+                }
+            }
         }));
 
     let plain_char_count = computed(move || {
         let md = markdown.get();
         let _ver = link_attrs_version.get();
-        let _shortcuts = props.has_markdown_shortcuts.get();
+        let _shortcuts = effective_shortcuts();
         let json = ctx_count.to_editor_json(&md);
         let plain = editor_state_json_to_plain_text(&json).unwrap_or_else(|_| md.to_string());
         plain.graphemes(true).count()
@@ -1924,6 +2686,7 @@ pub fn RichTextEditorToolbar(
     let link_url = signal(SharedString::default());
     let link_label = signal(SharedString::default());
     let link_error = signal(false);
+    let saved_link_sel = signal(Option::<(u32, u32)>::None);
     let link_anchor_ref = element_ref();
     let link_url_input_ref = element_ref();
 
@@ -1961,8 +2724,14 @@ pub fn RichTextEditorToolbar(
                 });
             } else if link_open.get_untracked() {
                 link_open.set(false);
-                (editor.focus_editor)();
+                editor.link_selection_highlight.set(None);
+                editor.restore_editor_focus(saved_link_sel.get_untracked());
             } else {
+                let sel_snap = editor
+                    .has_selection_event
+                    .get_untracked()
+                    .then(|| editor.selection.get_untracked());
+                saved_link_sel.set(sel_snap);
                 if let Some((existing_label, existing_url)) = editor.active_link_parts() {
                     link_url.set(existing_url.into());
                     link_label.set(existing_label.into());
@@ -1972,6 +2741,7 @@ pub fn RichTextEditorToolbar(
                     link_label.set(SharedString::default());
                     link_editing_existing.set(false);
                 }
+                editor.link_selection_highlight.set(sel_snap);
                 link_error.set(false);
                 link_open.set(true);
                 after_answer(move || link_url_input_ref.focus());
@@ -2028,7 +2798,7 @@ pub fn RichTextEditorToolbar(
         move || {
             td() || ctx
                 .as_ref()
-                .is_none_or(|c| c.undo_stack.with(|s| s.is_empty()))
+                .is_none_or(|c| !c.history_enabled.get() || c.undo_stack.with(|s| s.is_empty()))
         }
     };
 
@@ -2038,7 +2808,7 @@ pub fn RichTextEditorToolbar(
         move || {
             td() || ctx
                 .as_ref()
-                .is_none_or(|c| c.redo_stack.with(|s| s.is_empty()))
+                .is_none_or(|c| !c.history_enabled.get() || c.redo_stack.with(|s| s.is_empty()))
         }
     };
 
@@ -2375,6 +3145,16 @@ pub fn RichTextEditorToolbar(
                     let url = link_url.get_untracked();
                     let label = link_label.get_untracked();
                     if let Some(editor) = editor_opt {
+                        if link_editing_existing.get_untracked() && url.trim().is_empty() {
+                            editor.remove_last_link();
+                            link_url.set(SharedString::default());
+                            link_label.set(SharedString::default());
+                            link_error.set(false);
+                            link_open.set(false);
+                            editor.link_selection_highlight.set(None);
+                            editor.restore_editor_focus(saved_link_sel.get_untracked());
+                            return;
+                        }
                         if editor.insert_or_update_link(
                             &url,
                             &label,
@@ -2385,7 +3165,8 @@ pub fn RichTextEditorToolbar(
                             link_label.set(SharedString::default());
                             link_error.set(false);
                             link_open.set(false);
-                            (editor.focus_editor)();
+                            editor.link_selection_highlight.set(None);
+                            editor.restore_editor_focus(saved_link_sel.get_untracked());
                         } else {
                             link_error.set(true);
                         }
@@ -2400,13 +3181,15 @@ pub fn RichTextEditorToolbar(
                     .on_cancel(move || {
                         link_open.set(false);
                         if let Some(editor) = &c_escape {
-                            (editor.focus_editor)();
+                            editor.link_selection_highlight.set(None);
+                            editor.restore_editor_focus(saved_link_sel.get_untracked());
                         }
                     })
                     .on_press_outside(move |_: &Point<Points>| {
                         link_open.set(false);
                         if let Some(editor) = &c_outside {
-                            (editor.focus_editor)();
+                            editor.link_selection_highlight.set(None);
+                            editor.restore_editor_focus(saved_link_sel.get_untracked());
                         }
                     })
                     .child(super::table::layer_content(move || {
@@ -2493,7 +3276,10 @@ pub fn RichTextEditorToolbar(
                                                 .on_click(move || {
                                                     if let Some(editor) = &c_rem {
                                                         editor.remove_last_link();
-                                                        (editor.focus_editor)();
+                                                        editor.link_selection_highlight.set(None);
+                                                        editor.restore_editor_focus(
+                                                            saved_link_sel.get_untracked(),
+                                                        );
                                                     }
                                                     link_open.set(false);
                                                 }),
@@ -2506,7 +3292,10 @@ pub fn RichTextEditorToolbar(
                                             .on_click(move || {
                                                 link_open.set(false);
                                                 if let Some(editor) = &c_cancel {
-                                                    (editor.focus_editor)();
+                                                    editor.link_selection_highlight.set(None);
+                                                    editor.restore_editor_focus(
+                                                        saved_link_sel.get_untracked(),
+                                                    );
                                                 }
                                             }),
                                     )
@@ -2577,4 +3366,835 @@ pub fn RichTextEditorAutoLinkPlugin(props: RichTextEditorAutoLinkPluginProps) ->
     }
 
     view().w(px(0.)).h(px(0.))
+}
+
+// =============================================================================
+// RichTextEditorTablePlugin (v0.7.34–v0.7.35)
+// =============================================================================
+
+#[derive(Clone, Debug, PartialEq, Props)]
+pub struct RichTextEditorTablePluginProps {
+    /// Whether tables keep merged cells (`colSpan` / `rowSpan`). When `false`, merged cells split
+    /// into single cells when displayed.
+    #[prop(default = true)]
+    pub has_cell_merge: Prop<bool>,
+}
+
+#[component]
+pub fn RichTextEditorTablePlugin(props: RichTextEditorTablePluginProps) -> impl IntoElement {
+    if let Some(table_ctx) = use_context::<RichTextTableCtx>() {
+        effect(move || {
+            table_ctx.has_cell_merge.set(props.has_cell_merge.get());
+        });
+        cleanup(move || {
+            table_ctx.has_cell_merge.set(true);
+        });
+    }
+
+    view().w(px(0.)).h(px(0.))
+}
+
+// =============================================================================
+// RichTextEditorLinkPopoverPlugin (v0.7.34–v0.7.35)
+// =============================================================================
+
+#[derive(Clone, Debug, PartialEq, Props)]
+pub struct RichTextEditorLinkPopoverPluginProps {
+    /// Whether edited links write `target="_blank"` and `rel="noopener noreferrer"`.
+    #[prop(default = true)]
+    pub has_new_tab_links: Prop<bool>,
+    pub class_name: Prop<Option<SharedString>>,
+    #[prop(default)]
+    pub style: Prop<nsh_core::element::Style>,
+}
+
+fn unlink_svg_markup() -> &'static str {
+    r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M18 13l2-2a5 5 0 0 0-7-7l-2 2M6 11l-2 2a5 5 0 0 0 7 7l2-2M8 2v3M2 8h3M16 22v-3M22 16h-3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
+}
+
+fn unlink_glyph() -> AnyElement {
+    svg(ImageSrc::svg_markup(unlink_svg_markup()))
+        .size(px(16.))
+        .flex_shrink_0()
+        .accessibility_elements_hidden(true)
+        .into_element()
+}
+
+#[component]
+pub fn RichTextEditorLinkPopoverPlugin(
+    props: RichTextEditorLinkPopoverPluginProps,
+) -> impl IntoElement {
+    let ctx = use_context::<RichTextEditorCtx>();
+    let editing = signal(false);
+    let edit_url = signal(SharedString::default());
+    let edit_error = signal(false);
+    let dismissed_key = signal(Option::<(usize, usize, SharedString)>::None);
+    let popover_focused = signal(false);
+    let saved_sel = signal(Option::<(u32, u32)>::None);
+    let popover_ref = element_ref();
+    let url_input_ref = element_ref();
+
+    let current_link = {
+        let ctx = ctx.clone();
+        computed(move || {
+            let editor = ctx.as_ref()?;
+            if !editor.is_editable_tracked() || !editor.link_plugin_enabled.get() {
+                return None;
+            }
+            if editor.has_selection_event.get() {
+                let (start, end) = editor.selection.get();
+                if start != end {
+                    return None;
+                }
+            }
+            let (s, e, label, url) = editor.active_link_span(true)?;
+            if !is_allowed_link_target(&url) {
+                return None;
+            }
+            Some((s, e, SharedString::from(label), SharedString::from(url)))
+        })
+    };
+
+    // Clear dismissal once the caret leaves that link.
+    {
+        let ctx_eff = ctx.clone();
+        effect(move || {
+            let active = current_link.get().map(|(s, e, _, u)| (s, e, u));
+            if active != dismissed_key.get_untracked() {
+                if active.is_none() || dismissed_key.get_untracked().is_some() {
+                    dismissed_key.set(None);
+                }
+                if editing.get_untracked() && active.is_none() {
+                    editing.set(false);
+                    edit_error.set(false);
+                    if let Some(editor) = &ctx_eff {
+                        editor.link_selection_highlight.set(None);
+                    }
+                }
+            }
+        });
+    }
+
+    let is_visible = {
+        let ctx = ctx.clone();
+        move || {
+            let Some(editor) = ctx.as_ref() else {
+                return false;
+            };
+            let Some((s, e, _, url)) = current_link.get() else {
+                return false;
+            };
+            let key = (s, e, url);
+            if dismissed_key.get().as_ref() == Some(&key) && !editing.get() {
+                return false;
+            }
+            editing.get() || editor.focused.get() || popover_focused.get()
+        }
+    };
+
+    if let Some(editor) = ctx.clone() {
+        let is_vis_key = is_visible.clone();
+        let reg_id = NEXT_ALT_F10_ID.fetch_add(1, Ordering::Relaxed);
+        let alt_handler: AltF10Handler = Arc::new(move || {
+            if is_vis_key() {
+                if editing.get_untracked() {
+                    url_input_ref.focus();
+                } else {
+                    popover_ref.focus();
+                }
+                true
+            } else {
+                false
+            }
+        });
+        if let Ok(mut guard) = editor.alt_f10_handler.lock() {
+            guard.push((reg_id, alt_handler));
+        }
+        cleanup(move || {
+            if let Ok(mut guard) = editor.alt_f10_handler.lock() {
+                guard.retain(|(id, _)| *id != reg_id);
+            }
+        });
+    }
+
+    let ctx_overlay = ctx.clone();
+    fn popover_label() -> SharedString {
+        super::i18n::translate_key("@astryx.richTextEditor.linkPopover.label", "Link", "链接")
+    }
+    fn open_label() -> SharedString {
+        super::i18n::translate_key(
+            "@astryx.richTextEditor.linkPopover.openInNewTab",
+            "Open in new tab",
+            "在新标签页中打开",
+        )
+    }
+    fn edit_label() -> SharedString {
+        super::i18n::translate_key(
+            "@astryx.richTextEditor.linkPopover.edit",
+            "Edit link",
+            "编辑链接",
+        )
+    }
+
+    view().w(px(0.)).h(px(0.)).child(when(is_visible, move || {
+        let Some(editor) = ctx_overlay.clone() else {
+            return view().into_element();
+        };
+        let e_cancel = editor.clone();
+        let e_outside = editor.clone();
+        let e_key = editor.clone();
+        let e_apply = editor.clone();
+        let e_apply_input = editor.clone();
+        let e_remove = editor.clone();
+        let e_remove_form = editor.clone();
+        let e_cancel_form = editor.clone();
+        let e_edit_start = editor.clone();
+        let anchor_ref = editor.editor_ref;
+        let caret_bounds_sig = editor.caret_bounds;
+
+        let dismiss = move |ed: &RichTextEditorCtx| {
+            if editing.get_untracked() {
+                editing.set(false);
+                edit_error.set(false);
+                ed.link_selection_highlight.set(None);
+            } else if let Some((s, e, _, url)) = current_link.get_untracked() {
+                dismissed_key.set(Some((s, e, url)));
+            }
+            popover_focused.set(false);
+            ed.restore_editor_focus(saved_sel.get_untracked());
+        };
+
+        let apply_edit = move |ed: &RichTextEditorCtx| {
+            let entered = edit_url.get_untracked();
+            if entered.trim().is_empty() {
+                ed.remove_last_link();
+                editing.set(false);
+                edit_error.set(false);
+                ed.link_selection_highlight.set(None);
+                ed.restore_editor_focus(saved_sel.get_untracked());
+                return;
+            }
+            let Some(href) = to_link_href(&entered) else {
+                edit_error.set(true);
+                url_input_ref.focus();
+                return;
+            };
+            if ed.insert_or_update_link(&href, "", props.has_new_tab_links.get_untracked(), true) {
+                editing.set(false);
+                edit_error.set(false);
+                ed.link_selection_highlight.set(None);
+                ed.restore_editor_focus(saved_sel.get_untracked());
+            } else {
+                edit_error.set(true);
+                url_input_ref.focus();
+            }
+        };
+
+        overlay()
+            .anchor_to(move || match caret_bounds_sig.get() {
+                Some(b) => OverlayAnchor::Bounds(b),
+                None => anchor_ref
+                    .node()
+                    .map_or(OverlayAnchor::None, OverlayAnchor::Node),
+            })
+            .placement(Placement::Bottom)
+            .align(Align::Start)
+            .offset(px(4.))
+            .on_cancel(move || dismiss(&e_cancel))
+            .on_press_outside(move |_: &Point<Points>| dismiss(&e_outside))
+            .child(super::table::layer_content(move || {
+                let e_key = e_key.clone();
+                let e_apply = e_apply.clone();
+                let e_apply_input = e_apply_input.clone();
+                let e_remove = e_remove.clone();
+                let e_remove_form = e_remove_form.clone();
+                let e_cancel_form = e_cancel_form.clone();
+                let e_edit_start = e_edit_start.clone();
+                view()
+                    .element_ref(&popover_ref)
+                    .focusable(true)
+                    .app_class(props.class_name)
+                    .inline_style(props.style)
+                    .role(AccessibilityRole::Group)
+                    .label(popover_label)
+                    .bg(theme::surface)
+                    .text_color(theme::portal_foreground)
+                    .border_1()
+                    .border_color(theme::portal_border)
+                    .rounded(theme::radius_container)
+                    .p(px(8.))
+                    .max_w(px(400.))
+                    .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+                    .on_focus(move || popover_focused.set(true))
+                    .on_blur(move || popover_focused.set(false))
+                    .on_key_down(move |ev: &KeyEvent| {
+                        if ev.key == "Escape" {
+                            dismiss(&e_key);
+                        }
+                    })
+                    .child(dynamic(move || {
+                        let Some((_, _, _, url_shared)) = current_link.get() else {
+                            return view().into_element();
+                        };
+                        let url_str = url_shared.to_string();
+                        if editing.get() {
+                            let e_apply = e_apply.clone();
+                            let e_apply_input = e_apply_input.clone();
+                            let e_remove_form = e_remove_form.clone();
+                            let e_cancel_form = e_cancel_form.clone();
+                            let e_input_focus = e_apply.clone();
+                            view()
+                                .flex_col()
+                                .gap(px(4.))
+                                .w(px(320.))
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(px(4.))
+                                        .child(
+                                            input()
+                                                .element_ref(&url_input_ref)
+                                                .flex_1()
+                                                .min_w(px(0.))
+                                                .label(local("Link URL", "链接地址"))
+                                                .placeholder(local(
+                                                    "https://example.com",
+                                                    "https://example.com",
+                                                ))
+                                                .value(move || edit_url.get().to_string())
+                                                .h(px(28.))
+                                                .px(px(8.))
+                                                .rounded(theme::radius_inner)
+                                                .border_1()
+                                                .border_color(move || {
+                                                    if edit_error.get() {
+                                                        theme::danger()
+                                                    } else {
+                                                        theme::portal_border()
+                                                    }
+                                                })
+                                                .text_color(theme::portal_foreground)
+                                                .on_focus(move || {
+                                                    popover_focused.set(true);
+                                                    e_input_focus
+                                                        .link_selection_highlight
+                                                        .set(saved_sel.get_untracked());
+                                                })
+                                                .on_change(move |next: &str| {
+                                                    edit_url.set(next.to_owned().into());
+                                                    edit_error.set(false);
+                                                })
+                                                .on_submit(move |_: &str| {
+                                                    apply_edit(&e_apply_input)
+                                                }),
+                                        )
+                                        .child(
+                                            icon_button(
+                                                local("Update link", "更新链接"),
+                                                NodeContent::new(|| {
+                                                    icon("check")
+                                                        .size(IconSize::Sm)
+                                                        .color(IconColor::Inherit)
+                                                }),
+                                            )
+                                            .variant(ButtonVariant::Ghost)
+                                            .size(Some(ButtonSize::Sm))
+                                            .on_click(move || apply_edit(&e_apply)),
+                                        )
+                                        .child(
+                                            icon_button(
+                                                local("Remove link", "移除链接"),
+                                                NodeContent::new(unlink_glyph),
+                                            )
+                                            .variant(ButtonVariant::Ghost)
+                                            .size(Some(ButtonSize::Sm))
+                                            .on_click(move || {
+                                                e_remove_form.remove_last_link();
+                                                editing.set(false);
+                                                edit_error.set(false);
+                                                e_remove_form.link_selection_highlight.set(None);
+                                                e_remove_form.restore_editor_focus(
+                                                    saved_sel.get_untracked(),
+                                                );
+                                            }),
+                                        )
+                                        .child(
+                                            icon_button(
+                                                local("Cancel", "取消"),
+                                                NodeContent::new(|| {
+                                                    icon("close")
+                                                        .size(IconSize::Sm)
+                                                        .color(IconColor::Inherit)
+                                                }),
+                                            )
+                                            .variant(ButtonVariant::Ghost)
+                                            .size(Some(ButtonSize::Sm))
+                                            .on_click(move || {
+                                                editing.set(false);
+                                                edit_error.set(false);
+                                                e_cancel_form.link_selection_highlight.set(None);
+                                                e_cancel_form.restore_editor_focus(
+                                                    saved_sel.get_untracked(),
+                                                );
+                                            }),
+                                        ),
+                                )
+                                .child(when(
+                                    move || edit_error.get(),
+                                    || {
+                                        text(local(
+                                            "Enter a valid http, https, mailto, or tel URL",
+                                            "请输入有效的链接地址",
+                                        ))
+                                        .size(px(12.))
+                                        .text_color(theme::danger)
+                                    },
+                                ))
+                                .into_element()
+                        } else {
+                            let openable = is_openable_url(&url_str);
+                            let shown_url = display_url(&url_str);
+                            let href_open_1: SharedString = url_str.clone().into();
+                            let href_open_2: SharedString = url_str.clone().into();
+                            let url_for_edit: SharedString = url_str.into();
+                            let e_remove = e_remove.clone();
+                            let e_edit_start = e_edit_start.clone();
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(4.))
+                                .child(if openable {
+                                    view()
+                                        .role(AccessibilityRole::Link)
+                                        .focusable(true)
+                                        .cursor(Cursor::Pointer)
+                                        .min_w(px(0.))
+                                        .flex_1()
+                                        .focus_visible(|s| {
+                                            interaction::focus_ring_style(s, FocusRingTone::Accent)
+                                        })
+                                        .on_press(move || {
+                                            let u = href_open_1.clone();
+                                            spawn(async move {
+                                                if nsh_core::open_url::check_url(&u).is_ok() {
+                                                    let _ = open_url(u.to_string()).await;
+                                                }
+                                            });
+                                        })
+                                        .child(
+                                            text(shown_url)
+                                                .underline()
+                                                .text_color(theme::accent),
+                                        )
+                                        .into_element()
+                                } else {
+                                    text(shown_url)
+                                        .text_color(theme::portal_foreground)
+                                        .into_element()
+                                })
+                                .when(openable, |row| {
+                                    row.child(
+                                        icon_button(
+                                            open_label,
+                                            NodeContent::new(|| {
+                                                icon("externalLink")
+                                                    .size(IconSize::Sm)
+                                                    .color(IconColor::Inherit)
+                                            }),
+                                        )
+                                        .variant(ButtonVariant::Ghost)
+                                        .size(Some(ButtonSize::Sm))
+                                        .tooltip(move || Some(open_label()))
+                                        .on_click(move || {
+                                            let u = href_open_2.clone();
+                                            spawn(async move {
+                                                if nsh_core::open_url::check_url(&u).is_ok() {
+                                                    let _ = open_url(u.to_string()).await;
+                                                }
+                                            });
+                                        }),
+                                    )
+                                })
+                                .child(
+                                    icon_button(
+                                        edit_label,
+                                        NodeContent::new(|| {
+                                            icon("edit")
+                                                .size(IconSize::Sm)
+                                                .color(IconColor::Inherit)
+                                        }),
+                                    )
+                                    .variant(ButtonVariant::Ghost)
+                                    .size(Some(ButtonSize::Sm))
+                                    .tooltip(move || Some(edit_label()))
+                                    .on_click(move || {
+                                        let sel = e_edit_start
+                                            .has_selection_event
+                                            .get_untracked()
+                                            .then(|| e_edit_start.selection.get_untracked());
+                                        saved_sel.set(sel);
+                                        e_edit_start.link_selection_highlight.set(sel);
+                                        edit_url.set(url_for_edit.clone());
+                                        edit_error.set(false);
+                                        editing.set(true);
+                                        after_answer(move || url_input_ref.focus());
+                                    }),
+                                )
+                                .child(
+                                    icon_button(
+                                        local("Remove link", "移除链接"),
+                                        NodeContent::new(unlink_glyph),
+                                    )
+                                    .variant(ButtonVariant::Ghost)
+                                    .size(Some(ButtonSize::Sm))
+                                    .tooltip(Some(SharedString::from(local(
+                                        "Remove link",
+                                        "移除链接",
+                                    ))))
+                                    .on_click(move || {
+                                        e_remove.remove_last_link();
+                                        e_remove.link_selection_highlight.set(None);
+                                        e_remove.restore_editor_focus(saved_sel.get_untracked());
+                                    }),
+                                )
+                                .into_element()
+                        }
+                    }))
+            }))
+            .into_element()
+    }))
+}
+
+// =============================================================================
+// RichTextEditorSelectionToolbar (v0.7.34–v0.7.35)
+// =============================================================================
+
+#[derive(Clone, Debug, PartialEq, Props)]
+pub struct RichTextEditorSelectionToolbarProps {
+    /// Whether links created from this toolbar open in a new tab.
+    #[prop(default = true)]
+    pub has_new_tab_links: Prop<bool>,
+    pub class_name: Prop<Option<SharedString>>,
+    #[prop(default)]
+    pub style: Prop<nsh_core::element::Style>,
+}
+
+#[component]
+pub fn RichTextEditorSelectionToolbar(
+    props: RichTextEditorSelectionToolbarProps,
+) -> impl IntoElement {
+    let ctx = use_context::<RichTextEditorCtx>();
+    let toolbar_focused = signal(false);
+    let link_open = signal(false);
+    let link_url = signal(SharedString::default());
+    let link_error = signal(false);
+    let saved_sel = signal(Option::<(u32, u32)>::None);
+    let surface_ref = element_ref();
+    let link_anchor_ref = element_ref();
+    let link_input_ref = element_ref();
+
+    let is_shown = {
+        let ctx = ctx.clone();
+        move || {
+            let Some(editor) = ctx.as_ref() else {
+                return false;
+            };
+            if !editor.is_editable_tracked() {
+                return false;
+            }
+            let has_text_sel = editor
+                .selected_text(true)
+                .is_some_and(|s| !s.trim().is_empty());
+            has_text_sel && (editor.focused.get() || toolbar_focused.get() || link_open.get())
+        }
+    };
+
+    if let Some(editor) = ctx.clone() {
+        let is_shown_key = is_shown.clone();
+        let reg_id = NEXT_ALT_F10_ID.fetch_add(1, Ordering::Relaxed);
+        let alt_handler: AltF10Handler = Arc::new(move || {
+            if is_shown_key() {
+                surface_ref.focus();
+                true
+            } else {
+                false
+            }
+        });
+        if let Ok(mut guard) = editor.alt_f10_handler.lock() {
+            guard.push((reg_id, alt_handler));
+        }
+        cleanup(move || {
+            if let Ok(mut guard) = editor.alt_f10_handler.lock() {
+                guard.retain(|(id, _)| *id != reg_id);
+            }
+        });
+    }
+
+    let toolbar_label = move || {
+        super::i18n::translate_key(
+            "@astryx.richTextEditor.selectionToolbar.label",
+            "Selected text",
+            "所选文本",
+        )
+    };
+
+    let ctx_overlay = ctx.clone();
+
+    view().w(px(0.)).h(px(0.)).child(when(is_shown, move || {
+        let Some(editor) = ctx_overlay.clone() else {
+            return view().into_element();
+        };
+        let e_key = editor.clone();
+        let e_inline = editor.clone();
+        let e_link_check = editor.clone();
+        let e_link_open = editor.clone();
+        let e_link_active = editor.clone();
+        let e_popover = editor.clone();
+        let anchor_ref = editor.editor_ref;
+        let caret_bounds_sig = editor.caret_bounds;
+
+        let return_to_editor = move |ed: &RichTextEditorCtx| {
+            link_open.set(false);
+            link_error.set(false);
+            toolbar_focused.set(false);
+            ed.link_selection_highlight.set(None);
+            ed.restore_editor_focus(saved_sel.get_untracked());
+        };
+
+        let actions = NodeContent::new(move || {
+            let mut row = view().flex_row().items_center().gap(px(4.));
+            for (icon_name, label, kind) in [
+                ("bold", local("Bold", "加粗"), InlineFormatKind::Bold),
+                ("italic", local("Italic", "斜体"), InlineFormatKind::Italic),
+                (
+                    "underline",
+                    local("Underline", "下划线"),
+                    InlineFormatKind::Underline,
+                ),
+                (
+                    "strikethrough",
+                    local("Strikethrough", "删除线"),
+                    InlineFormatKind::Strikethrough,
+                ),
+                (
+                    "code",
+                    local("Inline code", "行内代码"),
+                    InlineFormatKind::Code,
+                ),
+            ] {
+                let c_press = e_inline.clone();
+                let c_active = e_inline.clone();
+                row = row.child(
+                    toggle_button()
+                        .label(label)
+                        .icon(Some(NodeContent::new(move || {
+                            toolbar_glyph(icon_name, false)
+                        })))
+                        .size(Some(ButtonSize::Sm))
+                        .is_icon_only(true)
+                        .is_pressed(move || c_active.has_active_inline(kind))
+                        .on_pressed_change(SyncCallbackProp::sync(
+                            move |(_next, _ev): (bool, crate::ButtonClickEvent)| {
+                                c_press.toggle_inline(kind);
+                            },
+                        )),
+                );
+            }
+            row = row.child(when(
+                {
+                    let ed = e_link_check.clone();
+                    move || ed.link_plugin_enabled.get()
+                },
+                {
+                    let ed_open = e_link_open.clone();
+                    let ed_active = e_link_active.clone();
+                    move || {
+                        let ed_open = ed_open.clone();
+                        let ed_active = ed_active.clone();
+                        view().element_ref(&link_anchor_ref).child(
+                            toggle_button()
+                                .label(local("Insert link", "插入链接"))
+                                .icon(Some(NodeContent::new(|| toolbar_glyph("link", false))))
+                                .size(Some(ButtonSize::Sm))
+                                .is_icon_only(true)
+                                .is_pressed(move || link_open.get() || ed_active.has_active_link())
+                                .on_pressed_change(SyncCallbackProp::sync(
+                                    move |(_next, _ev): (bool, crate::ButtonClickEvent)| {
+                                        let sel = ed_open.selection.get_untracked();
+                                        saved_sel.set(Some(sel));
+                                        ed_open.link_selection_highlight.set(Some(sel));
+                                        if let Some((_, existing_url)) = ed_open.active_link_parts()
+                                        {
+                                            link_url.set(existing_url.into());
+                                        } else {
+                                            link_url.set(SharedString::default());
+                                        }
+                                        link_error.set(false);
+                                        link_open.set(true);
+                                        after_answer(move || link_input_ref.focus());
+                                    },
+                                )),
+                        )
+                    }
+                },
+            ));
+            row.into_element()
+        });
+
+        overlay()
+            .anchor_to(move || match caret_bounds_sig.get() {
+                Some(b) => OverlayAnchor::Bounds(b),
+                None => anchor_ref
+                    .node()
+                    .map_or(OverlayAnchor::None, OverlayAnchor::Node),
+            })
+            .placement(Placement::Top)
+            .align(Align::Center)
+            .offset(px(8.))
+            .child(super::table::layer_content(move || {
+                let e_key = e_key.clone();
+                let e_popover = e_popover.clone();
+                view()
+                    .element_ref(&surface_ref)
+                    .focusable(true)
+                    .app_class(props.class_name)
+                    .inline_style(props.style)
+                    .bg(theme::surface)
+                    .text_color(theme::portal_foreground)
+                    .border_1()
+                    .border_color(theme::portal_border)
+                    .rounded(theme::radius_container)
+                    .p(px(2.))
+                    .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
+                    .on_focus(move || toolbar_focused.set(true))
+                    .on_blur(move || toolbar_focused.set(false))
+                    .on_key_down(move |ev: &KeyEvent| {
+                        if ev.key == "Escape" {
+                            return_to_editor(&e_key);
+                        }
+                    })
+                    .child(
+                        toolbar()
+                            .label(toolbar_label)
+                            .size(Some(ButtonSize::Sm))
+                            .start_content(Some(actions.clone())),
+                    )
+                    .child(when(
+                        move || link_open.get(),
+                        move || {
+                            let e_apply = e_popover.clone();
+                            let e_submit = e_popover.clone();
+                            let e_cancel = e_popover.clone();
+                            let e_outside = e_popover.clone();
+                            let submit = move |ed: &RichTextEditorCtx| {
+                                let raw = link_url.get_untracked();
+                                let Some(href) = to_link_href(&raw) else {
+                                    link_error.set(true);
+                                    link_input_ref.focus();
+                                    return;
+                                };
+                                let is_existing = ed.active_link_parts().is_some();
+                                if ed.insert_or_update_link(
+                                    &href,
+                                    "",
+                                    props.has_new_tab_links.get_untracked(),
+                                    is_existing,
+                                ) {
+                                    return_to_editor(ed);
+                                } else {
+                                    link_error.set(true);
+                                    link_input_ref.focus();
+                                }
+                            };
+                            overlay()
+                                .anchor_content(&link_anchor_ref)
+                                .placement(Placement::Bottom)
+                                .align(Align::Start)
+                                .offset(px(6.))
+                                .on_cancel(move || return_to_editor(&e_cancel))
+                                .on_press_outside(move |_: &Point<Points>| {
+                                    return_to_editor(&e_outside)
+                                })
+                                .child(super::table::layer_content(move || {
+                                    let e_apply = e_apply.clone();
+                                    let e_submit = e_submit.clone();
+                                    view()
+                                        .role(AccessibilityRole::Dialog)
+                                        .label(local("Insert link", "插入链接"))
+                                        .bg(theme::surface)
+                                        .text_color(theme::portal_foreground)
+                                        .border_1()
+                                        .border_color(theme::portal_border)
+                                        .rounded(theme::radius_container)
+                                        .p(px(8.))
+                                        .gap(px(4.))
+                                        .w(px(260.))
+                                        .child(
+                                            view()
+                                                .flex_row()
+                                                .items_center()
+                                                .gap(px(4.))
+                                                .child(
+                                                    input()
+                                                        .element_ref(&link_input_ref)
+                                                        .flex_1()
+                                                        .min_w(px(0.))
+                                                        .label(local("Link URL", "链接地址"))
+                                                        .placeholder(local(
+                                                            "https://example.com",
+                                                            "https://example.com",
+                                                        ))
+                                                        .value(move || link_url.get().to_string())
+                                                        .h(px(28.))
+                                                        .px(px(8.))
+                                                        .rounded(theme::radius_inner)
+                                                        .border_1()
+                                                        .border_color(move || {
+                                                            if link_error.get() {
+                                                                theme::danger()
+                                                            } else {
+                                                                theme::portal_border()
+                                                            }
+                                                        })
+                                                        .text_color(theme::portal_foreground)
+                                                        .on_change(move |next: &str| {
+                                                            link_url.set(next.to_owned().into());
+                                                            link_error.set(false);
+                                                        })
+                                                        .on_submit(move |_: &str| {
+                                                            submit(&e_submit)
+                                                        }),
+                                                )
+                                                .child(
+                                                    icon_button(
+                                                        local("Apply link", "应用链接"),
+                                                        NodeContent::new(|| {
+                                                            icon("check")
+                                                                .size(IconSize::Sm)
+                                                                .color(IconColor::Inherit)
+                                                        }),
+                                                    )
+                                                    .variant(ButtonVariant::Ghost)
+                                                    .size(Some(ButtonSize::Sm))
+                                                    .on_click(move || submit(&e_apply)),
+                                                ),
+                                        )
+                                        .child(when(
+                                            move || link_error.get(),
+                                            || {
+                                                text(local(
+                                                    "Enter a valid http, https, mailto, or tel URL",
+                                                    "请输入有效的链接地址",
+                                                ))
+                                                .size(px(12.))
+                                                .text_color(theme::danger)
+                                            },
+                                        ))
+                                }))
+                        },
+                    ))
+            }))
+            .into_element()
+    }))
 }

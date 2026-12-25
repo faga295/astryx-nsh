@@ -54,6 +54,7 @@ pub use components::code_block::{
     CodeBlock, CodeBlockContainer, CodeBlockElement, CodeBlockEvent, CodeBlockLength,
     CodeBlockProps, CodeBlockSize, HighlightMode, SyntaxThemeDefinition,
 };
+pub use components::code_diff::*;
 pub use components::collapsible::*;
 pub use components::command_palette::*;
 pub use components::complex_selector::*;
@@ -494,6 +495,11 @@ fn native(registry: &mut Registry) {
         .register::<RichTextEditor>()
         .register::<RichTextEditorToolbar>()
         .register::<RichTextEditorAutoLinkPlugin>()
+        .register::<RichTextEditorTablePlugin>()
+        .register::<RichTextEditorLinkPopoverPlugin>()
+        .register::<RichTextEditorSelectionToolbar>()
+        .module::<components::code_diff::CodeDiffFunctions>()
+        .register::<CodeDiff>()
         .register::<Thumbnail>()
         .register::<MetadataList>()
         .register::<MetadataListItem>()

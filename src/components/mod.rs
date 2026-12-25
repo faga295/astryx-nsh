@@ -35,6 +35,7 @@ pub mod citation;
 pub mod comment_pin;
 pub mod code;
 pub mod code_block;
+pub mod code_diff;
 pub mod collapsible;
 mod collection_focus;
 pub mod command_palette;

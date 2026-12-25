@@ -14,6 +14,92 @@ pub(crate) const FORMAT_CODE: u64 = 16;
 /// Attributes written onto links created to open in a new tab (`target="_blank"`, `rel="noopener noreferrer"`).
 pub const NEW_TAB_LINK_ATTRIBUTES: (&str, &str) = ("_blank", "noopener noreferrer");
 
+/// Stable icon registry keys used by `RichTextEditorToolbar` and `RichTextEditorSelectionToolbar`.
+/// Matches upstream `RICHTEXT_ICON_KEYS`.
+pub const RICHTEXT_ICON_KEYS: &[(&str, &str)] = &[
+    ("bold", "richtext:bold"),
+    ("italic", "richtext:italic"),
+    ("underline", "richtext:underline"),
+    ("strikethrough", "richtext:strikethrough"),
+    ("code", "richtext:code"),
+    ("link", "richtext:link"),
+    ("paragraph", "richtext:paragraph"),
+    ("h1", "richtext:h1"),
+    ("h2", "richtext:h2"),
+    ("h3", "richtext:h3"),
+    ("quote", "richtext:quote"),
+    ("bullet", "richtext:bullet"),
+    ("number", "richtext:number"),
+    ("undo", "richtext:undo"),
+    ("redo", "richtext:redo"),
+];
+
+/// Maximum span exported for table cells (`colSpan` / `rowSpan`), matching HTML and upstream `MAX_SPAN`.
+pub const MAX_TABLE_SPAN: usize = 1000;
+
+/// Error returned when RichText cannot adopt a Markdown plugin extension.
+/// Matches upstream `RichTextExtensionError`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RichTextExtensionError {
+    pub plugin: String,
+    pub capability: String,
+    pub claimant: Option<String>,
+}
+
+impl RichTextExtensionError {
+    pub fn new(
+        plugin: impl Into<String>,
+        capability: impl Into<String>,
+        claimant: Option<impl Into<String>>,
+    ) -> Self {
+        Self {
+            plugin: plugin.into(),
+            capability: capability.into(),
+            claimant: claimant.map(Into::into),
+        }
+    }
+}
+
+impl std::fmt::Display for RichTextExtensionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.claimant {
+            None => write!(
+                f,
+                "RichText cannot adopt Markdown plugin \"{}\": RichText does not run its {}.",
+                self.plugin, self.capability
+            ),
+            Some(claimant) => write!(
+                f,
+                "RichText cannot use Markdown plugin \"{}\" with {}: both claim its {}.",
+                self.plugin, claimant, self.capability
+            ),
+        }
+    }
+}
+
+impl std::error::Error for RichTextExtensionError {}
+
+/// Returns the effective table cell span clamped to `1..=MAX_TABLE_SPAN`.
+pub(crate) fn table_span_of(value: Option<&Value>) -> usize {
+    let raw = value.and_then(|v| {
+        v.as_u64().or_else(|| {
+            v.as_f64()
+                .filter(|f| f.is_finite() && *f > 1.0)
+                .map(|f| f.floor() as u64)
+        })
+    });
+    match raw {
+        Some(n) if n > 1 => (n as usize).min(MAX_TABLE_SPAN),
+        _ => 1,
+    }
+}
+
+/// Returns whether a serialized node is an unlinked auto-link node.
+pub(crate) fn is_unlinked_autolink_node(node: &Value) -> bool {
+    node.get("type").and_then(Value::as_str) == Some("autolink")
+        && node.get("isUnlinked").and_then(Value::as_bool) == Some(true)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, JsObject)]
 pub struct AutoLinkAttributes {
     #[prop(skip_none)]
@@ -158,6 +244,45 @@ pub fn sanitize_url(url: &str) -> String {
 
 pub fn validate_url(url: &str) -> bool {
     parse_safe_url(url).is_some()
+}
+
+/// Whether a stored link may be opened directly from the editor: its address explicitly names one
+/// of the safe schemes (`http`, `https`, `mailto`, `tel`). Matches upstream `isOpenableUrl`.
+pub fn is_openable_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    has_scheme_re().is_match(trimmed) && validate_url(trimmed)
+}
+
+/// The address as shown in the link popover: strips `http://` / `https://` and any single trailing
+/// slash. Matches upstream `displayUrl`.
+pub fn display_url(url: &str) -> String {
+    let lower = url.to_ascii_lowercase();
+    let without_scheme = if lower.starts_with("https://") {
+        &url[8..]
+    } else if lower.starts_with("http://") {
+        &url[7..]
+    } else {
+        url
+    };
+    without_scheme
+        .strip_suffix('/')
+        .unwrap_or(without_scheme)
+        .to_owned()
+}
+
+/// Converts an entered address under the link rules, returning `None` when refused.
+/// Matches upstream `toLinkHref`.
+pub fn to_link_href(entered: &str) -> Option<String> {
+    let trimmed = entered.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let href = sanitize_url(trimmed);
+    if href == "about:blank" {
+        None
+    } else {
+        Some(href)
+    }
 }
 
 /// Whether `url` is a safe absolute URL (`http`/`https`/`mailto`/`tel`) OR a safe relative
@@ -345,7 +470,9 @@ pub(crate) fn find_last_markdown_link(line: &str) -> Option<(usize, usize, Strin
             continue;
         }
         if let Some((label, url, consumed)) = scan_markdown_link(rest) {
-            last = Some((i, i + consumed, label.to_owned(), url.to_owned()));
+            if is_allowed_link_target(url) {
+                last = Some((i, i + consumed, label.to_owned(), url.to_owned()));
+            }
             i += consumed;
             continue;
         }
@@ -353,6 +480,329 @@ pub(crate) fn find_last_markdown_link(line: &str) -> Option<(usize, usize, Strin
         i += ch.len_utf8();
     }
     last
+}
+
+/// Finds the Markdown link `[label](url)` containing `cursor_utf16` (inclusive bounds), skipping
+/// inline code spans. Returns `(start_byte, end_byte, label, url)`.
+pub(crate) fn find_markdown_link_at_utf16(
+    line: &str,
+    cursor_utf16: usize,
+) -> Option<(usize, usize, String, String)> {
+    let mut i = 0;
+    while i < line.len() {
+        let rest = &line[i..];
+        if rest.starts_with('`')
+            && let Some(end) = rest[1..].find('`')
+        {
+            i += 1 + end + 1;
+            continue;
+        }
+        if let Some((label, url, consumed)) = scan_markdown_link(rest) {
+            let start_u16 = line[..i].encode_utf16().count();
+            let end_u16 = start_u16 + rest[..consumed].encode_utf16().count();
+            if cursor_utf16 >= start_u16 && cursor_utf16 <= end_u16 && is_allowed_link_target(url) {
+                return Some((i, i + consumed, label.to_owned(), url.to_owned()));
+            }
+            i += consumed;
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        i += ch.len_utf8();
+    }
+    None
+}
+
+/// Finds a plain URL or email span in `line` containing `cursor_utf16`, skipping existing Markdown
+/// links and inline code spans. Returns `(start_byte, end_byte, text)`.
+pub(crate) fn find_plain_autolink_at_utf16(
+    line: &str,
+    cursor_utf16: usize,
+) -> Option<(usize, usize, String)> {
+    let mut i = 0;
+    while i < line.len() {
+        let rest = &line[i..];
+        if let Some((_, _, consumed)) = scan_markdown_link(rest) {
+            i += consumed;
+            continue;
+        }
+        if rest.starts_with('`')
+            && let Some(end) = rest[1..].find('`')
+        {
+            i += 1 + end + 1;
+            continue;
+        }
+        let url_m = url_matcher_re().find(rest);
+        let email_m = email_matcher_re().find(rest);
+        let next = match (url_m, email_m) {
+            (Some(u), Some(e)) => {
+                if u.start() <= e.start() {
+                    Some(u)
+                } else {
+                    Some(e)
+                }
+            }
+            (Some(u), None) => Some(u),
+            (None, Some(e)) => Some(e),
+            (None, None) => None,
+        };
+        if let Some(m) = next
+            && m.start() == 0
+        {
+            let raw = m.as_str();
+            let start_u16 = line[..i].encode_utf16().count();
+            let end_u16 = start_u16 + raw.encode_utf16().count();
+            if cursor_utf16 >= start_u16 && cursor_utf16 <= end_u16 {
+                return Some((i, i + m.end(), raw.to_owned()));
+            }
+            i += m.end();
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        i += ch.len_utf8();
+    }
+    None
+}
+
+/// Collects text contents of any `autolink` nodes marked `isUnlinked: true` in a Lexical state JSON.
+pub(crate) fn collect_unlinked_autolink_texts(node: &Value, out: &mut Vec<String>) {
+    if let Some(root) = node.get("root") {
+        collect_unlinked_autolink_texts(root, out);
+    }
+    if is_unlinked_autolink_node(node) {
+        let text = serialize_plain_text(node);
+        if !text.is_empty() {
+            out.push(text);
+        }
+        return;
+    }
+    if let Some(children) = node.get("children").and_then(Value::as_array) {
+        for child in children {
+            collect_unlinked_autolink_texts(child, out);
+        }
+    }
+}
+
+/// Unwraps refused links (those failing `is_allowed_link_target`) into plain children and marks
+/// refused autolinks as unlinked with an empty URL, matching upstream `refusedLinksExtension`.
+pub(crate) fn unwrap_refused_links_in_value(node: &mut Value) {
+    if let Some(root) = node.get_mut("root") {
+        unwrap_refused_links_in_value(root);
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        let mut next_children = Vec::with_capacity(children.len());
+        for mut child in children.drain(..) {
+            let kind = child
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            match kind.as_str() {
+                "link" => {
+                    unwrap_refused_links_in_value(&mut child);
+                    let url = child.get("url").and_then(Value::as_str).unwrap_or("");
+                    if is_allowed_link_target(url) {
+                        next_children.push(child);
+                    } else if let Some(inner) =
+                        child.get_mut("children").and_then(Value::as_array_mut)
+                    {
+                        next_children.append(inner);
+                    }
+                }
+                "autolink" => {
+                    unwrap_refused_links_in_value(&mut child);
+                    let url = child.get("url").and_then(Value::as_str).unwrap_or("");
+                    let already_unlinked = is_unlinked_autolink_node(&child);
+                    if already_unlinked || !is_allowed_link_target(url) {
+                        if let Some(obj) = child.as_object_mut() {
+                            obj.insert("isUnlinked".into(), json!(true));
+                            obj.insert("url".into(), json!(""));
+                        }
+                    }
+                    next_children.push(child);
+                }
+                _ => {
+                    unwrap_refused_links_in_value(&mut child);
+                    next_children.push(child);
+                }
+            }
+        }
+        *children = next_children;
+    }
+}
+
+struct TableGridSlot<'a> {
+    cell: &'a Value,
+    is_origin: bool,
+}
+
+/// Lays out a Lexical `table` node onto its grid, bounding spans so a huge span stays cheap and
+/// matching upstream `markdownTable.ts`'s `$tableGrid`.
+fn table_grid<'a>(table: &'a Value) -> (Vec<Vec<Option<TableGridSlot<'a>>>>, usize) {
+    let rows: Vec<&Value> = table
+        .get("children")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter(|r| {
+                    matches!(r.get("type").and_then(Value::as_str), Some("tablerow") | None)
+                        && r.get("children").and_then(Value::as_array).is_some()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let cells_of: Vec<Vec<&Value>> = rows
+        .iter()
+        .map(|row| {
+            row.get("children")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter(|c| {
+                            matches!(
+                                c.get("type").and_then(Value::as_str),
+                                Some("tablecell") | None
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .collect();
+    let max_cells = cells_of.iter().map(Vec::len).max().unwrap_or(0);
+    let width = MAX_TABLE_SPAN + max_cells;
+    let mut grid: Vec<Vec<Option<TableGridSlot<'a>>>> = (0..rows.len()).map(|_| Vec::new()).collect();
+
+    for (row_index, cells) in cells_of.iter().enumerate() {
+        let mut column = 0usize;
+        for (cell_index, cell) in cells.iter().enumerate() {
+            while grid[row_index].get(column).is_some_and(Option::is_some) {
+                column += 1;
+            }
+            let later_cells = cells.len() - cell_index - 1;
+            let max_col_span = width.saturating_sub(column).saturating_sub(later_cells).max(1);
+            let col_span = table_span_of(cell.get("colSpan")).min(max_col_span).max(1);
+            let row_span = table_span_of(cell.get("rowSpan"))
+                .min(rows.len() - row_index)
+                .max(1);
+            for row_offset in 0..row_span {
+                let target_row = &mut grid[row_index + row_offset];
+                let needed = column + col_span;
+                if target_row.len() < needed {
+                    target_row.resize_with(needed, || None);
+                }
+                for col_offset in 0..col_span {
+                    target_row[column + col_offset] = Some(TableGridSlot {
+                        cell,
+                        is_origin: row_offset == 0 && col_offset == 0,
+                    });
+                }
+            }
+            column += col_span;
+        }
+    }
+
+    let columns = grid.iter().map(Vec::len).max().unwrap_or(0);
+    (grid, columns)
+}
+
+fn empty_table_cell(header_state: u64) -> Value {
+    json!({
+        "type": "tablecell",
+        "headerState": header_state,
+        "colSpan": 1,
+        "rowSpan": 1,
+        "children": [{
+            "type": "paragraph",
+            "direction": "ltr",
+            "format": "",
+            "indent": 0,
+            "version": 1,
+            "children": []
+        }],
+        "direction": "ltr",
+        "format": "",
+        "indent": 0,
+        "version": 1
+    })
+}
+
+/// Splits merged cells (`colSpan > 1` or `rowSpan > 1`) into single cells when `has_cell_merge` is
+/// `false`. Leaves tables untouched when `has_cell_merge` is `true`.
+pub(crate) fn split_merged_table_cells_in_value(node: &mut Value) {
+    if let Some(root) = node.get_mut("root") {
+        split_merged_table_cells_in_value(root);
+    }
+    let is_table = node.get("type").and_then(Value::as_str) == Some("table");
+    if is_table {
+        let (grid, columns) = table_grid(node);
+        if columns > 0 {
+            let existing_rows = node
+                .get("children")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let new_rows: Vec<Value> = grid
+                .into_iter()
+                .enumerate()
+                .map(|(row_idx, row_slots)| {
+                    let cells: Vec<Value> = (0..columns)
+                        .map(|col_idx| match row_slots.get(col_idx).and_then(Option::as_ref) {
+                            Some(slot) if slot.is_origin => {
+                                let mut cell = slot.cell.clone();
+                                if let Some(obj) = cell.as_object_mut() {
+                                    obj.insert("colSpan".into(), json!(1));
+                                    obj.insert("rowSpan".into(), json!(1));
+                                }
+                                cell
+                            }
+                            Some(slot) => {
+                                let header_state = slot
+                                    .cell
+                                    .get("headerState")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(0);
+                                empty_table_cell(header_state)
+                            }
+                            None => empty_table_cell(0),
+                        })
+                        .collect();
+                    let mut row_val = existing_rows
+                        .get(row_idx)
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            json!({
+                                "type": "tablerow",
+                                "direction": "ltr",
+                                "format": "",
+                                "indent": 0,
+                                "version": 1
+                            })
+                        });
+                    if let Some(obj) = row_val.as_object_mut() {
+                        obj.insert("children".into(), Value::Array(cells));
+                    }
+                    row_val
+                })
+                .collect();
+            if let Some(obj) = node.as_object_mut() {
+                obj.insert("children".into(), Value::Array(new_rows));
+            }
+        }
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children {
+            split_merged_table_cells_in_value(child);
+        }
+    }
+}
+
+fn table_delimiter_for_format(format: &str) -> &'static str {
+    match format {
+        "left" => ":---",
+        "right" => "---:",
+        "center" => ":---:",
+        _ => "---",
+    }
 }
 
 fn find_closing_delimiter(s: &str, delim: &str) -> Option<usize> {
@@ -393,6 +843,11 @@ fn parse_inline_nodes_recursive(
         if let Some((label, url, consumed)) = scan_markdown_link(rest)
             && !url.is_empty()
         {
+            if !is_allowed_link_target(url) {
+                plain.push_str(&rest[..consumed]);
+                i += consumed;
+                continue;
+            }
             flush_plain(&mut plain, &mut nodes);
             let link_children = parse_inline_nodes_recursive(
                 label,
@@ -996,8 +1451,13 @@ fn serialize_inline(node: &Value) -> String {
             .to_owned(),
         "linebreak" => "\n".to_owned(),
         "link" | "autolink" => {
+            if is_unlinked_autolink_node(node) {
+                return serialize_children_inline(node);
+            }
             let url = node.get("url").and_then(Value::as_str).unwrap_or("");
-            let safe = sanitize_link_target(url).unwrap_or_else(|| "about:blank".to_owned());
+            let Some(safe) = sanitize_link_target(url) else {
+                return serialize_children_inline(node);
+            };
             let label = serialize_children_inline(node);
             if label.is_empty() {
                 format!("[{safe}]({safe})")
@@ -1174,35 +1634,35 @@ pub fn editor_state_json_to_markdown_strict(editor_state_json: &str) -> Result<S
                 blocks.push(serialize_list_markdown(child, 0));
             }
             "table" => {
-                let rows = child
-                    .get("children")
-                    .and_then(Value::as_array)
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|row| {
-                                let cells = row.get("children").and_then(Value::as_array)?;
-                                let texts: Vec<String> = cells
-                                    .iter()
-                                    .map(|cell| {
-                                        serialize_tablecell_markdown(cell).replace('|', "\\|")
-                                    })
-                                    .collect();
-                                Some(texts)
+                let (grid, columns) = table_grid(child);
+                if !grid.is_empty() && columns > 0 {
+                    let mut md_rows = Vec::with_capacity(grid.len() + 1);
+                    for (row_index, row) in grid.iter().enumerate() {
+                        let cells: Vec<String> = (0..columns)
+                            .map(|col| match row.get(col).and_then(Option::as_ref) {
+                                Some(slot) if slot.is_origin => {
+                                    serialize_tablecell_markdown(slot.cell).replace('|', "\\|")
+                                }
+                                _ => String::new(),
                             })
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default();
-                if let Some((first, rest)) = rows.split_first()
-                    && !first.is_empty()
-                {
-                    let mut md_rows = Vec::with_capacity(rows.len() + 1);
-                    md_rows.push(format!("| {} |", first.join(" | ")));
-                    md_rows.push(format!(
-                        "| {} |",
-                        first.iter().map(|_| "---").collect::<Vec<_>>().join(" | ")
-                    ));
-                    for r in rest {
-                        md_rows.push(format!("| {} |", r.join(" | ")));
+                            .collect();
+                        md_rows.push(format!("| {} |", cells.join(" | ")));
+                        if row_index == 0 {
+                            let delims: Vec<&str> = (0..columns)
+                                .map(|col| match row.get(col).and_then(Option::as_ref) {
+                                    Some(slot) if slot.is_origin => {
+                                        let fmt = slot
+                                            .cell
+                                            .get("format")
+                                            .and_then(Value::as_str)
+                                            .unwrap_or("");
+                                        table_delimiter_for_format(fmt)
+                                    }
+                                    _ => "---",
+                                })
+                                .collect();
+                            md_rows.push(format!("| {} |", delims.join(" | ")));
+                        }
                     }
                     blocks.push(md_rows.join("\n"));
                 }
@@ -1364,10 +1824,14 @@ fn serialize_inline_html(node: &Value) -> String {
         "tab" => escape_html(node.get("text").and_then(Value::as_str).unwrap_or("\t")),
         "linebreak" => "<br>".to_owned(),
         "link" | "autolink" => {
+            if is_unlinked_autolink_node(node) {
+                return serialize_children_html(node);
+            }
             let url = node.get("url").and_then(Value::as_str).unwrap_or("");
-            let safe = escape_html(
-                &sanitize_link_target(url).unwrap_or_else(|| "about:blank".to_owned()),
-            );
+            let Some(safe_raw) = sanitize_link_target(url) else {
+                return serialize_children_html(node);
+            };
+            let safe = escape_html(&safe_raw);
             let label = serialize_children_html(node);
             let target_attr = node
                 .get("target")
@@ -1509,6 +1973,18 @@ pub fn editor_state_json_to_html(editor_state_json: &str) -> Result<String, Stri
                                                     .unwrap_or(0)
                                                     > 0;
                                                 let tag = if is_header { "th" } else { "td" };
+                                                let col_span = table_span_of(cell.get("colSpan"));
+                                                let row_span = table_span_of(cell.get("rowSpan"));
+                                                let col_attr = if col_span > 1 {
+                                                    format!(" colspan=\"{col_span}\"")
+                                                } else {
+                                                    String::new()
+                                                };
+                                                let row_attr = if row_span > 1 {
+                                                    format!(" rowspan=\"{row_span}\"")
+                                                } else {
+                                                    String::new()
+                                                };
                                                 let cell_html = match cell
                                                     .get("children")
                                                     .and_then(Value::as_array)
@@ -1529,7 +2005,7 @@ pub fn editor_state_json_to_html(editor_state_json: &str) -> Result<String, Stri
                                                     }
                                                     _ => serialize_children_html(cell),
                                                 };
-                                                format!("<{tag}>{cell_html}</{tag}>")
+                                                format!("<{tag}{col_attr}{row_attr}>{cell_html}</{tag}>")
                                             })
                                             .collect::<Vec<_>>()
                                             .join("")
@@ -1928,5 +2404,261 @@ impl RichTextFunctions {
 
     pub fn validate_url(url: String) -> bool {
         validate_url(&url)
+    }
+
+    pub fn is_openable_url(url: String) -> bool {
+        is_openable_url(&url)
+    }
+
+    pub fn display_url(url: String) -> String {
+        display_url(&url)
+    }
+
+    pub fn to_link_href(entered: String) -> Option<String> {
+        to_link_href(&entered)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn merged_table_doc(col_span: u64, row_span: u64) -> String {
+        json!({
+            "root": {
+                "type": "root",
+                "version": 1,
+                "children": [{
+                    "type": "table",
+                    "version": 1,
+                    "children": [
+                        {
+                            "type": "tablerow",
+                            "version": 1,
+                            "children": [
+                                {
+                                    "type": "tablecell",
+                                    "headerState": 1,
+                                    "colSpan": col_span,
+                                    "rowSpan": 1,
+                                    "format": "center",
+                                    "version": 1,
+                                    "children": [{"type": "paragraph", "children": [text_node("Merged", 0)]}]
+                                },
+                                {
+                                    "type": "tablecell",
+                                    "headerState": 1,
+                                    "colSpan": 1,
+                                    "rowSpan": 1,
+                                    "version": 1,
+                                    "children": [{"type": "paragraph", "children": [text_node("End", 0)]}]
+                                }
+                            ]
+                        },
+                        {
+                            "type": "tablerow",
+                            "version": 1,
+                            "children": [
+                                {
+                                    "type": "tablecell",
+                                    "headerState": 0,
+                                    "colSpan": 1,
+                                    "rowSpan": row_span,
+                                    "version": 1,
+                                    "children": [{"type": "paragraph", "children": [text_node("SpanRow", 0)]}]
+                                },
+                                {
+                                    "type": "tablecell",
+                                    "headerState": 0,
+                                    "colSpan": 1,
+                                    "rowSpan": 1,
+                                    "version": 1,
+                                    "children": [{"type": "paragraph", "children": [text_node("B2", 0)]}]
+                                },
+                                {
+                                    "type": "tablecell",
+                                    "headerState": 0,
+                                    "colSpan": 1,
+                                    "rowSpan": 1,
+                                    "version": 1,
+                                    "children": [{"type": "paragraph", "children": [text_node("B3", 0)]}]
+                                }
+                            ]
+                        },
+                        {
+                            "type": "tablerow",
+                            "version": 1,
+                            "children": [
+                                {
+                                    "type": "tablecell",
+                                    "headerState": 0,
+                                    "colSpan": 1,
+                                    "rowSpan": 1,
+                                    "version": 1,
+                                    "children": [{"type": "paragraph", "children": [text_node("C2", 0)]}]
+                                },
+                                {
+                                    "type": "tablecell",
+                                    "headerState": 0,
+                                    "colSpan": 1,
+                                    "rowSpan": 1,
+                                    "version": 1,
+                                    "children": [{"type": "paragraph", "children": [text_node("C3", 0)]}]
+                                }
+                            ]
+                        }
+                    ]
+                }]
+            }
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn merged_table_cells_round_trip_and_export_full_width_markdown() {
+        let raw = merged_table_doc(2, 2);
+        let parsed = parse_editor_state_json(&raw).expect("valid doc");
+        let first_cell = &parsed["root"]["children"][0]["children"][0]["children"][0];
+        assert_eq!(first_cell["colSpan"].as_u64(), Some(2));
+
+        let md = editor_state_json_to_markdown_strict(&raw).expect("markdown export");
+        assert_eq!(
+            md,
+            "| Merged |  | End |\n| :---: | --- | --- |\n| SpanRow | B2 | B3 |\n|  | C2 | C3 |"
+        );
+
+        let html = editor_state_json_to_html(&raw).expect("html export");
+        assert!(html.contains("<th colspan=\"2\">Merged</th>"));
+        assert!(html.contains("<td rowspan=\"2\">SpanRow</td>"));
+    }
+
+    #[test]
+    fn table_span_caps_at_1000_on_export() {
+        let raw = merged_table_doc(5000, 5000);
+        let html = editor_state_json_to_html(&raw).expect("html export");
+        assert!(html.contains("colspan=\"1000\""));
+        assert!(!html.contains("colspan=\"5000\""));
+        assert!(html.contains("rowspan=\"1000\""));
+        assert!(!html.contains("rowspan=\"5000\""));
+
+        let md = editor_state_json_to_markdown_strict(&raw).expect("markdown export");
+        let first_line = md.lines().next().expect("header line");
+        let cols = first_line.split('|').count() - 2;
+        assert_eq!(cols, 1001);
+        assert!(first_line.starts_with("| Merged |  |"));
+        assert!(first_line.ends_with("| End |"));
+    }
+
+    #[test]
+    fn split_merged_table_cells_produces_single_cells() {
+        let raw = merged_table_doc(2, 2);
+        let mut parsed = parse_editor_state_json(&raw).expect("valid doc");
+        split_merged_table_cells_in_value(&mut parsed);
+        let rows = parsed["root"]["children"][0]["children"]
+            .as_array()
+            .expect("rows");
+        assert_eq!(rows.len(), 3);
+        for row in rows {
+            let cells = row["children"].as_array().expect("cells");
+            assert_eq!(cells.len(), 3);
+            for cell in cells {
+                assert_eq!(cell["colSpan"].as_u64(), Some(1));
+                assert_eq!(cell["rowSpan"].as_u64(), Some(1));
+            }
+        }
+        assert_eq!(serialize_plain_text(&rows[0]["children"][0]), "Merged");
+        assert_eq!(serialize_plain_text(&rows[0]["children"][1]), "");
+        assert_eq!(serialize_plain_text(&rows[0]["children"][2]), "End");
+        assert_eq!(serialize_plain_text(&rows[2]["children"][0]), "");
+        assert_eq!(serialize_plain_text(&rows[2]["children"][1]), "C2");
+    }
+
+    #[test]
+    fn refused_links_render_as_plain_text() {
+        let md = "Bad [click](javascript:alert(1)) and [data](data:text/html,hi) and [proto](//evil.example)";
+        let json_str = markdown_to_editor_state_json(md);
+        let parsed: Value = serde_json::from_str(&json_str).expect("json");
+        let children = parsed["root"]["children"][0]["children"]
+            .as_array()
+            .expect("children");
+        assert!(
+            children
+                .iter()
+                .all(|n| n.get("type").and_then(Value::as_str) != Some("link")),
+            "refused links must not produce link nodes"
+        );
+        assert_eq!(
+            editor_state_json_to_plain_text(&json_str).expect("plain"),
+            md
+        );
+
+        let loaded_bad = json!({
+            "root": {
+                "type": "root",
+                "version": 1,
+                "children": [{
+                    "type": "paragraph",
+                    "children": [{
+                        "type": "link",
+                        "url": "javascript:alert(1)",
+                        "children": [text_node("unsafe", 0)]
+                    }]
+                }]
+            }
+        })
+        .to_string();
+        assert_eq!(
+            editor_state_json_to_markdown_strict(&loaded_bad).expect("md"),
+            "unsafe"
+        );
+        assert_eq!(
+            editor_state_json_to_html(&loaded_bad).expect("html"),
+            "<p>unsafe</p>"
+        );
+    }
+
+    #[test]
+    fn unlinked_autolinks_export_as_plain_text_and_link_helpers_work() {
+        let doc = json!({
+            "root": {
+                "type": "root",
+                "version": 1,
+                "children": [{
+                    "type": "paragraph",
+                    "children": [{
+                        "type": "autolink",
+                        "isUnlinked": true,
+                        "url": "https://example.com",
+                        "children": [text_node("https://example.com", 0)]
+                    }]
+                }]
+            }
+        });
+        let raw = doc.to_string();
+        assert_eq!(
+            editor_state_json_to_markdown_strict(&raw).expect("md"),
+            "https://example.com"
+        );
+        assert_eq!(
+            editor_state_json_to_html(&raw).expect("html"),
+            "<p>https://example.com</p>"
+        );
+        let mut unlinked = Vec::new();
+        collect_unlinked_autolink_texts(&doc, &mut unlinked);
+        assert_eq!(unlinked, vec!["https://example.com"]);
+
+        assert!(is_openable_url("https://example.com"));
+        assert!(is_openable_url("mailto:a@b.com"));
+        assert!(!is_openable_url("/relative/path"));
+        assert!(!is_openable_url("javascript:alert(1)"));
+        assert_eq!(display_url("https://example.com/"), "example.com");
+        assert_eq!(display_url("http://example.com/docs"), "example.com/docs");
+        assert_eq!(to_link_href("example.com"), Some("https://example.com".to_owned()));
+        assert_eq!(to_link_href("javascript:alert(1)"), None);
+        assert_eq!(RICHTEXT_ICON_KEYS.len(), 15);
+        assert_eq!(
+            RichTextExtensionError::new("demo", "transform", None::<&str>).to_string(),
+            "RichText cannot adopt Markdown plugin \"demo\": RichText does not run its transform."
+        );
     }
 }
