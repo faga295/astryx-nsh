@@ -1,10 +1,11 @@
 // Use the editor's Native Shell compiler to lower TSX before bundling package entries from nsh.json.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const runtime = process.argv[2];
 if (!runtime) throw new Error("Expected the playground runtime directory");
+const samplesDir = process.argv[3];
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const manifest = JSON.parse(readFileSync(resolve(root, "nsh.json"), "utf8"));
 const packageExports = manifest.exports ?? {};
@@ -23,8 +24,8 @@ for (const name of Object.keys(wasm)) {
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-function compile(path) {
-  const buffers = [encoder.encode(path), readFileSync(path)].map(bytes => {
+function compile(path, virtualName = path) {
+  const buffers = [encoder.encode(virtualName), readFileSync(path)].map(bytes => {
     const ptr = wasm.nsh_alloc(bytes.length);
     new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
     return [ptr, bytes.length];
@@ -89,3 +90,11 @@ const importMap = Object.fromEntries(
   ]),
 );
 writeFileSync(resolve(runtime, "imports.json"), JSON.stringify(importMap, null, 2) + "\n");
+
+if (samplesDir) {
+  for (const file of readdirSync(samplesDir).sort()) {
+    if (!file.endsWith(".tsx")) continue;
+    const output = compile(resolve(samplesDir, file), file);
+    writeFileSync(resolve(samplesDir, file.replace(/\.tsx$/, ".js")), output);
+  }
+}

@@ -7,6 +7,9 @@ publish = false
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+compiler = ["nsh-platform-web/compiler"]
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 astryx-nsh = { path = "../.." }
-nsh-platform-web = { version = "=0.9.0", features = ["compiler"] }
+nsh-platform-web = { version = "=0.9.0" }

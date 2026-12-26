@@ -1,7 +1,7 @@
 import { containModalFocus } from "./modal-focus";
 
 interface Player {
-  compile(source: string, name: string): { code: string } | { error: string };
+  compile?(source: string, name: string): { code: string } | { error: string };
   runModule(entry: string, options: { imports: Record<string, string> }): Promise<void>;
   setDark(dark: boolean): void;
 }
@@ -30,7 +30,7 @@ export async function initPlayground() {
   if (!workbench) return;
 
   const source = workbench.querySelector<HTMLTextAreaElement>("#source");
-  const embeddedSource = workbench.dataset.source;
+  const sampleModule = workbench.dataset.sampleModule;
   const stage = workbench.querySelector<HTMLElement>("#stage");
   const run = workbench.querySelector<HTMLButtonElement>("#run");
   const reset = workbench.querySelector<HTMLButtonElement>("#reset");
@@ -39,7 +39,7 @@ export async function initPlayground() {
   const picker = workbench.querySelector<HTMLSelectElement>("#sample");
   const language = document.querySelector<HTMLAnchorElement>("#language");
   if (!stage || !error || !status || !language) return;
-  if (!source && embeddedSource === undefined) return;
+  if (!source && !sampleModule) return;
 
   const isEditor = Boolean(source && run && reset);
   const initialBlank = source ? source.defaultValue : "";
@@ -72,7 +72,7 @@ export async function initPlayground() {
       syncLanguageHref(sample);
     }
 
-    let initial = embeddedSource ?? "";
+    let initial = "";
     const saveDraft = () => {
       if (!source) return;
       if (source.value !== initial) sessionStorage.setItem(draftKey, source.value);
@@ -95,8 +95,9 @@ export async function initPlayground() {
     ]);
     if (!manifestResponse.ok) throw new Error(`imports.json · ${manifestResponse.status}`);
     const manifest: Record<string, string> = await manifestResponse.json();
+    const wasmAsset = isEditor ? "runtime/playground.wasm" : "runtime/nsh.wasm";
     const player = await createPlayer(stage, {
-      wasm: new URL("runtime/playground.wasm", document.baseURI).href,
+      wasm: new URL(wasmAsset, document.baseURI).href,
       dark: currentAppearanceIsDark(),
       overlay: false,
       onError: showError,
@@ -109,14 +110,26 @@ export async function initPlayground() {
     updateAppearance();
     containModalFocus(stage);
 
+    if (!isEditor) {
+      showError("");
+      await player.runModule(new URL(sampleModule!, document.baseURI).href, { imports });
+      if (error.hidden) {
+        status.value = workbench.dataset.ready ?? "";
+        status.dataset.state = "ready";
+      }
+      return;
+    }
+
+    if (!source || !run || !reset) return;
+
     const compile = async () => {
-      if (run && reset) run.disabled = reset.disabled = true;
+      run.disabled = reset.disabled = true;
       showError("");
       status.value = workbench.dataset.running ?? "";
       status.dataset.state = "running";
       try {
-        const code = source ? source.value : initial;
-        const compiled = player.compile(code, "App.tsx");
+        if (!player.compile) throw new Error("Playground compiler is unavailable.");
+        const compiled = player.compile(source.value, "App.tsx");
         if ("error" in compiled) {
           showError(compiled.error);
           return;
@@ -135,58 +148,56 @@ export async function initPlayground() {
       } catch (err) {
         showError(err instanceof Error ? err.message : String(err));
       } finally {
-        if (run && reset) run.disabled = reset.disabled = false;
+        run.disabled = reset.disabled = false;
       }
     };
 
-    if (isEditor && source && run && reset) {
-      run.addEventListener("click", compile);
-      reset.addEventListener("click", () => {
-        source.value = initial;
-        void compile();
-      });
-      source.addEventListener("keydown", (event) => {
-        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-          event.preventDefault();
-          if (!run.disabled) void compile();
+    run.addEventListener("click", compile);
+    reset.addEventListener("click", () => {
+      source.value = initial;
+      void compile();
+    });
+    source.addEventListener("keydown", (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        event.preventDefault();
+        if (!run.disabled) void compile();
+      }
+    });
+
+    if (picker) {
+      let switchSeq = 0;
+      picker.disabled = false;
+      picker.addEventListener("change", async () => {
+        const nextSample = picker.value;
+        saveDraft();
+        sample = nextSample;
+        draftKey = makeDraftKey(sample);
+
+        const url = new URL(location.href);
+        if (sample !== "Blank") url.searchParams.set("sample", sample);
+        else url.searchParams.delete("sample");
+        history.replaceState(null, "", url.href);
+        syncLanguageHref(sample);
+
+        const seq = ++switchSeq;
+        run.disabled = reset.disabled = true;
+        showError("");
+        status.value = workbench.dataset.running ?? "";
+        status.dataset.state = "running";
+        try {
+          const nextInitial = sample === "Blank" ? initialBlank : await loadSample(sample);
+          if (seq !== switchSeq) return;
+          initial = nextInitial;
+          const saved = sessionStorage.getItem(draftKey);
+          source.value = saved ?? initial;
+          sessionStorage.removeItem(draftKey);
+          await compile();
+        } catch (err) {
+          if (seq !== switchSeq) return;
+          showError(err instanceof Error ? err.message : String(err));
+          run.disabled = reset.disabled = false;
         }
       });
-
-      if (picker) {
-        let switchSeq = 0;
-        picker.disabled = false;
-        picker.addEventListener("change", async () => {
-          const nextSample = picker.value;
-          saveDraft();
-          sample = nextSample;
-          draftKey = makeDraftKey(sample);
-
-          const url = new URL(location.href);
-          if (sample !== "Blank") url.searchParams.set("sample", sample);
-          else url.searchParams.delete("sample");
-          history.replaceState(null, "", url.href);
-          syncLanguageHref(sample);
-
-          const seq = ++switchSeq;
-          run.disabled = reset.disabled = true;
-          showError("");
-          status.value = workbench.dataset.running ?? "";
-          status.dataset.state = "running";
-          try {
-            const nextInitial = sample === "Blank" ? initialBlank : await loadSample(sample);
-            if (seq !== switchSeq) return;
-            initial = nextInitial;
-            const saved = sessionStorage.getItem(draftKey);
-            source.value = saved ?? initial;
-            sessionStorage.removeItem(draftKey);
-            await compile();
-          } catch (err) {
-            if (seq !== switchSeq) return;
-            showError(err instanceof Error ? err.message : String(err));
-            run.disabled = reset.disabled = false;
-          }
-        });
-      }
     }
     await compile();
   } catch (err) {

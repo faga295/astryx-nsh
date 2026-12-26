@@ -23,8 +23,10 @@ fi
 cargo build --locked --target wasm32-unknown-unknown --profile web -p astryx-playground
 wasm_out="${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/web/astryx_playground.wasm"
 [[ -f "$wasm_out" ]] || wasm_out="target/wasm32-unknown-unknown/web/astryx_playground.wasm"
+cp "$wasm_out" "$public/runtime/nsh.wasm"
+cargo build --locked --target wasm32-unknown-unknown --profile web -p astryx-playground --features compiler
 cp "$wasm_out" "$public/runtime/playground.wasm"
-bun docs/site/build-playground-package.mjs "$public/runtime"
+bun docs/site/build-playground-package.mjs "$public/runtime" "$public/samples"
 # Publish the runtime and grammar from the crates selected by Cargo.lock.
 cargo metadata --locked --format-version=1 |
   python3 -c 'import json, pathlib, shutil, sys
