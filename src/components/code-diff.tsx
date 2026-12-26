@@ -1,4 +1,4 @@
-import { View, type JSX } from "nsh";
+import { computed, View, type JSX } from "nsh";
 import {
   CodeDiff as NativeCodeDiff,
   splitUnifiedDiff,
@@ -35,12 +35,12 @@ export type CodeDiffProps = Omit<
  * Read-only, syntax-highlighted diff of one file for code review surfaces.
  */
 export function CodeDiff(props: CodeDiffProps): JSX.Element {
-  const wrappedAnnotation = () => {
+  const wrappedAnnotation = computed(() => {
     const userRender = props.renderLineAnnotation;
     if (!userRender) return undefined;
     return (lineRef: CodeDiffLineRef): JSX.Element | null => {
       const rendered = userRender(lineRef);
-      if (rendered == null || rendered === false) {
+      if (rendered == null || typeof rendered === "boolean" || rendered === "") {
         return null;
       }
       return (
@@ -57,7 +57,7 @@ export function CodeDiff(props: CodeDiffProps): JSX.Element {
         </View>
       );
     };
-  };
+  });
 
   return (
     <NativeCodeDiff

@@ -39,12 +39,17 @@ use inline_diff::{InlineDiffGranularity, InlineRange, diff_inline_ranges};
 use nsh_core::{
     AccessibilityState, LineHeight, NodeId,
     color::Rgba,
-    element::{LayoutCurve, LayoutTransition, reduce_motion},
+    element::{
+        Arg, Callback, JsHost, JsIn, JsKind, JsOwned, JsValue, LayoutCurve, LayoutTransition,
+        PropError, TsTypes, reduce_motion,
+    },
     prelude::*,
 };
 use read_unified_diff::read_unified_diff;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    cell::{Cell, RefCell},
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    fmt,
     rc::Rc,
     time::Duration,
 };
@@ -63,6 +68,161 @@ impl CodeDiffFunctions {
     /// Split a multi-file unified diff into one `UnifiedDiffFile` entry per file.
     pub fn split_unified_diff(text: String) -> Vec<UnifiedDiffFile> {
         split_unified_diff(&text)
+    }
+}
+
+/// Line annotation renderer with zero-mount presence detection for folded diffs.
+#[derive(Clone)]
+pub struct CodeDiffAnnotationRenderer(CodeDiffAnnotationKind);
+
+#[derive(Clone)]
+enum CodeDiffAnnotationKind {
+    Native(Rc<dyn Fn(&CodeDiffLineRef) -> Option<AnyElement>>),
+    Script {
+        renderer: ContentRenderer<CodeDiffLineRef>,
+        probe: CodeDiffAnnotationProbe,
+    },
+}
+
+impl CodeDiffAnnotationRenderer {
+    /// Create a native line annotation renderer that returns `None` for unannotated lines.
+    pub fn new<E: IntoElement>(render: impl Fn(&CodeDiffLineRef) -> Option<E> + 'static) -> Self {
+        Self(CodeDiffAnnotationKind::Native(Rc::new(move |line_ref| {
+            render(line_ref).map(IntoElement::into_element)
+        })))
+    }
+}
+
+impl fmt::Debug for CodeDiffAnnotationRenderer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("CodeDiffAnnotationRenderer")
+    }
+}
+
+impl PartialEq for CodeDiffAnnotationRenderer {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (CodeDiffAnnotationKind::Native(a), CodeDiffAnnotationKind::Native(b)) => {
+                Rc::ptr_eq(a, b)
+            }
+            (
+                CodeDiffAnnotationKind::Script { renderer: a, .. },
+                CodeDiffAnnotationKind::Script { renderer: b, .. },
+            ) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl JsValue for CodeDiffAnnotationRenderer {
+    fn ts_type(types: &mut TsTypes) -> String {
+        format!(
+            "((props: {}) => JSX.Element)",
+            <CodeDiffLineRef as JsValue>::ts_type(types)
+        )
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        let renderer = <ContentRenderer<CodeDiffLineRef> as JsValue>::from_js(value)?;
+        let probe = CodeDiffAnnotationProbe::from_js(value)?;
+        Ok(Self(CodeDiffAnnotationKind::Script { renderer, probe }))
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        match &self.0 {
+            CodeDiffAnnotationKind::Script { renderer, .. } => renderer.to_js(host),
+            CodeDiffAnnotationKind::Native(_) => Err(PropError(
+                "Native renderers cannot be exported as JavaScript".into(),
+            )),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct AnnotationPresence(bool);
+
+impl JsValue for AnnotationPresence {
+    fn ts_type(_: &mut TsTypes) -> String {
+        "unknown".into()
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        let present = match value.kind() {
+            JsKind::Undefined | JsKind::Null | JsKind::Bool => false,
+            JsKind::String => value.as_string().is_some_and(|s| !s.is_empty()),
+            _ => true,
+        };
+        Ok(Self(present))
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        self.0.to_js(host)
+    }
+}
+
+type ProbeHunks = Vec<(usize, Vec<CodeDiffLineRef>)>;
+type ProbeResult = Rc<RefCell<Option<BTreeSet<usize>>>>;
+type ProbeQueue = Rc<RefCell<VecDeque<(ProbeHunks, bool, ProbeResult, Rc<Cell<bool>>)>>>;
+
+#[derive(Clone)]
+struct CodeDiffAnnotationProbe {
+    dispatch: Callback<()>,
+    queue: ProbeQueue,
+}
+
+impl CodeDiffAnnotationProbe {
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        let callback = <Callback<CodeDiffLineRef, AnnotationPresence> as Arg>::from_js(value)?;
+        let queue: ProbeQueue = Rc::default();
+        let pending = queue.clone();
+        let invoke: Box<dyn Fn()> = Box::new(move || {
+            let item = pending.borrow_mut().pop_front();
+            let Some((hunks, stop_after_first, result, cancelled)) = item else {
+                return;
+            };
+            if cancelled.get() {
+                return;
+            }
+            let mut annotated = BTreeSet::new();
+            for (hunk_idx, lines) in hunks {
+                if cancelled.get() {
+                    return;
+                }
+                for line_ref in lines {
+                    if cancelled.get() {
+                        return;
+                    }
+                    if matches!(callback.call(line_ref), Ok(AnnotationPresence(true))) {
+                        annotated.insert(hunk_idx);
+                        break;
+                    }
+                }
+                if stop_after_first && !annotated.is_empty() {
+                    break;
+                }
+            }
+            *result.borrow_mut() = Some(annotated);
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        let bound = super::callback::export_nullary_function(value.host(), invoke)?;
+        #[cfg(target_arch = "wasm32")]
+        let bound = JsOwned::new(value.host(), value.host().new_function(invoke)?);
+        let dispatch = <Callback<()> as Arg>::from_js(bound.get())?;
+        Ok(Self { dispatch, queue })
+    }
+
+    async fn find_annotated_hunks(
+        &self,
+        hunks: ProbeHunks,
+        stop_after_first: bool,
+    ) -> BTreeSet<usize> {
+        let guard = super::callback::CallbackGuard::new();
+        let result: ProbeResult = Rc::default();
+        self.queue
+            .borrow_mut()
+            .push_back((hunks, stop_after_first, result.clone(), guard.cancelled()));
+        let _ = self.dispatch.call_async(()).await;
+        result.borrow_mut().take().unwrap_or_default()
     }
 }
 
@@ -99,7 +259,7 @@ pub struct CodeDiffProps {
     /// Optional caller content placed at the end of the file header.
     pub end_content: Prop<Option<NodeContent>>,
     /// Render review content in a row beneath any line.
-    pub render_line_annotation: Prop<Option<ContentRenderer<CodeDiffLineRef>>>,
+    pub render_line_annotation: Prop<Option<CodeDiffAnnotationRenderer>>,
     /// Makes each line's anchor-side number a button emitting its `CodeDiffLineRef`.
     #[prop(rename = "onLineNumberClick")]
     pub line_number_click_handler: Prop<Option<CallbackProp<CodeDiffLineRef>>>,
@@ -1267,102 +1427,47 @@ fn is_scroll_echo(event: &ScrollEvent, expected_left: f32) -> bool {
     (clamped - event.offset.x.0).abs() < 1.0 || (expected_left - event.offset.x.0).abs() < 1.0
 }
 
-type DetectedAnnotatedState = Option<(
-    Rc<DiffFile>,
-    Option<ContentRenderer<CodeDiffLineRef>>,
-    BTreeSet<usize>,
-)>;
-
-fn render_annotation_probe(
-    host: NodeId,
-    renderer: Option<&ContentRenderer<CodeDiffLineRef>>,
-    file: Rc<DiffFile>,
-    probe_hunks: &[usize],
-    detected_annotated: Signal<DetectedAnnotatedState>,
-) -> Option<View> {
-    let renderer = renderer?;
-    if probe_hunks.is_empty() {
-        return None;
-    }
-    let mut container = view()
-        .h(px(0.))
-        .overflow_hidden()
-        .opacity(0.)
-        .accessibility_elements_hidden(true)
-        .pointer_events(PointerEvents::None);
-    let mut any_hunk = false;
-    for &hunk_idx in probe_hunks {
-        let Some(hunk) = file.hunks.get(hunk_idx) else {
-            continue;
-        };
-        let mut hunk_probe = view().w(px(400.)).flex_col().flex_shrink(0.);
-        let mut has_candidates = false;
-        for line in &hunk.lines {
-            if hunk.is_replaced_block && line.kind == DiffLineKind::Context {
-                continue;
+fn collect_probe_hunks(file: &DiffFile, include_regular_hunks: bool) -> ProbeHunks {
+    file.hunks
+        .iter()
+        .enumerate()
+        .filter_map(|(hunk_idx, hunk)| {
+            if !include_regular_hunks && !hunk.is_replaced_block {
+                return None;
             }
-            let Some(meta) = line_ref(line) else {
-                continue;
-            };
-            has_candidates = true;
-            let key = format!(
-                "p:{hunk_idx}:{}:{}",
-                match meta.side {
-                    CodeDiffSide::Old => "old",
-                    CodeDiffSide::New => "new",
-                },
-                meta.line_number
-            );
-            hunk_probe = hunk_probe.child(renderer.render_value(host, key, meta));
-        }
-        if !has_candidates {
-            continue;
-        }
-        any_hunk = true;
-        let file_cb = file.clone();
-        let renderer_cb = renderer.clone();
-        hunk_probe = hunk_probe.on_layout(move |bounds: &Bounds<Points>| {
-            if bounds.size.height.0 <= 0.5 {
-                return;
-            }
-            let mut next_set = detected_annotated
-                .get_untracked()
-                .filter(|(saved_file, saved_renderer, _)| {
-                    Rc::ptr_eq(saved_file, &file_cb)
-                        && saved_renderer.as_ref() == Some(&renderer_cb)
-                })
-                .map(|(_, _, set)| set)
-                .unwrap_or_default();
-            if next_set.insert(hunk_idx) {
-                detected_annotated.set(Some((
-                    file_cb.clone(),
-                    Some(renderer_cb.clone()),
-                    next_set,
-                )));
-            }
-        });
-        container = container.child(hunk_probe);
-    }
-    any_hunk.then_some(container)
+            let lines: Vec<CodeDiffLineRef> = hunk
+                .lines
+                .iter()
+                .filter(|line| !(hunk.is_replaced_block && line.kind == DiffLineKind::Context))
+                .filter_map(line_ref)
+                .collect();
+            (!lines.is_empty()).then_some((hunk_idx, lines))
+        })
+        .collect()
 }
 
 fn render_annotation_slot(
     host: NodeId,
-    renderer: Option<&ContentRenderer<CodeDiffLineRef>>,
+    renderer: Option<&CodeDiffAnnotationRenderer>,
     cell: Option<&LineCell>,
     key_prefix: &str,
 ) -> Option<AnyElement> {
     let renderer = renderer?;
     let cell = cell?;
-    let key = format!(
-        "{key_prefix}:{}:{}",
-        match cell.line_ref.side {
-            CodeDiffSide::Old => "old",
-            CodeDiffSide::New => "new",
-        },
-        cell.line_ref.line_number
-    );
-    Some(renderer.render_value(host, key, cell.line_ref.clone()))
+    match &renderer.0 {
+        CodeDiffAnnotationKind::Native(render) => render(&cell.line_ref),
+        CodeDiffAnnotationKind::Script { renderer, .. } => {
+            let key = format!(
+                "{key_prefix}:{}:{}",
+                match cell.line_ref.side {
+                    CodeDiffSide::Old => "old",
+                    CodeDiffSide::New => "new",
+                },
+                cell.line_ref.line_number
+            );
+            Some(renderer.render_value(host, key, cell.line_ref.clone()))
+        }
+    }
 }
 
 /// Read-only, syntax-highlighted diff of one file, in unified or split view.
@@ -1438,7 +1543,8 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
 
     let file_expanded = signal::<Option<(Rc<DiffFile>, bool)>>(None);
     let block_expanded = signal::<Option<(Rc<DiffFile>, BTreeMap<usize, bool>)>>(None);
-    let detected_annotated = signal::<DetectedAnnotatedState>(None);
+    let probed_annotated =
+        signal::<Option<(Rc<DiffFile>, CodeDiffAnnotationRenderer, BTreeSet<usize>)>>(None);
 
     let unfolded_changed_lines = computed(move || {
         file.get()
@@ -1450,6 +1556,68 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .count()
     });
     let is_large_file = computed(move || unfolded_changed_lines.get() > MAX_UNFOLDED_CHANGED_LINES);
+    let has_replaced_block =
+        computed(move || file.get().hunks.iter().any(|hunk| hunk.is_replaced_block));
+    effect(move || {
+        let current_file = file.get();
+        let renderer = props.render_line_annotation.get();
+        let large = is_large_file.get();
+        let replaced = has_replaced_block.get();
+        if !(large || replaced) {
+            return;
+        }
+        let Some(renderer) = renderer else {
+            return;
+        };
+        let CodeDiffAnnotationKind::Script { probe, .. } = &renderer.0 else {
+            return;
+        };
+        let probe_hunks = collect_probe_hunks(&current_file, large);
+        if probe_hunks.is_empty() {
+            probed_annotated.set(Some((current_file, renderer, BTreeSet::new())));
+            return;
+        }
+        let probe = probe.clone();
+        let file_for_task = current_file.clone();
+        let renderer_for_task = renderer.clone();
+        let task = spawn(async move {
+            let found = probe.find_annotated_hunks(probe_hunks, !replaced).await;
+            probed_annotated.set(Some((file_for_task, renderer_for_task, found)));
+        });
+        cleanup(move || task.cancel());
+    });
+    let annotated_hunks = computed(move || -> BTreeSet<usize> {
+        let large = is_large_file.get();
+        let replaced = has_replaced_block.get();
+        if !large && !replaced {
+            return BTreeSet::new();
+        }
+        let current_file = file.get();
+        let Some(renderer) = props.render_line_annotation.get() else {
+            return BTreeSet::new();
+        };
+        match &renderer.0 {
+            CodeDiffAnnotationKind::Native(render) => {
+                let mut annotated = BTreeSet::new();
+                for (hunk_idx, lines) in collect_probe_hunks(&current_file, large) {
+                    if lines.iter().any(|meta| render(meta).is_some()) {
+                        annotated.insert(hunk_idx);
+                        if !replaced {
+                            break;
+                        }
+                    }
+                }
+                annotated
+            }
+            CodeDiffAnnotationKind::Script { .. } => probed_annotated
+                .get()
+                .filter(|(saved_file, saved_renderer, _)| {
+                    Rc::ptr_eq(saved_file, &current_file) && *saved_renderer == renderer
+                })
+                .map(|(_, _, set)| set)
+                .unwrap_or_default(),
+        }
+    });
     let is_file_folded = computed(move || {
         if !is_large_file.get() {
             return false;
@@ -1459,18 +1627,7 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .get()
             .filter(|(saved, _)| Rc::ptr_eq(saved, &current))
             .map(|(_, val)| val);
-        let expanded = user_choice.unwrap_or_else(|| {
-            let current_renderer = props.render_line_annotation.get();
-            if current_renderer.is_none() {
-                return false;
-            }
-            detected_annotated
-                .get()
-                .filter(|(saved_file, saved_renderer, _)| {
-                    Rc::ptr_eq(saved_file, &current) && *saved_renderer == current_renderer
-                })
-                .is_some_and(|(_, _, set)| !set.is_empty())
-        });
+        let expanded = user_choice.unwrap_or_else(|| !annotated_hunks.get().is_empty());
         !expanded
     });
 
@@ -1755,17 +1912,6 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
         let file_folded = is_file_folded.get();
         let mut container = view().flex_col().min_w(px(0.));
         let annotation_renderer = props.render_line_annotation.get();
-        let detected_set = detected_annotated
-            .get()
-            .filter(|(saved_file, saved_renderer, _)| {
-                Rc::ptr_eq(saved_file, &current_file) && *saved_renderer == annotation_renderer
-            })
-            .map(|(_, _, set)| set)
-            .unwrap_or_default();
-        let file_user_choice = file_expanded
-            .get()
-            .filter(|(saved, _)| Rc::ptr_eq(saved, &current_file))
-            .map(|(_, val)| val);
 
         if large_file {
             let file_for_toggle = current_file.clone();
@@ -1780,23 +1926,10 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
             ));
         }
         if file_folded {
-            if file_user_choice.is_none() && annotation_renderer.is_some() {
-                let probe_hunks: Vec<usize> = (0..current_file.hunks.len())
-                    .filter(|idx| !detected_set.contains(idx))
-                    .collect();
-                if let Some(probe) = render_annotation_probe(
-                    host,
-                    annotation_renderer.as_ref(),
-                    current_file.clone(),
-                    &probe_hunks,
-                    detected_annotated,
-                ) {
-                    container = container.child(probe);
-                }
-            }
             return container.into_element();
         }
 
+        let annotated_set = annotated_hunks.get();
         let block_toggles = block_expanded
             .get()
             .filter(|(saved, _)| Rc::ptr_eq(saved, &current_file))
@@ -1813,34 +1946,10 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 let expanded = block_toggles
                     .get(&hunk_idx)
                     .copied()
-                    .unwrap_or_else(|| detected_set.contains(&hunk_idx));
+                    .unwrap_or_else(|| annotated_set.contains(&hunk_idx));
                 expanded.then_some(hunk_idx)
             })
             .collect();
-        let block_probe_hunks: Vec<usize> = if annotation_renderer.is_some() {
-            current_file
-                .hunks
-                .iter()
-                .enumerate()
-                .filter_map(|(hunk_idx, hunk)| {
-                    (hunk.is_replaced_block
-                        && !block_toggles.contains_key(&hunk_idx)
-                        && !detected_set.contains(&hunk_idx))
-                    .then_some(hunk_idx)
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        if let Some(probe) = render_annotation_probe(
-            host,
-            annotation_renderer.as_ref(),
-            current_file.clone(),
-            &block_probe_hunks,
-            detected_annotated,
-        ) {
-            container = container.child(probe);
-        }
         let lang = language.get();
         let inline_mode = props.inline_highlight.get();
         let view_mode = props.view_mode.get();

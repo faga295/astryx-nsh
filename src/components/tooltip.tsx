@@ -1,4 +1,4 @@
-import { signal, type JSX, type ViewRef } from "nsh";
+import { cleanup, signal, type JSX, type ViewRef } from "nsh";
 import {
   Tooltip as NativeTooltip,
   type TooltipProps as NativeTooltipProps,
@@ -69,6 +69,7 @@ export function useTooltip(options: UseTooltipOptions = {}): UseTooltipReturn {
       hideTimer = undefined;
     }
   };
+  cleanup(clearTimers);
 
   const setOpen = (next: boolean) => {
     if (!isEnabled() && next) return;
@@ -160,33 +161,27 @@ export function useTooltip(options: UseTooltipOptions = {}): UseTooltipReturn {
     }
   };
 
-  const isToggle = (options.clickTrigger ?? "none") === "toggle";
+  const isToggle = () => (options.clickTrigger ?? "none") === "toggle";
 
-  const triggerProps: TooltipTriggerProps = isToggle
-    ? {
-        ref,
-        "aria-describedby": descId,
-        get "aria-expanded"() {
-          return isEnabled() ? openState() : undefined;
-        },
-        onClick: () => {
-          if (isEnabled()) toggle();
-        },
-        onMouseEnter,
-        onMouseLeave,
-        onFocus,
-        onBlur,
-        onKeyDown,
-      }
-    : {
-        ref,
-        "aria-describedby": descId,
-        onMouseEnter,
-        onMouseLeave,
-        onFocus,
-        onBlur,
-        onKeyDown,
-      };
+  const triggerProps: TooltipTriggerProps = {
+    ref,
+    "aria-describedby": descId,
+    get "aria-expanded"() {
+      return isToggle() && isEnabled() ? openState() : undefined;
+    },
+    get onClick() {
+      return isToggle()
+        ? () => {
+            if (isEnabled()) toggle();
+          }
+        : undefined;
+    },
+    onMouseEnter,
+    onMouseLeave,
+    onFocus,
+    onBlur,
+    onKeyDown,
+  };
 
   const renderTooltip = (content: JSX.Element): JSX.Element => (
     <NativeTooltip

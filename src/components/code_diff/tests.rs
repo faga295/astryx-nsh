@@ -338,8 +338,8 @@ fn language_inference_and_icu_formatting() {
 #[cfg(not(target_arch = "wasm32"))]
 mod headless {
     use crate::{
-        CodeDiffLineRef, CodeDiffSide, CodeDiffSource, CodeDiffViewMode, ContentRenderer,
-        code_diff,
+        CodeDiffAnnotationRenderer, CodeDiffLineRef, CodeDiffSide, CodeDiffSource,
+        CodeDiffViewMode, code_diff,
     };
     use nsh_core::{
         geometry::{px, size},
@@ -468,15 +468,12 @@ mount(() => View({{
                     })
                     .view_mode(CodeDiffViewMode::Split)
                     .is_wrapped(false)
-                    .render_line_annotation(Some(ContentRenderer::new(
+                    .render_line_annotation(Some(CodeDiffAnnotationRenderer::new(
                         |line_ref: &CodeDiffLineRef| {
                             if line_ref.side == CodeDiffSide::Old && line_ref.line_number == 2 {
-                                view()
-                                    .h(px(60.))
-                                    .child(text("ONLY_OLD_COMMENT"))
-                                    .into_element()
+                                Some(view().h(px(60.)).child(text("ONLY_OLD_COMMENT")))
                             } else {
-                                view().into_element()
+                                None
                             }
                         },
                     ))),
@@ -512,15 +509,12 @@ mount(() => View({{
                     })
                     .view_mode(CodeDiffViewMode::Split)
                     .is_wrapped(false)
-                    .render_line_annotation(Some(ContentRenderer::new(
+                    .render_line_annotation(Some(CodeDiffAnnotationRenderer::new(
                         |line_ref: &CodeDiffLineRef| {
                             if line_ref.side == CodeDiffSide::New && line_ref.line_number == 1 {
-                                view()
-                                    .h(px(48.))
-                                    .child(text("CTX_COMMENT"))
-                                    .into_element()
+                                Some(view().h(px(48.)).child(text("CTX_COMMENT")))
                             } else {
-                                view().into_element()
+                                None
                             }
                         },
                     ))),
@@ -696,12 +690,12 @@ mount(() => View({
                         old_path: None,
                     })
                     .view_mode(CodeDiffViewMode::Unified)
-                    .render_line_annotation(Some(ContentRenderer::new(
+                    .render_line_annotation(Some(CodeDiffAnnotationRenderer::new(
                         |line_ref: &CodeDiffLineRef| {
                             if line_ref.side == CodeDiffSide::New && line_ref.line_number == 10 {
-                                text("HIDDEN_FILE_ANNOTATION").into_element()
+                                Some(text("HIDDEN_FILE_ANNOTATION"))
                             } else {
-                                view().into_element()
+                                None
                             }
                         },
                     ))),
@@ -738,9 +732,9 @@ mount(() => View({
                         old_path: None,
                     })
                     .view_mode(CodeDiffViewMode::Unified)
-                    .render_line_annotation(Some(ContentRenderer::new(|_: &CodeDiffLineRef| {
-                        view().into_element()
-                    }))),
+                    .render_line_annotation(Some(CodeDiffAnnotationRenderer::new(
+                        |_: &CodeDiffLineRef| None::<View>,
+                    ))),
             )
         }
 
@@ -767,12 +761,12 @@ mount(() => View({
                         context_lines: Some(3.0),
                     })
                     .view_mode(CodeDiffViewMode::Unified)
-                    .render_line_annotation(Some(ContentRenderer::new(
+                    .render_line_annotation(Some(CodeDiffAnnotationRenderer::new(
                         |line_ref: &CodeDiffLineRef| {
                             if line_ref.side == CodeDiffSide::New && line_ref.line_number == 5 {
-                                text("HIDDEN_BLOCK_ANNOTATION").into_element()
+                                Some(text("HIDDEN_BLOCK_ANNOTATION"))
                             } else {
-                                view().into_element()
+                                None
                             }
                         },
                     ))),
@@ -807,9 +801,9 @@ mount(() => View({
                         context_lines: Some(3.0),
                     })
                     .view_mode(CodeDiffViewMode::Unified)
-                    .render_line_annotation(Some(ContentRenderer::new(|_: &CodeDiffLineRef| {
-                        view().into_element()
-                    }))),
+                    .render_line_annotation(Some(CodeDiffAnnotationRenderer::new(
+                        |_: &CodeDiffLineRef| None::<View>,
+                    ))),
             )
         }
 
@@ -840,12 +834,12 @@ mount(() => View({
                         context_lines: Some(3.0),
                     })
                     .view_mode(CodeDiffViewMode::Unified)
-                    .render_line_annotation(Some(ContentRenderer::new(
+                    .render_line_annotation(Some(CodeDiffAnnotationRenderer::new(
                         |line_ref: &CodeDiffLineRef| {
                             if line_ref.side == CodeDiffSide::New && line_ref.line_number == 1 {
-                                text("CTX_ONLY_NOTE").into_element()
+                                Some(text("CTX_ONLY_NOTE"))
                             } else {
-                                view().into_element()
+                                None
                             }
                         },
                     ))),
@@ -897,6 +891,102 @@ mount(() => View({{
         assert!(
             app.screen().shows("JS_HIDDEN_FILE_NOTE"),
             "expected JS large file with annotation to start expanded"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn s4_large_file_unannotated_js_mounts_o1_nodes() -> Result<(), String> {
+        let mut patch = String::from(
+            "diff --git a/huge.txt b/huge.txt\n--- a/huge.txt\n+++ b/huge.txt\n@@ -1,1 +1,3000 @@\n-old\n",
+        );
+        for i in 1..=3000 {
+            patch.push_str(&format!("+line_{i}\n"));
+        }
+        let source = format!(
+            r#"
+import {{ mount, View }} from 'nsh';
+import {{ CodeDiff }} from 'astryx-nsh/native';
+const patch = {patch:?};
+mount(() => View({{
+  style: {{ width: 800 }},
+  children: CodeDiff({{
+    source: {{ patch }},
+    viewMode: 'unified',
+    renderLineAnnotation: () => null,
+  }}),
+}}));
+"#
+        );
+        let mut app = start_js(&source, (800.0, 600.0))?;
+        app.wait_for("text:Show full diff")?;
+        app.settle();
+        app.settle();
+        assert!(
+            app.screen().shows("Show full diff"),
+            "expected unannotated 3000-line JS diff to stay folded"
+        );
+        let node_count = app.screen().layout_nodes().len();
+        assert!(
+            node_count < 100,
+            "expected O(1) layout nodes for folded 3000-line diff, got {node_count}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn s4_js_zero_height_annotation_expands_and_removal_refolds() -> Result<(), String> {
+        let mut patch = String::from(
+            "diff --git a/huge.txt b/huge.txt\n--- a/huge.txt\n+++ b/huge.txt\n@@ -1,1 +1,2005 @@\n-old\n",
+        );
+        for i in 1..=2005 {
+            patch.push_str(&format!("+line_{i}\n"));
+        }
+        let source = format!(
+            r#"
+import {{ mount, signal, View }} from 'nsh';
+import {{ Button, CodeDiff }} from 'astryx-nsh/native';
+const patch = {patch:?};
+const hasAnnotation = signal(true);
+const withZeroHeightNote = (ref) => {{
+  if (ref.side === 'new' && ref.lineNumber === 10) {{
+    return View({{}});
+  }}
+  return null;
+}};
+const withoutNote = () => null;
+mount(() => View({{
+  style: {{ width: 800 }},
+  children: [
+    Button({{
+      label: 'Toggle annotation',
+      onClick: () => hasAnnotation.set(!hasAnnotation()),
+    }}),
+    CodeDiff({{
+      source: {{ patch }},
+      viewMode: 'unified',
+      get renderLineAnnotation() {{
+        return hasAnnotation() ? withZeroHeightNote : withoutNote;
+      }},
+    }}),
+  ],
+}}));
+"#
+        );
+        let mut app = start_js(&source, (800.0, 600.0))?;
+        app.wait_for("text:Hide full diff")?;
+        app.settle();
+        assert!(
+            app.screen().shows("Hide full diff"),
+            "expected zero-height non-null annotation to expand large diff"
+        );
+
+        app.press("role:button[Toggle annotation]")?;
+        app.wait_for("text:Show full diff")?;
+        app.settle();
+        assert!(
+            app.screen().shows("Show full diff"),
+            "expected removing annotation to re-fold large diff"
         );
         Ok(())
     }

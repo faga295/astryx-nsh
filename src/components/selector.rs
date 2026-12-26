@@ -1096,7 +1096,6 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let control = move || {
         provide_context(Some(disclosure));
         if props.render_trigger.with(Option::is_some) {
-            provide_context(super::popover::StableExplicitTrigger);
             let host_ref = element_ref();
             host_ref.on_focus_in(move || focused.set(true));
             host_ref.on_focus_out(move || focused.set(false));
@@ -1117,7 +1116,7 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         close(false);
                     }
                 })
-                .children(Some(PopoverChildren::render(move |wiring| {
+                .children(Some(PopoverChildren::render_stable(move |wiring| {
                     let wiring = wiring.clone();
                     view()
                         .element_ref(&host_ref)

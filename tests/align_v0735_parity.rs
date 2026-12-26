@@ -765,6 +765,8 @@ import { readFileSync } from 'node:fs';
 const raw = readFileSync('src/components/tooltip.tsx', 'utf8');
 const stripped = raw
   .replace(/import\s+\{[\s\S]*?\}\s+from\s+"nsh";/, `
+    const cleanups = [];
+    const cleanup = (fn) => cleanups.push(fn);
     const signal = (init) => {
       let val = init;
       const getter = () => val;
@@ -1246,6 +1248,8 @@ import { readFileSync } from "node:fs";
 const raw = readFileSync("src/components/tooltip.tsx", "utf8");
 const stripped = raw
   .replace(/import\s+\{[\s\S]*?\}\s+from\s+"nsh";/, `
+    export const __cleanups = [];
+    const cleanup = (fn) => __cleanups.push(fn);
     const signal = (init) => {
       let val = init;
       const getter = () => val;
@@ -1267,12 +1271,22 @@ const mod = await import(`data:text/javascript;base64,${Buffer.from(code).toStri
 let enabled = true;
 let controlled = undefined;
 let placement = "above";
+let clickTrigger = "none";
 const tip = mod.useTooltip({
   get isEnabled() { return enabled; },
   get isOpen() { return controlled; },
   get placement() { return placement; },
+  get clickTrigger() { return clickTrigger; },
   delay: 0,
 });
+const noneHasOnClick = tip.triggerProps.onClick !== undefined;
+const noneExpanded = tip.triggerProps["aria-expanded"] ?? null;
+clickTrigger = "toggle";
+const toggleHasOnClick = typeof tip.triggerProps.onClick === "function";
+const toggleInitExpanded = tip.triggerProps["aria-expanded"];
+tip.triggerProps.onClick();
+const toggleAfterClickExpanded = tip.triggerProps["aria-expanded"];
+tip.hide();
 const fakeAnchor = { id: 42 };
 tip.triggerProps.ref(fakeAnchor);
 tip.triggerProps.onMouseEnter();
@@ -1285,8 +1299,19 @@ const blurredOpen = tip.isOpen;
 enabled = false;
 placement = "below";
 const el2 = tip.renderTooltip("Tip");
+const delayCleanupsStart = mod.__cleanups.length;
+const delayTip = mod.useTooltip({ delay: 50 });
+const registeredCleanup = mod.__cleanups.length - delayCleanupsStart;
+delayTip.triggerProps.onMouseEnter();
+for (const fn of mod.__cleanups.slice(delayCleanupsStart)) fn();
+await new Promise((resolve) => setTimeout(resolve, 80));
 console.log(JSON.stringify({
   hasRef: typeof tip.triggerProps.ref === "function",
+  noneHasOnClick,
+  noneExpanded,
+  toggleHasOnClick,
+  toggleInitExpanded,
+  toggleAfterClickExpanded,
   hoveredOpen,
   anchorForwarded: el1.props.anchorRef === fakeAnchor,
   focusedOpen,
@@ -1294,12 +1319,14 @@ console.log(JSON.stringify({
   disabledOpen: tip.isOpen,
   updatedEnabled: el2.props.isEnabled,
   updatedPlacement: el2.props.placement,
+  registeredCleanup,
+  delayedAfterCleanupOpen: delayTip.isOpen,
 }));
 "#,
     )?;
     assert_eq!(
         output,
-        r#"{"hasRef":true,"hoveredOpen":true,"anchorForwarded":true,"focusedOpen":true,"blurredOpen":false,"disabledOpen":false,"updatedEnabled":false,"updatedPlacement":"below"}"#
+        r#"{"hasRef":true,"noneHasOnClick":false,"noneExpanded":null,"toggleHasOnClick":true,"toggleInitExpanded":false,"toggleAfterClickExpanded":true,"hoveredOpen":true,"anchorForwarded":true,"focusedOpen":true,"blurredOpen":false,"disabledOpen":false,"updatedEnabled":false,"updatedPlacement":"below","registeredCleanup":1,"delayedAfterCleanupOpen":false}"#
     );
     Ok(())
 }
@@ -1420,6 +1447,268 @@ mount(() => {
     assert_eq!(
         before, after_down,
         "Entire trigger + wrapper NodeId chain must stay stable on ArrowDown"
+    );
+    Ok(())
+}
+
+#[test]
+fn selector_nested_explicit_popover_updates_aria_expanded() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, Text, View } from 'nsh';
+import { Button, Popover, Selector } from 'astryx-nsh/native';
+
+mount(() => {
+  const picked = signal('alpha');
+  return View({
+    style: { padding: 16, gap: 8 },
+    children: [
+      Selector({
+        label: 'Env',
+        hasSearch: false,
+        options: [
+          { value: 'alpha', label: 'Alpha' },
+          { value: 'beta', label: 'Beta' },
+        ],
+        get value() { return picked(); },
+        onChange: (next) => picked.set(next),
+        renderTrigger: (p) =>
+          Button({
+            testID: 'sel-btn',
+            label: 'Pick',
+            onClick: p.onClick,
+          }),
+        renderOption: (opt) =>
+          opt.value === 'alpha'
+            ? View({
+                style: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+                children: [
+                  Text({ children: opt.label }),
+                  Popover({
+                    content: 'Nested body',
+                    children: (t) =>
+                      View({
+                        testID: 'nested-pop-state',
+                        role: 'button',
+                        accessibilityLabel: 'Nested popover state',
+                        get accessibilityState() { return { expanded: t['aria-expanded'] }; },
+                        style: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+                        children: [
+                          Button({
+                            testID: 'nested-pop-btn',
+                            label: 'Details',
+                            ref: t.ref,
+                            onClick: t.onClick,
+                          }),
+                          Text({ get children() { return `nested-exp=${t['aria-expanded']}`; } }),
+                        ],
+                      }),
+                  }),
+                ],
+              })
+            : Text({ children: opt.label }),
+      }),
+    ],
+  });
+});
+"#;
+
+    let (mut app, _styles) = start_js(source, (800.0, 600.0))?;
+    app.wait_for("id:sel-btn")?;
+    app.press("id:sel-btn")?;
+    app.settle();
+    app.wait_for("id:nested-pop-btn")?;
+    app.wait_for("text:nested-exp=false")?;
+    assert_eq!(
+        app.screen()
+            .accessibility(Some("id:nested-pop-state"))?
+            .and_then(|state| state.expanded),
+        Some(false)
+    );
+
+    app.press("id:nested-pop-btn")?;
+    app.settle();
+    app.wait_for("text:Nested body")?;
+    app.wait_for("text:nested-exp=true")?;
+    assert_eq!(
+        app.screen()
+            .accessibility(Some("id:nested-pop-state"))?
+            .and_then(|state| state.expanded),
+        Some(true)
+    );
+
+    app.press_key("escape")?;
+    app.wait_for_gone("text:Nested body", Duration::from_secs(2))?;
+    app.wait_for("text:nested-exp=false")?;
+    assert_eq!(
+        app.screen()
+            .accessibility(Some("id:nested-pop-state"))?
+            .and_then(|state| state.expanded),
+        Some(false)
+    );
+    Ok(())
+}
+
+#[test]
+fn popover_explicit_js_trigger_stays_mounted_and_updates_aria_expanded() -> Result<(), String> {
+    let source = r#"
+import { mount, Text, View } from 'nsh';
+import { Button, Popover } from 'astryx-nsh/native';
+
+mount(() => {
+  return View({
+    style: { padding: 16, gap: 8 },
+    children: [
+      Popover({
+        content: 'Explicit body',
+        children: (t) =>
+          View({
+            testID: 'pop-state',
+            role: 'button',
+            accessibilityLabel: 'Popover state',
+            get accessibilityState() { return { expanded: t['aria-expanded'] }; },
+            style: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+            children: [
+              Button({
+                testID: 'pop-btn',
+                label: 'Toggle',
+                ref: t.ref,
+                onClick: t.onClick,
+              }),
+              Text({ get children() { return `pop-exp=${t['aria-expanded']}`; } }),
+            ],
+          }),
+      }),
+    ],
+  });
+});
+"#;
+
+    let (mut app, _styles) = start_js(source, (800.0, 600.0))?;
+    app.wait_for("id:pop-btn")?;
+    app.wait_for("text:pop-exp=false")?;
+    let chain_of = |a: &Headless| -> Result<Vec<NodeId>, String> {
+        let id = a.screen().id("id:pop-btn")?;
+        let nodes = a.screen().layout_nodes();
+        let mut chain = vec![id];
+        let mut cur = nodes.iter().find(|n| n.id == id).map(|n| n.parent);
+        for _ in 0..4 {
+            if let Some(cid) = cur {
+                chain.push(cid);
+                cur = nodes.iter().find(|n| n.id == cid).map(|n| n.parent);
+            } else {
+                break;
+            }
+        }
+        Ok(chain)
+    };
+
+    let before = chain_of(&app)?;
+    assert_eq!(
+        app.screen()
+            .accessibility(Some("id:pop-state"))?
+            .and_then(|state| state.expanded),
+        Some(false)
+    );
+
+    app.press("id:pop-btn")?;
+    app.settle();
+    app.wait_for("text:Explicit body")?;
+    app.wait_for("text:pop-exp=true")?;
+    assert_eq!(
+        app.screen()
+            .accessibility(Some("id:pop-state"))?
+            .and_then(|state| state.expanded),
+        Some(true)
+    );
+    assert_eq!(
+        before,
+        chain_of(&app)?,
+        "Plain JS Popover trigger + wrapper NodeId chain must stay stable on open"
+    );
+
+    app.press_key("escape")?;
+    app.wait_for_gone("text:Explicit body", Duration::from_secs(2))?;
+    app.wait_for("text:pop-exp=false")?;
+    assert_eq!(
+        app.screen()
+            .accessibility(Some("id:pop-state"))?
+            .and_then(|state| state.expanded),
+        Some(false)
+    );
+    assert_eq!(
+        before,
+        chain_of(&app)?,
+        "Plain JS Popover trigger + wrapper NodeId chain must stay stable on close"
+    );
+    Ok(())
+}
+
+#[test]
+fn multi_selector_render_trigger_keeps_host_wrappers_stable_across_open() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View } from 'nsh';
+import { Button, MultiSelector } from 'astryx-nsh/native';
+
+mount(() => {
+  const picked = signal(['alpha']);
+  return View({
+    style: { padding: 16, gap: 8 },
+    children: [
+      MultiSelector({
+        label: 'Tags',
+        hasSearch: false,
+        options: [
+          { value: 'alpha', label: 'Alpha' },
+          { value: 'beta', label: 'Beta' },
+        ],
+        get value() { return picked(); },
+        onChange: (next) => picked.set(next),
+        renderTrigger: (p) =>
+          Button({
+            testID: 'multi-sel-btn',
+            label: 'Pick tags',
+            onClick: p.onClick,
+          }),
+      }),
+    ],
+  });
+});
+"#;
+
+    let (mut app, _styles) = start_js(source, (800.0, 600.0))?;
+    app.wait_for("id:multi-sel-btn")?;
+    let chain_of = |a: &Headless| -> Result<Vec<NodeId>, String> {
+        let id = a.screen().id("id:multi-sel-btn")?;
+        let nodes = a.screen().layout_nodes();
+        let mut chain = vec![id];
+        let mut cur = nodes.iter().find(|n| n.id == id).map(|n| n.parent);
+        for _ in 0..4 {
+            if let Some(cid) = cur {
+                chain.push(cid);
+                cur = nodes.iter().find(|n| n.id == cid).map(|n| n.parent);
+            } else {
+                break;
+            }
+        }
+        Ok(chain)
+    };
+
+    let before = chain_of(&app)?;
+    app.press("id:multi-sel-btn")?;
+    app.settle();
+    app.wait_for("role:option[Alpha]")?;
+    let after_open = chain_of(&app)?;
+    app.press_key("down")?;
+    app.settle();
+    let after_down = chain_of(&app)?;
+
+    assert_eq!(
+        before, after_open,
+        "MultiSelector trigger + wrapper NodeId chain must stay stable on open"
+    );
+    assert_eq!(
+        before, after_down,
+        "MultiSelector trigger + wrapper NodeId chain must stay stable on ArrowDown"
     );
     Ok(())
 }

@@ -327,6 +327,26 @@ impl JsValue for PopoverTriggerRenderProps {
     }
 }
 
+/// Native trigger renderer whose closure owns its own reactive state updates.
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct StablePopoverTrigger(Rc<dyn Fn(&PopoverTriggerRenderProps) -> AnyElement>);
+impl StablePopoverTrigger {
+    fn render(&self, props: &PopoverTriggerRenderProps) -> AnyElement {
+        (self.0)(props)
+    }
+}
+impl std::fmt::Debug for StablePopoverTrigger {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StablePopoverTrigger")
+    }
+}
+impl PartialEq for StablePopoverTrigger {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// Ordinary trigger content or a renderer that receives explicit trigger wiring.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PopoverChildren {
@@ -334,6 +354,9 @@ pub enum PopoverChildren {
     Content(NodeContent),
     /// A Rust trigger renderer; JavaScript functions use the same render contract.
     Trigger(ContentRenderer<PopoverTriggerRenderProps>),
+    /// A native trigger renderer whose closure tracks its own reactive trigger state.
+    #[doc(hidden)]
+    StableTrigger(StablePopoverTrigger),
 }
 impl PopoverChildren {
     /// Render a native trigger with the supplied reference, click handler and state.
@@ -342,22 +365,23 @@ impl PopoverChildren {
     ) -> Self {
         Self::Trigger(ContentRenderer::new(render))
     }
+    pub(crate) fn render_stable<E: IntoElement>(
+        render: impl Fn(&PopoverTriggerRenderProps) -> E + 'static,
+    ) -> Self {
+        Self::StableTrigger(StablePopoverTrigger(Rc::new(move |props| {
+            render(props).into_element()
+        })))
+    }
     fn content(&self) -> Option<NodeContent> {
         match self {
             Self::Content(content) => Some(content.clone()),
-            Self::Trigger(_) => None,
+            Self::Trigger(_) | Self::StableTrigger(_) => None,
         }
     }
     fn is_function(&self) -> bool {
         match self {
             Self::Content(content) => content.is_function(),
-            Self::Trigger(_) => true,
-        }
-    }
-    fn renderer(&self) -> Option<ContentRenderer<PopoverTriggerRenderProps>> {
-        match self {
-            Self::Content(_) => None,
-            Self::Trigger(renderer) => Some(renderer.clone()),
+            Self::Trigger(_) | Self::StableTrigger(_) => true,
         }
     }
 }
@@ -389,6 +413,9 @@ impl JsValue for PopoverChildren {
         match self {
             Self::Content(content) => content.to_js(host),
             Self::Trigger(renderer) => renderer.to_js(host),
+            Self::StableTrigger(_) => Err(PropError(
+                "Native renderers cannot be exported as JavaScript".into(),
+            )),
         }
     }
 }
@@ -481,9 +508,6 @@ pub enum PopoverReason {
     /// Escape or the platform Back action was used.
     Cancel,
 }
-
-#[derive(Clone, Copy)]
-pub(crate) struct StableExplicitTrigger;
 
 #[derive(Clone, Copy)]
 struct AutomaticTriggerContext {
@@ -996,29 +1020,37 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
         .child(when(explicit_trigger, move || {
             let trigger_ref = trigger_ref.clone();
             let explicit_action = explicit_action.clone();
-            let stable_trigger = use_context::<StableExplicitTrigger>().is_some();
             bind_trigger(view().child(dynamic(move || {
-                let Some(renderer) = props.children.get().and_then(|content| content.renderer())
-                else {
+                let Some(children) = props.children.get() else {
                     return view().into_element();
                 };
-                let (aria_expanded, aria_controls) = if stable_trigger {
-                    (untracked(open), untracked(|| panel_id.get()))
-                } else {
-                    (open(), panel_id.get())
-                };
-                renderer
-                    .render(
-                        cx.__host(),
-                        "popover:explicit-trigger".into(),
-                        PopoverTriggerRenderProps {
+                match children {
+                    PopoverChildren::Trigger(renderer) => {
+                        let trigger_ref = trigger_ref.clone();
+                        let explicit_action = explicit_action.clone();
+                        renderer
+                            .render_reactive(
+                                cx.__host(),
+                                "popover:explicit-trigger".into(),
+                                move || PopoverTriggerRenderProps {
+                                    trigger_ref: trigger_ref.clone(),
+                                    on_click: explicit_action.clone(),
+                                    aria_expanded: open(),
+                                    aria_controls: panel_id.get(),
+                                },
+                            )
+                            .into_element()
+                    }
+                    PopoverChildren::StableTrigger(render) => {
+                        render.render(&PopoverTriggerRenderProps {
                             trigger_ref: trigger_ref.clone(),
                             on_click: explicit_action.clone(),
-                            aria_expanded,
-                            aria_controls,
-                        },
-                    )
-                    .into_element()
+                            aria_expanded: untracked(open),
+                            aria_controls: untracked(|| panel_id.get()),
+                        })
+                    }
+                    PopoverChildren::Content(_) => view().into_element(),
+                }
             })))
         }))
         .child(when(

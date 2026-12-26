@@ -803,6 +803,10 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
     let control = move || {
         provide_context(Some(disclosure));
         if props.render_trigger.with(Option::is_some) {
+            let host = cx.__host();
+            let host_ref = element_ref();
+            host_ref.on_focus_in(move || focused.set(true));
+            host_ref.on_focus_out(move || focused.set(false));
             return crate::popover()
                 .is_open(move || Some(open.get()))
                 .is_enabled(move || !frozen.get())
@@ -812,30 +816,31 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
                 .role(PopoverRole::None)
                 .content(Some(panel.clone()))
                 .on_open_change(move |v: &bool| set_open(*v))
-                .children(Some(PopoverChildren::render(move |wiring| {
-                    let renderer = props.render_trigger.get().expect("custom trigger");
-                    let sheet = sheet.get();
-                    let host_ref = element_ref();
-                    host_ref.on_focus_in(move || focused.set(true));
-                    host_ref.on_focus_out(move || focused.set(false));
+                .children(Some(PopoverChildren::render_stable(move |wiring| {
+                    let wiring = wiring.clone();
                     view()
                         .element_ref(&host_ref)
-                        .child(renderer.render(
-                            cx.__host(),
-                            "multi-selector:trigger".into(),
-                            MultiSelectorRenderTriggerProps {
-                                wiring: crate::PopoverTriggerRenderProps {
-                                    aria_controls: list_id.get(),
-                                    ..wiring.clone()
+                        .child(dynamic(move || {
+                            let renderer = props.render_trigger.get().expect("custom trigger");
+                            let wiring = wiring.clone();
+                            renderer.render_reactive(
+                                host,
+                                "multi-selector:trigger".into(),
+                                move || MultiSelectorRenderTriggerProps {
+                                    wiring: crate::PopoverTriggerRenderProps {
+                                        aria_expanded: open.get(),
+                                        aria_controls: list_id.get(),
+                                        ..wiring.clone()
+                                    },
+                                    disabled: effective_disabled.get(),
+                                    read_only: props.is_read_only.get(),
+                                    busy: busy.get(),
+                                    popup: if sheet.get() { "dialog" } else { "listbox" }.into(),
+                                    on_focus: on_focus.get(),
+                                    key_handler: key_handler.get(),
                                 },
-                                disabled: effective_disabled.get(),
-                                read_only: props.is_read_only.get(),
-                                busy: busy.get(),
-                                popup: if sheet { "dialog" } else { "listbox" }.into(),
-                                on_focus: on_focus.get(),
-                                key_handler: key_handler.get(),
-                            },
-                        ))
+                            )
+                        }))
                         .into_element()
                 })))
                 .into_element();
