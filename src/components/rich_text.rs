@@ -16,7 +16,7 @@ use super::rich_text_core::{
     editor_state_json_to_plain_text, empty_editor_state_json, extract_markdown_link_urls,
     find_last_markdown_link, find_markdown_link_at_utf16, find_plain_autolink_at_utf16,
     is_allowed_link_target, is_openable_url, is_unlinked_autolink_node,
-    markdown_to_editor_state_json_with_link_attrs, new_tab_link_attributes,
+    markdown_to_editor_state_json_with_features, new_tab_link_attributes,
     parse_editor_state_json, sanitize_link_target, serialize_plain_text,
     split_merged_table_cells_in_value, table_span_of, to_link_href, unwrap_refused_links_in_value,
 };
@@ -451,9 +451,9 @@ struct RichTextEditorCtx {
     link_selection_highlight: Signal<Option<(u32, u32)>>,
     markdown_shortcuts_enabled: Signal<bool>,
     history_enabled: Signal<bool>,
-    #[allow(dead_code)]
     list_plugin_enabled: Signal<bool>,
     link_plugin_enabled: Signal<bool>,
+    table_plugin_enabled: Signal<bool>,
     unlinked_autolinks: Signal<Vec<SharedString>>,
     table_has_cell_merge: Signal<bool>,
     auto_link_enabled: Signal<bool>,
@@ -493,13 +493,17 @@ impl RichTextEditorCtx {
     fn to_editor_json(&self, md: &str) -> String {
         let default_new_tab = self.toolbar_new_tab_links.get_untracked();
         let shortcuts = self.markdown_shortcuts_enabled.get_untracked();
+        let lists_on = self.list_plugin_enabled.get_untracked();
+        let tables_on = self.table_plugin_enabled.get_untracked();
         let has_cell_merge = self.table_has_cell_merge.get_untracked();
         let attrs_guard = self.link_attrs.lock().ok();
-        let json = markdown_to_editor_state_json_with_link_attrs(
+        let json = markdown_to_editor_state_json_with_features(
             md,
             default_new_tab,
             attrs_guard.as_deref(),
             shortcuts,
+            lists_on,
+            tables_on,
         );
         apply_table_cell_merge(json, has_cell_merge)
     }
@@ -670,7 +674,8 @@ impl RichTextEditorCtx {
 
     fn active_line(&self) -> String {
         let current = self.markdown.get();
-        current.lines().last().unwrap_or("").to_owned()
+        let (line_start, line_end, _) = self.active_line_with_cursor(true);
+        current[line_start..line_end].to_owned()
     }
 
     /// Returns `(line_start_byte, line_end_byte, cursor_utf16_in_line)` for the active caret.
@@ -778,6 +783,7 @@ impl RichTextEditorCtx {
     fn active_block_kind(&self) -> BlockFormatKind {
         let line = self.active_line();
         let trimmed = line.trim_start();
+        let list_enabled = self.list_plugin_enabled.get();
         if trimmed.starts_with("### ") {
             BlockFormatKind::H3
         } else if trimmed.starts_with("## ") {
@@ -786,9 +792,10 @@ impl RichTextEditorCtx {
             BlockFormatKind::H1
         } else if trimmed.starts_with("> ") || trimmed == ">" {
             BlockFormatKind::Quote
-        } else if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
+        } else if list_enabled && (trimmed.starts_with("- ") || trimmed.starts_with("* ")) {
             BlockFormatKind::Bullet
-        } else if let Some(dot) = trimmed.find(". ")
+        } else if list_enabled
+            && let Some(dot) = trimmed.find(". ")
             && dot > 0
             && trimmed[..dot].chars().all(|c| c.is_ascii_digit())
         {
@@ -799,6 +806,22 @@ impl RichTextEditorCtx {
     }
 
     fn has_active_inline(&self, kind: InlineFormatKind) -> bool {
+        if self.has_selection_event.get() {
+            let (raw_start, raw_end) = self.selection.get();
+            let (start_u16, end_u16) = (raw_start.min(raw_end), raw_start.max(raw_end));
+            if start_u16 != end_u16 {
+                let current = self.markdown.get();
+                if let (Some(start_b), Some(end_b)) = (
+                    utf16_offset_to_byte(&current, start_u16 as usize),
+                    utf16_offset_to_byte(&current, end_u16 as usize),
+                ) && end_b > start_b
+                {
+                    let selected = &current[start_b..end_b];
+                    return has_inline_wrapper(selected.trim(), kind)
+                        || has_surrounding_inline_wrapper(&current, start_b, end_b, kind);
+                }
+            }
+        }
         let line = self.active_line();
         let (_, body) = split_block_prefix(&line);
         let stripped = body.trim();
@@ -821,68 +844,128 @@ impl RichTextEditorCtx {
         if !self.is_editable() {
             return;
         }
-        let (open, close, sample) = match kind {
-            InlineFormatKind::Bold => ("**", "**", "bold"),
-            InlineFormatKind::Italic => ("*", "*", "italic"),
-            InlineFormatKind::Underline => ("<u>", "</u>", "underlined"),
-            InlineFormatKind::Strikethrough => ("~~", "~~", "strikethrough"),
-            InlineFormatKind::Code => ("`", "`", "code"),
-        };
+        let (open, close, sample) = inline_delimiters(kind);
         let current = self.markdown.get_untracked();
+        if self.has_selection_event.get_untracked() {
+            let (raw_start, raw_end) = self.selection.get_untracked();
+            let (start_u16, end_u16) = (raw_start.min(raw_end), raw_start.max(raw_end));
+            if start_u16 != end_u16
+                && let (Some(start_b), Some(end_b)) = (
+                    utf16_offset_to_byte(&current, start_u16 as usize),
+                    utf16_offset_to_byte(&current, end_u16 as usize),
+                )
+                && end_b > start_b
+            {
+                let selected = &current[start_b..end_b];
+                let (replace_start, replace_end, replacement, next_sel_start_b, next_sel_end_b) =
+                    if has_surrounding_inline_wrapper(&current, start_b, end_b, kind) {
+                        let rs = start_b - open.len();
+                        let re = end_b + close.len();
+                        (rs, re, selected.to_owned(), rs, rs + selected.len())
+                    } else if has_inline_wrapper(selected, kind) {
+                        let unwrapped = unwrap_inline_wrapper(selected, kind);
+                        let ulen = unwrapped.len();
+                        (start_b, end_b, unwrapped, start_b, start_b + ulen)
+                    } else {
+                        let wrapped = format!("{open}{selected}{close}");
+                        let ns = start_b + open.len();
+                        (start_b, end_b, wrapped, ns, ns + selected.len())
+                    };
+                let mut next = current.to_string();
+                next.replace_range(replace_start..replace_end, &replacement);
+                let next_start_u16 = next[..next_sel_start_b].encode_utf16().count() as u32;
+                let next_end_u16 = next[..next_sel_end_b].encode_utf16().count() as u32;
+                self.commit_markdown(next, true);
+                self.selection.set((next_start_u16, next_end_u16));
+                self.editor_ref.set_selection(next_start_u16, next_end_u16);
+                return;
+            }
+        }
         let trimmed = current.trim_end();
+        let mut next_collapsed_sel = None;
         let next = if trimmed.is_empty() {
             format!("{open}{sample}{close}")
         } else {
-            let mut lines: Vec<&str> = current.split('\n').collect();
-            if let Some(last) = lines.last_mut() {
-                let (prefix, body) = split_block_prefix(last);
-                let t = body.trim();
-                let updated_body = if t.is_empty() {
-                    format!("{open}{sample}{close}")
-                } else if has_inline_wrapper(t, kind) {
-                    unwrap_inline_wrapper(t, kind)
-                } else {
-                    format!("{open}{t}{close}")
-                };
-                let updated = format!("{prefix}{updated_body}");
-                let mut owned: Vec<String> = lines[..lines.len() - 1]
-                    .iter()
-                    .map(|s| (*s).to_owned())
-                    .collect();
-                owned.push(updated);
-                owned.join("\n")
-            } else {
+            let (line_start, line_end, _) = self.active_line_with_cursor(false);
+            let line = &current[line_start..line_end];
+            let (prefix, body) = split_block_prefix(line);
+            let t = body.trim();
+            let updated_body = if t.is_empty() {
                 format!("{open}{sample}{close}")
+            } else if has_inline_wrapper(t, kind) {
+                unwrap_inline_wrapper(t, kind)
+            } else {
+                format!("{open}{t}{close}")
+            };
+            let updated = format!("{prefix}{updated_body}");
+            if self.has_selection_event.get_untracked() {
+                let line_start_u16 = current[..line_start].encode_utf16().count() as u32;
+                let line_end_u16 = line_start_u16 + updated.encode_utf16().count() as u32;
+                let (cur_s, _) = self.selection.get_untracked();
+                let clamped = cur_s.min(line_end_u16);
+                if clamped != cur_s {
+                    next_collapsed_sel = Some((clamped, clamped));
+                }
             }
+            let mut out = current.to_string();
+            out.replace_range(line_start..line_end, &updated);
+            out
         };
         self.commit_markdown(next, true);
+        if let Some((ns, ne)) = next_collapsed_sel {
+            self.selection.set((ns, ne));
+            self.editor_ref.set_selection(ns, ne);
+        }
     }
 
     fn apply_block(&self, kind: BlockFormatKind) {
         if !self.is_editable() {
             return;
         }
-        let current = self.markdown.get_untracked();
-        let mut lines: Vec<String> = if current.is_empty() {
-            vec![String::new()]
-        } else {
-            current.split('\n').map(ToOwned::to_owned).collect()
-        };
-        if let Some(last) = lines.last_mut() {
-            let (_, stripped) = split_block_prefix(last);
-            let stripped = stripped.to_owned();
-            let prefix = match kind {
-                BlockFormatKind::Paragraph => "",
-                BlockFormatKind::H1 => "# ",
-                BlockFormatKind::H2 => "## ",
-                BlockFormatKind::H3 => "### ",
-                BlockFormatKind::Quote => "> ",
-                BlockFormatKind::Bullet => "- ",
-                BlockFormatKind::Number => "1. ",
-            };
-            *last = format!("{prefix}{stripped}");
+        if !self.list_plugin_enabled.get_untracked()
+            && matches!(kind, BlockFormatKind::Bullet | BlockFormatKind::Number)
+        {
+            return;
         }
-        self.commit_markdown(lines.join("\n"), true);
+        let current = self.markdown.get_untracked();
+        let (line_start, line_end, _) = self.active_line_with_cursor(false);
+        let line = &current[line_start..line_end];
+        let (old_prefix, stripped) = split_block_prefix(line);
+        let stripped = stripped.to_owned();
+        let prefix = match kind {
+            BlockFormatKind::Paragraph => "",
+            BlockFormatKind::H1 => "# ",
+            BlockFormatKind::H2 => "## ",
+            BlockFormatKind::H3 => "### ",
+            BlockFormatKind::Quote => "> ",
+            BlockFormatKind::Bullet => "- ",
+            BlockFormatKind::Number => "1. ",
+        };
+        let updated = format!("{prefix}{stripped}");
+        let mut next = current.to_string();
+        next.replace_range(line_start..line_end, &updated);
+        let next_sel = if self.has_selection_event.get_untracked() {
+            let (raw_s, raw_e) = self.selection.get_untracked();
+            let line_start_u16 = current[..line_start].encode_utf16().count() as isize;
+            let delta_u16 =
+                prefix.encode_utf16().count() as isize - old_prefix.encode_utf16().count() as isize;
+            let shift = |pos: u32| -> u32 {
+                let p = pos as isize;
+                if p >= line_start_u16 {
+                    (p + delta_u16).max(line_start_u16) as u32
+                } else {
+                    pos
+                }
+            };
+            Some((shift(raw_s), shift(raw_e)))
+        } else {
+            None
+        };
+        self.commit_markdown(next, true);
+        if let Some((ns, ne)) = next_sel {
+            self.selection.set((ns, ne));
+            self.editor_ref.set_selection(ns, ne);
+        }
     }
 
     fn insert_or_update_link(
@@ -1094,6 +1177,41 @@ fn has_single_unpaired_star(s: &str) -> bool {
         i += 1;
     }
     false
+}
+
+fn inline_delimiters(kind: InlineFormatKind) -> (&'static str, &'static str, &'static str) {
+    match kind {
+        InlineFormatKind::Bold => ("**", "**", "bold"),
+        InlineFormatKind::Italic => ("*", "*", "italic"),
+        InlineFormatKind::Underline => ("<u>", "</u>", "underlined"),
+        InlineFormatKind::Strikethrough => ("~~", "~~", "strikethrough"),
+        InlineFormatKind::Code => ("`", "`", "code"),
+    }
+}
+
+fn has_surrounding_inline_wrapper(
+    text: &str,
+    start_b: usize,
+    end_b: usize,
+    kind: InlineFormatKind,
+) -> bool {
+    let before = &text[..start_b];
+    let after = &text[end_b..];
+    match kind {
+        InlineFormatKind::Bold => {
+            let lead = before.bytes().rev().take_while(|&b| b == b'*').count();
+            let trail = after.bytes().take_while(|&b| b == b'*').count();
+            lead >= 2 && trail >= 2
+        }
+        InlineFormatKind::Italic => {
+            let lead = before.bytes().rev().take_while(|&b| b == b'*').count();
+            let trail = after.bytes().take_while(|&b| b == b'*').count();
+            lead % 2 == 1 && trail % 2 == 1
+        }
+        InlineFormatKind::Underline => before.ends_with("<u>") && after.starts_with("</u>"),
+        InlineFormatKind::Strikethrough => before.ends_with("~~") && after.starts_with("~~"),
+        InlineFormatKind::Code => before.ends_with('`') && after.starts_with('`'),
+    }
 }
 
 fn has_inline_wrapper(stripped: &str, kind: InlineFormatKind) -> bool {
@@ -1486,6 +1604,7 @@ fn render_lexical_block(
     node: &Value,
     code_languages: Option<&MarkdownCodeLanguages>,
     plugins: &MarkdownPlugins,
+    table_plugin_enabled: bool,
     host: NodeId,
 ) -> AnyElement {
     let kind = node.get("type").and_then(Value::as_str).unwrap_or("");
@@ -1538,7 +1657,15 @@ fn render_lexical_block(
                 body = body.children(
                     children
                         .iter()
-                        .map(|ch| render_lexical_block(ch, code_languages, plugins, host)),
+                        .map(|ch| {
+                            render_lexical_block(
+                                ch,
+                                code_languages,
+                                plugins,
+                                table_plugin_enabled,
+                                host,
+                            )
+                        }),
                 );
             } else {
                 body = body.child(
@@ -1563,6 +1690,12 @@ fn render_lexical_block(
             super::markdown::render_fenced_code_block(&block, code_languages)
         }
         "list" => render_lexical_list(node, 0, code_languages, plugins, host),
+        "table" if !table_plugin_enabled => text(serialize_plain_text(node))
+            .selectable(true)
+            .text_size(px(14.))
+            .line_height(LineHeight::Points(px(20.)))
+            .text_color(theme::foreground)
+            .into_element(),
         "table" => {
             let rows = node
                 .get("children")
@@ -1733,6 +1866,7 @@ fn render_lexical_document(
     root_doc: &Value,
     code_languages: Option<&MarkdownCodeLanguages>,
     plugins: &MarkdownPlugins,
+    table_plugin_enabled: bool,
     host: NodeId,
 ) -> AnyElement {
     let blocks = root_doc["root"]["children"]
@@ -1748,7 +1882,9 @@ fn render_lexical_document(
         .children(
             blocks
                 .iter()
-                .map(|blk| render_lexical_block(blk, code_languages, plugins, host)),
+                .map(|blk| {
+                    render_lexical_block(blk, code_languages, plugins, table_plugin_enabled, host)
+                }),
         )
         .into_element()
 }
@@ -1820,13 +1956,17 @@ pub fn RichTextView(props: RichTextViewProps, cx: Scope<RichTextViewEvent>) -> i
             let langs_opt = (!langs.0.is_empty()).then_some(&langs);
             let plugins = props.markdown_extensions.get();
             let has_cell_merge = table_has_cell_merge.get();
+            let table_plugin_enabled = !matches!(
+                props.plugins.get(),
+                RichTextViewPluginsProp::Named(ref named) if named.table.is_off()
+            );
             match parsed.get() {
                 Ok(mut doc) => {
                     unwrap_refused_links_in_value(&mut doc);
                     if !has_cell_merge {
                         split_merged_table_cells_in_value(&mut doc);
                     }
-                    render_lexical_document(&doc, langs_opt, &plugins, host)
+                    render_lexical_document(&doc, langs_opt, &plugins, table_plugin_enabled, host)
                 }
                 Err(_) => match props.error_fallback.get() {
                     Some(fallback) => fallback.render(host, "fallback"),
@@ -1974,6 +2114,7 @@ pub fn RichTextEditor(
     let history_enabled = signal(true);
     let list_plugin_enabled = signal(true);
     let link_plugin_enabled = signal(true);
+    let table_plugin_enabled = signal(true);
     let synced_history_slot = signal(NamedPluginSlot::BuiltIn);
 
     let effective_shortcuts = move || match props.plugins.get() {
@@ -2037,27 +2178,42 @@ pub fn RichTextEditor(
     // Sync named plugin flags and clear Undo/Redo whenever the `history` slot changes.
     effect(move || {
         let plugins = props.plugins.get();
-        let (next_history_on, next_history_slot, next_list_on, next_link_on, next_shortcuts_on) =
-            match &plugins {
-                RichTextEditorPluginsProp::Named(named) => {
-                    let history_on = named.history.is_built_in();
-                    let history_slot = named.history.clone();
-                    let list_on = !named.list.is_off();
-                    let link_on = !named.link.is_off();
-                    let shortcuts_on = match named.markdown_shortcuts {
-                        NamedPluginSlot::BuiltIn => props.has_markdown_shortcuts.get(),
-                        NamedPluginSlot::Disabled | NamedPluginSlot::Custom(_) => false,
-                    };
-                    (history_on, history_slot, list_on, link_on, shortcuts_on)
-                }
-                _ => (
-                    true,
-                    NamedPluginSlot::BuiltIn,
-                    true,
-                    true,
-                    props.has_markdown_shortcuts.get(),
-                ),
-            };
+        let (
+            next_history_on,
+            next_history_slot,
+            next_list_on,
+            next_link_on,
+            next_table_on,
+            next_shortcuts_on,
+        ) = match &plugins {
+            RichTextEditorPluginsProp::Named(named) => {
+                let history_on = named.history.is_built_in();
+                let history_slot = named.history.clone();
+                let list_on = !named.list.is_off();
+                let link_on = !named.link.is_off();
+                let table_on = !named.table.is_off();
+                let shortcuts_on = match named.markdown_shortcuts {
+                    NamedPluginSlot::BuiltIn => props.has_markdown_shortcuts.get(),
+                    NamedPluginSlot::Disabled | NamedPluginSlot::Custom(_) => false,
+                };
+                (
+                    history_on,
+                    history_slot,
+                    list_on,
+                    link_on,
+                    table_on,
+                    shortcuts_on,
+                )
+            }
+            _ => (
+                true,
+                NamedPluginSlot::BuiltIn,
+                true,
+                true,
+                true,
+                props.has_markdown_shortcuts.get(),
+            ),
+        };
         if synced_history_slot.get_untracked() != next_history_slot {
             synced_history_slot.set(next_history_slot);
             undo_stack.update(|s| s.clear());
@@ -2066,6 +2222,7 @@ pub fn RichTextEditor(
         history_enabled.set(next_history_on);
         list_plugin_enabled.set(next_list_on);
         link_plugin_enabled.set(next_link_on);
+        table_plugin_enabled.set(next_table_on);
         markdown_shortcuts_enabled.set(next_shortcuts_on);
     });
 
@@ -2106,14 +2263,18 @@ pub fn RichTextEditor(
             let _ver = link_attrs_version.get();
             let default_new_tab = toolbar_new_tab_links.get();
             let shortcuts = markdown_shortcuts_enabled.get();
+            let lists_on = list_plugin_enabled.get();
+            let tables_on = table_plugin_enabled.get();
             let has_cell_merge = table_has_cell_merge.get();
             let attrs_guard = attrs_map.lock().ok();
             let json = apply_table_cell_merge(
-                markdown_to_editor_state_json_with_link_attrs(
+                markdown_to_editor_state_json_with_features(
                 &md,
                 default_new_tab,
                 attrs_guard.as_deref(),
                 shortcuts,
+                    lists_on,
+                    tables_on,
                 ),
                 has_cell_merge,
             );
@@ -2170,6 +2331,7 @@ pub fn RichTextEditor(
         history_enabled,
         list_plugin_enabled,
         link_plugin_enabled,
+        table_plugin_enabled,
         unlinked_autolinks,
         table_has_cell_merge,
         auto_link_enabled,
@@ -2194,6 +2356,7 @@ pub fn RichTextEditor(
     // native multiline input has keyboard focus on both Web and native/Headless hosts.
     {
         let shortcut_ref = link_shortcut_handler.clone();
+        let alt_f10_ref = alt_f10_handler.clone();
         let ctx_key = ctx.clone();
         effect(move || {
             if !focused.get() || !ctx_key.is_editable_tracked() {
@@ -2218,6 +2381,16 @@ pub fn RichTextEditor(
                     && let Some(handler) = guard.as_ref()
                 {
                     handler();
+                }
+            });
+            let f10 = alt_f10_ref.clone();
+            on_key_with("alt+f10", opts, move |_| {
+                if let Ok(guard) = f10.lock() {
+                    for (_, handler) in guard.iter().rev() {
+                        if handler() {
+                            break;
+                        }
+                    }
                 }
             });
         });
@@ -2404,7 +2577,7 @@ pub fn RichTextEditor(
                         .on_key_down({
                             let alt_f10 = alt_f10_handler.clone();
                             move |ev: &KeyEvent| {
-                                if ev.key == "F10"
+                                if ev.key.eq_ignore_ascii_case("f10")
                                     && ev.modifiers.alt
                                     && !ev.modifiers.ctrl
                                     && !ev.modifiers.cmd
@@ -2465,6 +2638,8 @@ pub fn RichTextEditor(
                             .value(move || {
                                 let md = markdown.get();
                                 let _ver = link_attrs_version.get();
+                                let _lists_on = list_plugin_enabled.get();
+                                let _tables_on = table_plugin_enabled.get();
                                 let has_cell_merge = table_has_cell_merge.get();
                                 SharedString::from(apply_table_cell_merge(
                                     ctx_p.to_editor_json(&md),
@@ -2515,6 +2690,8 @@ pub fn RichTextEditor(
         let md = markdown.get();
         let _ver = link_attrs_version.get();
         let _shortcuts = effective_shortcuts();
+        let _lists_on = list_plugin_enabled.get();
+        let _tables_on = table_plugin_enabled.get();
         let json = ctx_count.to_editor_json(&md);
         let plain = editor_state_json_to_plain_text(&json).unwrap_or_else(|_| md.to_string());
         plain.graphemes(true).count()
@@ -2820,7 +2997,11 @@ pub fn RichTextEditorToolbar(
         }
     };
 
+    let ctx_opts = ctx.clone();
     let block_options = move || {
+        let list_enabled = ctx_opts
+            .as_ref()
+            .is_none_or(|c| c.list_plugin_enabled.get());
         let levels = props.heading_levels.get().unwrap_or_else(|| {
             vec![
                 SharedString::new_static("h1"),
@@ -2857,18 +3038,20 @@ pub fn RichTextEditorToolbar(
                 _ => {}
             }
         }
-        opts.push(SelectorItem::Option(SelectorOptionData {
-            value: SharedString::new_static("bullet"),
-            label: Some(local("Bulleted list", "无序列表").into()),
-            icon: Some(NodeContent::new(|| toolbar_glyph("bullet", false))),
-            ..Default::default()
-        }));
-        opts.push(SelectorItem::Option(SelectorOptionData {
-            value: SharedString::new_static("number"),
-            label: Some(local("Numbered list", "有序列表").into()),
-            icon: Some(NodeContent::new(|| toolbar_glyph("number", false))),
-            ..Default::default()
-        }));
+        if list_enabled {
+            opts.push(SelectorItem::Option(SelectorOptionData {
+                value: SharedString::new_static("bullet"),
+                label: Some(local("Bulleted list", "无序列表").into()),
+                icon: Some(NodeContent::new(|| toolbar_glyph("bullet", false))),
+                ..Default::default()
+            }));
+            opts.push(SelectorItem::Option(SelectorOptionData {
+                value: SharedString::new_static("number"),
+                label: Some(local("Numbered list", "有序列表").into()),
+                icon: Some(NodeContent::new(|| toolbar_glyph("number", false))),
+                ..Default::default()
+            }));
+        }
         opts.push(SelectorItem::Option(SelectorOptionData {
             value: SharedString::new_static("quote"),
             label: Some(local("Block quote", "引用").into()),
@@ -2899,6 +3082,7 @@ pub fn RichTextEditorToolbar(
         let can_undo_disabled = can_undo_disabled.clone();
         let can_redo_disabled = can_redo_disabled.clone();
         let current_block = current_block.clone();
+        let block_options = block_options.clone();
 
         let actions_row = view()
             .flex_row()
@@ -2965,6 +3149,7 @@ pub fn RichTextEditorToolbar(
                     let td_cls = td_block.clone();
                     let cur = current_block.clone();
                     let cur_icon = current_block.clone();
+                    let opts = block_options.clone();
                     view().flex_shrink_0().child(
                         selector(local("Block format", "段落格式"))
                             .is_label_hidden(true)
@@ -2981,7 +3166,7 @@ pub fn RichTextEditorToolbar(
                                 )
                             })
                             .value(move || Some(SharedString::new_static(cur().value())))
-                            .options(block_options)
+                            .options(opts)
                             .start_icon(move || {
                                 let name = cur_icon().icon_name();
                                 Some(NodeContent::new(move || toolbar_glyph(name, false)))
@@ -3430,9 +3615,12 @@ pub fn RichTextEditorLinkPopoverPlugin(
     let edit_error = signal(false);
     let dismissed_key = signal(Option::<(usize, usize, SharedString)>::None);
     let popover_focused = signal(false);
+    let kept_open = signal(false);
     let saved_sel = signal(Option::<(u32, u32)>::None);
     let popover_ref = element_ref();
     let url_input_ref = element_ref();
+    popover_ref.on_focus_in(move || popover_focused.set(true));
+    popover_ref.on_focus_out(move || popover_focused.set(false));
 
     let current_link = {
         let ctx = ctx.clone();
@@ -3475,6 +3663,28 @@ pub fn RichTextEditorLinkPopoverPlugin(
         });
     }
 
+    if let Some(editor) = ctx.clone() {
+        effect(move || {
+            if current_link.get().is_none() {
+                kept_open.set(false);
+                return;
+            }
+            if editor.focused.get() || popover_focused.get() || editing.get() {
+                kept_open.set(true);
+            } else if kept_open.get_untracked() {
+                let ed = editor.clone();
+                after_answer(move || {
+                    if !ed.focused.get_untracked()
+                        && !popover_focused.get_untracked()
+                        && !editing.get_untracked()
+                    {
+                        kept_open.try_set(false);
+                    }
+                });
+            }
+        });
+    }
+
     let is_visible = {
         let ctx = ctx.clone();
         move || {
@@ -3488,7 +3698,7 @@ pub fn RichTextEditorLinkPopoverPlugin(
             if dismissed_key.get().as_ref() == Some(&key) && !editing.get() {
                 return false;
             }
-            editing.get() || editor.focused.get() || popover_focused.get()
+            editing.get() || editor.focused.get() || popover_focused.get() || kept_open.get()
         }
     };
 
@@ -3497,6 +3707,7 @@ pub fn RichTextEditorLinkPopoverPlugin(
         let reg_id = NEXT_ALT_F10_ID.fetch_add(1, Ordering::Relaxed);
         let alt_handler: AltF10Handler = Arc::new(move || {
             if is_vis_key() {
+                popover_focused.set(true);
                 if editing.get_untracked() {
                     url_input_ref.focus();
                 } else {
@@ -3537,6 +3748,10 @@ pub fn RichTextEditorLinkPopoverPlugin(
     }
 
     view().w(px(0.)).h(px(0.)).child(when(is_visible, move || {
+        cleanup(move || {
+            popover_focused.try_set(false);
+            kept_open.try_set(false);
+        });
         let Some(editor) = ctx_overlay.clone() else {
             return view().into_element();
         };
@@ -3561,6 +3776,7 @@ pub fn RichTextEditorLinkPopoverPlugin(
                 dismissed_key.set(Some((s, e, url)));
             }
             popover_focused.set(false);
+            kept_open.set(false);
             ed.restore_editor_focus(saved_sel.get_untracked());
         };
 
@@ -3625,8 +3841,6 @@ pub fn RichTextEditorLinkPopoverPlugin(
                     .p(px(8.))
                     .max_w(px(400.))
                     .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
-                    .on_focus(move || popover_focused.set(true))
-                    .on_blur(move || popover_focused.set(false))
                     .on_key_down(move |ev: &KeyEvent| {
                         if ev.key == "Escape" {
                             dismiss(&e_key);
@@ -3886,6 +4100,7 @@ pub fn RichTextEditorSelectionToolbar(
 ) -> impl IntoElement {
     let ctx = use_context::<RichTextEditorCtx>();
     let toolbar_focused = signal(false);
+    let kept_open = signal(false);
     let link_open = signal(false);
     let link_url = signal(SharedString::default());
     let link_error = signal(false);
@@ -3893,6 +4108,34 @@ pub fn RichTextEditorSelectionToolbar(
     let surface_ref = element_ref();
     let link_anchor_ref = element_ref();
     let link_input_ref = element_ref();
+    surface_ref.on_focus_in(move || toolbar_focused.set(true));
+    surface_ref.on_focus_out(move || toolbar_focused.set(false));
+
+    if let Some(editor) = ctx.clone() {
+        effect(move || {
+            let has_text_sel = editor.is_editable_tracked()
+                && editor
+                    .selected_text(true)
+                    .is_some_and(|s| !s.trim().is_empty());
+            if !has_text_sel {
+                kept_open.set(false);
+                return;
+            }
+            if editor.focused.get() || toolbar_focused.get() || link_open.get() {
+                kept_open.set(true);
+            } else if kept_open.get_untracked() {
+                let ed = editor.clone();
+                after_answer(move || {
+                    if !ed.focused.get_untracked()
+                        && !toolbar_focused.get_untracked()
+                        && !link_open.get_untracked()
+                    {
+                        kept_open.try_set(false);
+                    }
+                });
+            }
+        });
+    }
 
     let is_shown = {
         let ctx = ctx.clone();
@@ -3906,7 +4149,11 @@ pub fn RichTextEditorSelectionToolbar(
             let has_text_sel = editor
                 .selected_text(true)
                 .is_some_and(|s| !s.trim().is_empty());
-            has_text_sel && (editor.focused.get() || toolbar_focused.get() || link_open.get())
+            has_text_sel
+                && (editor.focused.get()
+                    || toolbar_focused.get()
+                    || link_open.get()
+                    || kept_open.get())
         }
     };
 
@@ -3915,6 +4162,7 @@ pub fn RichTextEditorSelectionToolbar(
         let reg_id = NEXT_ALT_F10_ID.fetch_add(1, Ordering::Relaxed);
         let alt_handler: AltF10Handler = Arc::new(move || {
             if is_shown_key() {
+                toolbar_focused.set(true);
                 surface_ref.focus();
                 true
             } else {
@@ -3942,6 +4190,10 @@ pub fn RichTextEditorSelectionToolbar(
     let ctx_overlay = ctx.clone();
 
     view().w(px(0.)).h(px(0.)).child(when(is_shown, move || {
+        cleanup(move || {
+            toolbar_focused.try_set(false);
+            kept_open.try_set(false);
+        });
         let Some(editor) = ctx_overlay.clone() else {
             return view().into_element();
         };
@@ -3958,6 +4210,7 @@ pub fn RichTextEditorSelectionToolbar(
             link_open.set(false);
             link_error.set(false);
             toolbar_focused.set(false);
+            kept_open.set(false);
             ed.link_selection_highlight.set(None);
             ed.restore_editor_focus(saved_sel.get_untracked());
         };
@@ -4052,6 +4305,10 @@ pub fn RichTextEditorSelectionToolbar(
             .placement(Placement::Top)
             .align(Align::Center)
             .offset(px(8.))
+            .on_press_outside(move |_: &Point<Points>| {
+                kept_open.set(false);
+                toolbar_focused.set(false);
+            })
             .child(super::table::layer_content(move || {
                 let e_key = e_key.clone();
                 let e_popover = e_popover.clone();
@@ -4067,8 +4324,6 @@ pub fn RichTextEditorSelectionToolbar(
                     .rounded(theme::radius_container)
                     .p(px(2.))
                     .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
-                    .on_focus(move || toolbar_focused.set(true))
-                    .on_blur(move || toolbar_focused.set(false))
                     .on_key_down(move |ev: &KeyEvent| {
                         if ev.key == "Escape" {
                             return_to_editor(&e_key);

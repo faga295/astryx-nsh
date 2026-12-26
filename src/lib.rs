@@ -430,6 +430,7 @@ fn native(registry: &mut Registry) {
         .register::<Divider>()
         .register::<Card>()
         .register::<ClickableCard>()
+        .register::<LabelFieldHost>()
         .register::<SelectableCard>()
         .register::<Section>()
         .register::<Grid>()

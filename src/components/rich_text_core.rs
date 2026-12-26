@@ -1048,6 +1048,24 @@ pub(crate) fn markdown_to_editor_state_json_with_link_attrs(
     per_link_attrs: Option<&HashMap<String, AutoLinkAttributes>>,
     parse_markdown_shortcuts: bool,
 ) -> String {
+    markdown_to_editor_state_json_with_features(
+        markdown,
+        open_in_new_tab,
+        per_link_attrs,
+        parse_markdown_shortcuts,
+        true,
+        true,
+    )
+}
+
+pub(crate) fn markdown_to_editor_state_json_with_features(
+    markdown: &str,
+    open_in_new_tab: bool,
+    per_link_attrs: Option<&HashMap<String, AutoLinkAttributes>>,
+    parse_markdown_shortcuts: bool,
+    parse_lists: bool,
+    parse_tables: bool,
+) -> String {
     if !parse_markdown_shortcuts {
         let mut blocks: Vec<Value> = Vec::new();
         for line in markdown.split('\n') {
@@ -1139,7 +1157,8 @@ pub(crate) fn markdown_to_editor_state_json_with_link_attrs(
         }
 
         // GFM pipe table: header row followed by separator row
-        if i + 1 < lines.len()
+        if parse_tables
+            && i + 1 < lines.len()
             && is_table_separator_line(lines[i + 1])
             && let Some(header_cells) = parse_table_row_cells(trimmed)
         {
@@ -1240,7 +1259,7 @@ pub(crate) fn markdown_to_editor_state_json_with_link_attrs(
             continue;
         }
 
-        if classify_list_line(line).is_some() {
+        if parse_lists && classify_list_line(line).is_some() {
             let base_indent = leading_indent(line);
             let list_node = parse_nested_list(&lines, &mut i, base_indent, &parse_inline);
             blocks.push(list_node);

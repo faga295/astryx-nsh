@@ -4,7 +4,7 @@ use astryx_nsh::{
     CodeDiffSource, CodeDiffViewMode, UnifiedDiffFileChange, code_diff, split_unified_diff,
 };
 use nsh_core::{
-    MountItem, NodeId, ViewStyle,
+    EventKind, EventPayload, MountItem, NodeId, PayloadValue, ViewStyle,
     geometry::{px, size},
     platform::{ColorScheme, Idiom, Os},
     prelude::*,
@@ -73,6 +73,36 @@ fn run_bun_script(script: &str) -> Result<String, String> {
         ));
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+fn input_selector(app: &Headless, selector: &str) -> Result<String, String> {
+    for n in 0..4 {
+        let candidate = format!("{selector} >> nth={n}");
+        if app.screen().input_text(&candidate).ok().flatten().is_some() {
+            return Ok(candidate);
+        }
+    }
+    Ok(selector.to_owned())
+}
+
+fn dispatch_selection(
+    app: &mut Headless,
+    selector: &str,
+    start: u32,
+    end: u32,
+) -> Result<(), String> {
+    let sel = input_selector(app, selector)?;
+    let id = app.screen().id(&sel)?;
+    app.engine().control().dispatch_event(
+        id,
+        EventKind::SelectionChange,
+        EventPayload::Map(vec![
+            ("start", PayloadValue::Number(f64::from(start))),
+            ("end", PayloadValue::Number(f64::from(end))),
+        ]),
+    );
+    app.settle();
+    Ok(())
 }
 
 #[test]
@@ -826,5 +856,570 @@ mount(() => {
     app.press("role:textbox[Plan name]")?;
     app.settle();
     app.wait_for("text:selected:true")?;
+    Ok(())
+}
+
+#[test]
+fn tablist_and_switch_do_not_speak_raw_aria_describedby_ids() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View } from 'nsh';
+import { TabList, Tab, Switch } from 'astryx-nsh/native';
+
+mount(() => {
+  const tab = signal('a');
+  const on = signal(false);
+  return View({
+    style: { padding: 16, gap: 12 },
+    children: [
+      TabList({
+        accessibilityLabel: 'Settings tabs',
+        role: 'tablist',
+        ariaDescription: 'Helpful description',
+        ariaDescribedby: 'raw-tabs-help-id',
+        get value() { return tab(); },
+        onChange: (next) => tab.set(next),
+        children: [
+          Tab({ value: 'a', label: 'Alpha' }),
+          Tab({ value: 'b', label: 'Beta' }),
+        ],
+      }),
+      Switch({
+        label: 'Alerts',
+        description: 'Email notifications',
+        ariaDescribedby: 'raw-switch-help-id',
+        get isChecked() { return on(); },
+        onChange: (next) => on.set(next),
+      }),
+    ],
+  });
+});
+"#;
+
+    let (mut app, _styles) = start_js(source, (800.0, 600.0))?;
+    app.wait_for("role:tablist")?;
+    app.wait_for("role:switch[Alerts]")?;
+
+    let tablist_desc = app
+        .screen()
+        .accessibility_description("role:tablist")?
+        .unwrap_or_default();
+    let switch_desc = app
+        .screen()
+        .accessibility_description("role:switch[Alerts]")?
+        .unwrap_or_default();
+    assert!(
+        !tablist_desc.contains("raw-tabs-help-id"),
+        "TabList must not speak raw aria-describedby IDREF; got: {tablist_desc:?}"
+    );
+    assert!(
+        !switch_desc.contains("raw-switch-help-id"),
+        "Switch must not speak raw aria-describedby IDREF; got: {switch_desc:?}"
+    );
+    assert!(
+        tablist_desc.contains("Helpful description"),
+        "TabList must keep ariaDescription; got: {tablist_desc:?}"
+    );
+    assert!(
+        switch_desc.contains("Email notifications"),
+        "Switch must keep description; got: {switch_desc:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn richtext_selection_toolbar_formats_selected_line_not_last_line() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import {
+  RichTextEditor,
+  RichTextEditorToolbar,
+  RichTextEditorSelectionToolbar,
+} from 'astryx-nsh/native';
+
+mount(() => {
+  const latest = signal('');
+  return View({
+    style: { padding: 16, paddingTop: 120, gap: 8 },
+    children: [
+      RichTextEditor({
+        label: 'Notes',
+        defaultValue: JSON.stringify({
+          root: {
+            type: 'root',
+            version: 1,
+            children: [
+              { type: 'paragraph', version: 1, children: [{ type: 'text', version: 1, text: 'first line', format: 0 }] },
+              { type: 'paragraph', version: 1, children: [{ type: 'text', version: 1, text: 'second line', format: 0 }] },
+            ],
+          },
+        }),
+        onChange: (next) => latest.set(next),
+        toolbar: RichTextEditorToolbar({ label: 'Editor bar' }),
+        plugins: {
+          selectionToolbar: RichTextEditorSelectionToolbar({}),
+        },
+      }),
+      Text({ get children() { return `JSON:${latest()}`; } }),
+    ],
+  });
+});
+"#;
+
+    let (mut app, _styles) = start_js(source, (900.0, 600.0))?;
+    app.wait_for("label:Notes")?;
+    app.press("label:Notes")?;
+    app.settle();
+    // Select "first" (0..5) on line 1 while line 2 is "second line".
+    dispatch_selection(&mut app, "label:Notes", 0, 5)?;
+    app.wait_for("role:button[Bold] >> nth=1")?;
+    app.press("role:button[Bold] >> nth=1")?;
+    app.settle();
+
+    let texts: Vec<String> = app.screen().texts().into_iter().map(str::to_owned).collect();
+    let json_raw = texts
+        .iter()
+        .find(|t| t.starts_with("JSON:"))
+        .map(|t| t.trim_start_matches("JSON:"))
+        .unwrap_or_default();
+    let doc: serde_json::Value = serde_json::from_str(json_raw)
+        .map_err(|err| format!("invalid editor JSON `{json_raw}`: {err}"))?;
+    let paragraphs = doc["root"]["children"]
+        .as_array()
+        .ok_or_else(|| format!("missing root.children in {doc}"))?;
+    assert_eq!(paragraphs.len(), 2, "expected 2 paragraphs: {doc}");
+    let line1 = paragraphs[0]["children"]
+        .as_array()
+        .ok_or_else(|| format!("missing line 1 children: {doc}"))?;
+    assert_eq!(line1[0]["text"], "first");
+    assert_eq!(line1[0]["format"], 1, "selected word on line 1 must be bold");
+    assert_eq!(line1[1]["text"], " line");
+    assert_eq!(line1[1]["format"], 0, "unselected suffix on line 1 must stay unformatted");
+    let line2 = paragraphs[1]["children"]
+        .as_array()
+        .ok_or_else(|| format!("missing line 2 children: {doc}"))?;
+    assert_eq!(line2[0]["text"], "second line");
+    assert_eq!(line2[0]["format"], 0, "line 2 must remain unformatted");
+    Ok(())
+}
+
+#[test]
+fn richtext_link_popover_and_selection_toolbar_stay_mounted_on_descendant_focus() -> Result<(), String> {
+    let source = r#"
+import { mount, View } from 'nsh';
+import {
+  RichTextEditor,
+  RichTextEditorLinkPopoverPlugin,
+  RichTextEditorSelectionToolbar,
+} from 'astryx-nsh/native';
+
+mount(() => {
+  return View({
+    style: { padding: 16, paddingTop: 120, gap: 8 },
+    children: [
+      RichTextEditor({
+        label: 'Doc',
+        defaultValue: JSON.stringify({
+          root: {
+            type: 'root',
+            version: 1,
+            children: [
+              {
+                type: 'paragraph',
+                version: 1,
+                children: [
+                  {
+                    type: 'link',
+                    url: 'https://example.com',
+                    version: 1,
+                    children: [{ type: 'text', version: 1, text: 'Visit', format: 0 }],
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+        plugins: {
+          linkPopover: RichTextEditorLinkPopoverPlugin({}),
+          selectionToolbar: RichTextEditorSelectionToolbar({}),
+        },
+      }),
+    ],
+  });
+});
+"#;
+
+    let (mut app, _styles) = start_js(source, (900.0, 600.0))?;
+    app.wait_for("label:Doc")?;
+    app.press("label:Doc")?;
+    app.settle();
+    // Move caret inside `[Visit](https://example.com)` so the link popover opens.
+    dispatch_selection(&mut app, "label:Doc", 2, 2)?;
+    app.wait_for("role:button[Edit link]")?;
+
+    // Move focus into the popover via Alt+F10, then Tab to its child controls.
+    app.press_key("alt+f10")?;
+    app.settle();
+    app.press_key("tab")?;
+    app.settle();
+    assert!(
+        app.screen().id("role:button[Edit link]").is_ok(),
+        "LinkPopover must stay mounted when focus moves to its child button"
+    );
+
+    // Escape dismisses LinkPopover and restores focus to the editor; then select text for SelectionToolbar.
+    app.press_key("escape")?;
+    app.settle();
+    dispatch_selection(&mut app, "label:Doc", 1, 6)?;
+    app.wait_for("role:button[Bold]")?;
+    app.press_key("alt+f10")?;
+    app.settle();
+    app.press_key("tab")?;
+    app.settle();
+    assert!(
+        app.screen().id("role:button[Bold]").is_ok(),
+        "SelectionToolbar must stay mounted when focus moves to its child button"
+    );
+    Ok(())
+}
+
+#[test]
+fn richtext_plugin_off_disables_list_and_table() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View, Text } from 'nsh';
+import {
+  RichTextView,
+  RichTextEditor,
+  RichTextEditorToolbar,
+} from 'astryx-nsh/native';
+
+const OFF = Object.freeze({ __astryxRichTextPluginOff: true });
+const tableDoc = JSON.stringify({
+  root: {
+    type: 'root',
+    version: 1,
+    children: [
+      {
+        type: 'table',
+        version: 1,
+        children: [
+          {
+            type: 'tablerow',
+            version: 1,
+            children: [
+              { type: 'tablecell', headerState: 1, version: 1, children: [{ type: 'paragraph', version: 1, children: [{ type: 'text', version: 1, text: 'ColA', format: 0 }] }] },
+              { type: 'tablecell', headerState: 1, version: 1, children: [{ type: 'paragraph', version: 1, children: [{ type: 'text', version: 1, text: 'ColB', format: 0 }] }] },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+});
+
+mount(() => {
+  const emitted = signal('');
+  return View({
+    style: { padding: 16, gap: 12 },
+    children: [
+      RichTextView({
+        value: tableDoc,
+        plugins: { table: OFF },
+      }),
+      RichTextEditor({
+        label: 'NoListOrTable',
+        plugins: { list: OFF, table: OFF },
+        onChange: (next) => emitted.set(next),
+        toolbar: RichTextEditorToolbar({ label: 'No list bar' }),
+      }),
+      Text({ get children() { return `EMIT:${emitted()}`; } }),
+    ],
+  });
+});
+"#;
+
+    let (mut app, _styles) = start_js(source, (900.0, 700.0))?;
+    app.wait_for("label:NoListOrTable")?;
+    assert!(
+        app.screen().texts().iter().any(|t| t.contains("ColA")),
+        "RichTextView must still display plain table cell text when table plugin is disabled"
+    );
+    assert!(
+        app.screen().id("role:table").is_err(),
+        "RichTextView must not render a table role when plugins.table is disabled"
+    );
+    app.press("label:NoListOrTable")?;
+    app.settle();
+    app.type_text("label:NoListOrTable", "- item one")?;
+    app.settle();
+    let texts: Vec<String> = app.screen().texts().into_iter().map(str::to_owned).collect();
+    let emit = texts
+        .iter()
+        .find(|t| t.starts_with("EMIT:"))
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        !emit.contains(r#""type":"list""#),
+        "RichTextEditor must not emit list nodes when plugins.list is disabled; got: {emit}"
+    );
+    Ok(())
+}
+
+#[test]
+fn table_wrapper_resolves_plugin_default_accessibility_and_warns_on_conflict() -> Result<(), String> {
+    let output = run_bun_script(
+        r#"
+import { readFileSync } from "node:fs";
+const accRaw = readFileSync("src/components/table/accessibility.ts", "utf8");
+const baseRaw = readFileSync("src/components/table/base-plugins.ts", "utf8");
+const viewRaw = readFileSync("src/components/table/table-view.tsx", "utf8");
+const warnings = [];
+const origWarn = console.warn;
+console.warn = (...args) => warnings.push(args.map(String).join(" "));
+try {
+  const transpiler = new Bun.Transpiler({
+    loader: "tsx",
+    tsconfig: JSON.stringify({ compilerOptions: { jsx: "react", jsxFactory: "__jsx" } }),
+  });
+  const accCode = transpiler.transformSync(accRaw.replace(/import\s+type\s+[\s\S]*?;\n/g, ""));
+  const accMod = await import(`data:text/javascript;base64,${Buffer.from(accCode).toString("base64")}`);
+  globalThis.__t_acc = accMod;
+  const baseCode = transpiler.transformSync(
+    baseRaw
+      .replace(/import\s+type\s+[\s\S]*?;\n/g, "")
+      .replace(/import\s+\{[\s\S]*?\}\s+from\s+"astryx-nsh\/native";/, `const tablePluginSlots = () => ["stickyColumns","columnResize","sortable","pagination"];`)
+      .replace(/import\s+\{[\s\S]*?\}\s+from\s+"\.\/accessibility";/, `const nameTablePlugin = globalThis.__t_acc.nameTablePlugin;`)
+  );
+  const baseMod = await import(`data:text/javascript;base64,${Buffer.from(baseCode).toString("base64")}`);
+  globalThis.__t_base = baseMod;
+  const viewCode = transpiler.transformSync(
+    viewRaw
+      .replace(/import\s+\{\s*computed\s*\}\s+from\s+"nsh";/, `const computed = (fn) => () => fn(); const __jsx = (type, props) => ({ type, props });`)
+      .replace(/import\s+\{[\s\S]*?\}\s+from\s+"astryx-nsh\/native";/, `const NativeTable = (props) => props;`)
+      .replace(/import\s+\{[\s\S]*?\}\s+from\s+"\.\/base-plugins";/, `const orderedPlugins = globalThis.__t_base.orderedPlugins;`)
+      .replace(/import\s+\{[\s\S]*?\}\s+from\s+"\.\/accessibility";/, `const { describeTableAccessibilitySource, resolveTableAccessibility } = globalThis.__t_acc;`)
+      .replace(/import\s+type\s+[\s\S]*?;\n/g, "")
+      .replace(/import\s+"\.\.\/web-attributes";/, "")
+  );
+  const viewMod = await import(`data:text/javascript;base64,${Buffer.from(viewCode).toString("base64")}`);
+
+  const pluginGrid = { accessibility: { defaultModule: accMod.tableAccessibilityGrid } };
+  const pluginTree = { accessibility: { defaultModule: { mode: "treeGrid", plugin: () => ({}) } } };
+
+  const conflict = viewMod.Table({
+    label: "T",
+    data: [{ id: 1 }],
+    columns: [{ key: "id", header: "ID" }],
+    idKey: "id",
+    plugins: { first: pluginGrid, second: pluginTree },
+  });
+  const optOut = viewMod.Table({
+    label: "T",
+    data: [{ id: 1 }],
+    columns: [{ key: "id", header: "ID" }],
+    idKey: "id",
+    accessibility: null,
+    plugins: { first: pluginGrid },
+  });
+  console.log(JSON.stringify({
+    conflictMode: conflict.props.accessibility?.mode ?? null,
+    optOutMode: optOut.props.accessibility ?? null,
+    warningCount: warnings.length,
+    hasConflictMsg: warnings.some((w) => w.includes('"first"') && w.includes('"second"') && w.includes("grid") && w.includes("treeGrid")),
+  }));
+} finally {
+  console.warn = origWarn;
+}
+"#,
+    )?;
+    assert_eq!(
+        output,
+        r#"{"conflictMode":"grid","optOutMode":null,"warningCount":1,"hasConflictMsg":true}"#
+    );
+    Ok(())
+}
+
+#[test]
+fn use_tooltip_reactive_options_and_anchored_hover_focus() -> Result<(), String> {
+    let output = run_bun_script(
+        r#"
+import { readFileSync } from "node:fs";
+const raw = readFileSync("src/components/tooltip.tsx", "utf8");
+const stripped = raw
+  .replace(/import\s+\{[\s\S]*?\}\s+from\s+"nsh";/, `
+    const signal = (init) => {
+      let val = init;
+      const getter = () => val;
+      getter.set = (next) => { val = next; };
+      return getter;
+    };
+    const __jsx = (type, props) => ({ type, props });
+  `)
+  .replace(/import\s+\{[\s\S]*?\}\s+from\s+"astryx-nsh\/native";/, `
+    const NativeTooltip = (props) => props;
+  `);
+const transpiler = new Bun.Transpiler({
+  loader: "tsx",
+  tsconfig: JSON.stringify({ compilerOptions: { jsx: "react", jsxFactory: "__jsx" } }),
+});
+const code = transpiler.transformSync(stripped);
+const mod = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+
+let enabled = true;
+let controlled = undefined;
+let placement = "above";
+const tip = mod.useTooltip({
+  get isEnabled() { return enabled; },
+  get isOpen() { return controlled; },
+  get placement() { return placement; },
+  delay: 0,
+});
+const fakeAnchor = { id: 42 };
+tip.triggerProps.ref(fakeAnchor);
+tip.triggerProps.onMouseEnter();
+const hoveredOpen = tip.isOpen;
+const el1 = tip.renderTooltip("Tip");
+tip.triggerProps.onFocus();
+const focusedOpen = tip.isOpen;
+tip.triggerProps.onBlur();
+const blurredOpen = tip.isOpen;
+enabled = false;
+placement = "below";
+const el2 = tip.renderTooltip("Tip");
+console.log(JSON.stringify({
+  hasRef: typeof tip.triggerProps.ref === "function",
+  hoveredOpen,
+  anchorForwarded: el1.props.anchorRef === fakeAnchor,
+  focusedOpen,
+  blurredOpen,
+  disabledOpen: tip.isOpen,
+  updatedEnabled: el2.props.isEnabled,
+  updatedPlacement: el2.props.placement,
+}));
+"#,
+    )?;
+    assert_eq!(
+        output,
+        r#"{"hasRef":true,"hoveredOpen":true,"anchorForwarded":true,"focusedOpen":true,"blurredOpen":false,"disabledOpen":false,"updatedEnabled":false,"updatedPlacement":"below"}"#
+    );
+    Ok(())
+}
+
+#[test]
+fn selectable_card_label_field_host_hides_counter_without_affecting_body() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View } from 'nsh';
+import { LabelFieldHost, SelectableCard, TextArea } from 'astryx-nsh/native';
+
+mount(() => {
+  const selected = signal(false);
+  return View({
+    style: { padding: 16, gap: 12 },
+    children: [
+      SelectableCard({
+        label: 'Plan',
+        get isSelected() { return selected(); },
+        onChange: (next) => selected.set(next),
+        labelField: LabelFieldHost({
+          children: TextArea({
+            label: 'Header note',
+            maxLength: 50,
+            value: '',
+            onChange: () => {},
+          }),
+        }),
+        children: TextArea({
+          label: 'Body note',
+          maxLength: 80,
+          value: '',
+          onChange: () => {},
+        }),
+      }),
+    ],
+  });
+});
+"#;
+
+    let (mut app, _styles) = start_js(source, (800.0, 600.0))?;
+    app.wait_for("role:textbox[Header note]")?;
+    app.wait_for("role:textbox[Body note]")?;
+    assert!(
+        !app.screen().shows("0/50"),
+        "TextArea inside SelectableCard labelField must suppress its character counter"
+    );
+    assert!(
+        app.screen().shows("0/80"),
+        "TextArea inside SelectableCard body children must keep its character counter"
+    );
+    Ok(())
+}
+
+#[test]
+fn selector_render_trigger_keeps_host_wrappers_stable_across_open_and_navigation() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View } from 'nsh';
+import { Button, Selector } from 'astryx-nsh/native';
+
+mount(() => {
+  const picked = signal('alpha');
+  return View({
+    style: { padding: 16, gap: 8 },
+    children: [
+      Selector({
+        label: 'Env',
+        hasSearch: false,
+        options: [
+          { value: 'alpha', label: 'Alpha' },
+          { value: 'beta', label: 'Beta' },
+        ],
+        get value() { return picked(); },
+        onChange: (next) => picked.set(next),
+        renderTrigger: (p) =>
+          Button({
+            testID: 'sel-btn',
+            label: 'Pick',
+            onClick: p.onClick,
+          }),
+      }),
+    ],
+  });
+});
+"#;
+
+    let (mut app, _styles) = start_js(source, (800.0, 600.0))?;
+    app.wait_for("id:sel-btn")?;
+    let chain_of = |a: &Headless| -> Result<Vec<NodeId>, String> {
+        let id = a.screen().id("id:sel-btn")?;
+        let nodes = a.screen().layout_nodes();
+        let mut chain = vec![id];
+        let mut cur = nodes.iter().find(|n| n.id == id).map(|n| n.parent);
+        for _ in 0..4 {
+            if let Some(cid) = cur {
+                chain.push(cid);
+                cur = nodes.iter().find(|n| n.id == cid).map(|n| n.parent);
+            } else {
+                break;
+            }
+        }
+        Ok(chain)
+    };
+
+    let before = chain_of(&app)?;
+    app.press("id:sel-btn")?;
+    app.settle();
+    app.wait_for("role:option[Alpha]")?;
+    let after_open = chain_of(&app)?;
+    app.press_key("down")?;
+    app.settle();
+    let after_down = chain_of(&app)?;
+
+    // The trigger Button and its outer host_ref / bind_trigger wrappers must not be recreated.
+    assert_eq!(
+        before, after_open,
+        "Entire trigger + wrapper NodeId chain must stay stable on open"
+    );
+    assert_eq!(
+        before, after_down,
+        "Entire trigger + wrapper NodeId chain must stay stable on ArrowDown"
+    );
     Ok(())
 }

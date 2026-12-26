@@ -177,6 +177,24 @@ fn LabelFieldScope(props: LabelFieldScopeProps) -> impl IntoElement {
     }
 }
 
+/// Internal scope component establishing `LabelFieldHostContext` across JS slot boundaries.
+#[derive(Clone, Debug, PartialEq, Props)]
+pub struct LabelFieldHostProps {
+    pub children: Prop<Option<NodeContent>>,
+}
+
+#[component]
+pub fn LabelFieldHost(props: LabelFieldHostProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    super::selectable_card::provide_label_field_host(true);
+    let host = cx.__host();
+    dynamic(move || {
+        props
+            .children
+            .get()
+            .map(|node| node.render(host, "children"))
+    })
+}
+
 fn is_renderable_slot(content: &NodeContent) -> bool {
     match content {
         NodeContent::Empty | NodeContent::Bool(_) => false,

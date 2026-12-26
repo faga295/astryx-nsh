@@ -232,12 +232,6 @@ pub(super) fn render_binary_input(
         move || super::field::marker(props.is_optional.get(), props.is_required.get(), form);
     let description = move || {
         let mut parts = Vec::new();
-        if let Some(s) = switch
-            .and_then(|layout| layout.aria_describedby.get())
-            .filter(|s| !s.is_empty())
-        {
-            parts.push(s.to_string());
-        }
         if let Some(s) = props.description.get().filter(|s| !s.is_empty()) {
             parts.push(s.to_string());
         }

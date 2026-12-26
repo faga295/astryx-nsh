@@ -38,10 +38,10 @@ export function CodeDiff(props: CodeDiffProps): JSX.Element {
   const wrappedAnnotation = () => {
     const userRender = props.renderLineAnnotation;
     if (!userRender) return undefined;
-    return (lineRef: CodeDiffLineRef): JSX.Element => {
+    return (lineRef: CodeDiffLineRef): JSX.Element | null => {
       const rendered = userRender(lineRef);
       if (rendered == null || rendered === false) {
-        return <View style={{ display: "none" }} />;
+        return null;
       }
       return (
         <View

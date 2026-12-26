@@ -483,9 +483,9 @@ pub(super) fn diff_texts(
     let old_path = old_path_option
         .map(str::to_owned)
         .or_else(|| new_path.clone());
-    let context = match context_lines {
-        Some(value) if value.is_finite() => value.floor().max(0.0) as usize,
-        _ => 3,
+    let raw_context = match context_lines {
+        Some(value) if value.is_finite() => value.floor().max(0.0),
+        _ => 3.0,
     };
 
     let status = if before.is_none() && after.is_some() {
@@ -501,6 +501,12 @@ pub(super) fn diff_texts(
     let old_lines = split_lines(before.unwrap_or(""));
     let new_lines = split_lines(after.unwrap_or(""));
     let script = edit_script(&old_lines, &new_lines);
+    let max_context = script.ops.len();
+    let context = if raw_context >= max_context as f64 {
+        max_context
+    } else {
+        raw_context as usize
+    };
 
     let changed: Vec<usize> = script
         .ops
@@ -514,12 +520,14 @@ pub(super) fn diff_texts(
     while group_start < changed.len() {
         let mut last = changed[group_start];
         let mut group_end = group_start + 1;
-        while group_end < changed.len() && changed[group_end] - last - 1 <= context * 2 {
+        while group_end < changed.len()
+            && changed[group_end] - last - 1 <= context.saturating_mul(2)
+        {
             last = changed[group_end];
             group_end += 1;
         }
         let start = changed[group_start].saturating_sub(context);
-        let end = (last + context).min(script.ops.len() - 1);
+        let end = last.saturating_add(context).min(script.ops.len() - 1);
 
         let mut lines = Vec::with_capacity(end - start + 1);
         let mut old_count = 0u32;

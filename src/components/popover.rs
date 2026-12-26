@@ -483,6 +483,9 @@ pub enum PopoverReason {
 }
 
 #[derive(Clone, Copy)]
+pub(crate) struct StableExplicitTrigger;
+
+#[derive(Clone, Copy)]
 struct AutomaticTriggerContext {
     anchor: ElementRef,
     panel: ElementRef,
@@ -993,23 +996,30 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
         .child(when(explicit_trigger, move || {
             let trigger_ref = trigger_ref.clone();
             let explicit_action = explicit_action.clone();
-            dynamic(move || {
+            let stable_trigger = use_context::<StableExplicitTrigger>().is_some();
+            bind_trigger(view().child(dynamic(move || {
                 let Some(renderer) = props.children.get().and_then(|content| content.renderer())
                 else {
                     return view().into_element();
                 };
-                let renderer = renderer.render(
-                    cx.__host(),
-                    "popover:explicit-trigger".into(),
-                    PopoverTriggerRenderProps {
-                        trigger_ref: trigger_ref.clone(),
-                        on_click: explicit_action.clone(),
-                        aria_expanded: open(),
-                        aria_controls: panel_id.get(),
-                    },
-                );
-                bind_trigger(view().child(renderer)).into_element()
-            })
+                let (aria_expanded, aria_controls) = if stable_trigger {
+                    (untracked(open), untracked(|| panel_id.get()))
+                } else {
+                    (open(), panel_id.get())
+                };
+                renderer
+                    .render(
+                        cx.__host(),
+                        "popover:explicit-trigger".into(),
+                        PopoverTriggerRenderProps {
+                            trigger_ref: trigger_ref.clone(),
+                            on_click: explicit_action.clone(),
+                            aria_expanded,
+                            aria_controls,
+                        },
+                    )
+                    .into_element()
+            })))
         }))
         .child(when(
             move || shown() && !sheet() && !modal_panel(),

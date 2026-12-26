@@ -2,7 +2,8 @@ import { computed } from "nsh";
 import { Table as NativeTable, type TableProps as NativeTableProps } from "astryx-nsh/native";
 import { orderedPlugins, type InstalledTablePlugin } from "./base-plugins";
 import {
-  isTableAccessibilityModule,
+  describeTableAccessibilitySource,
+  resolveTableAccessibility,
   type TableAccessibilityModule,
 } from "./accessibility";
 import type { TableColumn } from "./column-widths";
@@ -85,14 +86,14 @@ export function Table<T extends Record<string, unknown> = Record<string, unknown
   });
   const accessibility = computed(() => {
     const value = props.accessibility;
-    if (value == null) return value;
-    if (isTableAccessibilityModule(value)) return value;
+    const pluginList = ordered() ?? [];
     if (typeof process === "undefined" || process.env?.NODE_ENV !== "production") {
-      console.warn(
-        "Table: accessibility is not a module: pass a {mode, plugin} module, or null. Table uses no module from it.",
-      );
+      const warning = describeTableAccessibilitySource(value, pluginList);
+      if (warning) {
+        console.warn(`Table: ${warning}`);
+      }
     }
-    return undefined;
+    return resolveTableAccessibility(value, pluginList) ?? undefined;
   });
   return <DataTable {...props} columns={columns()} plugins={plugins()} accessibility={accessibility()} />;
 }

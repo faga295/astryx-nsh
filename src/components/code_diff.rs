@@ -43,7 +43,11 @@ use nsh_core::{
     prelude::*,
 };
 use read_unified_diff::read_unified_diff;
-use std::{collections::BTreeSet, rc::Rc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+    time::Duration,
+};
 use types::{DiffFile, DiffLine};
 
 /// Most changed lines (outside replaced blocks) shown before auto-folding.
@@ -1133,7 +1137,6 @@ fn render_fold_banner(
     on_toggle: impl Fn() + 'static,
     syntax_theme: Option<&SyntaxThemeDefinition>,
     media_side: Option<ResolvedMediaSide>,
-    show_control: bool,
 ) -> View {
     let bg = diff_header_color(syntax_theme, media_side);
     let fg = resolve_media_color(palette::color(syntax_theme, "punctuation"), media_side);
@@ -1173,16 +1176,174 @@ fn render_fold_banner(
         .border_t(px(1.))
         .border_b(px(1.))
         .border_color(resolve_media_color(theme::border(), media_side))
-        .style_with(move |style| {
-            if show_control {
-                style
-            } else {
-                style.opacity(0.)
-            }
-        })
-        .accessibility_elements_hidden(!show_control)
         .child(content)
-        .when(!show_control, |row| row.child(visually_hidden(label)))
+}
+
+fn render_fold_placeholder(
+    banner_height: Signal<f32>,
+    syntax_theme: Option<&SyntaxThemeDefinition>,
+    media_side: Option<ResolvedMediaSide>,
+) -> View {
+    let bg = diff_header_color(syntax_theme, media_side);
+    view()
+        .w_full()
+        .flex_shrink(0.)
+        .h(move || px(banner_height.get()))
+        .bg(bg)
+        .border_t(px(1.))
+        .border_b(px(1.))
+        .border_color(resolve_media_color(theme::border(), media_side))
+        .accessibility_elements_hidden(true)
+        .pointer_events(PointerEvents::None)
+}
+
+fn widest_line<'a>(cells: &'a [HunkCells]) -> &'a str {
+    let mut widest = "";
+    let mut widest_width = 0usize;
+    for hunk in cells {
+        for cell in &hunk.cells {
+            let content = cell.line.content.as_str();
+            let width: usize = content
+                .chars()
+                .map(|ch| {
+                    if ch == '\t' || ch as u32 >= 0x1100 {
+                        2
+                    } else {
+                        1
+                    }
+                })
+                .sum();
+            if width > widest_width {
+                widest = content;
+                widest_width = width;
+            }
+        }
+    }
+    widest
+}
+
+fn render_sizer_row(
+    sizer_text: &str,
+    has_numbers: bool,
+    gutter_width: Points,
+    indicator: CodeDiffChangeIndicator,
+) -> View {
+    let marker_width = match indicator {
+        CodeDiffChangeIndicator::Classic => px(18.),
+        CodeDiffChangeIndicator::Bars => px(12.),
+        CodeDiffChangeIndicator::None => px(8.),
+    };
+    let mut row = view()
+        .flex_row()
+        .items_stretch()
+        .min_w(relative(1.))
+        .h(px(0.))
+        .overflow_hidden()
+        .accessibility_elements_hidden(true)
+        .pointer_events(PointerEvents::None)
+        .style_with(|style| style.writing_direction(WritingDirection::Ltr));
+    if has_numbers {
+        row = row.child(view().w(gutter_width).flex_shrink(0.).px(px(8.)));
+    }
+    row.child(view().w(marker_width).flex_shrink(0.)).child(
+        view()
+            .pe(px(16.))
+            .flex_grow(1.)
+            .flex_shrink(0.)
+            .child(
+                text(sizer_text.to_owned())
+                    .font_family("monospace")
+                    .text_size(px(CODE_FONT_SIZE))
+                    .line_height(LineHeight::Points(px(CODE_LINE_HEIGHT)))
+                    .whitespace_nowrap()
+                    .flex_shrink(0.),
+            ),
+    )
+}
+
+fn is_scroll_echo(event: &ScrollEvent, expected_left: f32) -> bool {
+    let max_left = (event.content_size.width.0 - event.size.width.0).max(0.0);
+    let clamped = expected_left.clamp(0.0, max_left);
+    (clamped - event.offset.x.0).abs() < 1.0 || (expected_left - event.offset.x.0).abs() < 1.0
+}
+
+type DetectedAnnotatedState = Option<(
+    Rc<DiffFile>,
+    Option<ContentRenderer<CodeDiffLineRef>>,
+    BTreeSet<usize>,
+)>;
+
+fn render_annotation_probe(
+    host: NodeId,
+    renderer: Option<&ContentRenderer<CodeDiffLineRef>>,
+    file: Rc<DiffFile>,
+    probe_hunks: &[usize],
+    detected_annotated: Signal<DetectedAnnotatedState>,
+) -> Option<View> {
+    let renderer = renderer?;
+    if probe_hunks.is_empty() {
+        return None;
+    }
+    let mut container = view()
+        .h(px(0.))
+        .overflow_hidden()
+        .opacity(0.)
+        .accessibility_elements_hidden(true)
+        .pointer_events(PointerEvents::None);
+    let mut any_hunk = false;
+    for &hunk_idx in probe_hunks {
+        let Some(hunk) = file.hunks.get(hunk_idx) else {
+            continue;
+        };
+        let mut hunk_probe = view().w(px(400.)).flex_col().flex_shrink(0.);
+        let mut has_candidates = false;
+        for line in &hunk.lines {
+            if hunk.is_replaced_block && line.kind == DiffLineKind::Context {
+                continue;
+            }
+            let Some(meta) = line_ref(line) else {
+                continue;
+            };
+            has_candidates = true;
+            let key = format!(
+                "p:{hunk_idx}:{}:{}",
+                match meta.side {
+                    CodeDiffSide::Old => "old",
+                    CodeDiffSide::New => "new",
+                },
+                meta.line_number
+            );
+            hunk_probe = hunk_probe.child(renderer.render_value(host, key, meta));
+        }
+        if !has_candidates {
+            continue;
+        }
+        any_hunk = true;
+        let file_cb = file.clone();
+        let renderer_cb = renderer.clone();
+        hunk_probe = hunk_probe.on_layout(move |bounds: &Bounds<Points>| {
+            if bounds.size.height.0 <= 0.5 {
+                return;
+            }
+            let mut next_set = detected_annotated
+                .get_untracked()
+                .filter(|(saved_file, saved_renderer, _)| {
+                    Rc::ptr_eq(saved_file, &file_cb)
+                        && saved_renderer.as_ref() == Some(&renderer_cb)
+                })
+                .map(|(_, _, set)| set)
+                .unwrap_or_default();
+            if next_set.insert(hunk_idx) {
+                detected_annotated.set(Some((
+                    file_cb.clone(),
+                    Some(renderer_cb.clone()),
+                    next_set,
+                )));
+            }
+        });
+        container = container.child(hunk_probe);
+    }
+    any_hunk.then_some(container)
 }
 
 fn render_annotation_slot(
@@ -1276,7 +1437,8 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
     };
 
     let file_expanded = signal::<Option<(Rc<DiffFile>, bool)>>(None);
-    let block_expanded = signal::<Option<(Rc<DiffFile>, BTreeSet<usize>)>>(None);
+    let block_expanded = signal::<Option<(Rc<DiffFile>, BTreeMap<usize, bool>)>>(None);
+    let detected_annotated = signal::<DetectedAnnotatedState>(None);
 
     let unfolded_changed_lines = computed(move || {
         file.get()
@@ -1293,10 +1455,22 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
             return false;
         }
         let current = file.get();
-        let expanded = file_expanded
+        let user_choice = file_expanded
             .get()
             .filter(|(saved, _)| Rc::ptr_eq(saved, &current))
-            .is_some_and(|(_, val)| val);
+            .map(|(_, val)| val);
+        let expanded = user_choice.unwrap_or_else(|| {
+            let current_renderer = props.render_line_annotation.get();
+            if current_renderer.is_none() {
+                return false;
+            }
+            detected_annotated
+                .get()
+                .filter(|(saved_file, saved_renderer, _)| {
+                    Rc::ptr_eq(saved_file, &current) && *saved_renderer == current_renderer
+                })
+                .is_some_and(|(_, _, set)| !set.is_empty())
+        });
         !expanded
     });
 
@@ -1580,6 +1754,18 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
         let large_file = is_large_file.get();
         let file_folded = is_file_folded.get();
         let mut container = view().flex_col().min_w(px(0.));
+        let annotation_renderer = props.render_line_annotation.get();
+        let detected_set = detected_annotated
+            .get()
+            .filter(|(saved_file, saved_renderer, _)| {
+                Rc::ptr_eq(saved_file, &current_file) && *saved_renderer == annotation_renderer
+            })
+            .map(|(_, _, set)| set)
+            .unwrap_or_default();
+        let file_user_choice = file_expanded
+            .get()
+            .filter(|(saved, _)| Rc::ptr_eq(saved, &current_file))
+            .map(|(_, val)| val);
 
         if large_file {
             let file_for_toggle = current_file.clone();
@@ -1591,18 +1777,70 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 },
                 syntax_ref,
                 side,
-                true,
             ));
         }
         if file_folded {
+            if file_user_choice.is_none() && annotation_renderer.is_some() {
+                let probe_hunks: Vec<usize> = (0..current_file.hunks.len())
+                    .filter(|idx| !detected_set.contains(idx))
+                    .collect();
+                if let Some(probe) = render_annotation_probe(
+                    host,
+                    annotation_renderer.as_ref(),
+                    current_file.clone(),
+                    &probe_hunks,
+                    detected_annotated,
+                ) {
+                    container = container.child(probe);
+                }
+            }
             return container.into_element();
         }
 
-        let expanded_set = block_expanded
+        let block_toggles = block_expanded
             .get()
             .filter(|(saved, _)| Rc::ptr_eq(saved, &current_file))
-            .map(|(_, set)| set)
+            .map(|(_, map)| map)
             .unwrap_or_default();
+        let expanded_set: BTreeSet<usize> = current_file
+            .hunks
+            .iter()
+            .enumerate()
+            .filter_map(|(hunk_idx, hunk)| {
+                if !hunk.is_replaced_block {
+                    return None;
+                }
+                let expanded = block_toggles
+                    .get(&hunk_idx)
+                    .copied()
+                    .unwrap_or_else(|| detected_set.contains(&hunk_idx));
+                expanded.then_some(hunk_idx)
+            })
+            .collect();
+        let block_probe_hunks: Vec<usize> = if annotation_renderer.is_some() {
+            current_file
+                .hunks
+                .iter()
+                .enumerate()
+                .filter_map(|(hunk_idx, hunk)| {
+                    (hunk.is_replaced_block
+                        && !block_toggles.contains_key(&hunk_idx)
+                        && !detected_set.contains(&hunk_idx))
+                    .then_some(hunk_idx)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if let Some(probe) = render_annotation_probe(
+            host,
+            annotation_renderer.as_ref(),
+            current_file.clone(),
+            &block_probe_hunks,
+            detected_annotated,
+        ) {
+            container = container.child(probe);
+        }
         let lang = language.get();
         let inline_mode = props.inline_highlight.get();
         let view_mode = props.view_mode.get();
@@ -1611,7 +1849,6 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
         let indicator = props.change_indicator.get();
         let has_change_bg = props.has_change_background.get();
         let on_line_click = props.line_number_click_handler.get();
-        let annotation_renderer = props.render_line_annotation.get();
 
         let cells = build_cells(&current_file, &lang, inline_mode, &expanded_set);
         let (_, _, max_line) = stats.get();
@@ -1623,18 +1860,17 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
             .unwrap_or_else(|| tr("@astryx.codeDiff.label", "Diff", &[]));
 
         fn toggle_block_state(
-            block_expanded: Signal<Option<(Rc<DiffFile>, BTreeSet<usize>)>>,
+            block_expanded: Signal<Option<(Rc<DiffFile>, BTreeMap<usize, bool>)>>,
             target_file: Rc<DiffFile>,
             hunk_idx: usize,
+            current_expanded: bool,
         ) {
             let mut next = block_expanded
                 .get_untracked()
                 .filter(|(saved, _)| Rc::ptr_eq(saved, &target_file))
-                .map(|(_, set)| set)
+                .map(|(_, map)| map)
                 .unwrap_or_default();
-            if !next.remove(&hunk_idx) {
-                next.insert(hunk_idx);
-            }
+            next.insert(hunk_idx, !current_expanded);
             block_expanded.set(Some((target_file, next)));
         }
 
@@ -1653,15 +1889,20 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         UnifiedRow::Fold(fold) => {
                             let target_file = current_file.clone();
                             let hunk_idx = fold.hunk_index;
+                            let is_exp = fold.is_expanded;
                             table = table.child(render_fold_banner(
                                 fold.changed_lines,
-                                fold.is_expanded,
+                                is_exp,
                                 move || {
-                                    toggle_block_state(block_expanded, target_file.clone(), hunk_idx)
+                                    toggle_block_state(
+                                        block_expanded,
+                                        target_file.clone(),
+                                        hunk_idx,
+                                        is_exp,
+                                    )
                                 },
                                 syntax_ref,
                                 side,
-                                true,
                             ));
                         }
                         UnifiedRow::Line(cell) => {
@@ -1746,19 +1987,20 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             SplitRow::Fold(fold) => {
                                 let target_file = current_file.clone();
                                 let hunk_idx = fold.hunk_index;
+                                let is_exp = fold.is_expanded;
                                 stack = stack.child(render_fold_banner(
                                     fold.changed_lines,
-                                    fold.is_expanded,
+                                    is_exp,
                                     move || {
                                         toggle_block_state(
                                             block_expanded,
                                             target_file.clone(),
                                             hunk_idx,
+                                            is_exp,
                                         )
                                     },
                                     syntax_ref,
                                     side,
-                                    true,
                                 ));
                             }
                             SplitRow::Pair { old, new } => {
@@ -1866,6 +2108,7 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     let old_ref = element_ref();
                     let new_ref = element_ref();
                     let echo_guard = signal::<Option<(bool, f32)>>(None);
+                    let sizer = widest_line(&cells);
                     let mut old_col = view().flex_col().min_w(relative(1.));
                     let mut new_col = view().flex_col().min_w(relative(1.));
                     for row in rows {
@@ -1886,35 +2129,35 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
                             }
                             SplitRow::Fold(fold) => {
                                 let target_old = current_file.clone();
-                                let target_new = current_file.clone();
                                 let hunk_idx = fold.hunk_index;
-                                old_col = old_col.child(render_fold_banner(
-                                    fold.changed_lines,
-                                    fold.is_expanded,
-                                    move || {
-                                        toggle_block_state(
-                                            block_expanded,
-                                            target_old.clone(),
-                                            hunk_idx,
-                                        )
-                                    },
+                                let is_exp = fold.is_expanded;
+                                let banner_height = signal(0.0_f32);
+                                old_col = old_col.child(
+                                    render_fold_banner(
+                                        fold.changed_lines,
+                                        is_exp,
+                                        move || {
+                                            toggle_block_state(
+                                                block_expanded,
+                                                target_old.clone(),
+                                                hunk_idx,
+                                                is_exp,
+                                            )
+                                        },
+                                        syntax_ref,
+                                        side,
+                                    )
+                                    .on_layout(move |bounds: &Bounds<Points>| {
+                                        let next = bounds.size.height.0;
+                                        if (banner_height.get_untracked() - next).abs() > 0.5 {
+                                            banner_height.set(next);
+                                        }
+                                    }),
+                                );
+                                new_col = new_col.child(render_fold_placeholder(
+                                    banner_height,
                                     syntax_ref,
                                     side,
-                                    true,
-                                ));
-                                new_col = new_col.child(render_fold_banner(
-                                    fold.changed_lines,
-                                    fold.is_expanded,
-                                    move || {
-                                        toggle_block_state(
-                                            block_expanded,
-                                            target_new.clone(),
-                                            hunk_idx,
-                                        )
-                                    },
-                                    syntax_ref,
-                                    side,
-                                    false,
                                 ));
                             }
                             SplitRow::Pair { old, new } => {
@@ -1991,15 +2234,68 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                     new.as_ref(),
                                     "sn",
                                 );
-                                if let Some(ann) = old_ann {
-                                    old_col = old_col.child(view().w_full().min_w(px(0.)).child(ann));
-                                }
-                                if let Some(ann) = new_ann {
-                                    new_col = new_col.child(view().w_full().min_w(px(0.)).child(ann));
+                                if old_ann.is_some() || new_ann.is_some() {
+                                    let old_h = signal(0.0_f32);
+                                    let new_h = signal(0.0_f32);
+                                    let row_min_h = move || px(old_h.get().max(new_h.get()));
+                                    let old_ann_row = match old_ann {
+                                        Some(ann) => view().w_full().min_w(px(0.)).min_h(row_min_h).child(
+                                            view()
+                                                .w_full()
+                                                .min_w(px(0.))
+                                                .on_layout(move |bounds: &Bounds<Points>| {
+                                                    let next = bounds.size.height.0;
+                                                    if (old_h.get_untracked() - next).abs() > 0.5 {
+                                                        old_h.set(next);
+                                                    }
+                                                })
+                                                .child(ann),
+                                        ),
+                                        None => view()
+                                            .w_full()
+                                            .min_w(px(0.))
+                                            .min_h(row_min_h)
+                                            .accessibility_elements_hidden(true)
+                                            .pointer_events(PointerEvents::None),
+                                    };
+                                    let new_ann_row = match new_ann {
+                                        Some(ann) => view().w_full().min_w(px(0.)).min_h(row_min_h).child(
+                                            view()
+                                                .w_full()
+                                                .min_w(px(0.))
+                                                .on_layout(move |bounds: &Bounds<Points>| {
+                                                    let next = bounds.size.height.0;
+                                                    if (new_h.get_untracked() - next).abs() > 0.5 {
+                                                        new_h.set(next);
+                                                    }
+                                                })
+                                                .child(ann),
+                                        ),
+                                        None => view()
+                                            .w_full()
+                                            .min_w(px(0.))
+                                            .min_h(row_min_h)
+                                            .accessibility_elements_hidden(true)
+                                            .pointer_events(PointerEvents::None),
+                                    };
+                                    old_col = old_col.child(old_ann_row);
+                                    new_col = new_col.child(new_ann_row);
                                 }
                             }
                         }
                     }
+                    old_col = old_col.child(render_sizer_row(
+                        sizer,
+                        has_numbers,
+                        gutter_width,
+                        indicator,
+                    ));
+                    new_col = new_col.child(render_sizer_row(
+                        sizer,
+                        has_numbers,
+                        gutter_width,
+                        indicator,
+                    ));
 
                     let old_pane = scroll()
                         .element_ref(&old_ref)
@@ -2013,7 +2309,7 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .on_scroll(move |event: &ScrollEvent| {
                             let left = event.offset.x.0;
                             if let Some((false, expected)) = echo_guard.get_untracked()
-                                && (expected - left).abs() < 1.0
+                                && is_scroll_echo(event, expected)
                             {
                                 echo_guard.set(None);
                                 return;
@@ -2032,7 +2328,7 @@ pub fn CodeDiff(props: CodeDiffProps, cx: Scope<NoEvent>) -> impl IntoElement {
                         .on_scroll(move |event: &ScrollEvent| {
                             let left = event.offset.x.0;
                             if let Some((true, expected)) = echo_guard.get_untracked()
-                                && (expected - left).abs() < 1.0
+                                && is_scroll_echo(event, expected)
                             {
                                 echo_guard.set(None);
                                 return;

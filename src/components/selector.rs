@@ -1096,6 +1096,10 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let control = move || {
         provide_context(Some(disclosure));
         if props.render_trigger.with(Option::is_some) {
+            provide_context(super::popover::StableExplicitTrigger);
+            let host_ref = element_ref();
+            host_ref.on_focus_in(move || focused.set(true));
+            host_ref.on_focus_out(move || focused.set(false));
             return crate::popover()
                 .is_open(move || Some(open.get()))
                 .is_enabled(move || !frozen.get())
@@ -1114,44 +1118,49 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
                     }
                 })
                 .children(Some(PopoverChildren::render(move |wiring| {
-                    let renderer = props.render_trigger.get().expect("custom trigger");
-                    let read_only = props.is_read_only.get();
-                    let has_search = props.has_search.get();
-                    let is_sheet = sheet();
-                    let active_descendant = (!read_only && !has_search && open.get())
-                        .then(|| {
-                            nav.active
-                                .get()
-                                .map(|v| format!("{}-option-{v}", list_id.get()).into())
-                        })
-                        .flatten();
-                    let host_ref = element_ref();
-                    host_ref.on_focus_in(move || focused.set(true));
-                    host_ref.on_focus_out(move || focused.set(false));
+                    let wiring = wiring.clone();
                     view()
                         .element_ref(&host_ref)
-                        .child(renderer.render(
-                            host,
-                            "selector:trigger".into(),
-                            SelectorRenderTriggerProps {
-                                wiring: PopoverTriggerRenderProps {
-                                    aria_controls: list_id.get(),
-                                    ..wiring.clone()
+                        .child(dynamic(move || {
+                            let renderer = props.render_trigger.get().expect("custom trigger");
+                            let wiring = wiring.clone();
+                            renderer.render_reactive(
+                                host,
+                                "selector:trigger".into(),
+                                move || {
+                                    let read_only = props.is_read_only.get();
+                                    let has_search = props.has_search.get();
+                                    let is_sheet = sheet();
+                                    let is_open = open.get();
+                                    let active_descendant = (!read_only && !has_search && is_open)
+                                        .then(|| {
+                                            nav.active.get().map(|v| {
+                                                format!("{}-option-{v}", list_id.get()).into()
+                                            })
+                                        })
+                                        .flatten();
+                                    SelectorRenderTriggerProps {
+                                        wiring: PopoverTriggerRenderProps {
+                                            aria_expanded: is_open,
+                                            aria_controls: list_id.get(),
+                                            ..wiring.clone()
+                                        },
+                                        role: (read_only || !has_search).then(|| "combobox".into()),
+                                        aria_label: parts.name(),
+                                        aria_description: parts
+                                            .description(props.disabled_message.get(), read_only),
+                                        active_descendant,
+                                        disabled: effective_disabled.get(),
+                                        read_only,
+                                        busy: busy(),
+                                        invalid: parts.invalid(),
+                                        popup: if is_sheet { "dialog" } else { "listbox" }.into(),
+                                        on_focus: on_custom_focus.get(),
+                                        key_handler: key_handler.get(),
+                                    }
                                 },
-                                role: (read_only || !has_search).then(|| "combobox".into()),
-                                aria_label: parts.name(),
-                                aria_description: parts
-                                    .description(props.disabled_message.get(), read_only),
-                                active_descendant,
-                                disabled: effective_disabled.get(),
-                                read_only,
-                                busy: busy(),
-                                invalid: parts.invalid(),
-                                popup: if is_sheet { "dialog" } else { "listbox" }.into(),
-                                on_focus: on_custom_focus.get(),
-                                key_handler: key_handler.get(),
-                            },
-                        ))
+                            )
+                        }))
                         .into_element()
                 })))
                 .into_element();

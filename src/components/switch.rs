@@ -63,6 +63,7 @@ pub(super) struct SwitchLayout {
     pub spacing: Prop<SwitchLabelSpacing>,
     pub tooltip: Prop<Option<SharedString>>,
     pub aria_label: Prop<Option<SharedString>>,
+    #[allow(dead_code)]
     pub aria_describedby: Prop<Option<SharedString>>,
     #[allow(dead_code)]
     pub aria_labelledby: Prop<Option<SharedString>>,

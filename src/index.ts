@@ -126,7 +126,6 @@ export {
   Section,
   SegmentedControl,
   SegmentedControlItem,
-  SelectableCard,
   SelectableCardGroup,
   Selector,
   SelectorOption,
@@ -1166,6 +1165,7 @@ export {
 } from "./components/popover";
 
 export { Avatar, type AvatarProps } from "./components/avatar";
+export { SelectableCard } from "./components/selectable-card";
 export { HoverCard, type HoverCardProps } from "./components/hover-card";
 
 export {

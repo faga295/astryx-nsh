@@ -500,9 +500,6 @@ pub fn TabList(props: TabListProps) -> impl IntoElement {
         if let Some(desc) = props.aria_description.get().filter(|s| !s.trim().is_empty()) {
             parts.push(desc.to_string());
         }
-        if let Some(desc_id) = props.aria_describedby.get().filter(|s| !s.trim().is_empty()) {
-            parts.push(desc_id.to_string());
-        }
         (!parts.is_empty()).then(|| SharedString::from(parts.join(" ")))
     };
     view()

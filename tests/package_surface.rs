@@ -83,6 +83,7 @@ fn package_surface_hides_runtime_bridges_and_covers_all_public_native_controls()
         "NativeLayerSurface",
         "ComponentIconProvider",
         "NativeIndicatorProvider",
+        "LabelFieldHost",
         "TableRowStatusMarker",
         "ColumnSettingsTransform",
         "ColumnSettingsTarget",

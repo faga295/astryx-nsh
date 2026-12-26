@@ -125,6 +125,31 @@ impl<T: JsValue + Clone + PartialEq + 'static> ContentRenderer<T> {
     pub fn render(&self, host: NodeId, key: String, value: T) -> AnyElement {
         self.mount(host, key, value, Arguments::LiveProps)
     }
+    /// Keep a single `ContentRenderHost` mounted while updating its live props reactively.
+    pub(crate) fn render_reactive(
+        &self,
+        host: NodeId,
+        key: String,
+        props: impl Fn() -> T + 'static,
+    ) -> AnyElement {
+        match self.clone() {
+            Self::Native(renderer) => {
+                dynamic(move || renderer.render(key.clone(), props())).into_element()
+            }
+            Self::Script(script) => content_render_host()
+                .key(format!("{key}:{}", script.identity()))
+                .source(move || {
+                    Some(RenderSource {
+                        arguments: Arguments::LiveProps,
+                        script: script.clone(),
+                        value: ErasedValue(Rc::new(props())),
+                        host,
+                        key: key.clone(),
+                    })
+                })
+                .into_element(),
+        }
+    }
     pub(crate) fn render_observed(&self, host: NodeId, key: String, value: T) -> AnyElement {
         self.mount(host, key, value, Arguments::Observed)
     }
