@@ -19,15 +19,14 @@ where
     let mut config = EngineConfig::new(windowed_root::<C>());
     config.environment.os = Os::MacOs;
     config.environment.idiom = Idiom::Desktop;
-    config.environment.window = Size {
+    let viewport = Size {
         width: px(width),
         height: px(height),
     };
+    config.viewport = viewport;
+    config.environment.window = viewport;
     let mut app = Headless::start(config).map_err(|error| error.to_string())?;
-    app.set_viewport(Size {
-        width: px(width),
-        height: px(height),
-    })?;
+    app.first_render()?;
     Ok(app)
 }
 
@@ -35,16 +34,15 @@ fn start_with_viewport(source: &str, width: f32, height: f32) -> Result<Headless
     let mut config = EngineConfig::new(Bundle::source(source.to_owned()));
     config.environment.os = Os::MacOs;
     config.environment.idiom = Idiom::Desktop;
-    config.environment.window = Size {
+    let viewport = Size {
         width: px(width),
         height: px(height),
     };
+    config.viewport = viewport;
+    config.environment.window = viewport;
     config.ui_sets = vec![astryx_nsh::registry()];
     let mut app = Headless::start(config).map_err(|error| error.to_string())?;
-    app.set_viewport(Size {
-        width: px(width),
-        height: px(height),
-    })?;
+    app.first_render()?;
     Ok(app)
 }
 

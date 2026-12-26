@@ -148,7 +148,7 @@ pub(crate) fn transparent_interactive_chrome(
 
 /// How a disabled interactive control behaves in keyboard Tab traversal.
 ///
-/// NSH 0.9.0's `.disabled(true)` couples `accessibility.state.disabled` (`aria-disabled="true"`
+/// NSH 0.11.1's `.disabled(true)` couples `accessibility.state.disabled` (`aria-disabled="true"`
 /// on Web) with `ViewProps::focus_stop() == false` (and `nsh.js`'s `keysOff()`), which removes
 /// the element from Tab order and blocks `.focus()`. Choosing between these two variants lets
 /// each control opt into the exact contract it needs from one shared seam.
@@ -157,7 +157,7 @@ pub(crate) enum DisabledTabStop {
     /// Stay focusable in Tab order (`tabIndex="0"`) with a working `:focus-visible` ring so
     /// keyboard users can reach `disabledMessage` tooltips and `on_focus`/`on_blur` still fire.
     ///
-    /// Deliberately omits `.disabled(...)` and `.project_disabled(...)`: in `nsh-core 0.9.0`,
+    /// Deliberately omits `.disabled(...)` and `.project_disabled(...)`: in `nsh-core 0.11.1`,
     /// `state::DISABLED` suppresses all interaction variants including `:focus-visible`.
     /// Single-owner closure in [`apply_disabled_contract_with_keys`] provides:
     /// - `.focusable(true)` and Rust-side `.project_data("disabled", ...)` (`data-disabled:` styles)
@@ -188,7 +188,7 @@ pub(crate) fn disabled_activation_key_capture() -> KeyCapture {
 /// [`KeyCapture`] rule (for example `CheckboxInput` capturing Space/Enter or `Slider`
 /// capturing arrow keys).
 ///
-/// In `nsh-core 0.9.0`, `Prop::KeyCapture` is a single slot; passing `enabled_keys` here
+/// In `nsh-core 0.11.1`, `Prop::KeyCapture` is a single slot; passing `enabled_keys` here
 /// guarantees disabled activation capture never clobbers the control's enabled key capture.
 pub(crate) fn apply_disabled_contract_with_keys(
     view: View,
@@ -263,7 +263,7 @@ fn starts_with_disabled_state_prefix(text: &str) -> bool {
 /// Composes an accessibility description for a focusable-disabled control, ensuring an
 /// unambiguous standalone disabled state segment (`"Disabled"` or `"已禁用"`) plus any
 /// `disabled_message` reason remain announced to assistive technology even when
-/// `DisabledTabStop::Focusable` cannot emit `aria-disabled="true"` in NSH 0.9.0.
+/// `DisabledTabStop::Focusable` cannot emit `aria-disabled="true"` in NSH 0.11.1.
 ///
 /// Reads locale from [`crate::components::i18n::current_locale`] so `<InternationalizationProvider>`
 /// overrides take precedence over the host locale.

@@ -64,7 +64,7 @@ pub fn AspectRatio(props: AspectRatioProps, cx: Scope<NoEvent>) -> impl IntoElem
                 s = s.h(px(h));
             }
             if props.shape.get() == AspectRatioShape::Ellipse {
-                // nsh-core 0.9.0 BorderRadius only accepts Points (percentage values
+                // nsh-core 0.11.1 BorderRadius only accepts Points (percentage values
                 // fail validation), so use the full-pill radius as the closest clip.
                 s = s.rounded(px(9999.));
             }
