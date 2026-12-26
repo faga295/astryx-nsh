@@ -363,6 +363,7 @@ pub struct TopNavHeadingProps {
 #[component]
 pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let host = cx.__host();
+    let owner = Owner::current();
     super::link::provide_link_render_host(host);
     let outer_media = super::media_theme::current_media_scope();
     super::media_theme::reset_media_theme_scope();
@@ -375,10 +376,11 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
     let trigger_anchor = element_ref();
     let chevron_trigger_ref = element_ref();
     let replica_ref = element_ref();
+    let panel_ref = element_ref();
     let anchor_size = signal((px(180.), px(32.)));
     let want_focus_first = signal(false);
     let menu_mounted = signal(false);
-    let pending_restore_focus = signal(false);
+    let menu_generation = signal(0u64);
     let close_and_restore: Rc<dyn Fn(bool)> = Rc::new(move |restore_focus: bool| {
         let should_restore = restore_focus || ctrl.has_focus_untracked();
         want_focus_first.set(false);
@@ -387,28 +389,25 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
         } else {
             ctrl.dismiss();
         }
-        pending_restore_focus.set(should_restore);
-    });
-    effect(move || {
-        if ctrl.open.get() {
-            pending_restore_focus.set(false);
-            return;
-        }
-        if !menu_presence.rendered.get() && pending_restore_focus.get() {
-            pending_restore_focus.set(false);
-            after_render(move || {
-                if !ctrl.open.get_untracked() && !menu_presence.rendered.get_untracked() {
-                    chevron_trigger_ref.focus();
-                }
-            });
+        if should_restore {
+            chevron_trigger_ref.focus_back(panel_ref);
+        } else {
+            panel_ref.blur();
         }
     });
     ctrl.track_trigger(chevron_trigger_ref);
-    ctrl.bind_escape_overlapping(chevron_trigger_ref, || true, None);
+    ctrl.bind_escape_overlapping(
+        chevron_trigger_ref,
+        || true,
+        Some(Rc::new(move || want_focus_first.set(false))),
+    );
     provide_context(super::nav_menu::NavHeadingCloseScope {
+        owner,
+        open: ctrl.open,
         close: close_and_restore.clone(),
         want_focus_first,
         menu_mounted,
+        menu_generation,
     });
 
     let title_block = move |interactive_links: bool| {
@@ -531,7 +530,10 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                 view()
                     .element_ref(&trigger_anchor)
                     .on_layout(move |bounds: &Bounds<Points>| {
-                        if bounds.size.width.0 > 0. && bounds.size.height.0 > 0. {
+                        if !menu_presence.rendered.get_untracked()
+                            && bounds.size.width.0 > 0.
+                            && bounds.size.height.0 > 0.
+                        {
                             anchor_size.set((bounds.size.width, bounds.size.height));
                         }
                     })
@@ -541,22 +543,37 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                     .on_mouse_leave(move |_: &MouseEvent| {
                         ctrl.on_trigger_leave(200);
                     })
-                    .child(dynamic(move || {
-                        if menu_presence.rendered.get() {
-                            let (w, h) = anchor_size.get_untracked();
-                            return view()
-                                .w(w)
-                                .h(h)
-                                .min_h(px(32.))
-                                .accessibility_elements_hidden(true)
-                                .into_element();
-                        }
+                    .child({
                         theme::enable_icon_foreground_inheritance();
+                        let content_slot = dynamic(move || {
+                            if menu_presence.rendered.get() {
+                                let (w, h) = anchor_size.get_untracked();
+                                // chevron_btn (28px) + gap (4px) = 32px
+                                let row_w = px((w.0 - 32.0).max(0.0));
+                                view()
+                                    .w(row_w)
+                                    .h(h)
+                                    .min_h(px(32.))
+                                    .accessibility_elements_hidden(true)
+                                    .into_element()
+                            } else {
+                                make_row(true).into_element()
+                            }
+                        });
                         let chevron_btn = interaction::interactive_chrome(
                             view()
                                 .element_ref(&chevron_trigger_ref)
                                 .role(AccessibilityRole::Button)
-                                .focusable(true)
+                                .focusable(move || !ctrl.open.get())
+                                .accessibility_elements_hidden(move || ctrl.open.get())
+                                .pointer_events(move || {
+                                    if ctrl.open.get() {
+                                        PointerEvents::None
+                                    } else {
+                                        PointerEvents::Auto
+                                    }
+                                })
+                                .opacity(move || if ctrl.open.get() { 0.0_f32 } else { 1.0_f32 })
                                 .label(menu_btn_label)
                                 .accessibility_state(move || AccessibilityState {
                                     expanded: Some(ctrl.open.get()),
@@ -591,7 +608,7 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                                                 .color(IconColor::Inherit),
                                         ),
                                 ),
-                            || true,
+                            move || !ctrl.open.get(),
                             interaction::transparent_fill,
                             InteractiveChromeOptions::default(),
                         );
@@ -599,10 +616,9 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                             .style_with(|s| inline_row(s, effective_rtl()))
                             .items_center()
                             .gap(px(4.))
-                            .child(make_row(true))
+                            .child(content_slot)
                             .child(chevron_btn)
-                            .into_element()
-                    }))
+                    })
             });
             let close_for_overlay = close_and_restore.clone();
             let focus_for_replica = focus_menu_or_replica;
@@ -632,12 +648,16 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                             .on_press_outside(move |_: &Point<Points>| {
                                 want_focus_first.set(false);
                                 ctrl.dismiss();
+                                panel_ref.blur();
                             })
                             .child(super::table::layer_content(move || {
                                 provide_context(super::nav_menu::NavHeadingCloseScope {
+                                    owner,
+                                    open: ctrl.open,
                                     close: close_layer.clone(),
                                     want_focus_first,
                                     menu_mounted,
+                                    menu_generation,
                                 });
                                 theme::enable_icon_foreground_inheritance();
                                 let close_btn = close_layer.clone();
@@ -646,7 +666,7 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                                     view()
                                         .element_ref(&replica_ref)
                                         .role(AccessibilityRole::Button)
-                                        .focusable(true)
+                                        .focusable(move || ctrl.open.get())
                                         .label(close_btn_label)
                                         .w_full()
                                         .min_h(px(32.))
@@ -659,6 +679,9 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                                         .justify_between()
                                         .gap(px(8.))
                                         .on_press(move || {
+                                            if !ctrl.open.get_untracked() {
+                                                return;
+                                            }
                                             if ctrl.confirm_hover_open() {
                                                 focus_btn();
                                             } else {
@@ -682,7 +705,6 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                                         ),
                                     || true,
                                 );
-                                let panel_ref = element_ref();
                                 ctrl.track_panel(panel_ref);
                                 view()
                                     .element_ref(&panel_ref)

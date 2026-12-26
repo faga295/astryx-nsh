@@ -9,12 +9,16 @@ use super::{
 use crate::{ButtonClickEvent, ButtonClickHandler, ContentRenderer, LinkComponentType, theme};
 use nsh_core::{
     AccessibilityCurrent, AccessibilityState, LineHeight, NodeId, RevealOptions, ScrollAlignment,
-    element::{KeyOptions, OrderWatch, after_render, open_url, watch_order},
+    element::{KeyOptions, OrderWatch, open_url, watch_order},
     keymap::When,
     prelude::*,
     time::{Instant, now},
 };
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
 
 /// Size scale for NavHeadingMenu and its child NavHeadingMenuItems.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
@@ -45,6 +49,10 @@ impl NavHeadingMenuSize {
 
 #[derive(Clone)]
 pub(crate) struct NavHeadingCloseScope {
+    /// Root heading owner so item activation continuations survive reactive `menu` slot rebuilds.
+    pub owner: Owner,
+    /// Whether the heading popover is logically open (`false` during Web exit fade).
+    pub open: Signal<bool>,
     /// Closes the heading popover. `restore_focus == true` (e.g. Escape / replica close)
     /// uses overlapping dismissal and restores focus to the trigger after remount.
     pub close: Rc<dyn Fn(bool)>,
@@ -54,6 +62,10 @@ pub(crate) struct NavHeadingCloseScope {
     /// Tracks whether a `NavHeadingMenu` is mounted in the popover so custom menu content
     /// can fall back to focusing the replica header.
     pub menu_mounted: Signal<bool>,
+    /// Incremented each time a `NavHeadingMenu` mounts inside this heading popover so an
+    /// in-flight item activation can tell its menu was replaced by a reactive slot rebuild
+    /// even before JS drops the detached subtree.
+    pub menu_generation: Signal<u64>,
 }
 
 /// Returns the active custom router renderer (`as` prop or `<LinkProvider>`), if any.
@@ -180,6 +192,7 @@ pub(crate) struct NavHoverController {
     hover_gen: Stored<u64>,
     pub trigger_focused: Signal<bool>,
     pub panel_focused: Signal<bool>,
+    panel_ref: Stored<Option<ElementRef>>,
 }
 
 impl NavHoverController {
@@ -194,6 +207,7 @@ impl NavHoverController {
             hover_gen: stored(0u64),
             trigger_focused: signal(false),
             panel_focused: signal(false),
+            panel_ref: stored(None),
         }
     }
 
@@ -213,6 +227,7 @@ impl NavHoverController {
 
     pub fn track_panel(&self, panel: ElementRef) {
         let ctrl = *self;
+        self.panel_ref.replace(Some(panel));
         panel.on_focus_in(move || ctrl.panel_focused.set(true));
         panel.on_focus_out(move || ctrl.panel_focused.set(false));
     }
@@ -416,11 +431,11 @@ impl NavHoverController {
                     }
                     if had_focus {
                         if overlapping {
-                            after_render(move || {
-                                if !ctrl.open.get_untracked() {
-                                    trigger_ref.focus();
-                                }
-                            });
+                            if let Some(panel) = ctrl.panel_ref.get() {
+                                trigger_ref.focus_back(panel);
+                            } else {
+                                trigger_ref.focus();
+                            }
                         } else {
                             after_answer(move || trigger_ref.focus());
                         }
@@ -441,6 +456,7 @@ struct NavMenuItemEntry {
 
 #[derive(Clone)]
 struct NavMenuFocus {
+    open: Option<Signal<bool>>,
     items: Rc<RefCell<Vec<NavMenuItemEntry>>>,
     order: OrderWatch,
     changed: Signal<u64>,
@@ -451,7 +467,7 @@ struct NavMenuFocus {
 }
 
 impl NavMenuFocus {
-    fn new() -> Self {
+    fn new(open: Option<Signal<bool>>) -> Self {
         let items = Rc::new(RefCell::new(Vec::<NavMenuItemEntry>::new()));
         let changed = signal(0_u64);
         let current = signal(None::<ElementRef>);
@@ -471,6 +487,7 @@ impl NavMenuFocus {
             },
         );
         Self {
+            open,
             items,
             order,
             changed,
@@ -479,6 +496,15 @@ impl NavMenuFocus {
             menu_focused,
             typing: Rc::new(RefCell::new((String::new(), None))),
         }
+    }
+
+    fn is_open(&self) -> bool {
+        self.open.is_none_or(|sig| sig.get())
+    }
+
+    fn is_open_untracked(&self) -> bool {
+        self.open
+            .is_none_or(|sig| untracked(|| sig.try_get()).unwrap_or(false))
     }
 
     fn register(
@@ -548,8 +574,11 @@ impl NavMenuFocus {
     fn focus_node(&self, node: ElementRef) {
         self.current.set(Some(node));
         let current = self.current;
+        let open_sig = self.open;
         after_answer(move || {
-            if untracked(|| current.try_get()) == Some(Some(node)) {
+            if open_sig.is_none_or(|sig| sig.get_untracked())
+                && untracked(|| current.try_get()) == Some(Some(node))
+            {
                 node.focus();
                 node.reveal(
                     RevealOptions::default()
@@ -646,6 +675,8 @@ impl NavMenuFocus {
 
 #[derive(Clone)]
 pub(crate) struct NavHeadingMenuScope {
+    owner: Option<Owner>,
+    menu_generation: Option<(Signal<u64>, u64)>,
     pub size: Prop<NavHeadingMenuSize>,
     pub close: Rc<dyn Fn(bool)>,
     focus: NavMenuFocus,
@@ -669,14 +700,17 @@ pub struct NavHeadingMenuProps {
 #[component]
 pub fn NavHeadingMenu(props: NavHeadingMenuProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     let close_scope = use_context::<NavHeadingCloseScope>();
-    let close_menu_with = move |restore_focus: bool| {
-        if let Some(scope) = &close_scope {
-            (scope.close)(restore_focus);
-        }
-        if let Some(cb) = props.on_close.get_untracked() {
-            spawn(async move {
-                let _ = cb.call(()).await;
-            });
+    let close_menu_with = {
+        let close_scope = close_scope.clone();
+        move |restore_focus: bool| {
+            if let Some(scope) = &close_scope {
+                (scope.close)(restore_focus);
+            }
+            if let Some(cb) = props.on_close.get_untracked() {
+                spawn(async move {
+                    let _ = cb.call(()).await;
+                });
+            }
         }
     };
     let close_menu: Rc<dyn Fn(bool)> = {
@@ -688,18 +722,27 @@ pub fn NavHeadingMenu(props: NavHeadingMenuProps, _cx: Scope<NoEvent>) -> impl I
         Rc::new(move || close_with(true))
     };
 
-    let focus = NavMenuFocus::new();
-    if let Some(scope) = use_context::<NavHeadingCloseScope>() {
+    let focus = NavMenuFocus::new(close_scope.as_ref().map(|s| s.open));
+    let root_owner = close_scope.as_ref().map(|s| s.owner);
+    let mut menu_generation = None;
+    if let Some(scope) = close_scope {
+        let gen_id = scope.menu_generation.get_untracked().wrapping_add(1);
+        scope.menu_generation.set(gen_id);
+        menu_generation = Some((scope.menu_generation, gen_id));
         scope.menu_mounted.set(true);
         let menu_mounted = scope.menu_mounted;
+        let menu_gen = scope.menu_generation;
         cleanup(move || {
-            let _ = menu_mounted.try_set(false);
+            if untracked(|| menu_gen.try_get()) == Some(gen_id) {
+                let _ = menu_mounted.try_set(false);
+            }
         });
         let f = focus.clone();
         let want = scope.want_focus_first;
+        let open = scope.open;
         effect(move || {
             let _ = f.changed.get();
-            if want.get() && f.focus_first() {
+            if open.get() && want.get() && f.focus_first() {
                 want.set(false);
             }
         });
@@ -713,7 +756,9 @@ pub fn NavHeadingMenu(props: NavHeadingMenuProps, _cx: Scope<NoEvent>) -> impl I
     let key_focus = focus.clone();
     let key_close = close_escape.clone();
     effect(move || {
-        if !key_focus.menu_focused.get() && key_focus.focused.get().is_none() {
+        if !key_focus.is_open()
+            || (!key_focus.menu_focused.get() && key_focus.focused.get().is_none())
+        {
             return;
         }
         for (key, delta) in [("down", 1_isize), ("up", -1_isize)] {
@@ -795,6 +840,8 @@ pub fn NavHeadingMenu(props: NavHeadingMenuProps, _cx: Scope<NoEvent>) -> impl I
     });
 
     provide_context(NavHeadingMenuScope {
+        owner: root_owner,
+        menu_generation,
         size: props.size,
         close: close_menu,
         focus: focus.clone(),
@@ -859,10 +906,23 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
         }
     };
 
+    let dispatching = Rc::new(Cell::new(false));
+    let item_mounted = Rc::new(Cell::new(true));
+    {
+        let item_mounted = item_mounted.clone();
+        cleanup(move || item_mounted.set(false));
+    }
     let activate: Rc<dyn Fn(PressEvent, bool)> = {
         let close_scope = scope.clone();
+        let dispatching = dispatching.clone();
+        let item_mounted = item_mounted.clone();
         Rc::new(move |press: PressEvent, from_keyboard: bool| {
-            if props.is_disabled.get_untracked() {
+            if props.is_disabled.get_untracked()
+                || dispatching.get()
+                || close_scope
+                    .as_ref()
+                    .is_some_and(|s| !s.focus.is_open_untracked())
+            {
                 return;
             }
             let restore_focus = from_keyboard
@@ -872,33 +932,78 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
                 });
             let event = ButtonClickEvent::new(press);
             let handler = props.on_click.get_untracked();
+            let had_handler = handler.is_some();
             let href = match props.href.get_untracked() {
                 Some(LinkDestination::Path(path)) if super::valid_destination(&path) => Some(path),
                 _ => None,
             };
             let close = close_scope.as_ref().map(|s| s.close.clone());
+            let close_check = close_scope.clone();
+            dispatching.set(true);
             let handled = handler.map(|h| event.dispatch_to(&h));
             if handled.is_none() {
                 event.seal_action();
             }
-            spawn(async move {
-                if let Some(fut) = handled
-                    && fut.await.is_err()
-                {
-                    return;
-                }
-                if event.default_prevented() {
-                    return;
-                }
-                if let Some(path) = href
-                    && nsh_core::open_url::check_url(&path).is_ok()
-                {
-                    drop(open_url(path.to_string()));
-                }
-                if let Some(close) = close {
-                    close(restore_focus);
-                }
-            });
+            let dispatching = dispatching.clone();
+            let item_mounted = item_mounted.clone();
+            let root_owner = close_scope.as_ref().and_then(|s| s.owner);
+            let finish = move || {
+                spawn(async move {
+                    let ok = match handled {
+                        Some(fut) => fut.await.is_ok(),
+                        None => true,
+                    };
+                    if had_handler {
+                        next_frame().await;
+                    }
+                    dispatching.set(false);
+                    if !ok {
+                        return;
+                    }
+                    if event.default_prevented() {
+                        return;
+                    }
+                    if close_check
+                        .as_ref()
+                        .is_some_and(|s| !s.focus.is_open_untracked())
+                    {
+                        return;
+                    }
+                    if let Some(path) = href
+                        && nsh_core::open_url::check_url(&path).is_ok()
+                    {
+                        drop(open_url(path.to_string()));
+                    }
+                    if let Some(close) = close {
+                        // Re-check focus after awaiting onClick: if the handler moved focus elsewhere
+                        // while this item remained mounted (e.g. autoFocus input or ref.focus()), do
+                        // not steal it back. If the handler replaced/unmounted the menu (e.g. reactive
+                        // menu slot rebuild on heading change), preserve `restore_focus`.
+                        let menu_replaced = close_check
+                            .as_ref()
+                            .and_then(|s| s.menu_generation)
+                            .is_some_and(|(gen_ref, gen_id)| {
+                                untracked(|| gen_ref.try_get()).is_some_and(|cur| cur != gen_id)
+                            });
+                        let should_restore = restore_focus
+                            && (!had_handler
+                                || !item_mounted.get()
+                                || menu_replaced
+                                || close_check.as_ref().is_some_and(|s| {
+                                    untracked(|| s.focus.menu_focused.try_get()).unwrap_or(false)
+                                        || untracked(|| s.focus.focused.try_get())
+                                            .flatten()
+                                            .is_some()
+                                }));
+                        close(should_restore);
+                    }
+                });
+            };
+            if let Some(owner) = root_owner {
+                owner.run(finish);
+            } else {
+                finish();
+            }
         })
     };
 
@@ -935,7 +1040,9 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
             .optional_label(item_label)
             .disabled(props.is_disabled)
             .focusable(move || {
-                if props.is_disabled.get() {
+                if props.is_disabled.get()
+                    || tab_scope.as_ref().is_some_and(|s| !s.focus.is_open())
+                {
                     return false;
                 }
                 tab_scope
@@ -962,10 +1069,16 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
             .focus(|s| s.bg(theme::neutral))
             .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
             .on_press(move |press: &PressEvent| {
-                if props.is_disabled.get_untracked() {
+                if props.is_disabled.get_untracked()
+                    || press_scope
+                        .as_ref()
+                        .is_some_and(|s| !s.focus.is_open_untracked())
+                {
                     return;
                 }
-                if let Some(scope) = &press_scope {
+                if let Some(scope) = &press_scope
+                    && scope.focus.focused.get_untracked() != Some(node)
+                {
                     scope.focus.focus_node(node);
                 }
                 activate(*press, false);
@@ -1014,4 +1127,156 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
             ),
         enabled,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::platform::{Idiom, Os};
+    use nsh_engine::EngineConfig;
+    use nsh_testing::{Headless, windowed_root};
+
+    #[test]
+    fn nav_heading_menu_ignores_keys_and_focus_when_close_scope_closed() -> Result<(), String> {
+        #[component]
+        fn ExitHoldMenuScene() -> impl IntoElement {
+            let open = signal(true);
+            let want_focus_first = signal(true);
+            let menu_mounted = signal(false);
+            let count = signal(0_u32);
+            let last = signal("none");
+            let focused = signal("none");
+            let before_ref = element_ref();
+            let close: Rc<dyn Fn(bool)> = Rc::new(move |_| {
+                open.set(false);
+            });
+
+            on_key_with(
+                "x",
+                KeyOptions {
+                    when: When::NotEditing,
+                    repeat: false,
+                    ..Default::default()
+                },
+                move |_| open.set(false),
+            );
+            on_key_with(
+                "b",
+                KeyOptions {
+                    when: When::NotEditing,
+                    repeat: false,
+                    ..Default::default()
+                },
+                move |_| before_ref.focus(),
+            );
+
+            let on_first = ButtonClickHandler::new(move |_| {
+                count.update(|n| *n += 1);
+                last.set("First");
+            });
+            let on_second = ButtonClickHandler::new(move |_| {
+                count.update(|n| *n += 1);
+                last.set("Second");
+            });
+
+            provide_context(NavHeadingCloseScope {
+                owner: Owner::current(),
+                open,
+                close,
+                want_focus_first,
+                menu_mounted,
+                menu_generation: signal(0u64),
+            });
+
+            view()
+                .w_full()
+                .h_full()
+                .gap(px(8.))
+                .child(
+                    view()
+                        .element_ref(&before_ref)
+                        .role(AccessibilityRole::Button)
+                        .focusable(true)
+                        .label("Before")
+                        .on_focus(move || focused.set("Before"))
+                        .child(text("Before")),
+                )
+                .child(
+                    nav_heading_menu()
+                        .child(
+                            nav_heading_menu_item()
+                                .label(NodeContent::Text("First".into()))
+                                .on_click(Some(on_first)),
+                        )
+                        .child(
+                            nav_heading_menu_item()
+                                .label(NodeContent::Text("Second".into()))
+                                .on_click(Some(on_second)),
+                        ),
+                )
+                .child(
+                    view()
+                        .role(AccessibilityRole::Button)
+                        .focusable(true)
+                        .label("After")
+                        .on_focus(move || focused.set("After"))
+                        .on_press(move || {
+                            last.set("After");
+                        })
+                        .child(text("After")),
+                )
+                .child(text(move || {
+                    format!(
+                        "Open={} Count={} Last={} Focused={}",
+                        open.get(),
+                        count.get(),
+                        last.get(),
+                        focused.get()
+                    )
+                }))
+        }
+
+        let mut config = EngineConfig::new(windowed_root::<ExitHoldMenuScene>());
+        config.environment.os = Os::MacOs;
+        config.environment.idiom = Idiom::Desktop;
+        let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+
+        app.wait_for("Open=true Count=0 Last=none Focused=none")?;
+        app.wait_for("role:menuitem[First]")?;
+
+        // Simulate Web 125ms exit hold: flip close scope open=false while menu stays mounted
+        // and focus is still inside the menu.
+        app.press_key("x")?;
+        app.wait_for("Open=false Count=0 Last=none Focused=none")?;
+
+        // Keys during exit hold must NOT navigate or activate any item.
+        app.press_key("down")?;
+        app.press_key("enter")?;
+        app.press_key("enter")?;
+        app.press_key("space")?;
+        app.wait(Duration::from_millis(40))?;
+        assert!(
+            app.screen().shows("Open=false Count=0 Last=none Focused=none"),
+            "Closed exit-held NavHeadingMenu must ignore ArrowDown/Enter/Space, got: {:?}",
+            app.screen().texts()
+        );
+
+        // Direct press on items during exit hold must also be ignored.
+        app.press("role:menuitem[First]")?;
+        app.press("role:menuitem[Second]")?;
+        app.wait(Duration::from_millis(40))?;
+        assert!(
+            app.screen().shows("Open=false Count=0 Last=none Focused=none"),
+            "Closed exit-held NavHeadingMenu must ignore presses, got: {:?}",
+            app.screen().texts()
+        );
+
+        // Items must no longer be focusable: Tab from Before jumps straight to After.
+        app.press_key("b")?;
+        app.wait_for("Open=false Count=0 Last=none Focused=Before")?;
+        app.press_key("tab")?;
+        app.press_key("enter")?;
+        app.wait_for("Open=false Count=0 Last=After Focused=After")?;
+        Ok(())
+    }
 }
