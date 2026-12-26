@@ -1008,7 +1008,7 @@ mount(() => {
     children: [
       SideNav({
         header: SideNavHeading({
-          heading: 'Acme Platform',
+          get heading() { return picked() === 'none' ? 'Acme Platform' : picked(); },
           headingHref: '/acme',
           menu: NavHeadingMenu({
             children: [
@@ -1040,9 +1040,15 @@ mount(() => {
     app.press_key("enter")?;
     app.wait_for("Picked=Billing")?;
     app.wait_for_gone("Switch org", Duration::from_secs(2))?;
+    app.wait(Duration::from_millis(40))?;
+    app.press_key("enter")?;
+    app.wait_for("Switch org")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("Switch org", Duration::from_secs(2))?;
+    app.wait(Duration::from_millis(40))?;
 
     // 2) Click open -> Escape closes AND restores focus to Open menu trigger
-    app.press("role:button[Acme Platform, Open menu]")?;
+    app.press("role:button[Billing, Open menu]")?;
     app.wait_for("Switch org")?;
     app.wait(Duration::from_millis(40))?;
     app.press_key("escape")?;
@@ -1057,9 +1063,9 @@ mount(() => {
     // 3) Hover open -> click replica header promotes to click-pinned (stays open after mouse leave!)
     app.wait(Duration::from_millis(100))?;
     app.hover("id:outside-area")?;
-    app.hover("role:button[Acme Platform, Open menu]")?;
+    app.hover("role:button[Billing, Open menu]")?;
     app.wait_for("Switch org")?;
-    app.press("role:button[Acme Platform, Close menu]")?;
+    app.press("role:button[Billing, Close menu]")?;
     app.hover("id:outside-area")?;
     app.wait(Duration::from_millis(320))?;
     assert!(
@@ -1067,7 +1073,7 @@ mount(() => {
         "Clicking SideNavHeading replica after hover-open must promote to click-pinned and stay open"
     );
     // Second replica click dismisses it
-    app.press("role:button[Acme Platform, Close menu]")?;
+    app.press("role:button[Billing, Close menu]")?;
     app.wait_for_gone("Switch org", Duration::from_secs(2))?;
     Ok(())
 }

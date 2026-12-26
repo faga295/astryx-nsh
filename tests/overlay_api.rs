@@ -656,3 +656,262 @@ mount(() => DropdownMenu({button: {label: 'Primitive menu'}, menuMaxHeight: 600,
     app.press_key("escape")?;
     app.wait_for_gone("Action label", Duration::from_secs(2))
 }
+
+#[test]
+fn snap_to_window_margin_applies_to_native_layer_surface_and_infotip() -> Result<(), String> {
+    let start_js = |source: &str| -> Result<Headless, String> {
+        let mut config = EngineConfig::new(nsh_engine::Bundle::source(source.to_owned()));
+        config.environment.os = Os::MacOs;
+        config.environment.idiom = Idiom::Desktop;
+        config.ui_sets = vec![astryx_nsh::registry()];
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        Headless::start(config).map_err(|error| error.to_string())
+    };
+    let make_src = |margin: i32| {
+        format!(
+            r#"
+import {{mount, View, Text, signal, setSnapToWindowMargin}} from 'nsh';
+import {{InfoTip, NativeLayerSurface}} from 'astryx-nsh/native';
+mount(() => {{
+  setSnapToWindowMargin({margin});
+  const open = signal(true);
+  const anchorNode = signal(null);
+  return View({{
+    style: {{ width: 800, height: 600, position: 'relative' }},
+    children: [
+      View({{
+        testID: 'edge-anchor',
+        ref: el => anchorNode.set(el),
+        style: {{ position: 'absolute', left: 0, top: 40, width: 40, height: 24 }},
+        children: Text({{ children: 'A' }}),
+      }}),
+      View({{
+        style: {{ position: 'absolute', left: 0, top: 100 }},
+        children: InfoTip({{
+          label: 'EdgeTip',
+          content: View({{
+            testID: 'tip-body',
+            style: {{ width: 220, height: 40 }},
+            children: Text({{ children: 'Help text near left edge' }}),
+          }}),
+        }}),
+      }}),
+      NativeLayerSurface({{
+        isOpen: open(),
+        mode: 'context',
+        anchorRef: anchorNode() ?? undefined,
+        placement: 'below',
+        alignment: 'start',
+        offset: 4,
+        children: View({{
+          testID: 'layer-body',
+          style: {{ width: 220, height: 40 }},
+          children: Text({{ children: 'Layer near left edge' }}),
+        }}),
+      }}),
+    ],
+  }});
+}});
+"#
+        )
+    };
+    let mut app24 = start_js(&make_src(24))?;
+    app24.wait_for("Layer near left edge")?;
+    let layer24 = app24
+        .screen()
+        .layout("id:layer-body")?
+        .ok_or("missing layer-body")?;
+    app24.press("EdgeTip")?;
+    app24.wait_for("Help text near left edge")?;
+    let tip24 = app24
+        .screen()
+        .layout("id:tip-body")?
+        .ok_or("missing tip-body")?;
+
+    let mut app0 = start_js(&make_src(0))?;
+    app0.wait_for("Layer near left edge")?;
+    let layer0 = app0
+        .screen()
+        .layout("id:layer-body")?
+        .ok_or("missing layer-body")?;
+    app0.press("EdgeTip")?;
+    app0.wait_for("Help text near left edge")?;
+    let tip0 = app0
+        .screen()
+        .layout("id:tip-body")?
+        .ok_or("missing tip-body")?;
+
+    assert!(
+        (layer24.bounds.origin.x.0 - layer0.bounds.origin.x.0).abs() > 1.0,
+        "expected setSnapToWindowMargin(24) vs (0) to affect NativeLayerSurface x (x24={}, x0={})",
+        layer24.bounds.origin.x.0,
+        layer0.bounds.origin.x.0
+    );
+    assert!(
+        (tip24.bounds.origin.x.0 - tip0.bounds.origin.x.0).abs() > 1.0,
+        "expected setSnapToWindowMargin(24) vs (0) to affect InfoTip x (x24={}, x0={})",
+        tip24.bounds.origin.x.0,
+        tip0.bounds.origin.x.0
+    );
+    Ok(())
+}
+
+#[test]
+fn dropdown_menu_closes_when_pressing_same_row_blank_area() -> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {DropdownMenu} from 'astryx-nsh/native';
+mount(() => {
+  const open = signal(false);
+  return View({
+    testID: 'root-col',
+    onPress: () => {},
+    style: { width: 600, height: 500, flexDirection: 'column', padding: 10 },
+    children: [
+      DropdownMenu({
+        button: { label: 'Actions' },
+        get isMenuOpen() { return open(); },
+        onOpenChange: next => open.set(next),
+        items: [
+          { label: 'Rename' },
+          { label: 'Delete' },
+        ],
+      }),
+      Text({ get children() { return `open=${open()}`; } }),
+    ],
+  });
+});
+"#;
+    let mut config = EngineConfig::new(nsh_engine::Bundle::source(source.to_owned()));
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.ui_sets = vec![astryx_nsh::registry()];
+    config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+    let mut app = Headless::start(config).map_err(|error| error.to_string())?;
+    app.wait_for("Actions")?;
+    let btn = app
+        .screen()
+        .layout("role:button")?
+        .ok_or("missing Actions button")?;
+
+    app.press("Actions")?;
+    app.wait_for("Rename")?;
+    app.wait_for("open=true")?;
+
+    let same_row_y = btn.bounds.origin.y.0 + btn.bounds.size.height.0 / 2.0;
+    app.press_at("id:root-col", point(px(450.0), px(same_row_y)))?;
+    assert!(
+        !app.screen().shows("Rename"),
+        "expected pressing same-row blank space at (450, {same_row_y}) to close menu"
+    );
+    Ok(())
+}
+
+#[test]
+fn native_layer_surface_custom_positioning_does_not_snap_to_old_anchor() -> Result<(), String> {
+    let source = r#"
+import { mount, signal, View } from "nsh";
+import { Button, NativeLayerSurface, Text } from "astryx-nsh/native";
+mount(() => {
+  const open = signal(false);
+  const mode = signal("anchor");
+  const anchor = signal(null);
+  return View({
+    style: { width: 600, height: 420, position: "relative" },
+    children: [
+      View({
+        style: { position: "absolute", left: 20, top: 20, flexDirection: "row", gap: 8 },
+        children: [
+          Button({ ref: el => anchor.set(el), label: "Open", onClick: () => { mode.set("anchor"); open.set(true); } }),
+          Button({ label: "CustomOnly", onClick: () => mode.set("custom") }),
+          Button({ label: "CustomAndClose", onClick: () => { mode.set("custom"); open.set(false); } }),
+          Button({ label: "Close", onClick: () => open.set(false) }),
+        ],
+      }),
+      NativeLayerSurface({
+        get isOpen() { return open(); },
+        mode: "context",
+        get anchorRef() { return anchor() ?? undefined; },
+        get positioning() { return mode(); },
+        placement: "below",
+        alignment: "start",
+        offset: 6,
+        role: "dialog",
+        label: "DirectLayer",
+        get style() {
+          return mode() === "custom"
+            ? { position: "absolute", left: 280, top: 210, width: 140, height: 60 }
+            : { width: 140, height: 60 };
+        },
+        children: View({
+          testID: "direct-layer",
+          style: { width: 140, height: 60 },
+          children: Text({ children: "DirectBody" }),
+        }),
+      }),
+    ],
+  });
+});
+"#;
+    let mut config = EngineConfig::new(nsh_engine::Bundle::source(source.to_owned()));
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.ui_sets = vec![astryx_nsh::registry()];
+    config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+    let mut app = Headless::start(config).map_err(|error| error.to_string())?;
+
+    app.wait_for("Open")?;
+    app.press("Open")?;
+    app.wait_for("DirectBody")?;
+    let anchored = app
+        .screen()
+        .layout("id:direct-layer")?
+        .ok_or("missing anchored DirectLayer")?;
+    assert!(
+        (anchored.bounds.origin.x.0 - 20.0).abs() < 4.0,
+        "expected anchored layer x near 20, got {:?}",
+        anchored.bounds
+    );
+
+    app.press("CustomOnly")?;
+    let custom_open = app
+        .screen()
+        .layout("id:direct-layer")?
+        .ok_or("missing custom DirectLayer")?;
+    assert!(
+        (custom_open.bounds.origin.x.0 - 280.0).abs() < 4.0
+            && (custom_open.bounds.origin.y.0 - 210.0).abs() < 4.0,
+        "expected custom open layer near (280, 210), got {:?}",
+        custom_open.bounds
+    );
+    app.press("Close")?;
+    app.wait_for_gone("DirectBody", Duration::from_secs(2))?;
+
+    app.press("Open")?;
+    app.wait_for("DirectBody")?;
+    let reopened = app
+        .screen()
+        .layout("id:direct-layer")?
+        .ok_or("missing reopened DirectLayer")?;
+    assert!(
+        (reopened.bounds.origin.x.0 - 20.0).abs() < 4.0,
+        "expected reopened anchored layer x near 20, got {:?}",
+        reopened.bounds
+    );
+    app.press("CustomAndClose")?;
+    app.wait_for_gone("DirectBody", Duration::from_secs(2))?;
+
+    app.press("CustomOnly")?;
+    app.press("Open")?;
+    app.wait_for("DirectBody")?;
+    let reanchored = app
+        .screen()
+        .layout("id:direct-layer")?
+        .ok_or("missing re-anchored DirectLayer")?;
+    assert!(
+        (reanchored.bounds.origin.x.0 - 20.0).abs() < 4.0,
+        "expected re-anchored layer x near 20, got {:?}",
+        reanchored.bounds
+    );
+    Ok(())
+}

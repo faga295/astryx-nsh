@@ -378,6 +378,7 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
     let anchor_size = signal((px(180.), px(32.)));
     let want_focus_first = signal(false);
     let menu_mounted = signal(false);
+    let pending_restore_focus = signal(false);
     let close_and_restore: Rc<dyn Fn(bool)> = Rc::new(move |restore_focus: bool| {
         let should_restore = restore_focus || ctrl.has_focus_untracked();
         want_focus_first.set(false);
@@ -386,9 +387,17 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
         } else {
             ctrl.dismiss();
         }
-        if should_restore {
+        pending_restore_focus.set(should_restore);
+    });
+    effect(move || {
+        if ctrl.open.get() {
+            pending_restore_focus.set(false);
+            return;
+        }
+        if !menu_presence.rendered.get() && pending_restore_focus.get() {
+            pending_restore_focus.set(false);
             after_render(move || {
-                if !ctrl.open.get_untracked() {
+                if !ctrl.open.get_untracked() && !menu_presence.rendered.get_untracked() {
                     chevron_trigger_ref.focus();
                 }
             });

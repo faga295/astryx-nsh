@@ -1111,6 +1111,7 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
     let replica_ref = element_ref();
     let want_focus_first = signal(false);
     let menu_mounted = signal(false);
+    let pending_restore_focus = signal(false);
     let close_and_restore: Rc<dyn Fn(bool)> = Rc::new(move |restore_focus: bool| {
         let should_restore = restore_focus || ctrl.has_focus_untracked();
         want_focus_first.set(false);
@@ -1119,9 +1120,17 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
         } else {
             ctrl.dismiss();
         }
-        if should_restore {
+        pending_restore_focus.set(should_restore);
+    });
+    effect(move || {
+        if ctrl.open.get() {
+            pending_restore_focus.set(false);
+            return;
+        }
+        if !menu_presence.rendered.get() && pending_restore_focus.get() {
+            pending_restore_focus.set(false);
             after_render(move || {
-                if !ctrl.open.get_untracked() {
+                if !ctrl.open.get_untracked() && !menu_presence.rendered.get_untracked() {
                     chevron_trigger_ref.focus();
                 }
             });
@@ -1385,7 +1394,6 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
                         let closing = move || {
                             menu_presence.rendered.get() && !ctrl.open.get()
                         };
-                        let is_rail = collapsed();
                         let aw = anchor_size.get_untracked().0;
                         let close_cancel = close_for_overlay.clone();
                         let close_layer = close_for_overlay.clone();
@@ -1499,7 +1507,7 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
                                         theme::layer_enter_style(
                                             s,
                                             menu_presence.entered.get(),
-                                            if is_rail {
+                                            if collapsed() {
                                                 theme::LayerMotionPlacement::End
                                             } else {
                                                 theme::LayerMotionPlacement::Below

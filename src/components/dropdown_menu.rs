@@ -389,6 +389,7 @@ fn render_dropdown_menu(
                                 }),
                             },
                         )
+                        .element_ref(&anchor)
                         .on_layout(move |bounds: &Bounds<Points>| {
                             trigger_width.set(bounds.size.width);
                             spawn(async move {
@@ -490,6 +491,7 @@ fn render_dropdown_menu(
                 }))
             });
         view()
+            .element_ref(&anchor)
             .relative()
             .when(!is_fill_width, |v| v.self_start())
             .child(menu_trigger_accessibility().is_open(open).children(trigger_btn))
@@ -511,7 +513,6 @@ fn render_dropdown_menu(
             .into_element()
         });
         view()
-            .element_ref(&anchor)
             .style_when(
                 move || !outer_surface && !outer_icon.is_some_and(|flag| flag.get()),
                 |s| s.text_color(theme::foreground()),

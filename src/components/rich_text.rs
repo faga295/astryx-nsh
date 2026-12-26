@@ -3328,7 +3328,6 @@ pub fn RichTextEditorToolbar(
                 let c_cancel = ctx_popover.clone();
                 let c_escape = ctx_popover.clone();
                 let c_outside = ctx_popover.clone();
-                let has_existing = link_editing_existing.get();
 
                 let submit_link = move |editor_opt: &Option<RichTextEditorCtx>| {
                     let url = link_url.get_untracked();
@@ -3468,8 +3467,10 @@ pub fn RichTextEditorToolbar(
                                     .flex_row()
                                     .justify_end()
                                     .gap(px(6.))
-                                    .when(has_existing, |row| {
-                                        row.child(
+                                    .child(when(
+                                        move || link_editing_existing.get(),
+                                        move || {
+                                            let c_rem = c_rem.clone();
                                             button(local("Remove", "移除"))
                                                 .size(ButtonSize::Sm)
                                                 .variant(ButtonVariant::Ghost)
@@ -3482,9 +3483,9 @@ pub fn RichTextEditorToolbar(
                                                         );
                                                     }
                                                     link_open.set(false);
-                                                }),
-                                        )
-                                    })
+                                                })
+                                        },
+                                    ))
                                     .child(
                                         button(local("Cancel", "取消"))
                                             .size(ButtonSize::Sm)

@@ -1075,37 +1075,46 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
             move || presence.rendered.get(),
             move || {
                 let closing = super::anchored_overlay::presence_closing(presence, shown);
+                let frozen_bounds = signal(None::<Bounds<Points>>);
                 dynamic(move || {
                     let is_dialog_role = props.role.get() == PopoverRole::Dialog;
-                    let layer = super::anchored_overlay::AnchoredOverlay::new(
-                        super::anchored_overlay::AnchorSource::dynamic(move || {
-                            resolved_anchor_node()
-                                .map(|a| OverlayAnchor::Node(a.0))
-                                .or_else(|| anchor.node().map(OverlayAnchor::Content))
-                                .unwrap_or(OverlayAnchor::None)
-                        }),
-                        closing,
-                    )
-                    .placement(move || props.placement.get().physical(effective_rtl()))
-                    .align(move || props.alignment.get().unwrap_or_else(|| props.align.get()))
-                    .offset(px(6.0))
-                    .margin(px(8.0))
-                    .build()
-                        .when(is_dialog_role, |layer| layer.on_press(|| {}))
-                        .when(desktop && !modal_panel(), |layer| {
+                    let make_layer = move |is_exiting: bool| -> Overlay {
+                        let exit_entered = is_exiting.then(super::anchored_overlay::exiting_entered);
+                        super::anchored_overlay::AnchoredOverlay::new(
+                            super::anchored_overlay::AnchorSource::dynamic(move || {
+                                resolved_anchor_node()
+                                    .map(|a| OverlayAnchor::Node(a.0))
+                                    .or_else(|| anchor.node().map(OverlayAnchor::Content))
+                                    .unwrap_or(OverlayAnchor::None)
+                            }),
+                            closing,
+                        )
+                        .placement(move || props.placement.get().physical(effective_rtl()))
+                        .align(move || props.alignment.get().unwrap_or_else(|| props.align.get()))
+                        .offset(px(6.0))
+                        .margin(px(8.0))
+                        .frozen_bounds(frozen_bounds)
+                        .build()
+                        .when(!is_exiting && is_dialog_role, |layer| layer.on_press(|| {}))
+                        .when(!is_exiting && desktop && !modal_panel(), |layer| {
                             layer.on_press_outside(move |_: &Point<Points>| {
                                 if untracked(light_dismiss) {
                                     request(false, PopoverReason::PressOutside);
                                 }
                             })
                         })
-                        .on_cancel(move || {
-                            if untracked(escape_dismiss) {
-                                request(false, PopoverReason::Cancel);
-                            }
+                        .when(!is_exiting, |layer| {
+                            layer
+                                .on_cancel(move || {
+                                    if untracked(escape_dismiss) {
+                                        request(false, PopoverReason::Cancel);
+                                    }
+                                })
+                                .element_ref(&panel)
+                                .native_id(&panel_id.get())
+                                .focusable(move || props.role.get() == PopoverRole::Dialog)
                         })
-                        .element_ref(&panel)
-                        .native_id(&panel_id.get())
+                        .when(is_exiting, |layer| layer.focusable(false))
                         .role(move || {
                             if props.role.get() == PopoverRole::Dialog {
                                 AccessibilityRole::Dialog
@@ -1114,7 +1123,6 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                             }
                         })
                         .optional_label(props.label)
-                        .focusable(move || props.role.get() == PopoverRole::Dialog)
                         .focus_visible(|style| {
                             interaction::focus_ring_style(style, FocusRingTone::Accent)
                         })
@@ -1125,9 +1133,13 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                             };
                             let style = ButtonElevation::Low.style(style);
                             let rtl = effective_rtl();
+                            let entered = match exit_entered {
+                                Some(sig) => sig.get(),
+                                None => presence.entered.get(),
+                            };
                             theme::layer_enter_style(
                                 style,
-                                presence.entered.get(),
+                                entered,
                                 props.placement.get().motion(rtl),
                                 rtl,
                             )
@@ -1144,14 +1156,15 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                         .rounded(theme::radius_container)
                         .bg(theme::background_popover)
                         .text_color(theme::portal_foreground)
-                        .child(super::table::layer_content(body));
+                        .child(super::table::layer_content(body))
+                    };
                     if !modal_panel() {
-                        return layer.into_element();
+                        return make_layer(false).into_element();
                     }
                     // A modal is a transparent full-window root. The overlay
                     // keeps its anchor and is reparented into that root, while
                     // the platform scopes focus, input and accessibility to it.
-                    let backdrop = dynamic(move || {
+                    let make_backdrop = move || dynamic(move || {
                         let base = view().absolute().inset_0().focusable(false);
                         if light_dismiss() {
                             interaction::non_button_pointer_activate(
@@ -1166,16 +1179,16 @@ pub fn Popover(props: PopoverProps, cx: Scope<PopoverEvent>) -> impl IntoElement
                         }
                     });
                     super::anchored_overlay::anchored_modal(
-                        closing,
+                        shown,
+                        None,
                         move || {
                             if untracked(escape_dismiss) {
                                 request(false, PopoverReason::Cancel);
                             }
                         },
-                        backdrop,
-                        layer,
+                        make_backdrop,
+                        make_layer,
                     )
-                        .into_element()
                 })
             },
         ))

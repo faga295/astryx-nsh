@@ -1,12 +1,12 @@
 use std::rc::Rc;
 
 use nsh_core::element::{
-    Accessible, Align, Bounds, Dialog, ElementRef, IntoElement, IntoReactive, ModalAnimation,
-    Overlay, OverlayPosition, ParentElement, Placement, Point, PointerEvents, Points, Reactive,
-    Signal, Size, StyleRefinement, Styled, is_desktop, modal, overlay, px, reduce_motion, signal,
-    untracked,
+    Accessible, Align, AnyElement, Bounds, ElementRef, IntoElement, IntoReactive, ModalAnimation,
+    ModalPresentation, Overlay, OverlayPosition, ParentElement, Placement, Point, PointerEvents,
+    Points, Reactive, Signal, Size, StyleRefinement, Styled, cleanup, is_desktop, modal, overlay,
+    px, reduce_motion, signal, untracked, when,
 };
-use nsh_core::overlay::{DEFAULT_SNAP_TO_WINDOW_MARGIN, OverlayAnchor};
+use nsh_core::overlay::OverlayAnchor;
 
 use crate::theme::{self, LayerMotionPlacement, LayerPresence};
 
@@ -105,31 +105,57 @@ pub(crate) fn tooltip_enter_style(
     }
 }
 
-/// Wraps an anchored overlay in a transparent full-window `modal()` that stays
-/// mounted throughout the exit transition window while becoming non-interactive
-/// and accessibility-hidden during `closing`.
-pub(crate) fn anchored_modal(
-    closing: impl Fn() -> bool + Copy + 'static,
+/// Returns a signal that starts `true` and flips to `false` on the next animation
+/// frame, driving the exit transition for an overlay remounted outside a `modal()`.
+pub(crate) fn exiting_entered() -> Signal<bool> {
+    let entered = signal(true);
+    let task = theme::schedule_enter_frame(move || {
+        entered.try_set(false);
+    });
+    cleanup(move || {
+        if let Some(t) = task {
+            t.cancel();
+        }
+    });
+    entered
+}
+
+/// Wraps an anchored overlay in a transparent full-window `modal()` while `open()`
+/// is `true`, and unmounts the modal immediately on close while rendering the
+/// exiting overlay outside `modal()` so the page becomes interactive at once.
+pub(crate) fn anchored_modal<B: IntoElement + 'static>(
+    open: impl Fn() -> bool + Copy + 'static,
+    presentation: Option<ModalPresentation>,
     on_cancel: impl Fn() + 'static,
-    backdrop: impl IntoElement,
-    layer: Overlay,
-) -> Dialog {
-    modal()
-        .animation(ModalAnimation::None)
-        .close_on_escape(false)
-        .close_on_backdrop_press(false)
-        .close_on_swipe(false)
-        .pointer_events(move || {
-            if closing() {
-                PointerEvents::None
-            } else {
-                PointerEvents::Auto
-            }
-        })
-        .accessibility_elements_hidden(closing)
-        .on_cancel(on_cancel)
-        .child(backdrop)
-        .child(layer)
+    make_backdrop: impl Fn() -> B + 'static,
+    make_layer: impl Fn(bool) -> Overlay + 'static,
+) -> AnyElement {
+    let on_cancel = Rc::new(on_cancel);
+    let make_backdrop = Rc::new(make_backdrop);
+    let make_layer = Rc::new(make_layer);
+    let make_layer_exit = Rc::clone(&make_layer);
+    when(open, move || {
+        let on_cancel = Rc::clone(&on_cancel);
+        let mut dialog = modal()
+            .animation(ModalAnimation::None)
+            .close_on_escape(false)
+            .close_on_backdrop_press(false)
+            .close_on_swipe(false)
+            .on_cancel(move || {
+                if untracked(open) {
+                    on_cancel();
+                }
+            });
+        if let Some(presentation) = presentation {
+            dialog = dialog.presentation(presentation);
+        }
+        dialog
+            .child(make_backdrop())
+            .child(make_layer(false))
+            .into_element()
+    })
+    .otherwise(move || make_layer_exit(true).into_element())
+    .into_element()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -157,6 +183,7 @@ pub(crate) struct AnchoredOverlay {
     cover: Option<(ElementRef, Rc<dyn Fn() -> bool>)>,
     on_position: Option<Rc<dyn Fn(&OverlayPosition)>>,
     frozen_bounds: Option<Signal<Option<Bounds<Points>>>>,
+    freeze_enabled: Reactive<bool>,
 }
 
 impl AnchoredOverlay {
@@ -172,6 +199,7 @@ impl AnchoredOverlay {
             cover: None,
             on_position: None,
             frozen_bounds: None,
+            freeze_enabled: true.into_reactive(),
         }
     }
 
@@ -231,16 +259,26 @@ impl AnchoredOverlay {
         self
     }
 
+    pub(crate) fn freeze_enabled(mut self, enabled: impl IntoReactive<bool>) -> Self {
+        self.freeze_enabled = enabled.into_reactive();
+        self
+    }
+
     pub(crate) fn build(self) -> Overlay {
         let frozen_bounds = self
             .frozen_bounds
             .unwrap_or_else(|| signal(None::<Bounds<Points>>));
+        let freeze_enabled = self.freeze_enabled;
+        let freeze_for_anchor = freeze_enabled.clone();
+        let freeze_for_placement = freeze_enabled.clone();
+        let freeze_for_align = freeze_enabled.clone();
+        let freeze_for_offset = freeze_enabled.clone();
+        let freeze_for_position = freeze_enabled.clone();
         let closing_for_overlay = Rc::clone(&self.closing);
         let closing_for_anchor = Rc::clone(&self.closing);
         let closing_for_placement = Rc::clone(&self.closing);
         let closing_for_align = Rc::clone(&self.closing);
         let closing_for_offset = Rc::clone(&self.closing);
-        let closing_for_margin = Rc::clone(&self.closing);
         let closing_for_position = Rc::clone(&self.closing);
         let anchor_source = self.anchor;
         let placement = self.placement;
@@ -252,7 +290,7 @@ impl AnchoredOverlay {
         let mut layer = overlay()
             .closing(move || closing_for_overlay())
             .anchor_to(move || {
-                if closing_for_anchor() {
+                if closing_for_anchor() && freeze_for_anchor.get() {
                     if let Some(bounds) = frozen_bounds.get() {
                         return OverlayAnchor::Bounds(frozen_anchor_rect(bounds));
                     }
@@ -260,48 +298,69 @@ impl AnchoredOverlay {
                 anchor_source.resolve()
             })
             .placement(move || {
-                if closing_for_placement() && frozen_bounds.get().is_some() {
+                if closing_for_placement()
+                    && freeze_for_placement.get()
+                    && frozen_bounds.get().is_some()
+                {
                     Placement::Bottom
                 } else {
                     placement.get()
                 }
             })
             .align(move || {
-                if closing_for_align() && frozen_bounds.get().is_some() {
+                if closing_for_align()
+                    && freeze_for_align.get()
+                    && frozen_bounds.get().is_some()
+                {
                     Align::Start
                 } else {
                     align.get()
                 }
             })
             .offset(move || {
-                if closing_for_offset() && frozen_bounds.get().is_some() {
+                if closing_for_offset()
+                    && freeze_for_offset.get()
+                    && frozen_bounds.get().is_some()
+                {
                     px(0.)
                 } else {
                     offset.get()
                 }
             })
-            .margin(move || {
-                if closing_for_margin() && frozen_bounds.get().is_some() {
-                    px(0.)
-                } else {
-                    margin
-                        .as_ref()
-                        .map_or(DEFAULT_SNAP_TO_WINDOW_MARGIN, Reactive::get)
-                }
-            })
             .on_position(move |position: &OverlayPosition| {
                 if !untracked(|| closing_for_position()) {
-                    frozen_bounds.set(Some(position.bounds));
+                    if untracked(|| freeze_for_position.get()) {
+                        frozen_bounds.set(Some(position.bounds));
+                    } else {
+                        frozen_bounds.set(None);
+                    }
                     if let Some(listener) = &on_position {
                         listener(position);
                     }
                 }
             });
 
+        if let Some(margin) = margin {
+            let closing_for_margin = Rc::clone(&self.closing);
+            let freeze_for_margin = freeze_enabled.clone();
+            layer = layer.margin(move || {
+                if closing_for_margin()
+                    && freeze_for_margin.get()
+                    && frozen_bounds.get().is_some()
+                {
+                    px(0.)
+                } else {
+                    margin.get()
+                }
+            });
+        }
+
         if let Some((cover_ref, shown)) = self.cover {
             let closing_for_cover = Rc::clone(&self.closing);
+            let freeze_for_cover = freeze_enabled;
             layer = layer.cover(&cover_ref, move || {
-                !(closing_for_cover() && frozen_bounds.get().is_some()) && shown()
+                !(closing_for_cover() && freeze_for_cover.get() && frozen_bounds.get().is_some())
+                    && shown()
             });
         }
 
@@ -543,6 +602,124 @@ mod tests {
             (closing_layout.bounds.origin.x.0 - open_layout.bounds.origin.x.0).abs() < 1.0
                 && (closing_layout.bounds.origin.y.0 - open_layout.bounds.origin.y.0).abs() < 1.0,
             "closing popup jumped from {:?} to {:?} after anchor unmount",
+            open_layout.bounds,
+            closing_layout.bounds
+        );
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn freeze_enabled_false_does_not_freeze_to_old_bounds_during_closing() -> Result<(), String> {
+        use nsh_core::prelude::*;
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, windowed_root};
+
+        #[component]
+        fn NoFreezeScene() -> impl IntoElement {
+            let anchor = element_ref();
+            let open = signal(false);
+            let rendered = signal(false);
+            let freeze = signal(true);
+            let closing = move || rendered.get() && !open.get();
+
+            view()
+                .w_full()
+                .h_full()
+                .child(
+                    view()
+                        .flex_row()
+                        .gap(px(8.))
+                        .child(
+                            view()
+                                .role(AccessibilityRole::Button)
+                                .label("Open")
+                                .on_press(move || {
+                                    freeze.set(true);
+                                    open.set(true);
+                                    rendered.set(true);
+                                })
+                                .child(text("Open")),
+                        )
+                        .child(
+                            view()
+                                .role(AccessibilityRole::Button)
+                                .label("DisableFreezeAndClose")
+                                .on_press(move || {
+                                    freeze.set(false);
+                                    open.set(false);
+                                })
+                                .child(text("DisableFreezeAndClose")),
+                        ),
+                )
+                .child(
+                    view()
+                        .element_ref(&anchor)
+                        .absolute()
+                        .left(px(40.))
+                        .top(px(60.))
+                        .w(px(80.))
+                        .h(px(30.))
+                        .child(text("Anchor")),
+                )
+                .child(when(
+                    move || rendered.get(),
+                    move || {
+                        AnchoredOverlay::new(
+                            AnchorSource::dynamic(move || {
+                                if freeze.get() {
+                                    anchor.node().map_or(OverlayAnchor::None, OverlayAnchor::Node)
+                                } else {
+                                    OverlayAnchor::None
+                                }
+                            }),
+                            closing,
+                        )
+                        .placement(Placement::Bottom)
+                        .align(Align::Start)
+                        .offset(px(6.))
+                        .margin(px(8.))
+                        .freeze_enabled(move || freeze.get())
+                        .build()
+                        .style_when(
+                            move || !freeze.get(),
+                            |s| s.left(px(260.)).top(px(200.)),
+                        )
+                        .test_id("nofreeze-popup")
+                        .w(px(140.))
+                        .h(px(80.))
+                        .child(text("NoFreezeBody"))
+                    },
+                ))
+        }
+
+        let mut config = EngineConfig::new(windowed_root::<NoFreezeScene>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+        let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+
+        app.wait_for("Open")?;
+        app.press("Open")?;
+        app.wait_for("NoFreezeBody")?;
+        let open_layout = app
+            .screen()
+            .layout("id:nofreeze-popup")?
+            .ok_or_else(|| "missing open popup layout".to_owned())?;
+        assert!(
+            (open_layout.bounds.origin.x.0 - 40.0).abs() < 2.0,
+            "expected open popup x near 40, got {:?}",
+            open_layout.bounds
+        );
+
+        app.press("DisableFreezeAndClose")?;
+        let closing_layout = app
+            .screen()
+            .layout("id:nofreeze-popup")?
+            .ok_or_else(|| "missing closing popup layout".to_owned())?;
+        assert!(
+            (closing_layout.bounds.origin.x.0 - 260.0).abs() < 2.0
+                && (closing_layout.bounds.origin.y.0 - 200.0).abs() < 2.0,
+            "expected closing popup to follow live custom coords (260, 200) instead of frozen {:?}, got {:?}",
             open_layout.bounds,
             closing_layout.bounds
         );

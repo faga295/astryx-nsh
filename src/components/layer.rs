@@ -232,7 +232,10 @@ pub fn NativeLayerSurface(
             let closing = super::anchored_overlay::presence_closing(presence, open);
             let frozen_bounds = signal(None::<Bounds<Points>>);
             effect(move || {
-                if !props.is_open.get() && !presence.rendered.get() {
+                if (!props.is_open.get() && !presence.rendered.get())
+                    || props.mode.get() != LayerSurfaceMode::Context
+                    || props.positioning.get().as_deref() == Some("custom")
+                {
                     frozen_bounds.set(None);
                 }
             });
@@ -256,7 +259,8 @@ pub fn NativeLayerSurface(
                     }
                 }
             };
-            let make_surface = move || {
+            let make_surface = move |is_exiting: bool| {
+                let exit_entered = is_exiting.then(super::anchored_overlay::exiting_entered);
                 let surface_children = children.clone();
                 let surface = view()
                     .text_color(crate::theme::portal_foreground)
@@ -279,19 +283,21 @@ pub fn NativeLayerSurface(
                     .optional_label(props.label)
                     .app_class(props.class_name)
                     .inline_style(move || props.style.get().unwrap_or_default())
-                    .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
-                        if let Some(cb) = props.on_mouse_enter.get_untracked() {
-                            spawn(async move {
-                                let _ = cb.call(()).await;
-                            });
-                        }
-                    })
-                    .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
-                        if let Some(cb) = props.on_mouse_leave.get_untracked() {
-                            spawn(async move {
-                                let _ = cb.call(()).await;
-                            });
-                        }
+                    .when(!is_exiting, |v| {
+                        v.on_mouse_enter(move |_: &nsh_core::MouseEvent| {
+                            if let Some(cb) = props.on_mouse_enter.get_untracked() {
+                                spawn(async move {
+                                    let _ = cb.call(()).await;
+                                });
+                            }
+                        })
+                        .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
+                            if let Some(cb) = props.on_mouse_leave.get_untracked() {
+                                spawn(async move {
+                                    let _ = cb.call(()).await;
+                                });
+                            }
+                        })
                     })
                     .accessibility_elements_hidden(move || !open())
                     .pointer_events(move || {
@@ -303,9 +309,13 @@ pub fn NativeLayerSurface(
                     })
                     .style_with(move |s| {
                         if open() || presence.rendered.get() {
+                            let entered = match exit_entered {
+                                Some(sig) => sig.get(),
+                                None => presence.entered.get(),
+                            };
                             crate::theme::layer_enter_style(
                                 s,
-                                presence.entered.get(),
+                                entered,
                                 motion_placement(mode),
                                 layout_rtl(),
                             )
@@ -316,15 +326,22 @@ pub fn NativeLayerSurface(
             };
             let make_surface = std::rc::Rc::new(make_surface);
 
-            let make_layer = std::rc::Rc::new(move || match props.mode.get() {
+            let make_layer = std::rc::Rc::new(move |is_exiting: bool| match props.mode.get() {
                 LayerSurfaceMode::Fixed => {
                     let overlay = nsh_core::prelude::overlay()
                         .closing(closing)
                         .anchor_to(|| OverlayAnchor::None)
                         .left(move || px(props.x.get().unwrap_or(0.)))
-                        .top(move || px(props.y.get().unwrap_or(0.)))
-                        .on_cancel(dismiss)
-                        .on_press_outside(move |_: &Point<Points>| dismiss());
+                        .top(move || px(props.y.get().unwrap_or(0.)));
+                    let overlay = if is_exiting {
+                        overlay
+                            .pointer_events(PointerEvents::None)
+                            .accessibility_elements_hidden(true)
+                    } else {
+                        overlay
+                            .on_cancel(dismiss)
+                            .on_press_outside(move |_: &Point<Points>| dismiss())
+                    };
                     let declared_inset = use_context::<LayerContextScope>()
                         .and_then(|scope| scope.inset.get());
                     let margin = inset_margin(declared_inset.as_ref());
@@ -334,7 +351,7 @@ pub fn NativeLayerSurface(
                         overlay
                     };
                     let surface = std::rc::Rc::clone(&make_surface);
-                    overlay.child(super::table::layer_content(move || surface()))
+                    overlay.child(super::table::layer_content(move || surface(is_exiting)))
                 }
                 LayerSurfaceMode::Context => {
                     let custom = move || {
@@ -385,34 +402,40 @@ pub fn NativeLayerSurface(
                     .optional_margin(margin)
                     .custom_pointer_a11y()
                     .frozen_bounds(frozen_bounds)
-                    .build()
-                    .on_cancel(dismiss)
-                    .on_press_outside(move |_: &Point<Points>| dismiss());
+                    .freeze_enabled(move || !custom())
+                    .build();
+                    let overlay = if is_exiting {
+                        overlay
+                            .pointer_events(PointerEvents::None)
+                            .accessibility_elements_hidden(true)
+                    } else {
+                        overlay
+                            .on_cancel(dismiss)
+                            .on_press_outside(move |_: &Point<Points>| dismiss())
+                    };
                     let surface = std::rc::Rc::clone(&make_surface);
-                    overlay.child(super::table::layer_content(move || surface()))
+                    overlay.child(super::table::layer_content(move || surface(is_exiting)))
                 }
             });
 
             if !props.light_dismiss.get() {
-                return make_layer().into_element();
+                return make_layer(false).into_element();
             }
 
             let make_layer_modal = std::rc::Rc::clone(&make_layer);
-            when(
-                move || props.is_open.get() || presence.rendered.get(),
+            super::anchored_overlay::anchored_modal(
+                open,
+                None,
+                dismiss,
                 move || {
-                    let layer = make_layer_modal();
-                    let backdrop = crate::components::interaction::non_button_pointer_activate(
+                    crate::components::interaction::non_button_pointer_activate(
                         view().absolute().inset_0().accessibility_elements_hidden(true),
                         || false,
                         move |_: &PressEvent| dismiss(),
-                    );
-                    super::anchored_overlay::anchored_modal(closing, dismiss, backdrop, layer)
-                        .into_element()
+                    )
                 },
+                move |is_exiting| make_layer_modal(is_exiting),
             )
-            .otherwise(move || make_layer().into_element())
-            .into_element()
         },
     )
 }

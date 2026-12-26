@@ -406,3 +406,107 @@ mount(() => {
     app.wait_for("Picked Settings")?;
     app.wait_for_gone("Settings", Duration::from_secs(2))
 }
+
+#[test]
+fn menu_surface_updates_max_height_reactively_while_open() -> Result<(), String> {
+    let mut app = start(
+        r#"
+import {mount, View, Text, signal} from 'nsh';
+import {DropdownMenu} from 'astryx-nsh/native';
+mount(() => {
+  const maxH = signal(300);
+  const items = Array.from({length: 15}, (_, i) => ({
+    label: `Item ${i + 1}`,
+    hasCloseOnSelect: false,
+    onClick: () => maxH.set(120),
+  }));
+  return View({
+    style: { width: 800, height: 600, padding: 20, gap: 12 },
+    children: [
+      DropdownMenu({
+        button: { label: 'OpenMenu' },
+        get menuMaxHeight() { return maxH(); },
+        items,
+      }),
+      Text({ get children() { return `maxH=${maxH()}`; } }),
+    ],
+  });
+});
+"#,
+        false,
+    )?;
+    app.wait_for("OpenMenu")?;
+    app.press("OpenMenu")?;
+    app.wait_for("Item 1")?;
+    let before = app
+        .screen()
+        .layout("role:menu")?
+        .ok_or("missing open role:menu")?;
+
+    app.press("Item 1")?;
+    app.wait_for("maxH=120")?;
+    let after = app
+        .screen()
+        .layout("role:menu")?
+        .ok_or("missing menu after shrink")?;
+
+    assert!(
+        after.bounds.size.height.0 <= 130.0,
+        "expected menuMaxHeight 300 -> 120 to shrink role:menu height <= 130, got {} (was {})",
+        after.bounds.size.height.0,
+        before.bounds.size.height.0
+    );
+    Ok(())
+}
+
+#[test]
+fn drill_in_submenu_uncovers_parent_and_restores_focus_on_close() -> Result<(), String> {
+    let source = r#"
+import {mount, View} from 'nsh';
+import {DropdownMenu, DropdownMenuItem, DropdownMenuSubMenu} from 'astryx-nsh/native';
+mount(() => View({
+  style: { width: 390, height: 700, padding: 16 },
+  children: [
+    DropdownMenu({
+      button: { label: 'Actions' },
+      children: [
+        DropdownMenuSubMenu({
+          label: 'More options',
+          presentation: 'drill-in',
+          children: [
+            DropdownMenuItem({ label: 'Sub leaf' }),
+          ],
+        }),
+        DropdownMenuItem({ label: 'Root sibling' }),
+      ],
+    }),
+  ],
+}));
+"#;
+    let mut app = start(source, false)?;
+    app.wait_for("Actions")?;
+    app.press("Actions")?;
+    app.wait_for("More options")?;
+
+    app.press("More options")?;
+    app.wait_for("Sub leaf")?;
+
+    app.press_key("escape")?;
+    assert!(
+        app.screen().shows("Root sibling") && app.screen().shows("More options"),
+        "expected parent menu items to uncover immediately on Escape, got {:?}",
+        app.screen().texts()
+    );
+    app.wait_for_gone("Sub leaf", Duration::from_secs(2))?;
+
+    app.press_key("right")?;
+    app.wait_for("Sub leaf")?;
+    app.press_key("left")?;
+    assert!(
+        app.screen().shows("Root sibling") && app.screen().shows("More options"),
+        "expected parent menu items to uncover immediately on ArrowLeft, got {:?}",
+        app.screen().texts()
+    );
+    app.wait_for_gone("Sub leaf", Duration::from_secs(2))?;
+    Ok(())
+}

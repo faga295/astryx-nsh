@@ -647,7 +647,7 @@ impl NavMenuFocus {
 #[derive(Clone)]
 pub(crate) struct NavHeadingMenuScope {
     pub size: Prop<NavHeadingMenuSize>,
-    pub close: Rc<dyn Fn()>,
+    pub close: Rc<dyn Fn(bool)>,
     focus: NavMenuFocus,
 }
 
@@ -679,9 +679,9 @@ pub fn NavHeadingMenu(props: NavHeadingMenuProps, _cx: Scope<NoEvent>) -> impl I
             });
         }
     };
-    let close_menu: Rc<dyn Fn()> = {
+    let close_menu: Rc<dyn Fn(bool)> = {
         let close_with = close_menu_with.clone();
-        Rc::new(move || close_with(false))
+        Rc::new(move |restore_focus: bool| close_with(restore_focus))
     };
     let close_escape: Rc<dyn Fn()> = {
         let close_with = close_menu_with.clone();
@@ -859,12 +859,17 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
         }
     };
 
-    let activate: Rc<dyn Fn(PressEvent)> = {
+    let activate: Rc<dyn Fn(PressEvent, bool)> = {
         let close_scope = scope.clone();
-        Rc::new(move |press: PressEvent| {
+        Rc::new(move |press: PressEvent, from_keyboard: bool| {
             if props.is_disabled.get_untracked() {
                 return;
             }
+            let restore_focus = from_keyboard
+                || close_scope.as_ref().is_some_and(|s| {
+                    s.focus.menu_focused.get_untracked()
+                        || s.focus.focused.get_untracked().is_some()
+                });
             let event = ButtonClickEvent::new(press);
             let handler = props.on_click.get_untracked();
             let href = match props.href.get_untracked() {
@@ -891,7 +896,7 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
                     drop(open_url(path.to_string()));
                 }
                 if let Some(close) = close {
-                    close();
+                    close(restore_focus);
                 }
             });
         })
@@ -903,7 +908,7 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
             node,
             Rc::new(item_label),
             Rc::new(move || props.is_disabled.get()),
-            Rc::new(move || key_activate(PressEvent::default())),
+            Rc::new(move || key_activate(PressEvent::default(), true)),
         );
     }
 
@@ -963,7 +968,7 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
                 if let Some(scope) = &press_scope {
                     scope.focus.focus_node(node);
                 }
-                activate(*press);
+                activate(*press, false);
             })
             .child(dynamic(move || {
                 props.icon.get().map(|ic| {
