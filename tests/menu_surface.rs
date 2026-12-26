@@ -330,3 +330,79 @@ mount(() => {
     app.wait_for("Picked Rename")?;
     app.wait_for_gone("Rename", Duration::from_secs(2))
 }
+
+#[test]
+fn breadcrumb_item_dropdown_menu_anchors_to_trigger_across_open_close_cycles()
+-> Result<(), String> {
+    let source = r#"
+import {mount, View, Text, signal} from 'nsh';
+import {Breadcrumbs, BreadcrumbItem, DropdownMenuItem} from 'astryx-nsh/native';
+mount(() => {
+  const picked = signal('None');
+  return View({style: {paddingLeft: 180, paddingTop: 120, gap: 16}, children: [
+    Breadcrumbs({children: [
+      BreadcrumbItem({href: '/home', children: 'Home'}),
+      BreadcrumbItem({
+        menu: [
+          DropdownMenuItem({label: 'Overview', onClick: () => picked.set('Overview')}),
+          DropdownMenuItem({label: 'Settings', onClick: () => picked.set('Settings')}),
+        ],
+        children: 'Workspace'
+      }),
+      BreadcrumbItem({children: 'Details'})
+    ]}),
+    Text({get children() { return `Picked ${picked()}`; }})
+  ]});
+});
+"#;
+    let mut app = start(source, false)?;
+    app.wait_for("Workspace")?;
+    let trigger_layout = app
+        .screen()
+        .layout("role:button[Workspace]")?
+        .ok_or_else(|| "missing Workspace breadcrumb trigger layout".to_owned())?;
+    assert!(
+        trigger_layout.bounds.origin.x.0 >= 180.0 && trigger_layout.bounds.origin.y.0 >= 120.0,
+        "expected offset breadcrumb trigger, got {:?}",
+        trigger_layout.bounds
+    );
+
+    app.press("Workspace")?;
+    app.wait_for("Overview")?;
+    let menu_layout = app
+        .screen()
+        .layout("role:menu")?
+        .ok_or_else(|| "missing breadcrumb dropdown menu layout".to_owned())?;
+    assert!(
+        (menu_layout.bounds.origin.x.0 - trigger_layout.bounds.origin.x.0).abs() < 12.0,
+        "breadcrumb menu x {:?} did not align with trigger {:?}",
+        menu_layout.bounds,
+        trigger_layout.bounds
+    );
+    assert!(
+        menu_layout.bounds.origin.y.0 >= trigger_layout.bounds.bottom().0,
+        "breadcrumb menu y {:?} should sit below trigger {:?}",
+        menu_layout.bounds,
+        trigger_layout.bounds
+    );
+
+    app.press_key("escape")?;
+    app.wait_for_gone("Overview", Duration::from_secs(2))?;
+
+    app.press("Workspace")?;
+    app.wait_for("Settings")?;
+    let reopen_layout = app
+        .screen()
+        .layout("role:menu")?
+        .ok_or_else(|| "missing reopened breadcrumb dropdown menu layout".to_owned())?;
+    assert!(
+        (reopen_layout.bounds.origin.x.0 - menu_layout.bounds.origin.x.0).abs() < 2.0
+            && (reopen_layout.bounds.origin.y.0 - menu_layout.bounds.origin.y.0).abs() < 2.0,
+        "reopened breadcrumb menu drifted from {:?} to {:?}",
+        menu_layout.bounds,
+        reopen_layout.bounds
+    );
+    app.press("Settings")?;
+    app.wait_for("Picked Settings")?;
+    app.wait_for_gone("Settings", Duration::from_secs(2))
+}

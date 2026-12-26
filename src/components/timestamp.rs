@@ -9,7 +9,6 @@ use chrono::{DateTime, Datelike, NaiveDate, SecondsFormat, Utc};
 use chrono_tz::Tz;
 use nsh_core::{
     element::{JsHost, JsIn, JsOwned, PropError, Spawned, TsTypes, locale_settings, set_timeout},
-    overlay::OverlayAnchor,
     prelude::*,
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -515,6 +514,8 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
                 TimestampFormat::Relative | TimestampFormat::RelativeShort
             ) || entries_configured.get())
     });
+    let card_is_open = move || card_open.get() && show_tooltip.get();
+    let card_presence = theme::LayerPresence::new(card_is_open, theme::DURATION_EXIT, false);
     anchor_ref.on_focus_in(move || {
         focused.set(true);
         cancel_close();
@@ -717,7 +718,15 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
                     .bg(theme::surface())
                     .text_color(theme::portal_foreground())
                     .role(AccessibilityRole::Group)
-                    .style_with(|s| ButtonElevation::Med.style(s))
+                    .style_with(move |s| {
+                        let s = ButtonElevation::Med.style(s);
+                        super::anchored_overlay::tooltip_enter_style(
+                            s,
+                            card_presence.entered.get(),
+                            theme::LayerMotionPlacement::Above,
+                            super::field::effective_rtl(),
+                        )
+                    })
                     .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
                         pointer_inside.set(true);
                         cancel_close();
@@ -749,20 +758,20 @@ pub fn Timestamp(props: TimestampProps, _cx: Scope<NoEvent>) -> impl IntoElement
                 })
                 .child(body())
                 .child(when(
-                    move || card_open.get() && show_tooltip.get(),
+                    move || card_presence.rendered.get(),
                     move || {
-                        overlay()
-                            .anchor_to(move || {
-                                anchor_ref
-                                    .node()
-                                    .map(OverlayAnchor::Content)
-                                    .unwrap_or(OverlayAnchor::None)
-                            })
+                        let closing =
+                            super::anchored_overlay::presence_closing(card_presence, card_is_open);
+                        super::anchored_overlay::AnchoredOverlay::new(
+                            super::anchored_overlay::AnchorSource::Content(anchor_ref),
+                            closing,
+                        )
                             .placement(move || {
                                 LayerPlacement::Above.physical(super::field::effective_rtl())
                             })
                             .align(Align::Center)
                             .offset(px(6.))
+                            .build()
                             .on_press_outside(move |_: &Point<Points>| card_open.set(false))
                             .on_cancel(move || card_open.set(false))
                             .child(super::table::layer_content(move || panel()))

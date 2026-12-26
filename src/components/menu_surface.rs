@@ -5,7 +5,7 @@ use crate::theme;
 use nsh_base::OpenChangeReason;
 use nsh_core::{
     RevealOptions, ScrollAlignment,
-    element::{KeyOptions, OrderWatch, Style, modal, watch_order},
+    element::{KeyOptions, OrderWatch, Style, watch_order},
     keymap::When,
     prelude::*,
     time::{Instant, now},
@@ -846,17 +846,17 @@ pub(crate) struct MenuSurfaceOptions {
     pub parent_panel: Option<ElementRef>,
     pub sheet: bool,
     pub drill_in: bool,
-    pub placement: Placement,
-    pub align: Align,
+    pub placement: Reactive<Placement>,
+    pub align: Reactive<Align>,
     pub offset: Points,
     pub margin: Points,
-    pub width: Option<DefiniteLength>,
-    pub max_height: Points,
+    pub width: Reactive<Option<DefiniteLength>>,
+    pub max_height: Reactive<Points>,
     pub has_regions: bool,
     pub popup_style: Style,
     pub backdrop_style: Style,
     pub on_hover: Option<Rc<dyn Fn(bool)>>,
-    pub label: Option<SharedString>,
+    pub label: Reactive<Option<SharedString>>,
 }
 
 #[derive(Clone, Copy)]
@@ -873,13 +873,12 @@ pub(crate) fn render_menu_surface(
     footer: Content,
 ) -> AnyElement {
     context.0.regions.set(options.has_regions);
-    let menu_label = options.label.clone().unwrap_or_else(|| {
-        if locale().language() == "zh" {
-            "菜单".into()
-        } else {
-            "Menu".into()
-        }
-    });
+    let default_label: SharedString = if locale().language() == "zh" {
+        "菜单".into()
+    } else {
+        "Menu".into()
+    };
+    let menu_label = options.label.clone();
     if options.drill_in {
         context.cover_parent();
     }
@@ -897,8 +896,7 @@ pub(crate) fn render_menu_surface(
                 .text_color(theme::portal_foreground()),
         ),
     ));
-    let initial_room = options
-        .max_height
+    let initial_room = untracked(|| options.max_height.get())
         .min(px((window().height.0 - 16.).max(120.)));
     let room = signal(initial_room);
     let dismiss = context.clone();
@@ -907,14 +905,21 @@ pub(crate) fn render_menu_surface(
     let panel_id = context.panel_id();
     let test_id = options.test_id.clone();
     let menu_label_for_content = menu_label.clone();
+    let default_label_for_content = default_label.clone();
     let drill_in = options.drill_in;
     let menu_context = context.clone();
     let build_content = move || {
+        let label_for_scroll = menu_label_for_content.clone();
+        let default_for_scroll = default_label_for_content.clone();
         let menu = scroll()
             .when_some(test_id.as_deref(), |menu, id| menu.test_id(id))
             .element_ref(&menu_context.0.viewport)
             .role(AccessibilityRole::Menu)
-            .label(menu_label_for_content.clone())
+            .label(move || {
+                label_for_scroll
+                    .get()
+                    .unwrap_or_else(|| default_for_scroll.clone())
+            })
             .focusable({
                 let context = menu_context.clone();
                 move || context.0.current.get().is_none() && !context.is_covered()
@@ -949,14 +954,22 @@ pub(crate) fn render_menu_surface(
         let entered = options.on_hover.clone();
         let left = options.on_hover.clone();
         let popup_style = popup_style.clone();
-        let max_height = options.max_height;
+        let max_height = options.max_height.clone();
+        let sheet_label = menu_label.clone();
+        let sheet_default_label = default_label.clone();
         let sheet = nsh_base::sheet()
             .open(move || Some(visible.0.open.get()))
             .side(Placement::Bottom)
             .close_on_escape(true)
             .close_on_backdrop_press(true)
             .close_on_swipe(true)
-            .accessibility_label(Some(menu_label.clone()))
+            .accessibility_label(move || {
+                Some(
+                    sheet_label
+                        .get()
+                        .unwrap_or_else(|| sheet_default_label.clone()),
+                )
+            })
             .backdrop_style(move |style| {
                 style.bg(options
                     .backdrop_style
@@ -971,11 +984,12 @@ pub(crate) fn render_menu_surface(
             .child(super::table::layer_content(move || {
                 let entered = entered.clone();
                 let left = left.clone();
+                let max_height = max_height.clone();
                 build_content()
                     .inline_style(popup_style.clone())
                     .element_ref(&panel)
                     .native_id(&panel_id)
-                    .max_h(max_height)
+                    .max_h(move || max_height.get())
                     .on_mouse_enter(move |_: &MouseEvent| {
                         if let Some(entered) = &entered {
                             entered(true);
@@ -1012,7 +1026,8 @@ pub(crate) fn render_menu_surface(
             sig
         });
     let closing = move || external_presence.is_some_and(|p| !p.is_open.get());
-    let motion_placement = match options.placement {
+    let placement_for_motion = options.placement.clone();
+    let motion_placement = move || match placement_for_motion.get() {
         Placement::Top => theme::LayerMotionPlacement::Above,
         Placement::Bottom => theme::LayerMotionPlacement::Below,
         Placement::Left => {
@@ -1030,25 +1045,60 @@ pub(crate) fn render_menu_surface(
             }
         }
     };
-    let mut popup = overlay()
-        .closing(closing)
+    let mut popup = if options.drill_in {
+        overlay()
+            .closing(closing)
+            .pointer_events(move || {
+                if closing() {
+                    PointerEvents::None
+                } else {
+                    PointerEvents::Auto
+                }
+            })
+            .accessibility_elements_hidden(closing)
+    } else {
+        let anchor_source = match options.parent_panel {
+            Some(edges) => super::anchored_overlay::AnchorSource::Beside {
+                anchor: options.anchor,
+                edges,
+            },
+            None => super::anchored_overlay::AnchorSource::Content(options.anchor),
+        };
+        let max_height_for_pos = options.max_height.clone();
+        let width_for_min = options.width.clone();
+        super::anchored_overlay::AnchoredOverlay::new(anchor_source, closing)
+            .placement(options.placement.clone())
+            .align(options.align.clone())
+            .offset(options.offset)
+            .margin(options.margin)
+            .on_position(move |position| {
+                let max_h = untracked(|| max_height_for_pos.get());
+                room.set(position.available.height.min(max_h).max(px(80.)));
+            })
+            .build()
+            .min_w(move || {
+                width_for_min
+                    .get()
+                    .map(Length::from)
+                    .unwrap_or(Length::Auto)
+            })
+    };
+    let popup_label = menu_label;
+    let popup_default_label = default_label;
+    popup = popup
         .element_ref(&panel)
         .native_id(&panel_id)
         .flex_col()
-        .pointer_events(move || {
-            if closing() {
-                PointerEvents::None
-            } else {
-                PointerEvents::Auto
-            }
-        })
-        .accessibility_elements_hidden(closing)
         .role(if options.has_regions || options.sheet {
             AccessibilityRole::Dialog
         } else {
             AccessibilityRole::Group
         })
-        .label(menu_label)
+        .label(move || {
+            popup_label
+                .get()
+                .unwrap_or_else(|| popup_default_label.clone())
+        })
         .on_mouse_enter(move |_: &MouseEvent| {
             if let Some(entered) = &entered {
                 entered(true);
@@ -1066,7 +1116,7 @@ pub(crate) fn render_menu_surface(
         })
         .inline_style(popup_style)
         .style_with(move |s| {
-            theme::layer_enter_style(s, popup_entered.get(), motion_placement, effective_rtl())
+            theme::layer_enter_style(s, popup_entered.get(), motion_placement(), effective_rtl())
         })
         .max_h(move || room.get())
         .max_w(relative(1.))
@@ -1080,6 +1130,7 @@ pub(crate) fn render_menu_surface(
     if options.drill_in {
         if let Some(parent) = options.parent_panel {
             let bounds = signal(None::<Bounds<Points>>);
+            let max_height_for_drill = options.max_height.clone();
             spawn(async move {
                 bounds.set(parent.measure().await.map(|measurement| Bounds {
                     origin: measurement.page,
@@ -1093,7 +1144,7 @@ pub(crate) fn render_menu_surface(
                     bounds
                         .get()
                         .map(|bounds| bounds.size.height)
-                        .unwrap_or(options.max_height)
+                        .unwrap_or_else(|| max_height_for_drill.get())
                 })
                 .w(move || {
                     bounds
@@ -1102,49 +1153,32 @@ pub(crate) fn render_menu_surface(
                         .unwrap_or(px(240.))
                 });
         }
-    } else {
-        popup = match options.parent_panel {
-            Some(parent) => popup.anchor_beside(&options.anchor, &parent),
-            None => popup.anchor_content(&options.anchor),
-        };
-        popup = popup
-            .placement(options.placement)
-            .align(options.align)
-            .offset(options.offset)
-            .margin(options.margin)
-            .on_position(move |position: &OverlayPosition| {
-                room.set(position.available.height.min(options.max_height).max(px(80.)))
-            });
-        if let Some(width) = options.width {
-            popup = popup.min_w(width);
-        }
     }
     let popup = popup.child(super::table::layer_content(build_content));
     if options.has_regions {
         let close = context.clone();
         let backdrop_up = context.clone();
-        modal()
-            .animation(ModalAnimation::None)
-            .presentation(ModalPresentation::FullScreen)
-            .close_on_escape(false)
-            .close_on_backdrop_press(false)
-            .close_on_swipe(false)
-            .on_cancel(move || close.leave(OpenChangeReason::Cancel))
-            .child(interaction::non_button_pointer_activate(
-                view()
-                    .absolute()
-                    .inset_0()
-                    .inline_style(options.backdrop_style)
-                    .on_mouse_up(move |event: &MouseEvent| {
-                        if event.button == Some(nsh_core::MouseButton::Left) {
-                            backdrop_up.clear_pointer_drag();
-                        }
-                    }),
-                || false,
-                move |_| context.leave(OpenChangeReason::BackdropPress),
-            ))
-            .child(popup)
-            .into_element()
+        let backdrop = interaction::non_button_pointer_activate(
+            view()
+                .absolute()
+                .inset_0()
+                .inline_style(options.backdrop_style)
+                .on_mouse_up(move |event: &MouseEvent| {
+                    if event.button == Some(nsh_core::MouseButton::Left) {
+                        backdrop_up.clear_pointer_drag();
+                    }
+                }),
+            || false,
+            move |_| context.leave(OpenChangeReason::BackdropPress),
+        );
+        super::anchored_overlay::anchored_modal(
+            closing,
+            move || close.leave(OpenChangeReason::Cancel),
+            backdrop,
+            popup,
+        )
+        .presentation(ModalPresentation::FullScreen)
+        .into_element()
     } else {
         popup.into_element()
     }

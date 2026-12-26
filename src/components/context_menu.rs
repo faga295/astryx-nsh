@@ -284,17 +284,21 @@ pub fn ContextMenu(props: ContextMenuProps, cx: Scope<ContextMenuEvent>) -> impl
                             parent_panel: None,
                             sheet,
                             drill_in: false,
-                            placement: Placement::Bottom,
-                            align: Align::Start,
+                            placement: Placement::Bottom.into_reactive(),
+                            align: Align::Start.into_reactive(),
                             offset: px(0.0),
                             margin: px(8.0),
-                            width: Some(props.menu_width.get().unwrap_or(px(160.0).into())),
-                            max_height: if sheet {
-                                px(window().height.0 * 0.85)
-                            } else {
-                                px(300.0)
-                            },
-                            label: Some(menu_label()),
+                            width: (move || Some(props.menu_width.get().unwrap_or(px(160.0).into())))
+                                .into_reactive(),
+                            max_height: (move || {
+                                if sheet {
+                                    px(window().height.0 * 0.85)
+                                } else {
+                                    px(300.0)
+                                }
+                            })
+                            .into_reactive(),
+                            label: (move || Some(menu_label())).into_reactive(),
                             on_hover: None,
                             has_regions: false,
                             popup_style: menu_surface_style(),

@@ -215,27 +215,22 @@ pub(super) fn menu_surface<E: IntoElement>(
     };
     let presence = crate::theme::LayerPresence::new(open, crate::theme::DURATION_EXIT, false);
     view().child(when(move || presence.rendered.get(), move || {
-    let closing = move || presence.rendered.get() && !open();
-    nsh_core::element::overlay()
-        .closing(closing)
-        .pointer_events(move || {
-            if closing() {
-                nsh_core::PointerEvents::None
-            } else {
-                nsh_core::PointerEvents::Auto
-            }
-        })
-        .accessibility_elements_hidden(closing)
-        .anchor_to(move || {
+    let closing = super::anchored_overlay::presence_closing(presence, open);
+    super::anchored_overlay::AnchoredOverlay::new(
+        super::anchored_overlay::AnchorSource::dynamic(move || {
             external_anchor
                 .and_then(|a| a.get())
                 .map(|a| OverlayAnchor::Node(a.0))
                 .or_else(|| anchor.node().map(OverlayAnchor::Node))
                 .unwrap_or(OverlayAnchor::None)
-        })
+        }),
+        closing,
+    )
+        .placement(Placement::Bottom)
         .align(Align::Start)
         .margin(gutter)
         .offset(crate::SpacingStep::from(1.).points())
+        .build()
         .min_w(move || anchor_width.get().min(cap()))
         .max_w(cap)
         .w(move || {

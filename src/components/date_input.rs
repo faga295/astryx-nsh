@@ -17,7 +17,7 @@ use crate::{
     SpinnerSize, SyncCallbackProp, theme,
 };
 use nsh_core::{
-    element::{input, overlay, spawn},
+    element::{input, spawn},
     prelude::*,
 };
 
@@ -550,14 +550,20 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
     let calendar_overlay = when(
         move || calendar_presence.rendered.get(),
         move || {
-            overlay()
-                .closing(move || calendar_presence.rendered.get() && !open.get())
-                .element_ref(&cal_panel_ref)
-                .anchor(&anchor_ref)
+            let closing = super::anchored_overlay::presence_closing(
+                calendar_presence,
+                move || open.get(),
+            );
+            super::anchored_overlay::AnchoredOverlay::new(
+                super::anchored_overlay::AnchorSource::Node(anchor_ref),
+                closing,
+            )
                 .placement(Placement::Bottom)
                 .align(Align::Start)
                 .offset(px(6.))
                 .margin(px(8.))
+                .build()
+                .element_ref(&cal_panel_ref)
                 .role(AccessibilityRole::Dialog)
                 .label(local("Choose date", "选择日期"))
                 .focusable(move || open.get() && cal_auto_focus.get())
@@ -584,14 +590,6 @@ pub fn DateInput(props: DateInputProps, cx: Scope<DateInputEvent>) -> impl IntoE
                         effective_rtl(),
                     )
                 })
-                .pointer_events(move || {
-                    if open.get() {
-                        PointerEvents::Auto
-                    } else {
-                        PointerEvents::None
-                    }
-                })
-                .accessibility_elements_hidden(move || !open.get())
                 .on_press_outside(move |_: &Point<Points>| {
                     open.set(false);
                 })

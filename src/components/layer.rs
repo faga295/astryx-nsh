@@ -1,7 +1,7 @@
 //! Layer provider configuration, viewport insets, and internal overlay surface for `useLayer`.
 use crate::{LayerPlacement, NodeContent};
 use nsh_core::{
-    element::{NodeRef, layout_rtl, modal},
+    element::{NodeRef, layout_rtl},
     overlay::OverlayAnchor,
     prelude::*,
 };
@@ -229,6 +229,13 @@ pub fn NativeLayerSurface(
         move || props.is_open.get() || presence.rendered.get() || !props.lazy_mount.get(),
         move || {
             let open = move || props.is_open.get();
+            let closing = super::anchored_overlay::presence_closing(presence, open);
+            let frozen_bounds = signal(None::<Bounds<Points>>);
+            effect(move || {
+                if !props.is_open.get() && !presence.rendered.get() {
+                    frozen_bounds.set(None);
+                }
+            });
             let dismiss = move || {
                 if props.light_dismiss.get_untracked() {
                     cx.emit(NativeLayerSurfaceEvent::Hide);
@@ -312,7 +319,7 @@ pub fn NativeLayerSurface(
             let make_layer = std::rc::Rc::new(move || match props.mode.get() {
                 LayerSurfaceMode::Fixed => {
                     let overlay = nsh_core::prelude::overlay()
-                        .closing(move || presence.rendered.get() && !open())
+                        .closing(closing)
                         .anchor_to(|| OverlayAnchor::None)
                         .left(move || px(props.x.get().unwrap_or(0.)))
                         .top(move || px(props.y.get().unwrap_or(0.)))
@@ -337,9 +344,11 @@ pub fn NativeLayerSurface(
                             .as_deref()
                             .is_some_and(|mode| mode == "custom")
                     };
-                    let overlay = nsh_core::prelude::overlay()
-                        .closing(move || presence.rendered.get() && !open())
-                        .anchor_to(move || {
+                    let declared_inset = use_context::<LayerContextScope>()
+                        .and_then(|scope| scope.inset.get());
+                    let margin = inset_margin(declared_inset.as_ref());
+                    let overlay = super::anchored_overlay::AnchoredOverlay::new(
+                        super::anchored_overlay::AnchorSource::dynamic(move || {
                             if custom() {
                                 OverlayAnchor::None
                             } else {
@@ -349,38 +358,36 @@ pub fn NativeLayerSurface(
                                     .map(|node| OverlayAnchor::Node(node.0))
                                     .unwrap_or(OverlayAnchor::None)
                             }
-                        })
-                        .placement(move || {
-                            if custom() {
-                                Placement::Bottom
-                            } else {
-                                props.placement.get().physical(layout_rtl())
-                            }
-                        })
-                        .align(move || {
-                            if custom() {
-                                Align::Start
-                            } else {
-                                props.alignment.get().align()
-                            }
-                        })
-                        .offset(move || {
-                            if custom() {
-                                px(0.)
-                            } else {
-                                px(props.offset.get())
-                            }
-                        })
-                        .on_cancel(dismiss)
-                        .on_press_outside(move |_: &Point<Points>| dismiss());
-                    let declared_inset = use_context::<LayerContextScope>()
-                        .and_then(|scope| scope.inset.get());
-                    let margin = inset_margin(declared_inset.as_ref());
-                    let overlay = if let Some(margin) = margin {
-                        overlay.margin(margin)
-                    } else {
-                        overlay
-                    };
+                        }),
+                        closing,
+                    )
+                    .placement(move || {
+                        if custom() {
+                            Placement::Bottom
+                        } else {
+                            props.placement.get().physical(layout_rtl())
+                        }
+                    })
+                    .align(move || {
+                        if custom() {
+                            Align::Start
+                        } else {
+                            props.alignment.get().align()
+                        }
+                    })
+                    .offset(move || {
+                        if custom() {
+                            px(0.)
+                        } else {
+                            px(props.offset.get())
+                        }
+                    })
+                    .optional_margin(margin)
+                    .custom_pointer_a11y()
+                    .frozen_bounds(frozen_bounds)
+                    .build()
+                    .on_cancel(dismiss)
+                    .on_press_outside(move |_: &Point<Points>| dismiss());
                     let surface = std::rc::Rc::clone(&make_surface);
                     overlay.child(super::table::layer_content(move || surface()))
                 }
@@ -392,23 +399,15 @@ pub fn NativeLayerSurface(
 
             let make_layer_modal = std::rc::Rc::clone(&make_layer);
             when(
-                open,
+                move || props.is_open.get() || presence.rendered.get(),
                 move || {
                     let layer = make_layer_modal();
-                    modal()
-                        .animation(ModalAnimation::None)
-                        .close_on_escape(false)
-                        .close_on_backdrop_press(false)
-                        .close_on_swipe(false)
-                        .on_cancel(dismiss)
-                        .child(
-                            crate::components::interaction::non_button_pointer_activate(
-                                view().absolute().inset_0().accessibility_elements_hidden(true),
-                                || false,
-                                move |_: &PressEvent| dismiss(),
-                            ),
-                        )
-                        .child(layer)
+                    let backdrop = crate::components::interaction::non_button_pointer_activate(
+                        view().absolute().inset_0().accessibility_elements_hidden(true),
+                        || false,
+                        move |_: &PressEvent| dismiss(),
+                    );
+                    super::anchored_overlay::anchored_modal(closing, dismiss, backdrop, layer)
                         .into_element()
                 },
             )

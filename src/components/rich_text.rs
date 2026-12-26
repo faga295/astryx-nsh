@@ -2866,6 +2866,8 @@ pub fn RichTextEditorToolbar(
     let saved_link_sel = signal(Option::<(u32, u32)>::None);
     let link_anchor_ref = element_ref();
     let link_url_input_ref = element_ref();
+    let link_is_open = move || props.has_link.get() && link_open.get();
+    let link_presence = theme::LayerPresence::new(link_is_open, theme::DURATION_EXIT, false);
 
     let open_or_toggle_link = {
         let ctx_t = ctx.clone();
@@ -3315,8 +3317,10 @@ pub fn RichTextEditorToolbar(
         // Rendered as a non-modal sibling of Toolbar (matching upstream RichTextEditorToolbar)
         // so the popover form's controls do not inherit Toolbar's roving ActionGroup.
         .child(when(
-            move || props.has_link.get() && link_open.get(),
+            move || link_presence.rendered.get(),
             move || {
+                let closing =
+                    super::anchored_overlay::presence_closing(link_presence, link_is_open);
                 let c_apply = ctx_popover.clone();
                 let c_apply_url = ctx_popover.clone();
                 let c_apply_lbl = ctx_popover.clone();
@@ -3358,11 +3362,14 @@ pub fn RichTextEditorToolbar(
                     }
                 };
 
-                overlay()
-                    .anchor_content(&link_anchor_ref)
+                super::anchored_overlay::AnchoredOverlay::new(
+                    super::anchored_overlay::AnchorSource::Content(link_anchor_ref),
+                    closing,
+                )
                     .placement(Placement::Bottom)
                     .align(Align::Start)
                     .offset(px(6.))
+                    .build()
                     .on_cancel(move || {
                         link_open.set(false);
                         if let Some(editor) = &c_escape {
@@ -3394,6 +3401,14 @@ pub fn RichTextEditorToolbar(
                             .p(px(10.))
                             .gap(px(8.))
                             .w(px(260.))
+                            .style_with(move |s| {
+                                theme::layer_enter_style(
+                                    s,
+                                    link_presence.entered.get(),
+                                    theme::LayerMotionPlacement::Below,
+                                    effective_rtl(),
+                                )
+                            })
                             .child(
                                 input()
                                     .element_ref(&link_url_input_ref)
@@ -3642,6 +3657,7 @@ pub fn RichTextEditorLinkPopoverPlugin(
             Some((s, e, SharedString::from(label), SharedString::from(url)))
         })
     };
+    let last_link = stored(None::<(usize, usize, SharedString, SharedString)>);
 
     // Clear dismissal once the caret leaves that link.
     {
@@ -3701,6 +3717,13 @@ pub fn RichTextEditorLinkPopoverPlugin(
             editing.get() || editor.focused.get() || popover_focused.get() || kept_open.get()
         }
     };
+    let is_visible_memo = {
+        let is_visible = is_visible.clone();
+        computed(is_visible)
+    };
+    let popover_is_open = move || is_visible_memo.get();
+    let popover_presence =
+        theme::LayerPresence::new(popover_is_open, theme::DURATION_EXIT, false);
 
     if let Some(editor) = ctx.clone() {
         let is_vis_key = is_visible.clone();
@@ -3747,7 +3770,7 @@ pub fn RichTextEditorLinkPopoverPlugin(
         )
     }
 
-    view().w(px(0.)).h(px(0.)).child(when(is_visible, move || {
+    view().w(px(0.)).h(px(0.)).child(when(move || popover_presence.rendered.get(), move || {
         cleanup(move || {
             popover_focused.try_set(false);
             kept_open.try_set(false);
@@ -3806,16 +3829,21 @@ pub fn RichTextEditorLinkPopoverPlugin(
             }
         };
 
-        overlay()
-            .anchor_to(move || match caret_bounds_sig.get() {
+        let closing =
+            super::anchored_overlay::presence_closing(popover_presence, popover_is_open);
+        super::anchored_overlay::AnchoredOverlay::new(
+            super::anchored_overlay::AnchorSource::dynamic(move || match caret_bounds_sig.get() {
                 Some(b) => OverlayAnchor::Bounds(b),
                 None => anchor_ref
                     .node()
                     .map_or(OverlayAnchor::None, OverlayAnchor::Node),
-            })
+            }),
+            closing,
+        )
             .placement(Placement::Bottom)
             .align(Align::Start)
             .offset(px(4.))
+            .build()
             .on_cancel(move || dismiss(&e_cancel))
             .on_press_outside(move |_: &Point<Points>| dismiss(&e_outside))
             .child(super::table::layer_content(move || {
@@ -3840,6 +3868,14 @@ pub fn RichTextEditorLinkPopoverPlugin(
                     .rounded(theme::radius_container)
                     .p(px(8.))
                     .max_w(px(400.))
+                    .style_with(move |s| {
+                        theme::layer_enter_style(
+                            s,
+                            popover_presence.entered.get(),
+                            theme::LayerMotionPlacement::Below,
+                            effective_rtl(),
+                        )
+                    })
                     .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
                     .on_key_down(move |ev: &KeyEvent| {
                         if ev.key == "Escape" {
@@ -3847,9 +3883,15 @@ pub fn RichTextEditorLinkPopoverPlugin(
                         }
                     })
                     .child(dynamic(move || {
-                        let Some((_, _, _, url_shared)) = current_link.get() else {
+                        let link = if let Some(l) = current_link.get() {
+                            last_link.replace(Some(l.clone()));
+                            l
+                        } else if let Some(l) = last_link.with(|l| l.clone()) {
+                            l
+                        } else {
                             return view().into_element();
                         };
+                        let (_, _, _, url_shared) = link;
                         let url_str = url_shared.to_string();
                         if editing.get() {
                             let e_apply = e_apply.clone();
@@ -4102,6 +4144,8 @@ pub fn RichTextEditorSelectionToolbar(
     let toolbar_focused = signal(false);
     let kept_open = signal(false);
     let link_open = signal(false);
+    let link_presence =
+        theme::LayerPresence::new(move || link_open.get(), theme::DURATION_EXIT, false);
     let link_url = signal(SharedString::default());
     let link_error = signal(false);
     let saved_sel = signal(Option::<(u32, u32)>::None);
@@ -4156,6 +4200,13 @@ pub fn RichTextEditorSelectionToolbar(
                     || kept_open.get())
         }
     };
+    let is_shown_memo = {
+        let is_shown = is_shown.clone();
+        computed(is_shown)
+    };
+    let toolbar_is_open = move || is_shown_memo.get();
+    let toolbar_presence =
+        theme::LayerPresence::new(toolbar_is_open, theme::DURATION_EXIT, false);
 
     if let Some(editor) = ctx.clone() {
         let is_shown_key = is_shown.clone();
@@ -4189,7 +4240,7 @@ pub fn RichTextEditorSelectionToolbar(
 
     let ctx_overlay = ctx.clone();
 
-    view().w(px(0.)).h(px(0.)).child(when(is_shown, move || {
+    view().w(px(0.)).h(px(0.)).child(when(move || toolbar_presence.rendered.get(), move || {
         cleanup(move || {
             toolbar_focused.try_set(false);
             kept_open.try_set(false);
@@ -4295,16 +4346,21 @@ pub fn RichTextEditorSelectionToolbar(
             row.into_element()
         });
 
-        overlay()
-            .anchor_to(move || match caret_bounds_sig.get() {
+        let closing =
+            super::anchored_overlay::presence_closing(toolbar_presence, toolbar_is_open);
+        super::anchored_overlay::AnchoredOverlay::new(
+            super::anchored_overlay::AnchorSource::dynamic(move || match caret_bounds_sig.get() {
                 Some(b) => OverlayAnchor::Bounds(b),
                 None => anchor_ref
                     .node()
                     .map_or(OverlayAnchor::None, OverlayAnchor::Node),
-            })
+            }),
+            closing,
+        )
             .placement(Placement::Top)
             .align(Align::Center)
             .offset(px(8.))
+            .build()
             .on_press_outside(move |_: &Point<Points>| {
                 kept_open.set(false);
                 toolbar_focused.set(false);
@@ -4323,6 +4379,14 @@ pub fn RichTextEditorSelectionToolbar(
                     .border_color(theme::portal_border)
                     .rounded(theme::radius_container)
                     .p(px(2.))
+                    .style_with(move |s| {
+                        theme::layer_enter_style(
+                            s,
+                            toolbar_presence.entered.get(),
+                            theme::LayerMotionPlacement::Above,
+                            effective_rtl(),
+                        )
+                    })
                     .focus_visible(|s| interaction::focus_ring_style(s, FocusRingTone::Accent))
                     .on_key_down(move |ev: &KeyEvent| {
                         if ev.key == "Escape" {
@@ -4336,8 +4400,12 @@ pub fn RichTextEditorSelectionToolbar(
                             .start_content(Some(actions.clone())),
                     )
                     .child(when(
-                        move || link_open.get(),
+                        move || link_presence.rendered.get(),
                         move || {
+                            let link_closing = super::anchored_overlay::presence_closing(
+                                link_presence,
+                                move || link_open.get(),
+                            );
                             let e_apply = e_popover.clone();
                             let e_submit = e_popover.clone();
                             let e_cancel = e_popover.clone();
@@ -4362,11 +4430,14 @@ pub fn RichTextEditorSelectionToolbar(
                                     link_input_ref.focus();
                                 }
                             };
-                            overlay()
-                                .anchor_content(&link_anchor_ref)
+                            super::anchored_overlay::AnchoredOverlay::new(
+                                super::anchored_overlay::AnchorSource::Content(link_anchor_ref),
+                                link_closing,
+                            )
                                 .placement(Placement::Bottom)
                                 .align(Align::Start)
                                 .offset(px(6.))
+                                .build()
                                 .on_cancel(move || return_to_editor(&e_cancel))
                                 .on_press_outside(move |_: &Point<Points>| {
                                     return_to_editor(&e_outside)
@@ -4385,6 +4456,14 @@ pub fn RichTextEditorSelectionToolbar(
                                         .p(px(8.))
                                         .gap(px(4.))
                                         .w(px(260.))
+                                        .style_with(move |s| {
+                                            theme::layer_enter_style(
+                                                s,
+                                                link_presence.entered.get(),
+                                                theme::LayerMotionPlacement::Below,
+                                                effective_rtl(),
+                                            )
+                                        })
                                         .child(
                                             view()
                                                 .flex_row()

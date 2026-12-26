@@ -508,13 +508,14 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
         close_flyout: Some(child_close),
     });
     let anchor = element_ref();
-    flyout.track_trigger(anchor);
+    let focus_ref = element_ref();
+    flyout.track_trigger(focus_ref);
     let flyout_presence = theme::LayerPresence::new(
         move || rail() && flyout.open.get() && has_children(),
         theme::DURATION_EXIT,
         false,
     );
-    flyout.bind_escape(anchor, move || rail() && has_children(), None);
+    flyout.bind_escape(focus_ref, move || rail() && has_children(), None);
     let primary = move || props.href.get().is_some() || props.click_handler.get().is_some();
     let is_collapsible_parent = move || has_children() && group.enabled.get();
     let is_expanded_group = move || !group.collapsed.get();
@@ -733,7 +734,7 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                 ButtonSize::Md => 32.,
                 ButtonSize::Lg => 36.,
             };
-            style_item_visual(view().element_ref(&anchor).relative().flex_1())
+            style_item_visual(view().element_ref(&focus_ref).relative().flex_1())
                 .child(dynamic(move || {
                     let Some(url) = valid_href.get() else {
                         return view().into_element();
@@ -769,7 +770,7 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
         } else {
             style_item_visual(
                 view()
-                    .element_ref(&anchor)
+                    .element_ref(&focus_ref)
                     .flex_1()
                     .focusable(true)
                     .disabled(props.is_disabled)
@@ -853,7 +854,15 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                         .style_with(|s| inline_row(s, effective_rtl()))
                         .items_center()
                         .gap(px(4.))
-                        .child(dynamic(item_surface))
+                        .child(
+                            view()
+                                .element_ref(&anchor)
+                                .flex_1()
+                                .min_w(px(0.))
+                                .flex_row()
+                                .items_center()
+                                .child(dynamic(item_surface)),
+                        )
                         .child(when(
                             move || !rail(),
                             move || slot(props.end_content, host, "endContent"),
@@ -946,24 +955,20 @@ pub fn SideNavItem(props: SideNavItemProps, cx: Scope<NoEvent>) -> impl IntoElem
                             flyout_presence.rendered.get()
                                 && !(rail() && flyout.open.get() && has_children())
                         };
-                        nsh_core::element::overlay()
-                            .closing(closing)
-                            .anchor(&anchor)
-                            .placement(if effective_rtl() {
-                                Placement::Left
-                            } else {
-                                Placement::Right
+                        super::anchored_overlay::AnchoredOverlay::new(
+                            super::anchored_overlay::AnchorSource::Node(anchor),
+                            closing,
+                        )
+                            .placement(move || {
+                                if effective_rtl() {
+                                    Placement::Left
+                                } else {
+                                    Placement::Right
+                                }
                             })
                             .align(Align::Start)
                             .offset(px(6.))
-                            .pointer_events(move || {
-                                if closing() {
-                                    PointerEvents::None
-                                } else {
-                                    PointerEvents::Auto
-                                }
-                            })
-                            .accessibility_elements_hidden(closing)
+                            .build()
                             .on_cancel(move || flyout.dismiss())
                             .on_press_outside(move |_: &nsh_core::geometry::Point<Points>| {
                                 flyout.dismiss()
@@ -1305,7 +1310,7 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
                             // overlapping replica header is mounted in the popup, reserve the
                             // measured anchor geometry inline so `props.icon` / `headerEndContent`
                             // are mounted in only one place at a time.
-                            if ctrl.open.get() {
+                            if menu_presence.rendered.get() {
                                 let (w, h) = anchor_size.get_untracked();
                                 return view()
                                     .w(w)
@@ -1381,37 +1386,35 @@ pub fn SideNavHeading(props: SideNavHeadingProps, cx: Scope<NoEvent>) -> impl In
                             menu_presence.rendered.get() && !ctrl.open.get()
                         };
                         let is_rail = collapsed();
-                        let (aw, ah) = anchor_size.get_untracked();
+                        let aw = anchor_size.get_untracked().0;
                         let close_cancel = close_for_overlay.clone();
                         let close_layer = close_for_overlay.clone();
                         let focus_replica = focus_for_replica;
-                        nsh_core::element::overlay()
-                            .closing(closing)
-                            .anchor(&trigger_anchor)
-                            .placement(if is_rail {
-                                if effective_rtl() {
-                                    Placement::Left
+                        super::anchored_overlay::AnchoredOverlay::new(
+                            super::anchored_overlay::AnchorSource::Node(trigger_anchor),
+                            closing,
+                        )
+                            .placement(move || {
+                                if collapsed() {
+                                    if effective_rtl() {
+                                        Placement::Left
+                                    } else {
+                                        Placement::Right
+                                    }
                                 } else {
-                                    Placement::Right
+                                    Placement::Bottom
                                 }
-                            } else {
-                                Placement::Bottom
                             })
                             .align(Align::Start)
-                            .offset(if is_rail {
-                                px(6.)
-                            } else {
-                                px(-(ah.0 + 4.0))
-                            })
-                            .margin(px(8.))
-                            .pointer_events(move || {
-                                if closing() {
-                                    PointerEvents::None
+                            .offset(move || {
+                                if collapsed() {
+                                    px(6.)
                                 } else {
-                                    PointerEvents::Auto
+                                    px(-(anchor_size.get().1.0 + 4.0))
                                 }
                             })
-                            .accessibility_elements_hidden(closing)
+                            .margin(px(8.))
+                            .build()
                             .role(AccessibilityRole::None)
                             .on_cancel(move || close_cancel(true))
                             .on_press_outside(move |_: &Point<Points>| {

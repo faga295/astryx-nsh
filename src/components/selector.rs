@@ -1440,44 +1440,39 @@ pub fn Selector(props: SelectorProps, cx: Scope<NoEvent>) -> impl IntoElement {
         .child(when(
             move || overlay_presence.rendered.get(),
             move || {
-                let closing = move || {
-                    overlay_presence.rendered.get() && !(open.get() && !sheet())
-                };
+                let closing = super::anchored_overlay::presence_closing(
+                    overlay_presence,
+                    move || open.get() && !sheet(),
+                );
                 let motion_placement = move || match props.placement.get().unwrap_or_default() {
                     SelectorPlacement::Above => theme::LayerMotionPlacement::Above,
                     SelectorPlacement::Below => theme::LayerMotionPlacement::Below,
                     SelectorPlacement::Start => theme::LayerMotionPlacement::Start,
                     SelectorPlacement::End => theme::LayerMotionPlacement::End,
                 };
-                overlay()
-                    .closing(closing)
-                    .anchor(&row_anchor)
-                    .align(Align::Start)
+                super::anchored_overlay::AnchoredOverlay::new(
+                    super::anchored_overlay::AnchorSource::Node(row_anchor),
+                    closing,
+                )
                     .placement(move || {
                         LayerPlacement::from(props.placement.get().unwrap_or_default())
                             .physical(effective_rtl())
                     })
+                    .align(Align::Start)
+                    .offset(px(4.))
+                    .margin(px(8.))
                     .cover(&cover_ref, move || {
                         covered.get()
                             && props.placement.get().is_none()
                             && !props.has_search.get()
                     })
-                    .min_w(move || width.get())
-                    .max_w(relative(1.))
-                    .max_h(move || room.get())
-                    .margin(px(8.))
-                    .offset(px(4.))
-                    .pointer_events(move || {
-                        if closing() {
-                            PointerEvents::None
-                        } else {
-                            PointerEvents::Auto
-                        }
-                    })
-                    .accessibility_elements_hidden(closing)
                     .on_position(move |p: &OverlayPosition| {
                         room.set(p.available.height.min(px(300.)))
                     })
+                    .build()
+                    .min_w(move || width.get())
+                    .max_w(relative(1.))
+                    .max_h(move || room.get())
                     .rounded(theme::radius_container)
                     .p(px(4.))
                     .border(px(0.))

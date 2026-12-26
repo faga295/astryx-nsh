@@ -533,7 +533,7 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                         ctrl.on_trigger_leave(200);
                     })
                     .child(dynamic(move || {
-                        if ctrl.open.get() {
+                        if menu_presence.rendered.get() {
                             let (w, h) = anchor_size.get_untracked();
                             return view()
                                 .w(w)
@@ -605,25 +605,19 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                         let closing = move || {
                             menu_presence.rendered.get() && !ctrl.open.get()
                         };
-                        let (aw, ah) = anchor_size.get_untracked();
+                        let aw = anchor_size.get_untracked().0;
                         let close_cancel = close_for_overlay.clone();
                         let close_layer = close_for_overlay.clone();
                         let focus_replica = focus_for_replica;
-                        nsh_core::element::overlay()
-                            .closing(closing)
-                            .anchor(&trigger_anchor)
+                        super::anchored_overlay::AnchoredOverlay::new(
+                            super::anchored_overlay::AnchorSource::Node(trigger_anchor),
+                            closing,
+                        )
                             .placement(Placement::Bottom)
                             .align(Align::Start)
-                            .offset(px(-(ah.0 + 4.0)))
+                            .offset(move || px(-(anchor_size.get().1.0 + 4.0)))
                             .margin(px(8.))
-                            .pointer_events(move || {
-                                if closing() {
-                                    PointerEvents::None
-                                } else {
-                                    PointerEvents::Auto
-                                }
-                            })
-                            .accessibility_elements_hidden(closing)
+                            .build()
                             .role(AccessibilityRole::None)
                             .on_cancel(move || close_cancel(true))
                             .on_press_outside(move |_: &Point<Points>| {
@@ -1488,21 +1482,15 @@ pub fn TopNavMenu(props: TopNavMenuProps, cx: Scope<TopNavMenuEvent>) -> impl In
                 move || {
                     let closing = move || menu_presence.rendered.get() && !ctrl.open.get();
                     let render_items = render_items.clone();
-                    nsh_core::element::overlay()
-                        .closing(closing)
-                        .anchor(&trigger_ref)
+                    super::anchored_overlay::AnchoredOverlay::new(
+                        super::anchored_overlay::AnchorSource::Node(trigger_ref),
+                        closing,
+                    )
                         .placement(Placement::Bottom)
                         .align(Align::Start)
                         .offset(px(4.))
                         .margin(px(8.))
-                        .pointer_events(move || {
-                            if closing() {
-                                PointerEvents::None
-                            } else {
-                                PointerEvents::Auto
-                            }
-                        })
-                        .accessibility_elements_hidden(closing)
+                        .build()
                         .role(AccessibilityRole::None)
                         .on_cancel(move || {
                             ctrl.dismiss();
@@ -1685,21 +1673,15 @@ pub fn TopNavMegaMenu(
                 move || mega_presence.rendered.get(),
                 move || {
                     let closing = move || mega_presence.rendered.get() && !ctrl.open.get();
-                    nsh_core::element::overlay()
-                        .closing(closing)
-                        .anchor(&trigger_ref)
+                    super::anchored_overlay::AnchoredOverlay::new(
+                        super::anchored_overlay::AnchorSource::Node(trigger_ref),
+                        closing,
+                    )
                         .placement(Placement::Bottom)
                         .align(Align::Start)
                         .offset(px(4.))
                         .margin(px(8.))
-                        .pointer_events(move || {
-                            if closing() {
-                                PointerEvents::None
-                            } else {
-                                PointerEvents::Auto
-                            }
-                        })
-                        .accessibility_elements_hidden(closing)
+                        .build()
                         .role(AccessibilityRole::Group)
                         .label(props.label)
                         .on_cancel(move || {

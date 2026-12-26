@@ -21,7 +21,7 @@ use crate::{
 };
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use nsh_core::{
-    element::{announce_for_accessibility, input, overlay, spawn},
+    element::{announce_for_accessibility, input, spawn},
     prelude::*,
 };
 
@@ -893,14 +893,20 @@ pub fn DateTimeInput(
     let date_overlay = when(
         move || cal_presence.rendered.get(),
         move || {
-            overlay()
-                .closing(move || cal_presence.rendered.get() && !cal_open.get())
-                .element_ref(&cal_panel_ref)
-                .anchor(&date_box_ref)
+            let closing = super::anchored_overlay::presence_closing(
+                cal_presence,
+                move || cal_open.get(),
+            );
+            super::anchored_overlay::AnchoredOverlay::new(
+                super::anchored_overlay::AnchorSource::Node(date_box_ref),
+                closing,
+            )
                 .placement(Placement::Bottom)
                 .align(Align::Start)
                 .offset(px(6.))
                 .margin(px(8.))
+                .build()
+                .element_ref(&cal_panel_ref)
                 .role(AccessibilityRole::Dialog)
                 .label(local("Choose date", "选择日期"))
                 .focusable(move || cal_open.get() && cal_auto_focus.get())
@@ -927,14 +933,6 @@ pub fn DateTimeInput(
                         effective_rtl(),
                     )
                 })
-                .pointer_events(move || {
-                    if cal_open.get() {
-                        PointerEvents::Auto
-                    } else {
-                        PointerEvents::None
-                    }
-                })
-                .accessibility_elements_hidden(move || !cal_open.get())
                 .on_press_outside(move |_: &Point<Points>| {
                     cal_open.set(false);
                 })
@@ -1232,13 +1230,17 @@ pub fn DateTimeInput(
     let time_overlay = when(
         move || time_presence.rendered.get(),
         move || {
-            overlay()
-                .closing(move || time_presence.rendered.get() && !time_popup_open())
-                .anchor(&time_box_ref)
+            let closing =
+                super::anchored_overlay::presence_closing(time_presence, time_popup_open);
+            super::anchored_overlay::AnchoredOverlay::new(
+                super::anchored_overlay::AnchorSource::Node(time_box_ref),
+                closing,
+            )
                 .placement(Placement::Bottom)
                 .align(Align::Start)
                 .offset(px(6.))
                 .margin(px(8.))
+                .build()
                 .min_w(move || time_box_width.get().max(px(140.)))
                 .max_w(relative(1.))
                 .max_h(relative(1.))
@@ -1256,14 +1258,6 @@ pub fn DateTimeInput(
                         effective_rtl(),
                     )
                 })
-                .pointer_events(move || {
-                    if time_popup_open() {
-                        PointerEvents::Auto
-                    } else {
-                        PointerEvents::None
-                    }
-                })
-                .accessibility_elements_hidden(move || !time_popup_open())
                 .on_press_outside(move |_: &Point<Points>| {
                     time_open.set(false);
                 })
