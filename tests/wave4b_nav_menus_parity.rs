@@ -1361,14 +1361,16 @@ mount(() => {
     // 4) Selecting an item whose onClick rebuilds the reactive `menu` slot (unmounting the active
     //    item during `onClick`) must still restore focus to the heading trigger instead of dropping
     //    focus to nothing.
-    let remount_menu_src = r#"
+    let remount_side_src = r#"
 import { mount, View, Text, signal } from 'nsh';
-import { SideNav, SideNavHeading, NavHeadingMenu, NavHeadingMenuItem } from 'astryx-nsh/native';
+import { SideNav, SideNavHeading, NavHeadingMenu, NavHeadingMenuItem, TextInput } from 'astryx-nsh/native';
 
 mount(() => {
   const workspace = signal('WorkspaceA');
+  const showInput = signal(false);
+  const focusLog = signal('');
   return View({
-    style: { width: 480, height: 420, padding: 12, gap: 12 },
+    style: { width: 640, height: 520, padding: 12, gap: 12 },
     children: [
       SideNav({
         header: SideNavHeading({
@@ -1379,26 +1381,155 @@ mount(() => {
               children: [
                 NavHeadingMenuItem({ label: 'WorkspaceA', onClick: () => workspace.set('WorkspaceA') }),
                 NavHeadingMenuItem({ label: 'WorkspaceB', onClick: () => workspace.set('WorkspaceB') }),
+                NavHeadingMenuItem({
+                  label: 'SwitchAndFocus',
+                  onClick: () => {
+                    workspace.set('WorkspaceB');
+                    showInput.set(true);
+                  }
+                }),
+                NavHeadingMenuItem({
+                  label: 'StayOpenB',
+                  onClick: (event) => {
+                    event.preventDefault();
+                    workspace.set('WorkspaceB');
+                  }
+                }),
                 NavHeadingMenuItem({ label: `Current:${current}`, isDisabled: true })
               ]
             });
           }
         })
       }),
-      Text({ get children() { return `Active=${workspace()}`; } })
+      View({
+        get children() {
+          return showInput()
+            ? TextInput({
+                label: 'TargetInput',
+                hasAutoFocus: true,
+                onFocus: () => focusLog.set(focusLog() + '+'),
+                onBlur: () => focusLog.set(focusLog() + '-')
+              })
+            : null;
+        }
+      }),
+      Text({ get children() { return `Active=${workspace()} Input=${showInput()} Focus=${focusLog()}`; } })
     ]
   });
 });
 "#;
-    let (mut app, _) = start_js(remount_menu_src, false, (480., 420.))?;
-    app.wait_for("role:button[WorkspaceA, Open menu]")?;
-    app.press("role:button[WorkspaceA, Open menu]")?;
-    app.wait_for("role:menuitem[WorkspaceA]")?;
-    app.press_key("down")?;
-    app.press_key("enter")?;
-    app.wait_for("Active=WorkspaceB")?;
-    app.wait_for_gone("role:menuitem[WorkspaceA]", Duration::from_secs(2))?;
-    app.press_key("enter")?;
-    app.wait_for("role:menuitem[WorkspaceA]")?;
+    let remount_top_src = r#"
+import { mount, View, Text, signal } from 'nsh';
+import { TopNav, TopNavHeading, NavHeadingMenu, NavHeadingMenuItem, TextInput } from 'astryx-nsh/native';
+
+mount(() => {
+  const workspace = signal('WorkspaceA');
+  const showInput = signal(false);
+  const focusLog = signal('');
+  return View({
+    style: { width: 640, height: 520, padding: 12, gap: 12 },
+    children: [
+      TopNav({
+        heading: TopNavHeading({
+          get heading() { return workspace(); },
+          get menu() {
+            const current = workspace();
+            return NavHeadingMenu({
+              children: [
+                NavHeadingMenuItem({ label: 'WorkspaceA', onClick: () => workspace.set('WorkspaceA') }),
+                NavHeadingMenuItem({ label: 'WorkspaceB', onClick: () => workspace.set('WorkspaceB') }),
+                NavHeadingMenuItem({
+                  label: 'SwitchAndFocus',
+                  onClick: () => {
+                    workspace.set('WorkspaceB');
+                    showInput.set(true);
+                  }
+                }),
+                NavHeadingMenuItem({
+                  label: 'StayOpenB',
+                  onClick: (event) => {
+                    event.preventDefault();
+                    workspace.set('WorkspaceB');
+                  }
+                }),
+                NavHeadingMenuItem({ label: `Current:${current}`, isDisabled: true })
+              ]
+            });
+          }
+        })
+      }),
+      View({
+        get children() {
+          return showInput()
+            ? TextInput({
+                label: 'TargetInput',
+                hasAutoFocus: true,
+                onFocus: () => focusLog.set(focusLog() + '+'),
+                onBlur: () => focusLog.set(focusLog() + '-')
+              })
+            : null;
+        }
+      }),
+      Text({ get children() { return `Active=${workspace()} Input=${showInput()} Focus=${focusLog()}`; } })
+    ]
+  });
+});
+"#;
+    for (name, src) in [
+        ("SideNavHeading", remount_side_src),
+        ("TopNavHeading", remount_top_src),
+    ] {
+        // 4a) Rebuilding reactive `menu` slot WITHOUT external focus still restores trigger focus.
+        let (mut app, _) = start_js(src, false, (640., 520.))?;
+        app.wait_for("role:button[WorkspaceA, Open menu]")?;
+        app.press("role:button[WorkspaceA, Open menu]")?;
+        app.wait_for("role:menuitem[WorkspaceA]")?;
+        app.press_key("down")?; // WorkspaceB
+        app.press_key("enter")?;
+        app.wait_for("Active=WorkspaceB Input=false Focus=")?;
+        app.wait_for_gone("role:menuitem[WorkspaceA]", Duration::from_secs(2))?;
+        app.press_key("enter")?;
+        app.wait_for("role:menuitem[Current:WorkspaceB]")?;
+
+        // 4b) event.preventDefault() + reactive `menu` slot rebuild keeps menu open with updated label.
+        let (mut app, _) = start_js(src, false, (640., 520.))?;
+        app.wait_for("role:button[WorkspaceA, Open menu]")?;
+        app.press("role:button[WorkspaceA, Open menu]")?;
+        app.wait_for("role:menuitem[Current:WorkspaceA]")?;
+        app.press_key("down")?; // WorkspaceB
+        app.press_key("down")?; // SwitchAndFocus
+        app.press_key("down")?; // StayOpenB
+        app.press_key("enter")?;
+        app.wait_for("Active=WorkspaceB Input=false Focus=")?;
+        app.wait_for("role:menuitem[Current:WorkspaceB]")?;
+        app.wait(Duration::from_millis(200))?;
+        assert!(
+            app.screen().layout("role:menuitem[StayOpenB]")?.is_some(),
+            "{name}: preventDefault() must keep menu open after reactive menu rebuild, got: {:?}",
+            app.screen().texts()
+        );
+
+        // 4c) Rebuilding reactive `menu` slot AND mounting an autoFocus TextInput preserves input focus.
+        let (mut app, _) = start_js(src, false, (640., 520.))?;
+        app.wait_for("role:button[WorkspaceA, Open menu]")?;
+        app.press("role:button[WorkspaceA, Open menu]")?;
+        app.wait_for("role:menuitem[WorkspaceA]")?;
+        app.press_key("down")?; // WorkspaceB
+        app.press_key("down")?; // SwitchAndFocus
+        app.press_key("enter")?;
+        app.wait_for("Active=WorkspaceB Input=true Focus=+")?;
+        app.wait(Duration::from_millis(200))?;
+        assert!(
+            app.screen().shows("Active=WorkspaceB Input=true Focus=+"),
+            "{name}: rebuilding reactive menu must not steal focus from autoFocus input, got: {:?}",
+            app.screen().texts()
+        );
+        app.press_key("enter")?;
+        app.wait(Duration::from_millis(80))?;
+        assert!(
+            app.screen().layout("role:menuitem[WorkspaceA]")?.is_none(),
+            "{name}: pressing Enter must stay on autoFocus input instead of reopening heading menu"
+        );
+    }
     Ok(())
 }

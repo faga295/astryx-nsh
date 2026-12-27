@@ -1,10 +1,10 @@
 use std::rc::Rc;
 
 use nsh_core::element::{
-    Accessible, Align, AnyElement, Bounds, ElementRef, IntoElement, IntoReactive, ModalAnimation,
-    ModalPresentation, Overlay, OverlayPosition, ParentElement, Placement, Point, PointerEvents,
-    Points, Reactive, Signal, Size, StyleRefinement, Styled, cleanup, is_desktop, modal, overlay,
-    px, reduce_motion, signal, untracked, when,
+    Accessible, Align, AnyElement, Bounds, ElementRef, Interactive, IntoElement, IntoReactive,
+    ModalAnimation, ModalPresentation, Overlay, OverlayPosition, ParentElement, Placement, Point,
+    PointerEvents, Points, Reactive, Signal, Size, StyleRefinement, Styled, cleanup, is_desktop,
+    modal, overlay, px, reduce_motion, signal, untracked, when,
 };
 use nsh_core::overlay::OverlayAnchor;
 
@@ -154,7 +154,7 @@ pub(crate) fn anchored_modal<B: IntoElement + 'static>(
             .child(make_layer(false))
             .into_element()
     })
-    .otherwise(move || make_layer_exit(true).into_element())
+    .otherwise(move || make_layer_exit(true).disabled(true).into_element())
     .into_element()
 }
 
@@ -368,6 +368,7 @@ impl AnchoredOverlay {
             PointerA11yPolicy::InteractiveUnlessClosing => {
                 let closing_for_pointer = Rc::clone(&self.closing);
                 let closing_for_a11y = Rc::clone(&self.closing);
+                let closing_for_disabled = Rc::clone(&self.closing);
                 layer = layer
                     .pointer_events(move || {
                         if closing_for_pointer() {
@@ -376,12 +377,14 @@ impl AnchoredOverlay {
                             PointerEvents::Auto
                         }
                     })
-                    .accessibility_elements_hidden(move || closing_for_a11y());
+                    .accessibility_elements_hidden(move || closing_for_a11y())
+                    .disabled(move || closing_for_disabled());
             }
             PointerA11yPolicy::NonInteractive => {
                 layer = layer
                     .pointer_events(PointerEvents::None)
-                    .accessibility_elements_hidden(true);
+                    .accessibility_elements_hidden(true)
+                    .disabled(true);
             }
             PointerA11yPolicy::Custom => {}
         }
@@ -723,6 +726,179 @@ mod tests {
             open_layout.bounds,
             closing_layout.bounds
         );
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn tab_skips_focusable_children_in_exiting_modal_and_closing_overlay() -> Result<(), String> {
+        use nsh_core::prelude::*;
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, windowed_root};
+
+        #[component]
+        fn ExitingTabOrderScene() -> impl IntoElement {
+            let anchor = element_ref();
+            let before_ref = element_ref();
+            let open = signal(false);
+            let rendered = signal(false);
+            let before_focused = signal(false);
+            let before_count = signal(0u32);
+            let modal_exit_count = signal(0u32);
+            let closing_overlay_count = signal(0u32);
+            let after_count = signal(0u32);
+            let closing = move || rendered.get() && !open.get();
+
+            view()
+                .w_full()
+                .h_full()
+                .gap(px(8.))
+                .child(
+                    view()
+                        .flex_row()
+                        .gap(px(8.))
+                        .child(
+                            view()
+                                .role(AccessibilityRole::Button)
+                                .focusable(true)
+                                .label("Open")
+                                .on_press(move || {
+                                    open.set(true);
+                                    rendered.set(true);
+                                })
+                                .child(text("Open")),
+                        )
+                        .child(
+                            view()
+                                .element_ref(&before_ref)
+                                .role(AccessibilityRole::Button)
+                                .focusable(true)
+                                .label("Before")
+                                .on_focus(move || before_focused.set(true))
+                                .on_blur(move || before_focused.set(false))
+                                .on_press(move || {
+                                    before_count.update(|n| *n += 1);
+                                    before_ref.focus();
+                                })
+                                .child(text("Before")),
+                        ),
+                )
+                .child(
+                    view()
+                        .element_ref(&anchor)
+                        .w(px(80.))
+                        .h(px(28.))
+                        .child(text("Anchor")),
+                )
+                .child(when(
+                    move || rendered.get(),
+                    move || {
+                        anchored_modal(
+                            move || open.get(),
+                            None,
+                            move || open.set(false),
+                            move || view().absolute().inset_0().accessibility_elements_hidden(true),
+                            move |is_exiting| {
+                                overlay()
+                                    .closing(move || is_exiting)
+                                    .anchor_to(|| OverlayAnchor::None)
+                                    .left(px(40.))
+                                    .top(px(80.))
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .gap(px(8.))
+                                            .child(
+                                                view()
+                                                    .role(AccessibilityRole::Button)
+                                                    .focusable(true)
+                                                    .label("ModalClose")
+                                                    .on_press(move || open.set(false))
+                                                    .child(text("ModalClose")),
+                                            )
+                                            .child(
+                                                view()
+                                                    .test_id("modal-exit-btn")
+                                                    .role(AccessibilityRole::Button)
+                                                    .focusable(true)
+                                                    .label("ModalExitBtn")
+                                                    .on_press(move || {
+                                                        modal_exit_count.update(|n| *n += 1);
+                                                    })
+                                                    .child(text("ModalExitBtn")),
+                                            ),
+                                    )
+                            },
+                        )
+                    },
+                ))
+                .child(when(
+                    move || rendered.get(),
+                    move || {
+                        AnchoredOverlay::new(AnchorSource::Node(anchor), closing)
+                            .placement(Placement::Bottom)
+                            .align(Align::Start)
+                            .build()
+                            .child(
+                                view()
+                                    .test_id("closing-overlay-btn")
+                                    .role(AccessibilityRole::Button)
+                                    .focusable(true)
+                                    .label("ClosingOverlayBtn")
+                                    .on_press(move || {
+                                        closing_overlay_count.update(|n| *n += 1);
+                                    })
+                                    .child(text("ClosingOverlayBtn")),
+                            )
+                    },
+                ))
+                .child(
+                    view()
+                        .role(AccessibilityRole::Button)
+                        .focusable(true)
+                        .label("After")
+                        .on_press(move || after_count.update(|n| *n += 1))
+                        .child(text("After")),
+                )
+                .child(text(move || {
+                    format!(
+                        "open={} rendered={} bf={} bc={} me={} co={} after={}",
+                        open.get(),
+                        rendered.get(),
+                        before_focused.get(),
+                        before_count.get(),
+                        modal_exit_count.get(),
+                        closing_overlay_count.get(),
+                        after_count.get(),
+                    )
+                }))
+        }
+
+        let mut config = EngineConfig::new(windowed_root::<ExitingTabOrderScene>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+        let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+
+        app.wait_for("Open")?;
+        app.press("Open")?;
+        app.wait_for("ModalClose")?;
+        app.wait_for("ClosingOverlayBtn")?;
+        app.press("ModalClose")?;
+        app.wait_for("open=false rendered=true bf=false bc=0 me=0 co=0 after=0")?;
+        assert!(
+            app.screen().layout("id:modal-exit-btn")?.is_some(),
+            "exiting modal button should stay mounted during exit"
+        );
+        assert!(
+            app.screen().layout("id:closing-overlay-btn")?.is_some(),
+            "closing anchored overlay button should stay mounted during exit"
+        );
+
+        app.press("Before")?;
+        app.wait_for("open=false rendered=true bf=true bc=1 me=0 co=0 after=0")?;
+        app.press_key("tab")?;
+        app.press_key("enter")?;
+        app.wait_for("open=false rendered=true bf=false bc=1 me=0 co=0 after=1")?;
         Ok(())
     }
 }

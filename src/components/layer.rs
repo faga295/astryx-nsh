@@ -337,8 +337,18 @@ pub fn NativeLayerSurface(
                         overlay
                             .pointer_events(PointerEvents::None)
                             .accessibility_elements_hidden(true)
+                            .disabled(true)
                     } else {
                         overlay
+                            .pointer_events(move || {
+                                if closing() {
+                                    PointerEvents::None
+                                } else {
+                                    PointerEvents::Auto
+                                }
+                            })
+                            .accessibility_elements_hidden(closing)
+                            .disabled(closing)
                             .on_cancel(dismiss)
                             .on_press_outside(move |_: &Point<Points>| dismiss())
                     };
@@ -408,8 +418,18 @@ pub fn NativeLayerSurface(
                         overlay
                             .pointer_events(PointerEvents::None)
                             .accessibility_elements_hidden(true)
+                            .disabled(true)
                     } else {
                         overlay
+                            .pointer_events(move || {
+                                if closing() {
+                                    PointerEvents::None
+                                } else {
+                                    PointerEvents::Auto
+                                }
+                            })
+                            .accessibility_elements_hidden(closing)
+                            .disabled(closing)
                             .on_cancel(dismiss)
                             .on_press_outside(move |_: &Point<Points>| dismiss())
                     };

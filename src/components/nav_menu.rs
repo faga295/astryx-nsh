@@ -62,10 +62,12 @@ pub(crate) struct NavHeadingCloseScope {
     /// Tracks whether a `NavHeadingMenu` is mounted in the popover so custom menu content
     /// can fall back to focusing the replica header.
     pub menu_mounted: Signal<bool>,
-    /// Incremented each time a `NavHeadingMenu` mounts inside this heading popover so an
-    /// in-flight item activation can tell its menu was replaced by a reactive slot rebuild
-    /// even before JS drops the detached subtree.
+    /// Incremented each time a `NavHeadingMenu` mounts inside this heading popover so cleanup
+    /// of a replaced menu does not clear `menu_mounted` for the active replacement.
     pub menu_generation: Signal<u64>,
+    /// Non-zero while a `NavHeadingMenuItem` click handler is in flight so reactive
+    /// `menu` slot rebuilds do not unmount the active menu before focus re-check.
+    pub menu_freeze_depth: Signal<u32>,
 }
 
 /// Returns the active custom router renderer (`as` prop or `<LinkProvider>`), if any.
@@ -676,7 +678,7 @@ impl NavMenuFocus {
 #[derive(Clone)]
 pub(crate) struct NavHeadingMenuScope {
     owner: Option<Owner>,
-    menu_generation: Option<(Signal<u64>, u64)>,
+    menu_freeze_depth: Option<Signal<u32>>,
     pub size: Prop<NavHeadingMenuSize>,
     pub close: Rc<dyn Fn(bool)>,
     focus: NavMenuFocus,
@@ -724,11 +726,11 @@ pub fn NavHeadingMenu(props: NavHeadingMenuProps, _cx: Scope<NoEvent>) -> impl I
 
     let focus = NavMenuFocus::new(close_scope.as_ref().map(|s| s.open));
     let root_owner = close_scope.as_ref().map(|s| s.owner);
-    let mut menu_generation = None;
+    let mut menu_freeze_depth = None;
     if let Some(scope) = close_scope {
         let gen_id = scope.menu_generation.get_untracked().wrapping_add(1);
         scope.menu_generation.set(gen_id);
-        menu_generation = Some((scope.menu_generation, gen_id));
+        menu_freeze_depth = Some(scope.menu_freeze_depth);
         scope.menu_mounted.set(true);
         let menu_mounted = scope.menu_mounted;
         let menu_gen = scope.menu_generation;
@@ -841,7 +843,7 @@ pub fn NavHeadingMenu(props: NavHeadingMenuProps, _cx: Scope<NoEvent>) -> impl I
 
     provide_context(NavHeadingMenuScope {
         owner: root_owner,
-        menu_generation,
+        menu_freeze_depth,
         size: props.size,
         close: close_menu,
         focus: focus.clone(),
@@ -907,15 +909,9 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
     };
 
     let dispatching = Rc::new(Cell::new(false));
-    let item_mounted = Rc::new(Cell::new(true));
-    {
-        let item_mounted = item_mounted.clone();
-        cleanup(move || item_mounted.set(false));
-    }
     let activate: Rc<dyn Fn(PressEvent, bool)> = {
         let close_scope = scope.clone();
         let dispatching = dispatching.clone();
-        let item_mounted = item_mounted.clone();
         Rc::new(move |press: PressEvent, from_keyboard: bool| {
             if props.is_disabled.get_untracked()
                 || dispatching.get()
@@ -939,16 +935,30 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
             };
             let close = close_scope.as_ref().map(|s| s.close.clone());
             let close_check = close_scope.clone();
+            let freeze_depth = if had_handler {
+                close_scope.as_ref().and_then(|s| s.menu_freeze_depth)
+            } else {
+                None
+            };
+            if let Some(depth) = freeze_depth {
+                depth.update(|n| *n = n.saturating_add(1));
+            }
             dispatching.set(true);
             let handled = handler.map(|h| event.dispatch_to(&h));
             if handled.is_none() {
                 event.seal_action();
             }
             let dispatching = dispatching.clone();
-            let item_mounted = item_mounted.clone();
             let root_owner = close_scope.as_ref().and_then(|s| s.owner);
             let finish = move || {
                 spawn(async move {
+                    let unfreeze = move || {
+                        if let Some(depth) = freeze_depth
+                            && let Some(cur) = untracked(|| depth.try_get())
+                        {
+                            let _ = depth.try_set(cur.saturating_sub(1));
+                        }
+                    };
                     let ok = match handled {
                         Some(fut) => fut.await.is_ok(),
                         None => true,
@@ -958,15 +968,18 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
                     }
                     dispatching.set(false);
                     if !ok {
+                        unfreeze();
                         return;
                     }
                     if event.default_prevented() {
+                        unfreeze();
                         return;
                     }
                     if close_check
                         .as_ref()
                         .is_some_and(|s| !s.focus.is_open_untracked())
                     {
+                        unfreeze();
                         return;
                     }
                     if let Some(path) = href
@@ -975,20 +988,8 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
                         drop(open_url(path.to_string()));
                     }
                     if let Some(close) = close {
-                        // Re-check focus after awaiting onClick: if the handler moved focus elsewhere
-                        // while this item remained mounted (e.g. autoFocus input or ref.focus()), do
-                        // not steal it back. If the handler replaced/unmounted the menu (e.g. reactive
-                        // menu slot rebuild on heading change), preserve `restore_focus`.
-                        let menu_replaced = close_check
-                            .as_ref()
-                            .and_then(|s| s.menu_generation)
-                            .is_some_and(|(gen_ref, gen_id)| {
-                                untracked(|| gen_ref.try_get()).is_some_and(|cur| cur != gen_id)
-                            });
                         let should_restore = restore_focus
                             && (!had_handler
-                                || !item_mounted.get()
-                                || menu_replaced
                                 || close_check.as_ref().is_some_and(|s| {
                                     untracked(|| s.focus.menu_focused.try_get()).unwrap_or(false)
                                         || untracked(|| s.focus.focused.try_get())
@@ -997,6 +998,7 @@ pub fn NavHeadingMenuItem(props: NavHeadingMenuItemProps, cx: Scope<NoEvent>) ->
                                 }));
                         close(should_restore);
                     }
+                    unfreeze();
                 });
             };
             if let Some(owner) = root_owner {
@@ -1186,6 +1188,7 @@ mod tests {
                 want_focus_first,
                 menu_mounted,
                 menu_generation: signal(0u64),
+                menu_freeze_depth: signal(0u32),
             });
 
             view()

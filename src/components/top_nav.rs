@@ -381,6 +381,7 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
     let want_focus_first = signal(false);
     let menu_mounted = signal(false);
     let menu_generation = signal(0u64);
+    let menu_freeze_depth = signal(0u32);
     let close_and_restore: Rc<dyn Fn(bool)> = Rc::new(move |restore_focus: bool| {
         let should_restore = restore_focus || ctrl.has_focus_untracked();
         want_focus_first.set(false);
@@ -408,6 +409,7 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
         want_focus_first,
         menu_mounted,
         menu_generation,
+        menu_freeze_depth,
     });
 
     let title_block = move |interactive_links: bool| {
@@ -630,6 +632,16 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                         let closing = move || {
                             menu_presence.rendered.get() && !ctrl.open.get()
                         };
+                        let displayed_menu = signal(untracked(|| props.menu.get()));
+                        effect(move || {
+                            if menu_freeze_depth.get() > 0 || !ctrl.open.get() {
+                                return;
+                            }
+                            let next = props.menu.get();
+                            if untracked(|| displayed_menu.get()) != next {
+                                displayed_menu.set(next);
+                            }
+                        });
                         let aw = anchor_size.get_untracked().0;
                         let close_cancel = close_for_overlay.clone();
                         let close_layer = close_for_overlay.clone();
@@ -658,6 +670,7 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                                     want_focus_first,
                                     menu_mounted,
                                     menu_generation,
+                                    menu_freeze_depth,
                                 });
                                 theme::enable_icon_foreground_inheritance();
                                 let close_btn = close_layer.clone();
@@ -728,7 +741,7 @@ pub fn TopNavHeading(props: TopNavHeadingProps, cx: Scope<NoEvent>) -> impl Into
                                     .on_mouse_leave(move |_: &MouseEvent| ctrl.on_panel_leave(200))
                                     .child(replica)
                                     .child(dynamic(move || {
-                                        props.menu.get().map(|m| m.render(host, "menu"))
+                                        displayed_menu.get().map(|m| m.render(host, "menu"))
                                     }))
                             }))
                     },
