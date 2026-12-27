@@ -5,6 +5,36 @@ if ! command -v bun >/dev/null; then
   echo "Install Bun to build the documentation site." >&2
   exit 1
 fi
+
+optimize_wasm() {
+  local src="$1"
+  local dst="$2"
+  if command -v wasm-opt >/dev/null 2>&1; then
+    wasm-opt \
+      --dce \
+      --duplicate-function-elimination \
+      --merge-similar-functions \
+      --remove-unused-module-elements \
+      --vacuum \
+      --enable-bulk-memory \
+      --enable-nontrapping-float-to-int \
+      --enable-sign-ext \
+      --enable-mutable-globals \
+      --enable-reference-types \
+      --enable-multivalue \
+      --enable-simd \
+      --strip-debug \
+      --strip-producers \
+      "$src" -o "$dst"
+  elif [[ -n "${CI:-}" ]]; then
+    echo "wasm-opt is required in CI to optimize WASM artifacts." >&2
+    exit 1
+  else
+    echo "warning: wasm-opt not found; copying $src to $dst without optimization." >&2
+    cp "$src" "$dst"
+  fi
+}
+
 (cd docs/site && bun install --frozen-lockfile)
 
 mkdir -p .local
@@ -23,9 +53,9 @@ fi
 cargo build --locked --target wasm32-unknown-unknown --profile web -p astryx-playground
 wasm_out="${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/web/astryx_playground.wasm"
 [[ -f "$wasm_out" ]] || wasm_out="target/wasm32-unknown-unknown/web/astryx_playground.wasm"
-cp "$wasm_out" "$public/runtime/nsh.wasm"
+optimize_wasm "$wasm_out" "$public/runtime/nsh.wasm"
 cargo build --locked --target wasm32-unknown-unknown --profile web -p astryx-playground --features compiler
-cp "$wasm_out" "$public/runtime/playground.wasm"
+optimize_wasm "$wasm_out" "$public/runtime/playground.wasm"
 bun docs/site/build-playground-package.mjs "$public/runtime" "$public/samples"
 # Publish the runtime and grammar from the crates selected by Cargo.lock.
 cargo metadata --locked --format-version=1 |
