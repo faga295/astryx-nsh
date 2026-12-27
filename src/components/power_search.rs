@@ -866,26 +866,20 @@ pub fn PowerSearch(props: PowerSearchProps, _cx: Scope<NoEvent>) -> impl IntoEle
                     .into_element()
             };
             let max_inline = move || px((window().width.0 - 16.0).max(200.0));
-            overlay()
-                .closing(closing)
-                .anchor(&bar_anchor)
+            super::anchored_overlay::AnchoredOverlay::new(
+                super::anchored_overlay::AnchorSource::Node(bar_anchor),
+                closing,
+            )
                 .placement(Placement::Bottom)
                 .align(Align::Start)
                 .offset(px(4.))
                 .margin(px(8.))
+                .build()
                 .w(move || {
                     let min_w = px(400.0).min(max_inline());
                     bar_width.get().max(min_w).min(max_inline())
                 })
                 .max_w(relative(1.))
-                .pointer_events(move || {
-                    if closing() {
-                        PointerEvents::None
-                    } else {
-                        PointerEvents::Auto
-                    }
-                })
-                .accessibility_elements_hidden(closing)
                 .rounded(theme::radius_container)
                 .p(px(12.))
                 .border(px(0.))

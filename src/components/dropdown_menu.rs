@@ -209,6 +209,7 @@ fn render_dropdown_menu(
     let trigger_width = signal(px(0.));
     let trigger_name = signal(None::<SharedString>);
     let anchor = element_ref();
+    let button_focus_ref = element_ref();
     let trigger_ref = DropdownMenuTriggerRef::new();
     let tab_menu_focus_guard = use_context::<TabMenuFocusGuard>();
     let context =
@@ -334,7 +335,7 @@ fn render_dropdown_menu(
             if props.render_trigger.get_untracked().is_some() {
                 restore_ref.restore(panel);
             } else {
-                anchor.focus_back(panel);
+                button_focus_ref.focus_back(panel);
             }
         }
     });
@@ -429,7 +430,7 @@ fn render_dropdown_menu(
         );
         let is_fill_width = matches!(config.width, Some(DefiniteLength::Fraction(_)));
         let trigger_btn = button(config.label)
-            .element_ref(&anchor)
+            .element_ref(&button_focus_ref)
             .on_layout(move |bounds: &Bounds<Points>| {
                 trigger_width.set(bounds.size.width);
                 spawn(async move {
@@ -490,6 +491,7 @@ fn render_dropdown_menu(
                 }))
             });
         view()
+            .element_ref(&anchor)
             .relative()
             .when(!is_fill_width, |v| v.self_start())
             .child(menu_trigger_accessibility().is_open(open).children(trigger_btn))
@@ -531,8 +533,14 @@ fn render_dropdown_menu(
                     is_open: menu_open_memo,
                 });
                 let context = context.clone();
+                let surface_mode = computed(move || {
+                    (
+                        sheet_mode.get(),
+                        props.header.get().is_some() || props.footer.get().is_some(),
+                    )
+                });
                 dynamic(move || {
-                    let sheet = sheet_mode.get();
+                    let (sheet, has_regions) = surface_mode.get();
                     render_menu_surface(
                         context.clone(),
                         MenuSurfaceOptions {
@@ -541,35 +549,45 @@ fn render_dropdown_menu(
                             parent_panel: None,
                             sheet,
                             drill_in: false,
-                            placement: props.placement.get().physical(effective_rtl()),
-                            align: props.alignment.get().unwrap_or_else(|| props.align.get()),
+                            placement: (move || props.placement.get().physical(effective_rtl()))
+                                .into_reactive(),
+                            align: (move || {
+                                props.alignment.get().unwrap_or_else(|| props.align.get())
+                            })
+                            .into_reactive(),
                             offset: px(6.),
                             margin: px(8.),
-                            width: Some(
-                                props.menu_width.get().unwrap_or(trigger_width.get().into()),
-                            ),
-                            max_height: if sheet {
-                                px(window().height.0 * 0.85)
-                            } else {
-                                props.menu_max_height.get().unwrap_or(px(300.))
-                            },
-                            label: props
-                                .button
-                                .get()
-                                .map(|button| button.label)
-                                .filter(|label| !label.trim().is_empty())
-                                .or_else(|| {
-                                    trigger_name
-                                        .get()
-                                        .filter(|label| !label.trim().is_empty())
-                                })
-                                .or_else(|| {
-                                    let label = props.label.get();
-                                    (!label.trim().is_empty()).then_some(label)
-                                }),
+                            width: (move || {
+                                Some(props.menu_width.get().unwrap_or(trigger_width.get().into()))
+                            })
+                            .into_reactive(),
+                            max_height: (move || {
+                                if sheet {
+                                    px(window().height.0 * 0.85)
+                                } else {
+                                    props.menu_max_height.get().unwrap_or(px(300.))
+                                }
+                            })
+                            .into_reactive(),
+                            label: (move || {
+                                props
+                                    .button
+                                    .get()
+                                    .map(|button| button.label)
+                                    .filter(|label| !label.trim().is_empty())
+                                    .or_else(|| {
+                                        trigger_name
+                                            .get()
+                                            .filter(|label| !label.trim().is_empty())
+                                    })
+                                    .or_else(|| {
+                                        let label = props.label.get();
+                                        (!label.trim().is_empty()).then_some(label)
+                                    })
+                            })
+                            .into_reactive(),
                             on_hover: None,
-                            has_regions: props.header.get().is_some()
-                                || props.footer.get().is_some(),
+                            has_regions,
                             popup_style: menu_surface_style(),
                             backdrop_style: Style::from(
                                 StyleRefinement::default()
@@ -1091,8 +1109,11 @@ pub fn DropdownMenuSubMenu(
     });
     let parent = use_context::<MenuSurfaceContext>();
     let anchor = element_ref();
+    let submenu_open_memo = computed(move || opened.get());
+    let submenu_presence =
+        theme::LayerPresence::new(move || submenu_open_memo.get(), theme::DURATION_EXIT, false);
     let child = MenuSurfaceContext::new(
-        computed(move || opened.get()),
+        submenu_open_memo,
         Rc::new(move |_| change(false)),
         parent.clone(),
     );
@@ -1269,11 +1290,22 @@ pub fn DropdownMenuSubMenu(
         move || !disabled(),
     );
     view().child(row).child(when(
-        move || opened.get(),
+        move || submenu_presence.rendered.get(),
         move || {
+            provide_context(super::menu_surface::MenuSurfacePresence {
+                presence: submenu_presence,
+                is_open: submenu_open_memo,
+            });
             let child = child.clone();
             let parent = parent.clone();
+            let submenu_mode = computed(move || {
+                (
+                    drill_in(),
+                    props.header.get().is_some() || props.footer.get().is_some(),
+                )
+            });
             dynamic(move || {
+                let (is_drill_in, has_regions) = submenu_mode.get();
                 render_menu_surface(
                     child.clone(),
                     MenuSurfaceOptions {
@@ -1281,15 +1313,17 @@ pub fn DropdownMenuSubMenu(
                         anchor,
                         parent_panel: parent.as_ref().map(|parent| parent.panel()),
                         sheet: false,
-                        drill_in: drill_in(),
-                        placement: LayerPlacement::End.physical(effective_rtl()),
-                        align: Align::Start,
+                        drill_in: is_drill_in,
+                        placement: (move || LayerPlacement::End.physical(effective_rtl()))
+                            .into_reactive(),
+                        align: Align::Start.into_reactive(),
                         offset: px(4.),
                         margin: px(8.),
-                        width: Some(props.menu_width.get().unwrap_or(px(160.).into())),
-                        max_height: px(window().height.0 * 0.85),
-                        has_regions: props.header.get().is_some() || props.footer.get().is_some(),
-                        label: label.get(),
+                        width: (move || Some(props.menu_width.get().unwrap_or(px(160.).into())))
+                            .into_reactive(),
+                        max_height: (move || px(window().height.0 * 0.85)).into_reactive(),
+                        has_regions,
+                        label: label.into_reactive(),
                         on_hover: Some(Rc::new(move |over| {
                             over_panel.set(over);
                             if over {

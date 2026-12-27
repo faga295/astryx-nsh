@@ -553,6 +553,10 @@ pub fn ChatComposerInput(
     });
     let menu_ref = element_ref();
     let option_refs = signal(Vec::<ElementRef>::new());
+    let mention_open = computed(move || active.get().is_some());
+    let mention_presence =
+        theme::LayerPresence::new(move || mention_open.get(), theme::DURATION_EXIT, false);
+    let last_menu = stored(None::<(ChatComposerTrigger, Vec<ChatComposerTriggerItem>, bool)>);
     let input = input()
         .role(move || {
             if triggers.get().is_empty() {
@@ -754,13 +758,43 @@ pub fn ChatComposerInput(
                 })
                 .collect::<Vec<_>>()
         }))
-        .child(dynamic(move || {
-            active.get().map(|q| {
-                let trigger = triggers.get()[q.index].clone();
-                let mut menu = view()
+        .child(when(
+            move || mention_presence.rendered.get(),
+            move || {
+                cleanup(move || {
+                    last_menu.replace(None);
+                });
+                let closing = super::anchored_overlay::presence_closing(
+                    mention_presence,
+                    move || mention_open.get(),
+                );
+                super::anchored_overlay::AnchoredOverlay::new(
+                    super::anchored_overlay::AnchorSource::Node(field),
+                    closing,
+                )
+                .placement(Placement::Bottom)
+                .align(Align::Start)
+                .offset(px(4.))
+                .margin(px(8.))
+                .build()
+                .on_press_outside(move |_: &Point<Points>| {
+                    dismissed.set(query.get());
+                })
+                .on_cancel(move || {
+                    dismissed.set(query.get());
+                })
+                .child(super::table::layer_content(move || {
+                    let menu_label = move || {
+                        active
+                            .get()
+                            .and_then(|q| triggers.get().get(q.index).map(|t| t.menu_label()))
+                            .or_else(|| last_menu.with(|m| m.as_ref().map(|(t, _, _)| t.menu_label())))
+                            .unwrap_or_default()
+                    };
+                    view()
                     .element_ref(&menu_ref)
                     .role(AccessibilityRole::Listbox)
-                    .label(trigger.menu_label())
+                    .label(menu_label)
                     .min_w(px(220.))
                     .max_w(px(320.))
                     .max_h(px(320.))
@@ -772,79 +806,97 @@ pub fn ChatComposerInput(
                     .text_color(theme::portal_foreground())
                     .shadow_lg()
                     .p(px(4.))
-                    .gap(px(2.));
-                let items = results.get();
-                if loading.get() {
-                    menu = menu.child(
-                        view().px(px(8.)).py(px(6.)).child(text(
-                            trigger
-                                .loading_text
-                                .unwrap_or_else(|| words("Loading…", "加载中…").into()),
-                        )),
-                    );
-                } else if items.is_empty() {
-                    menu = menu.child(
-                        view().px(px(8.)).py(px(6.)).child(
-                            trigger
-                                .empty_search_text
-                                .unwrap_or_else(|| words("No results", "无结果").into())
-                                .render(cx.__host(), "emptySearchText"),
-                        ),
-                    );
-                }
-                let refs: Vec<_> = (0..items.len()).map(|_| element_ref()).collect();
-                option_refs.set(refs.clone());
-                for (i, item) in items.into_iter().enumerate() {
-                    let row = item
-                        .element
-                        .clone()
-                        .map(|e| e.render(cx.__host(), format!("item:{}", item.id)))
-                        .or_else(|| {
-                            trigger.render_item.as_ref().map(|r| {
-                                r.render(cx.__host(), format!("item:{}", item.id), item.clone())
-                            })
-                        })
-                        .unwrap_or_else(|| text(item.label.clone()).into_element());
-                    let option = view()
-                        .element_ref(&refs[i])
-                        .role(AccessibilityRole::Option)
-                        .label(item.label.clone())
-                        .accessibility_state(move || AccessibilityState {
-                            selected: highlight.get() == i,
-                            ..Default::default()
-                        })
-                        .px(px(8.))
-                        .py(px(6.))
-                        .min_h(px(28.))
-                        .rounded(theme::radius_element())
-                        .gap(px(2.))
-                        .style_when(move || highlight.get() == i, |s| {
-                            s.bg(super::field::muted_surface())
-                        })
-                        .hover(|s| s.bg(theme::button_hover(AdaptiveColor::TRANSPARENT)))
-                        .child(row);
-                    let option = interaction::non_focusable_option_press(
-                        option,
-                        || false,
-                        move |_: &PressEvent| choose(item.clone()),
-                    );
-                    menu = menu.child(option);
-                }
-                overlay()
-                    .anchor(&field)
-                    .placement(Placement::Bottom)
-                    .align(Align::Start)
-                    .offset(px(4.))
-                    .margin(px(8.))
-                    .on_press_outside(move |_: &Point<Points>| {
-                        dismissed.set(query.get());
+                    .gap(px(2.))
+                    .style_with(move |s| {
+                        theme::layer_enter_style(
+                            s,
+                            mention_presence.entered.get(),
+                            theme::LayerMotionPlacement::Below,
+                            super::field::effective_rtl(),
+                        )
                     })
-                    .on_cancel(move || {
-                        dismissed.set(query.get());
-                    })
-                    .child(menu)
-            })
-        }))
+                    .child(dynamic(move || {
+                        let (trigger, items, is_loading) = if let Some(q) = active.get() {
+                            let Some(trigger) = triggers.get().get(q.index).cloned() else {
+                                option_refs.set(Vec::new());
+                                return view().into_element();
+                            };
+                            let items = results.get();
+                            let is_loading = loading.get();
+                            last_menu.replace(Some((trigger.clone(), items.clone(), is_loading)));
+                            (trigger, items, is_loading)
+                        } else if let Some(prev) = last_menu.with(|m| m.clone()) {
+                            prev
+                        } else {
+                            option_refs.set(Vec::new());
+                            return view().into_element();
+                        };
+                        let mut content = view().gap(px(2.));
+                        if is_loading {
+                            content = content.child(
+                                view().px(px(8.)).py(px(6.)).child(text(
+                                    trigger
+                                        .loading_text
+                                        .unwrap_or_else(|| words("Loading…", "加载中…").into()),
+                                )),
+                            );
+                        } else if items.is_empty() {
+                            content = content.child(
+                                view().px(px(8.)).py(px(6.)).child(
+                                    trigger
+                                        .empty_search_text
+                                        .unwrap_or_else(|| words("No results", "无结果").into())
+                                        .render(cx.__host(), "emptySearchText"),
+                                ),
+                            );
+                        }
+                        let refs: Vec<_> = (0..items.len()).map(|_| element_ref()).collect();
+                        option_refs.set(refs.clone());
+                        for (i, item) in items.into_iter().enumerate() {
+                            let row = item
+                                .element
+                                .clone()
+                                .map(|e| e.render(cx.__host(), format!("item:{}", item.id)))
+                                .or_else(|| {
+                                    trigger.render_item.as_ref().map(|r| {
+                                        r.render(
+                                            cx.__host(),
+                                            format!("item:{}", item.id),
+                                            item.clone(),
+                                        )
+                                    })
+                                })
+                                .unwrap_or_else(|| text(item.label.clone()).into_element());
+                            let option = view()
+                                .element_ref(&refs[i])
+                                .role(AccessibilityRole::Option)
+                                .label(item.label.clone())
+                                .accessibility_state(move || AccessibilityState {
+                                    selected: highlight.get() == i,
+                                    ..Default::default()
+                                })
+                                .px(px(8.))
+                                .py(px(6.))
+                                .min_h(px(28.))
+                                .rounded(theme::radius_element())
+                                .gap(px(2.))
+                                .style_when(move || highlight.get() == i, |s| {
+                                    s.bg(super::field::muted_surface())
+                                })
+                                .hover(|s| s.bg(theme::button_hover(AdaptiveColor::TRANSPARENT)))
+                                .child(row);
+                            let option = interaction::non_focusable_option_press(
+                                option,
+                                || false,
+                                move |_: &PressEvent| choose(item.clone()),
+                            );
+                            content = content.child(option);
+                        }
+                        content.into_element()
+                    }))
+                }))
+            },
+        ))
 }
 fn uri_file(uri: &str, mime: &str) -> ChatInputFile {
     ChatInputFile {

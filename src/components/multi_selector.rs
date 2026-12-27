@@ -19,7 +19,7 @@ use crate::{
     CallbackProp, ContentRenderer, FieldSize, NodeContent, PopoverChildren, PopoverPresentation,
     PopoverRole, SelectorItem, SelectorOptionData, SelectorVariant, SyncCallbackProp, theme,
 };
-use nsh_core::{AccessibilityState, PointerEvents, element::Settles, keymap::When, prelude::*};
+use nsh_core::{AccessibilityState, element::Settles, keymap::When, prelude::*};
 pub use trigger::*;
 
 #[derive(Clone, Debug, PartialEq, Props)]
@@ -1150,31 +1150,26 @@ pub fn MultiSelector(props: MultiSelectorProps, cx: Scope<MultiSelectorEvent>) -
             .child(when(
                 move || overlay_presence.rendered.get(),
                 move || {
-                    let closing = move || {
-                        overlay_presence.rendered.get() && !(open.get() && !sheet.get())
-                    };
+                    let closing = super::anchored_overlay::presence_closing(
+                        overlay_presence,
+                        move || open.get() && !sheet.get(),
+                    );
                     let panel_render = panel_for_overlay.clone();
-                    overlay()
-                        .closing(closing)
-                        .anchor(&trigger_box)
-                        .align(Align::Start)
+                    super::anchored_overlay::AnchoredOverlay::new(
+                        super::anchored_overlay::AnchorSource::Node(trigger_box),
+                        closing,
+                    )
                         .placement(Placement::Bottom)
-                        .min_w(move || trigger_width.get())
-                        .max_w(relative(1.))
-                        .max_h(move || room.get())
-                        .margin(px(8.))
+                        .align(Align::Start)
                         .offset(px(4.))
-                        .pointer_events(move || {
-                            if closing() {
-                                PointerEvents::None
-                            } else {
-                                PointerEvents::Auto
-                            }
-                        })
-                        .accessibility_elements_hidden(closing)
+                        .margin(px(8.))
                         .on_position(move |p: &OverlayPosition| {
                             room.set(p.available.height.min(px(360.)))
                         })
+                        .build()
+                        .min_w(move || trigger_width.get())
+                        .max_w(relative(1.))
+                        .max_h(move || room.get())
                         .rounded(theme::radius_container)
                         .p(px(4.))
                         .border(px(1.))

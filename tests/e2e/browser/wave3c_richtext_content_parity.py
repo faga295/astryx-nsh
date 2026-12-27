@@ -195,6 +195,7 @@ with sync_playwright() as pw:
     assert not wrapped_in_button, "Link popover dialog must not have an outer role=button ancestor"
     page.keyboard.press("Escape")
     expect(link_dialog).to_be_hidden()
+    expect(page.locator('[role="dialog"]')).to_have_count(0)
 
     # 5) RichTextView: no spurious role=region landmark
     page.goto(urljoin(site, "en/rich-text-view/"))

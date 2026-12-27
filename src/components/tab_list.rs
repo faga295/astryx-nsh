@@ -565,14 +565,16 @@ pub fn TabList(props: TabListProps) -> impl IntoElement {
         .child(when(
             move || in_toolbar && hint_visible.get(),
             move || {
-                nsh_core::element::overlay()
-                    .anchor(&root_ref)
+                super::anchored_overlay::AnchoredOverlay::new(
+                    super::anchored_overlay::AnchorSource::Node(root_ref),
+                    || false,
+                )
                     .placement(Placement::Bottom)
                     .align(Align::Start)
                     .offset(px(4.))
                     .margin(px(8.))
-                    .pointer_events(PointerEvents::None)
-                    .accessibility_elements_hidden(true)
+                    .non_interactive()
+                    .build()
                     .role(AccessibilityRole::None)
                     .child(super::table::layer_content(|| {
                         view()

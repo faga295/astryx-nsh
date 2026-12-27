@@ -6,7 +6,6 @@ use crate::{IconSize, NodeContent, icon, theme};
 use nsh_core::{
     AccessibilityState, LineHeight, MouseEvent,
     element::{idiom, set_timeout},
-    overlay::OverlayAnchor,
     platform::Idiom,
     prelude::*,
 };
@@ -182,17 +181,16 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
                 // Uses the shared overlay dismissal stack (on_cancel / on_press_outside)
                 // instead of a raw global Escape key listener, so pressing Escape closes
                 // only this topmost InfoTip without dismissing an enclosing Dialog or Drawer.
-                nsh_core::prelude::overlay()
-                    .closing(move || presence.rendered.get() && !shown.get())
-                    .anchor_to(move || {
-                        trigger_ref
-                            .node()
-                            .map(OverlayAnchor::Content)
-                            .unwrap_or(OverlayAnchor::None)
-                    })
+                let closing =
+                    super::anchored_overlay::presence_closing(presence, move || shown.get());
+                super::anchored_overlay::AnchoredOverlay::new(
+                    super::anchored_overlay::AnchorSource::Content(trigger_ref),
+                    closing,
+                )
                     .placement(Placement::Top)
                     .align(Align::Center)
                     .offset(px(6.))
+                    .build()
                     .on_press_outside(move |_: &Point<Points>| hide_all())
                     .on_cancel(hide_all)
                     .child(super::table::layer_content(move || {
@@ -215,24 +213,12 @@ pub fn InfoTip(props: InfoTipProps, cx: Scope<NoEvent>) -> impl IntoElement {
                                 .bg(theme::inverse_surface)
                                 .text_color(theme::surface)
                                 .style_with(move |s| {
-                                    if reduce_motion() {
-                                        if is_desktop() {
-                                            s.transition_none().opacity(1.0)
-                                        } else {
-                                            theme::transition_opacity(
-                                                s,
-                                                theme::MotionSpec::REDUCED_FADE,
-                                            )
-                                            .opacity(if presence.entered.get() { 1.0 } else { 0.0 })
-                                        }
-                                    } else {
-                                        theme::layer_enter_style(
-                                            s,
-                                            presence.entered.get(),
-                                            theme::LayerMotionPlacement::Above,
-                                            effective_rtl(),
-                                        )
-                                    }
+                                    super::anchored_overlay::tooltip_enter_style(
+                                        s,
+                                        presence.entered.get(),
+                                        theme::LayerMotionPlacement::Above,
+                                        effective_rtl(),
+                                    )
                                 })
                                 .on_mouse_enter(move |_: &MouseEvent| {
                                     over_tip.set(true);

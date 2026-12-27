@@ -549,30 +549,32 @@ fn render_preview(
                 over_panel.try_set(false);
                 focus_on_panel.try_set(false);
             });
-            let closing = move || presence.rendered.get() && !shown.get();
-            let layer = nsh_core::prelude::overlay()
-                .closing(closing)
-                .anchor_to(move || {
+            let closing = super::anchored_overlay::presence_closing(presence, move || shown.get());
+            let layer = super::anchored_overlay::AnchoredOverlay::new(
+                super::anchored_overlay::AnchorSource::dynamic(move || {
                     external
                         .and_then(|a| a.get())
                         .map(|a| OverlayAnchor::Node(a.0))
                         .or_else(|| anchor.node().map(OverlayAnchor::Content))
                         .unwrap_or(OverlayAnchor::None)
-                })
-                .placement(move || p.placement.get().physical(effective_rtl()))
-                .align(p.align)
-                .offset(px(6.))
-                .on_press_outside(move |_: &Point<Points>| {
-                    cancel();
-                    change(false);
-                })
-                .on_cancel(move || {
-                    cancel();
-                    if !is_tooltip {
-                        return_focus_to_trigger();
-                    }
-                    change(false);
-                });
+                }),
+                closing,
+            )
+            .placement(move || p.placement.get().physical(effective_rtl()))
+            .align(p.align)
+            .offset(px(6.))
+            .build()
+            .on_press_outside(move |_: &Point<Points>| {
+                cancel();
+                change(false);
+            })
+            .on_cancel(move || {
+                cancel();
+                if !is_tooltip {
+                    return_focus_to_trigger();
+                }
+                change(false);
+            });
             let make_content = move || {
                 view()
                     .element_ref(&panel)
@@ -586,21 +588,12 @@ fn render_preview(
                     .rounded(theme::radius_container)
                     .style_with(move |s| {
                         let rtl = effective_rtl();
-                        if reduce_motion() {
-                            if is_desktop() {
-                                s.transition_none().opacity(1.0)
-                            } else {
-                                theme::transition_opacity(s, theme::MotionSpec::REDUCED_FADE)
-                                    .opacity(if presence.entered.get() { 1.0 } else { 0.0 })
-                            }
-                        } else {
-                            theme::layer_enter_style(
-                                s,
-                                presence.entered.get(),
-                                p.placement.get().motion(rtl),
-                                rtl,
-                            )
-                        }
+                        super::anchored_overlay::tooltip_enter_style(
+                            s,
+                            presence.entered.get(),
+                            p.placement.get().motion(rtl),
+                            rtl,
+                        )
                     })
                     .on_mouse_enter(move |_: &MouseEvent| {
                         over_panel.set(true);

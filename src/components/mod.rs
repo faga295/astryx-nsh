@@ -1,6 +1,7 @@
 pub mod action_group;
 pub(crate) mod action_lifecycle;
 pub mod alert_dialog;
+pub(crate) mod anchored_overlay;
 pub mod animator;
 mod announcements;
 pub mod app_shell;
