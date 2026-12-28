@@ -12,4 +12,4 @@ compiler = ["nsh-platform-web/compiler"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 astryx-nsh = { path = "../.." }
-nsh-platform-web = { version = "=0.9.0" }
+nsh-platform-web = { version = "=0.11.1", default-features = false, features = ["browser-core"] }

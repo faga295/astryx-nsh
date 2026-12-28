@@ -25,7 +25,6 @@ const highlightedRust = rustCode ? highlightCode(rustCode, "rust") : "";
   id="workbench"
   data-mode={standalone ? "editor" : "preview"}
   data-page={page}
-  data-sample-module={standalone ? undefined : `samples/${page}.js`}
   data-running={t.running}
   data-ready={t.ready}
   data-failed={t.failed}

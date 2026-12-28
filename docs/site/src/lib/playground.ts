@@ -1,17 +1,64 @@
 import { containModalFocus } from "./modal-focus";
 
+interface SideModuleEntry {
+  url: string;
+  needs?: string[];
+  onDemand?: boolean;
+  gate?: string;
+}
+
+interface PlayerManifest {
+  id?: string;
+  wasm: string;
+  glue?: string;
+  code: string;
+  capabilities?: string | null;
+  assets?: Record<string, string>;
+  data?: Record<string, string>;
+  fonts?: string[];
+  chunkFonts?: Record<string, string[]>;
+  chunks?: Record<string, string>;
+  sides?: Record<string, SideModuleEntry>;
+  chunkSides?: Record<string, string[]>;
+  entrySides?: string[];
+  entryChunks?: string[];
+  nativeExports?: Record<string, string[]>;
+  linked?: boolean;
+  runtime: string;
+}
+
+interface RunModuleOptions {
+  imports?: Record<string, string>;
+  capabilities?: string;
+  appId?: string;
+  chunks?: Record<string, string>;
+  nativeExports?: Record<string, string[]>;
+  linked?: boolean;
+  params?: unknown;
+}
+
 interface Player {
   compile?(source: string, name: string): { code: string } | { error: string };
-  runModule(entry: string, options: { imports: Record<string, string> }): Promise<void>;
+  loadSides?(names: string[] | undefined, table: Record<string, SideModuleEntry> | undefined): Promise<unknown>;
+  runModule(entry: string, options: RunModuleOptions): Promise<void>;
   setDark(dark: boolean): void;
 }
 
 interface PlayerModule {
   createPlayer(container: HTMLElement, options: {
     wasm: string;
+    glue?: string;
+    assets?: Record<string, string>;
+    data?: Record<string, string>;
+    sides?: Record<string, SideModuleEntry>;
+    baseURL?: string;
+    embedded?: boolean;
+    history?: boolean;
     dark: boolean;
     overlay: boolean;
     onError(message: string): void;
+    readAsset?(uri: string): Uint8Array | null;
+    prepareChunk?(id: string): Promise<unknown>;
   }): Promise<Player>;
 }
 
@@ -30,7 +77,6 @@ export async function initPlayground() {
   if (!workbench) return;
 
   const source = workbench.querySelector<HTMLTextAreaElement>("#source");
-  const sampleModule = workbench.dataset.sampleModule;
   const stage = workbench.querySelector<HTMLElement>("#stage");
   const run = workbench.querySelector<HTMLButtonElement>("#run");
   const reset = workbench.querySelector<HTMLButtonElement>("#reset");
@@ -38,14 +84,14 @@ export async function initPlayground() {
   const status = workbench.querySelector<HTMLOutputElement>("#status");
   const picker = workbench.querySelector<HTMLSelectElement>("#sample");
   const language = document.querySelector<HTMLAnchorElement>("#language");
+  const page = workbench.dataset.page;
   if (!stage || !error || !status || !language) return;
-  if (!source && !sampleModule) return;
+  if (!source && !page) return;
 
   const isEditor = Boolean(source && run && reset);
   const initialBlank = source ? source.defaultValue : "";
   const requested = new URLSearchParams(location.search).get("sample");
   let sample = Array.from(picker?.options ?? []).find((option) => option.value === requested)?.value ?? "Blank";
-  const page = workbench.dataset.page;
   const draftPath = new URL(picker ? "playground/" : "./", document.baseURI).pathname;
   const makeDraftKey = (sampleName: string) =>
     `editor-draft:${draftPath}:${page}:${picker ? sampleName : page}`;
@@ -72,6 +118,99 @@ export async function initPlayground() {
       syncLanguageHref(sample);
     }
 
+    if (!isEditor) {
+      const playerBase = new URL("player/", document.baseURI);
+      const resolveUrl = (path: string) => new URL(path, playerBase).href;
+      const resolveMap = (entries?: Record<string, string>) =>
+        entries
+          ? Object.fromEntries(Object.entries(entries).map(([key, value]) => [key, resolveUrl(value)]))
+          : undefined;
+
+      const manifestResponse = await fetch(new URL("manifest.json", playerBase));
+      if (!manifestResponse.ok) throw new Error(`player/manifest.json · ${manifestResponse.status}`);
+      const app: PlayerManifest = await manifestResponse.json();
+
+      const assets = resolveMap(app.assets);
+      const data = resolveMap(app.data);
+      const chunks = resolveMap(app.chunks);
+      const sides = app.sides
+        ? Object.fromEntries(
+            Object.entries(app.sides).map(([name, entry]) => [
+              name,
+              { ...entry, url: resolveUrl(entry.url) },
+            ]),
+          )
+        : undefined;
+
+      const fonts = new Map<string, Uint8Array>();
+      const fontLoads = new Map<string, Promise<unknown>>();
+      const loadFont = (font: string) => {
+        let load = fontLoads.get(font);
+        if (!load) {
+          const assetUrl = assets?.[font];
+          if (!assetUrl) return Promise.resolve();
+          load = fetch(assetUrl)
+            .then(async (response) => {
+              if (!response.ok) throw new Error(`${assetUrl} · ${response.status}`);
+              fonts.set(font, new Uint8Array(await response.arrayBuffer()));
+            })
+            .catch((err) => {
+              if (fontLoads.get(font) === load) fontLoads.delete(font);
+              throw err;
+            });
+          fontLoads.set(font, load);
+        }
+        return load;
+      };
+
+      const { createPlayer }: PlayerModule = await import(/* @vite-ignore */ resolveUrl(app.runtime));
+      let player!: Player;
+      const [loaded] = await Promise.all([
+        createPlayer(stage, {
+          wasm: resolveUrl(app.wasm),
+          glue: app.glue ? resolveUrl(app.glue) : undefined,
+          assets,
+          data,
+          sides,
+          baseURL: playerBase.href,
+          embedded: true,
+          history: false,
+          dark: currentAppearanceIsDark(),
+          overlay: false,
+          onError: showError,
+          readAsset: (uri) => fonts.get(uri.replace(/^asset:\/+/, "")) ?? null,
+          prepareChunk: (id) =>
+            Promise.all([
+              ...(app.chunkFonts?.[id] ?? []).map(loadFont),
+              player.loadSides?.(app.chunkSides?.[id], sides),
+            ]),
+        }),
+        ...(app.fonts ?? []).map(loadFont),
+        ...(app.entryChunks ?? []).flatMap((id) => (app.chunkFonts?.[id] ?? []).map(loadFont)),
+      ]);
+      player = loaded;
+      const updateAppearance = () => player.setDark(currentAppearanceIsDark());
+      window.addEventListener("astryx-appearance-change", updateAppearance);
+      updateAppearance();
+      containModalFocus(stage);
+
+      await player.loadSides?.(app.entrySides, sides);
+      showError("");
+      await player.runModule(resolveUrl(app.code), {
+        capabilities: app.capabilities ?? "",
+        appId: app.id ?? "",
+        chunks,
+        nativeExports: app.nativeExports,
+        linked: app.linked,
+        params: { demo: page },
+      });
+      if (error.hidden) {
+        status.value = workbench.dataset.ready ?? "";
+        status.dataset.state = "ready";
+      }
+      return;
+    }
+
     let initial = "";
     const saveDraft = () => {
       if (!source) return;
@@ -95,9 +234,8 @@ export async function initPlayground() {
     ]);
     if (!manifestResponse.ok) throw new Error(`imports.json · ${manifestResponse.status}`);
     const manifest: Record<string, string> = await manifestResponse.json();
-    const wasmAsset = isEditor ? "runtime/playground.wasm" : "runtime/nsh.wasm";
     const player = await createPlayer(stage, {
-      wasm: new URL(wasmAsset, document.baseURI).href,
+      wasm: new URL("runtime/playground.wasm", document.baseURI).href,
       dark: currentAppearanceIsDark(),
       overlay: false,
       onError: showError,
@@ -109,17 +247,6 @@ export async function initPlayground() {
     window.addEventListener("astryx-appearance-change", updateAppearance);
     updateAppearance();
     containModalFocus(stage);
-
-    if (!isEditor) {
-      showError("");
-      await player.runModule(new URL(sampleModule!, document.baseURI).href, { imports });
-      if (error.hidden) {
-        status.value = workbench.dataset.ready ?? "";
-        status.dataset.state = "ready";
-      }
-      return;
-    }
-
     if (!source || !run || !reset) return;
 
     const compile = async () => {
