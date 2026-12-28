@@ -71,7 +71,7 @@ PROBE_JS = r"""() => {
     const cs = getComputedStyle(el);
     const desc = (el.getAttribute('aria-description') || '').trim();
     // Matches the exact standalone state token emitted by
-    // `interaction::disabled_accessibility_description` for NSH 0.9.0
+    // `interaction::disabled_accessibility_description` for NSH 0.11.1
     // `DisabledTabStop::Focusable` controls (where `nsh-platform-web` cannot
     // emit `aria-disabled="true"` alongside `tabIndex="0"`).
     const focusableDisabled =

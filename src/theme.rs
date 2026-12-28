@@ -104,7 +104,7 @@ pub(crate) struct ForegroundOverride(pub Option<Memo<Option<AdaptiveColor>>>);
 
 /// Marker context indicating that surfaces in this subtree explicitly set DOM
 /// `.text_color(...)`, so primary text and ghost/secondary controls inherit CSS
-/// `color` from their actual visual DOM surface (including across NSH 0.9.0
+/// `color` from their actual visual DOM surface (including across NSH 0.11.1
 /// JS render holders whose reactive `Owner` stays on the outer component host).
 #[derive(Clone, Copy)]
 struct InheritSurfaceForeground;

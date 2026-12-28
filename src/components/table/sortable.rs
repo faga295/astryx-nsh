@@ -54,7 +54,7 @@ pub type TableSortState = Vec<TableSortEntry>;
 
 /// `data-*` attributes attached to a column's Sort button.
 /// Reserved theme (`data-variant`, `data-size`, `data-elevation`) and
-/// `data-astryx*` attributes are dropped. On `nsh-core 0.9.0`, only
+/// `data-astryx*` attributes are dropped. On `nsh-core 0.11.1`, only
 /// `data-testid` can be emitted onto the rendered element (`View::test_id`);
 /// other entries are preserved and filtered for API parity.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

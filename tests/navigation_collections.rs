@@ -222,6 +222,7 @@ import {mount,signal,Text,View} from 'nsh';import {AppShell,Button} from 'astryx
 mount(()=>{const n=signal(0);return AppShell({sideNav:'Folders',mobileNav:{breakpoint:'md'},
 children:Button({get label(){return 'Count '+n()},onClick:()=>n.set(n()+1)})});});
 "#)?;
+    app.first_render()?;
     app.set_viewport(size(px(768.), px(600.)))?;
     app.wait_for("Folders")?;
     assert!(!app.screen().matches("role:button[Navigation menu]")?);
@@ -390,6 +391,7 @@ fn TreeExample() -> impl IntoElement {
 fn exercise_example(slug: &str, mut app: Headless) -> Result<(), String> {
     match slug {
         "app-shell" => {
+            app.first_render()?;
             app.set_viewport(size(px(900.), px(600.)))?;
             app.wait_for("role:button[Activity]")?;
             app.press("role:button[Activity]")?;
