@@ -45,6 +45,14 @@ jobs:
       - name: Install Rust toolchain
         run: rustup show active-toolchain
 
+      - name: Install nsh CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.11.1 sh
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+          echo "${HOME}/.nsh/bin" >> "${GITHUB_PATH}"
+          PATH="${HOME}/.local/bin:${HOME}/.nsh/bin:${PATH}" nsh --version
+
       - uses: Swatinem/rust-cache@v2
 
       - uses: actions/configure-pages@v5
